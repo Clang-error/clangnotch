@@ -191,6 +191,8 @@ final class ClaudeCodeManager: ObservableObject {
     private var cwdMissByFile: [String: Date] = [:]
     /// Newest line timestamp per transcript, valid while the file's mtime is unchanged.
     private var lastEntryByFile: [String: (modified: Date, entry: Date, used: Date)] = [:]
+    /// `leavesShellRunning`'s answer per transcript, until the file changes.
+    private var shellsRunningByFile: [String: (modified: Date, running: Bool)] = [:]
     /// A session must be this quiet before a missing registry record ends it, so a new or
     /// /clear'd session isn't ended in the moment before its record is rewritten.
     private let endedSessionGrace: TimeInterval = 30
@@ -239,6 +241,13 @@ final class ClaudeCodeManager: ObservableObject {
         let recentThreshold = Date().addingTimeInterval(-SessionRetention.keepSeconds)
         let pinned = SessionRetention.pinned
         var listedFiles = Set<String>()
+        // Sessions kept for a background shell still running, however quiet (`leavesShellRunning`).
+        var keptForShells = Set<String>()
+        var live: [String: LiveSessionRecord]??
+        func isLive(_ conversation: String) -> Bool {
+            if live == nil { live = .some(liveSessionRecords()) }
+            return live??[conversation] != nil
+        }
 
         // First try IDE lock files (for VS Code/Cursor extensions)
         if fm.fileExists(atPath: ideDir.path) {
@@ -315,11 +324,17 @@ final class ClaudeCodeManager: ObservableObject {
                         // A file created moments ago may have no dated line yet: watch it from the
                         // start, so the first prompt is read live.
                         let born = transcript.born
-                        guard (modified > recentThreshold && lastEntryDate(of: jsonlFile, modified: modified) > recentThreshold)
-                                || born > Date().addingTimeInterval(-60)
-                                || sessionStates[session.id].map({ $0.isActive || $0.needsPermission || $0.isAwaitingInput }) == true
-                                || pinned.contains(session.id)
-                        else { continue }
+                        let recent = (modified > recentThreshold && lastEntryDate(of: jsonlFile, modified: modified) > recentThreshold)
+                            || born > Date().addingTimeInterval(-60)
+                            || sessionStates[session.id].map({ $0.isActive || $0.needsPermission || $0.isAwaitingInput }) == true
+                            || pinned.contains(session.id)
+                        // A shell still running keeps its session listed with its 셸 줄, and after a
+                        // relaunch brings it back so the history load restores the wait.
+                        let shells = !recent && AppSettings.shared.showClaudeBackgroundShells
+                            && (sessionStates[session.id].map { !$0.backgroundShells.isEmpty }
+                                ?? (isLive(sessionId) && leavesShellRunning(jsonlFile, modified: modified)))
+                        guard recent || shells else { continue }
+                        if shells { keptForShells.insert(session.id) }
 
                         // Real path from the JSONL `cwd` field (the dir-name encoding is
                         // lossy: e.g. "-Users-clang-error" can't tell "_" from "/"). A new
@@ -349,6 +364,7 @@ final class ClaudeCodeManager: ObservableObject {
         // session, a pinned old one); without this they kept every transcript the app ever looked at.
         let unusedSince = Date().addingTimeInterval(-3600)
         lastEntryByFile = lastEntryByFile.filter { $0.value.used > unusedSince }
+        shellsRunningByFile = shellsRunningByFile.filter { lastEntryByFile[$0.key] != nil || listedFiles.contains($0.key) }
         cwdByFile = cwdByFile.filter { listedFiles.contains($0.key) }
         cwdMissByFile = cwdMissByFile.filter { lastEntryByFile[$0.key] != nil || listedFiles.contains($0.key) }
 
@@ -362,7 +378,7 @@ final class ClaudeCodeManager: ObservableObject {
             if let state = sessionStates[session.id], state.isActive || state.needsPermission || state.isAwaitingInput {
                 return true
             }
-            if pinned.contains(session.id) { return true }
+            if pinned.contains(session.id) || keptForShells.contains(session.id) { return true }
             guard (activity[session.id] ?? .distantPast) > recentThreshold,
                   retainedIdleCount < maxRetainedSessions else { return false }
             retainedIdleCount += 1
@@ -456,7 +472,7 @@ final class ClaudeCodeManager: ObservableObject {
     // MARK: - Background shells
 
     /// Starts and ends 셸 줄 from a line: a Bash or Monitor result that left a task running,
-    /// or a notification naming one. A history load builds the list too, but never reports
+    /// a TaskStop result, or a notification naming one. A history load builds the list too, but never reports
     /// a failure.
     private func trackBackgroundShells(_ json: [String: Any], sessionId: String, lineDate: Date) {
         guard AppSettings.shared.showClaudeBackgroundShells, var state = sessionStates[sessionId] else { return }
@@ -472,6 +488,8 @@ final class ClaudeCodeManager: ObservableObject {
                !state.backgroundShells.contains(where: { $0.id == shell.id }) {
                 state.backgroundShells.append(shell)
             }
+            // Claude stopped it in its own turn: nothing to announce.
+            if let id = ClaudeBackgroundShells.stopped(by: result) { state.backgroundShells.removeAll { $0.id == id } }
         }
         if let text = ClaudeBackgroundShells.notificationText(in: json) {
             let abandoned = Set(ClaudeBackgroundShells.abandoned(in: text))
@@ -572,7 +590,7 @@ final class ClaudeCodeManager: ObservableObject {
                 // turn came within the grace (or that turn ended without its text).
                 let releases = holding.isEmpty
                     ? state.turnStartTime == nil && now.timeIntervalSince(state.lastUpdateTime ?? .distantPast) > idleStatusGrace
-                    : ClaudeBackgroundShells.releasesWait(since: since, holding: holding, now: now)
+                    : ClaudeBackgroundShells.releasesWait(since: since, holding: holding, now: now, limits: ShellWaitTime.limits)
                 if releases {
                     state.shellWaitSince = nil
                     for index in state.backgroundShells.indices { state.backgroundShells[index].holdsDone = false }
@@ -953,8 +971,11 @@ final class ClaudeCodeManager: ObservableObject {
         sessionsNeedingPermission.removeAll { $0.id == sessionId }
     }
 
+    /// How much of a transcript's end a history load reads.
+    private static let historyTailBytes: UInt64 = 50 * 1024
+
     private func loadRecentHistoryForSession(from file: URL, sessionId: String) {
-        let maxBytesToRead: UInt64 = 50 * 1024
+        let maxBytesToRead = Self.historyTailBytes
 
         guard let handle = try? FileHandle(forReadingFrom: file) else { return }
         defer { try? handle.close() }
@@ -992,6 +1013,12 @@ final class ClaudeCodeManager: ObservableObject {
                 sessionState.turnStartTime = nil
             } else if sessionState.turnStartTime != nil {
                 sessionState.turnStartTime = lastActivity
+            }
+            // A wait read back holds only while the process runs: a transcript of one that has
+            // exited (or an unreadable registry) would keep it working with nothing to end it.
+            if sessionState.shellWaitSince != nil,
+               liveSessionRecords()?[file.deletingPathExtension().lastPathComponent] == nil {
+                sessionState.shellWaitSince = nil
             }
             sessionStates[sessionId] = sessionState
 
@@ -1482,18 +1509,17 @@ final class ClaudeCodeManager: ObservableObject {
                 sessionState.subagents = sessionJSONLPaths[sessionId]
                     .map { subagents(inTranscriptAt: $0, waitingOn: sessionState.activeTools) } ?? []
                 // Background shells hold it the same way, within limits (`refreshBackgroundShells`).
-                let shellsHold = sessionState.backgroundShells.contains(where: \.holdsDone)
-                if !shellsHold {
-                    sessionState.shellWaitSince = nil
-                } else if sessionState.shellWaitSince == nil {
-                    sessionState.shellWaitSince = Date()
-                }
+                let shellsHold = sessionState.waitOnShells(at: Date())
                 if sessionState.subagents.isEmpty, !shellsHold {
                     heldCompletions[sessionId] = nil
                     lastCompletedTurn = turn
                 } else {
                     heldCompletions[sessionId] = turn
                 }
+            } else if stopReason == "end_turn", hasAnswerText, isLoadingHistoryBySession[sessionId] == true {
+                // Read back after a relaunch: the wait comes back, timed from the line (a Done
+                // for a turn read back is never announced; the next turn says it).
+                _ = sessionState.waitOnShells(at: lineDate ?? Date())
             }
         }
 
@@ -2194,6 +2220,21 @@ final class ClaudeCodeManager: ObservableObject {
     /// The mtime alone lies — the desktop app appends untimed bookkeeping lines
     /// (`cost-state`, `last-prompt`, `bridge-session`, `tools-used`…) to sessions idle for
     /// days, several files at once, which listed them for five minutes (2026-11-06).
+    /// Whether a quiet transcript's tail starts a background shell it never sees end; read again
+    /// only once the file changes. The tail is the history load's, so what it finds comes back.
+    private func leavesShellRunning(_ file: URL, modified: Date) -> Bool {
+        if let cached = shellsRunningByFile[file.path], cached.modified == modified { return cached.running }
+        var running = false
+        if let handle = try? FileHandle(forReadingFrom: file) {
+            let end = handle.seekToEndOfFile()
+            handle.seek(toFileOffset: end > Self.historyTailBytes ? end - Self.historyTailBytes : 0)
+            running = (try? handle.readToEnd()).map(ClaudeBackgroundShells.leavesShellRunning) ?? false
+            try? handle.close()
+        }
+        shellsRunningByFile[file.path] = (modified, running)
+        return running
+    }
+
     private func lastEntryDate(of file: URL, modified: Date) -> Date {
         if let cached = lastEntryByFile[file.path], cached.modified == modified {
             lastEntryByFile[file.path]?.used = Date()

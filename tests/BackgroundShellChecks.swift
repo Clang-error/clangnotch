@@ -33,6 +33,29 @@ struct BackgroundShellChecks {
         precondition(tail("ut of a line\nwhole\n", fromStart: false) == ["whole"], "a cut first line is skipped")
         precondition(tail("only part of one line", fromStart: false) == ["only part of one line"], "unless it is all there is")
         precondition(tail((1...30).map(String.init).joined(separator: "\n"), count: 3) == ["28", "29", "30"], "the last lines")
+        // A quiet transcript still waiting on a shell, for the scan after a relaunch.
+        func lines(_ objects: [[String: Any]]) -> Data {
+            Data((objects.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! }
+                .joined(separator: "\n") + "\n").utf8)
+        }
+        let bash: [String: Any] = ["type": "user", "toolUseResult": ["backgroundTaskId": "b1"]]
+        let monitor: [String: Any] = ["type": "user", "toolUseResult": ["taskId": "m1", "timeoutMs": 900000]]
+        let task: [String: Any] = ["type": "user", "toolUseResult": ["task": ["id": "7"], "taskId": "7"]]
+        func ended(_ id: String) -> [String: Any] {
+            ["type": "queue-operation", "content": "<task-notification>\n<task-id>\(id)</task-id>\n<status>completed</status>\n</task-notification>"]
+        }
+        let event: [String: Any] = ["type": "queue-operation", "content": "<task-notification>\n<task-id>m1</task-id>\n<event>up</event>\n</task-notification>"]
+        precondition(ClaudeBackgroundShells.leavesShellRunning(lines([bash])), "a shell started")
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([bash, ended("b1")])), "and ended")
+        precondition(ClaudeBackgroundShells.leavesShellRunning(lines([monitor, event])), "a Monitor's event is not its end")
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([monitor, ended("m1")])), "its notification is")
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([task])), "a TaskCreate's taskId is no shell")
+        let abandoned: [String: Any] = ["type": "user", "message": ["role": "user",
+            "content": "1 background shell command tasks didn't finish before the previous session ended. Task ids: b1."]]
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([bash, abandoned])), "left over by an old process")
+        let stop: [String: Any] = ["type": "user", "toolUseResult": ["message": "Successfully stopped task: b1 (du -sh *)",
+            "task_id": "b1", "task_type": "local_bash", "command": "du -sh *"]]
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([bash, stop])), "a TaskStop result ends it: no notification follows")
         print("BackgroundShellChecks: all passed")
     }
 }

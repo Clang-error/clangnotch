@@ -88,6 +88,8 @@ swift += claude[start:claude.index('\n    }', start) + len('\n    }')].replace('
 start = claude.index('    private static let attentionNotificationTypes:')
 end = claude.index('\n    ]', start) + len('\n    ]')
 swift += claude[start:end].replace('private static let', 'static let', 1) + '\n'
+start = claude.index('    private static let historyTailBytes:')
+swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static func sessionTitle(')
 swift += claude[start:claude.index('\n    }', start) + len('\n    }')].replace('private static', 'static', 1) + '\n'
 for name in ['parseMessageForSession','parseJSONLLineForSession','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','applyTodoTool','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
@@ -327,6 +329,13 @@ swift += '''}
               && shells.state.backgroundShells.first?.lastOutput != nil, "A Monitor event is its latest line, not its end")
         feed(["type": "user", "message": ["role": "user", "content": "<task-notification>\\nStop hook feedback: picked\\n</task-notification>"]])
         precondition(shells.state.backgroundShells.count == 1, "A notification naming no tracked task changes nothing")
+        startBash("bx6", "용량 확인")
+        feed(["type": "user", "message": ["role": "user", "content": [[
+                  "tool_use_id": "tu_stop", "type": "tool_result", "content": "{\\"message\\":\\"Successfully stopped task: bx6 (du -sh *)\\"}"]]],
+              "toolUseResult": ["message": "Successfully stopped task: bx6 (du -sh *)", "task_id": "bx6",
+                                "task_type": "local_bash", "command": "du -sh *"]])
+        precondition(!shells.state.backgroundShells.contains(where: { $0.id == "bx6" }) && shells.shellFailure?.count == 2,
+              "A TaskStop result ends its shell (no notification follows) and reports nothing")
         startBash("bx5", "서버")
         shells.isLoadingHistoryBySession["s"] = true
         enqueueLine(notification("bx5", "failed", summary: "Background command \\"서버\\" failed with exit code 1"))
@@ -347,6 +356,19 @@ swift += '''}
               && ClaudeBackgroundShells.releasesWait(since: t0, holding: [chatty], now: t0.addingTimeInterval(1800)),
               "Thirty minutes end it whatever prints")
         precondition(ClaudeBackgroundShells.releasesWait(since: t0, holding: [], now: t0), "No shell left, no wait")
+        // 셸 기다리는 시간 (`ShellWaitTime`): 직접 지정 counts minutes in all, 끝날 때까지 never gives up.
+        UserDefaults.standard.set("custom", forKey: ShellWaitTime.modeKey)
+        UserDefaults.standard.set(45, forKey: ShellWaitTime.minutesKey)
+        let custom = ShellWaitTime.limits
+        precondition(!ClaudeBackgroundShells.releasesWait(since: t0, holding: [quiet], now: t0.addingTimeInterval(2699), limits: custom)
+              && ClaudeBackgroundShells.releasesWait(since: t0, holding: [quiet], now: t0.addingTimeInterval(2700), limits: custom),
+              "Custom: the minutes in all, quiet or not")
+        UserDefaults.standard.set("untilEnd", forKey: ShellWaitTime.modeKey)
+        precondition(!ClaudeBackgroundShells.releasesWait(since: t0, holding: [quiet], now: t0.addingTimeInterval(86400), limits: ShellWaitTime.limits)
+              && ClaudeBackgroundShells.releasesWait(since: t0, holding: [], now: t0, limits: ShellWaitTime.limits),
+              "Until they end: only the shells ending lets go")
+        for key in [ShellWaitTime.modeKey, ShellWaitTime.minutesKey] { UserDefaults.standard.removeObject(forKey: key) }
+        precondition(ShellWaitTime.limits == ClaudeBackgroundShells.standardLimits, "Unset is the default")
         // The scan: the wait each 3 s pass keeps or lets go, against the registry record.
         let follow = ClaudeFixture()
         follow.liveRecords = ["test": record("shell")]
@@ -406,6 +428,35 @@ swift += '''}
         chattyShell.sessionStates["s"]?.shellWaitSince = Date(timeIntervalSinceNow: -1801)
         scanOnce(chattyShell)
         precondition(chattyShell.lastCompletedTurn != nil, "...and not past them")
+        // A wait still open when its shell ends, and the turn that ending started begins a Monitor
+        // (seen 2026-11-26: the Monitor's wing folded three minutes in, on the old shell's clock).
+        let relay = ClaudeFixture()
+        relay.liveRecords = ["test": record("shell")]
+        startBash("bs6", "빌드", into: relay)
+        endTurn("r1", into: relay)
+        relay.sessionStates["s"]?.shellWaitSince = Date(timeIntervalSinceNow: -500)
+        let relayDone = notification("bs6", "completed", summary: "Background command \\"빌드\\" completed (exit code 0)")
+        enqueueLine(relayDone, into: relay)
+        feed(["type": "user", "message": ["role": "user", "content": relayDone], "turnOrigin": "task_notification"], into: relay)
+        feed(["type": "assistant", "message": ["role": "assistant", "content": [[
+            "type": "tool_use", "id": "tu_m2", "name": "Monitor",
+            "input": ["command": "tail -f log", "description": "부팅 대기", "timeout_ms": 900000, "persistent": false]]]]], into: relay)
+        feed(["type": "user", "message": ["role": "user", "content": [[
+                  "tool_use_id": "tu_m2", "type": "tool_result", "content": "Monitor started (task bm2, expires in 15m)"]]],
+              "toolUseResult": ["taskId": "bm2", "timeoutMs": 900000, "persistent": false]], into: relay)
+        endTurn("r2", into: relay)
+        precondition((relay.state.shellWaitSince.map { $0.timeIntervalSinceNow > -5 }) == true,
+                     "New shells start a new wait, not the old one's clock")
+        // Line times are rounded to the millisecond, which can put the Monitor's start a hair
+        // after the wait began here; a real end_turn comes well after the start line.
+        let relaySince = relay.state.shellWaitSince?.addingTimeInterval(1)
+        relay.sessionStates["s"]?.shellWaitSince = relaySince
+        let event = notification("bm2", nil, summary: "Monitor event: \\"부팅 대기\\"", event: "booting")
+        enqueueLine(event, into: relay)
+        feed(["type": "user", "message": ["role": "user", "content": event], "turnOrigin": "task_notification"], into: relay)
+        endTurn("r3", into: relay)
+        precondition(relay.state.shellWaitSince == relaySince && relay.heldCompletions["s"] != nil,
+                     "A Monitor's own event turns keep its wait's clock")
         let exited = ClaudeFixture()
         exited.liveRecords = ["test": record("shell")]
         startBash("bs5", "빌드", into: exited)
@@ -609,6 +660,45 @@ swift += '''}
         importedClaude.loadRecentHistoryForSession(from: imported, sessionId: "s")
         precondition(!importedClaude.state.isActive)
         precondition(abs(importedClaude.state.lastUpdateTime!.timeIntervalSince(oldDate)) < 1, "Sync mtime must not replace Claude activity time")
+        // Relaunched while a turn waits on its shell (seen 2026-11-27): reading the transcript back
+        // brings the wait back, while the process runs, timed from the line.
+        let shellDate = timestamp.string(from: Date(timeIntervalSinceNow: -1200))
+        func shellLine(_ fields: [String: Any]) -> String {
+            var all = fields; all["timestamp"] = shellDate; all["sessionId"] = "relaunch"
+            return String(data: try! JSONSerialization.data(withJSONObject: all), encoding: .utf8)!
+        }
+        let relaunched = folder.appendingPathComponent("relaunch.jsonl")
+        try Data(([
+            shellLine(["type": "assistant", "message": ["id": "a1", "role": "assistant", "stop_reason": "tool_use", "content": [[
+                "type": "tool_use", "id": "tu_r", "name": "Bash",
+                "input": ["command": "until grep -q done log; do sleep 5; done", "description": "굽기 대기", "run_in_background": true]]]]]),
+            shellLine(["type": "user", "message": ["role": "user", "content": [[
+                "tool_use_id": "tu_r", "type": "tool_result",
+                "content": "Command running in background with ID: br1. Output is being written to: /tmp/x/tasks/br1.output"]]],
+                       "toolUseResult": ["stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": "br1"]]),
+            shellLine(["type": "assistant", "message": ["id": "a2", "role": "assistant", "stop_reason": "end_turn",
+                                                        "content": [["type": "text", "text": "기다리는 중"]]]]),
+        ].joined(separator: "\\n") + "\\n").utf8).write(to: relaunched)
+        let liveRecord = ClaudeFixture.LiveSessionRecord(terminalPid: 1, isIdle: true, waitsOnShells: false, statusChangedAt: Date(),
+                                                        entrypoint: nil, hostSessionId: nil)
+        UserDefaults.standard.set("untilEnd", forKey: ShellWaitTime.modeKey)
+        let back = ClaudeFixture()
+        back.liveRecords = ["relaunch": liveRecord]
+        back.sessionJSONLPaths = ["s": relaunched.path]
+        back.loadRecentHistoryForSession(from: relaunched, sessionId: "s")
+        back.refreshBackgroundShells()
+        back.refreshSubagents()
+        precondition(back.state.backgroundShells.map(\.id) == ["br1"] && back.state.isActive && back.lastCompletedTurn == nil,
+                     "A wait read back keeps the session working")
+        UserDefaults.standard.removeObject(forKey: ShellWaitTime.modeKey)
+        back.refreshBackgroundShells()
+        back.refreshSubagents()
+        precondition(!back.state.isActive && back.state.backgroundShells.count == 1 && back.lastCompletedTurn == nil,
+                     "...within the limits, counted from the line; no Done for a turn read back")
+        let gone = ClaudeFixture()
+        gone.liveRecords = [:]
+        gone.loadRecentHistoryForSession(from: relaunched, sessionId: "s")
+        precondition(gone.state.shellWaitSince == nil, "No process, no wait read back")
         let importing = CodexFixture()
         let importTimestamp = timestamp.string(from: Date())
         let importStart = "{\\"timestamp\\":\\"\\(importTimestamp)\\",\\"type\\":\\"event_msg\\",\\"payload\\":{\\"type\\":\\"task_started\\",\\"turn_id\\":\\"external-import-turn-1\\"}}"
@@ -783,6 +873,7 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
                     str(root/'ClangNotch/Models/CodexActivityScan.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
                     str(root/'ClangNotch/Core/Settings/SessionRetention.swift'),
+                    str(root/'ClangNotch/Core/Settings/ShellWaitTime.swift'),
                     str(root/'ClangNotch/Core/ClaudeCode/ClaudeBackgroundShells.swift'),
                     str(temp/'Checks.swift'), '-o', str(temp/'checks')], check=True)
     subprocess.run([str(temp/'checks'), *sys.argv[1:]], check=True)

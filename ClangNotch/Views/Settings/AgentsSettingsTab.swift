@@ -103,6 +103,8 @@ struct AgentsSettingsTab: View {
                                 "Shells and Monitors Claude runs in the background, as rows under the session. Done waits for them; a failure drops down."),
                               isOn: $settings.showClaudeBackgroundShells)
                     .disabled(!claudeEnabled.wrappedValue)
+                ShellWaitTimeRow(settings: settings)
+                    .disabled(!claudeEnabled.wrappedValue || !settings.showClaudeBackgroundShells)
                 SettingToggle(L("사용량 한도 추적", "Enable usage quota tracking"),
                               L("Claude Code 로그인 정보의 한도 확인. 키체인 확인 창이 한 번 뜰 수 있음.",
                                 "Checks the limits with Claude Code's sign-in. Keychain may ask once."),
@@ -448,6 +450,46 @@ private struct AgentsCardOrderView: View {
         case .codexUsage: return settings.showSourceCodex && settings.showCodexUsage
         case .tasks: return settings.showSourceClaudeCode && settings.showTodoList
         case .sessions: return true
+        }
+    }
+}
+
+/// 셸 기다리는 시간: how long a finished turn waits on its background shells, the wing showing
+/// it (`ShellWaitTime`). 직접 지정 brings the minutes field, typed like the keep time above.
+private struct ShellWaitTimeRow: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker(L("셸 기다리는 시간", "Wait on shells"), selection: $settings.shellWaitMode) {
+                Text(L("기본", "Default")).tag(ShellWaitTime.Mode.standard.rawValue)
+                Text(L("직접 지정", "Custom")).tag(ShellWaitTime.Mode.custom.rawValue)
+                Text(L("끝날 때까지", "Until they end")).tag(ShellWaitTime.Mode.untilEnd.rawValue)
+            }
+            if settings.shellWaitMode == ShellWaitTime.Mode.custom.rawValue {
+                LabeledContent(L("기다리는 시간", "Wait")) {
+                    HStack(alignment: .center, spacing: 6) {
+                        let range = ShellWaitTime.minutesRange
+                        TextField("", value: Binding(get: { settings.shellWaitMinutes },
+                                                     set: { settings.shellWaitMinutes = min(range.upperBound, max(range.lowerBound, $0)) }),
+                                  format: .number)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .frame(width: 46)
+                        Text(L("분", "min"))
+                            .foregroundColor(.secondary)
+                        Stepper("", value: $settings.shellWaitMinutes, in: range)
+                            .labelsHidden()
+                    }
+                }
+            }
+            Text(L("세션이 끝난 뒤 셸이 도는 동안 날개 표시, 완료 보류. 기본은 출력 없이 10분 또는 총 30분.",
+                   "After a session ends, the wing stays and Done waits while its shells run. Default: 10 min without output or 30 min in all."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

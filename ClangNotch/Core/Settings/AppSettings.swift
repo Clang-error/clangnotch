@@ -158,6 +158,9 @@ public final class AppSettings: ObservableObject {
     @AppStorage("showPermissionIndicator") public var showPermissionIndicator: Bool = true
     /// 셸 줄, the wing's terminal mark, the wait for a turn's shells and the failure dropdown.
     @AppStorage("showClaudeBackgroundShells") public var showClaudeBackgroundShells: Bool = true
+    /// 셸 기다리는 시간: `ShellWaitTime.Mode` raw value, and the minutes for 직접 지정.
+    @AppStorage(ShellWaitTime.modeKey) public var shellWaitMode: String = ShellWaitTime.Mode.standard.rawValue
+    @AppStorage(ShellWaitTime.minutesKey) public var shellWaitMinutes: Int = ShellWaitTime.defaultMinutes
     @AppStorage("showTodoList") public var showTodoList: Bool = true
     // "플랜 표시 (사용량 카드)" under Claude Code and under Codex: the plan badge beside each
     // 사용량 카드's title.

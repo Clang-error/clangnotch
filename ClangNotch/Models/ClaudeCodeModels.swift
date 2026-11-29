@@ -396,4 +396,21 @@ struct ClaudeCodeState: Equatable {
     var isActive: Bool {
         turnStartTime != nil || isThinking || hasActiveTools || !subagents.isEmpty || shellWaitSince != nil
     }
+
+    /// A turn ending at `now`: whether its background shells hold its Done, starting or keeping
+    /// `shellWaitSince`. The wait is timed from the first turn that waited on these shells, so a
+    /// Monitor waking Claude every minute can't keep it up; a wait still open from shells that
+    /// have since ended (the turn their notification started began new ones) starts over, or the
+    /// new shells inherit its clock and the wing folds minutes early.
+    mutating func waitOnShells(at now: Date) -> Bool {
+        let holding = backgroundShells.filter(\.holdsDone)
+        if holding.isEmpty {
+            shellWaitSince = nil
+        } else if let since = shellWaitSince, holding.contains(where: { $0.startTime <= since }) {
+            // Still the same wait.
+        } else {
+            shellWaitSince = now
+        }
+        return !holding.isEmpty
+    }
 }

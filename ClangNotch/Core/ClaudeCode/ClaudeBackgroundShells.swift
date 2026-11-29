@@ -13,6 +13,8 @@ import Foundation
 ///   `queued_command` attachment while a turn runs, and a user line that starts a turn. A
 ///   Monitor's output lines come as blocks with an `<event>` and no status. The tag also
 ///   carries Stop-hook feedback and other notices, which name no tracked task.
+/// - A Bash shell Claude stops with TaskStop gets no notification (2026-11-28, ten stops in
+///   eight transcripts; only subagents got a `killed` one): the TaskStop result is its end.
 /// - While only shells run, the session's registry record says `status: shell`; each Monitor
 ///   event starts a turn (`busy`) and it goes back to `shell` after.
 enum ClaudeBackgroundShells {
@@ -32,10 +34,15 @@ enum ClaudeBackgroundShells {
         var isFailure: Bool { status == "failed" && exitCode != 143 && exitCode != 144 }
     }
 
-    /// A turn waiting on shells is announced once they have printed nothing for this long.
-    static let quietLimit: TimeInterval = 600
-    /// ...or once it has waited this long in all, whatever they print (a dev server's log).
-    static let waitLimit: TimeInterval = 1800
+    /// When a turn waiting on its shells is announced anyway (설정 › 에이전트 › Claude Code ›
+    /// "셸 기다리는 시간", `ShellWaitTime`): once they have printed nothing for `quiet`, or it has
+    /// waited `total` in all, whatever they print (a dev server's log). nil: never.
+    struct WaitLimits: Equatable {
+        var quiet: TimeInterval?
+        var total: TimeInterval?
+    }
+    /// 기본: ten quiet minutes, thirty in all.
+    static let standardLimits = WaitLimits(quiet: 600, total: 1800)
     /// Output lines the 세션 화면 shows for a shell, and Monitor event lines a shell keeps.
     static let keptEvents = 20
     static let tailLines = 20
@@ -67,6 +74,13 @@ enum ClaudeBackgroundShells {
         }
         return ClaudeBackgroundShell(id: taskId, isMonitor: isMonitor, title: title, startTime: date,
                                      outputFile: isMonitor ? nil : outputFile, command: tool?.command ?? tool?.argument)
+    }
+
+    /// The task a TaskStop result line stopped, if it is one: `toolUseResult` carries
+    /// `task_id` and a message "Successfully stopped task: <id> (<command>)".
+    static func stopped(by toolUseResult: [String: Any]) -> String? {
+        guard let message = toolUseResult["message"] as? String, message.hasPrefix("Successfully stopped task") else { return nil }
+        return toolUseResult["task_id"] as? String
     }
 
     /// The text a line carries notifications in, whichever of its shapes it is.
@@ -105,6 +119,33 @@ enum ClaudeBackgroundShells {
         return notices
     }
 
+    /// Whether these transcript lines start a background shell (a Bash `backgroundTaskId`, a
+    /// Monitor's `taskId` with its `timeoutMs`) that no later notification or TaskStop ends. For a scan to
+    /// find a quiet session still waiting on one, after a relaunch. A cut first line is skipped.
+    static func leavesShellRunning(_ data: Data) -> Bool {
+        var running = Set<String>()
+        for line in data.split(separator: 0x0A) {
+            guard let text = String(data: line, encoding: .utf8),
+                  text.contains("backgroundTaskId") || text.contains("timeoutMs") || text.contains("<task-notification>")
+                    || text.contains("didn't finish before") || text.contains("Successfully stopped task"),
+                  let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+            if let result = json["toolUseResult"] as? [String: Any] {
+                if let id = result["backgroundTaskId"] as? String {
+                    running.insert(id)
+                } else if let id = result["taskId"] as? String, result["timeoutMs"] != nil {
+                    running.insert(id)
+                } else if let id = stopped(by: result) {
+                    running.remove(id)
+                }
+            }
+            if let notice = notificationText(in: json) {
+                running.subtract(abandoned(in: notice))
+                for ended in notices(in: notice) where ended.status != nil { running.remove(ended.taskId) }
+            }
+        }
+        return !running.isEmpty
+    }
+
     /// Task ids a new process reports as left unfinished by the one before it ("N background
     /// shell command tasks didn't finish before the previous session ended. Task ids: b…, b…").
     static func abandoned(in text: String) -> [String] {
@@ -115,12 +156,15 @@ enum ClaudeBackgroundShells {
     }
 
     /// Whether a turn that has waited since `since` on `holding` (the shells still holding
-    /// it) may be announced now: none is left, or they have been quiet for `quietLimit`, or
-    /// it has waited `waitLimit` in all.
-    static func releasesWait(since: Date, holding: [ClaudeBackgroundShell], now: Date) -> Bool {
+    /// it) may be announced now: none is left, or they have been quiet for `limits.quiet`, or
+    /// it has waited `limits.total` in all.
+    static func releasesWait(since: Date, holding: [ClaudeBackgroundShell], now: Date,
+                             limits: WaitLimits = standardLimits) -> Bool {
         guard !holding.isEmpty else { return true }
         let quietSince = max(since, holding.compactMap(\.lastOutput).max() ?? since)
-        return now.timeIntervalSince(quietSince) >= quietLimit || now.timeIntervalSince(since) >= waitLimit
+        if let quiet = limits.quiet, now.timeIntervalSince(quietSince) >= quiet { return true }
+        if let total = limits.total, now.timeIntervalSince(since) >= total { return true }
+        return false
     }
 
     /// The last `count` lines of a shell's output as a terminal would leave them: escape
