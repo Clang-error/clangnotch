@@ -3,7 +3,7 @@ import SwiftUI
 /// What the menu bar icon and the popover header summarise. Both read this so they agree.
 enum MenuBarActivity: Equatable {
     case idle
-    case working(claude: Bool, codex: Bool, count: Int)
+    case working(claude: Bool, codex: Bool, gemini: Bool, count: Int)
     case needsPermission(Int)
     case awaitingAnswer(Int)
 
@@ -14,14 +14,15 @@ enum MenuBarActivity: Equatable {
         if permissions > 0 { return .needsPermission(permissions) }
         let claude = ClaudeCodeManager.shared.sessionStates.values.filter(\.isActive).count
         let codex = CodexManager.shared.sessionStates.values.filter(\.isActive).count
-        let count = claude + codex
-        return count > 0 ? .working(claude: claude > 0, codex: codex > 0, count: count) : .idle
+        let gemini = AppSettings.shared.showSourceGemini ? GeminiManager.shared.sessionStates.values.filter(\.isActive).count : 0
+        let count = claude + codex + gemini
+        return count > 0 ? .working(claude: claude > 0, codex: codex > 0, gemini: gemini > 0, count: count) : .idle
     }
 
     var label: String {
         switch self {
         case .idle: return L("대기 중", "Idle")
-        case .working(_, _, let count): return L("작업 중 · \(count)", "Working · \(count)")
+        case .working(_, _, _, let count): return L("작업 중 · \(count)", "Working · \(count)")
         case .needsPermission(let count): return L("권한 승인 대기 · \(count)", "Waiting for permission · \(count)")
         case .awaitingAnswer(let count): return L("답변 대기 · \(count)", "Waiting for your answer · \(count)")
         }
@@ -33,13 +34,16 @@ enum MenuBarActivity: Equatable {
         return "wand.and.stars"
     }
 
-    /// Claude is orange, Codex blue, both at once a blend of the two; waiting is red.
+    /// Claude is orange, Codex blue, Gemini its icon's four, several at once a blend; waiting is red.
     var tints: [Color] {
         switch self {
         case .idle: return [.secondary]
-        case .working(let claude, let codex, _):
-            if claude && codex { return [.orange, .blue] }
-            return claude ? [.orange, .pink] : [.blue, .cyan]
+        case .working(let claude, let codex, let gemini, _):
+            let geminiTints: [Color] = [.blue, .green, .yellow, .red]
+            if [claude, codex, gemini].filter({ $0 }).count > 1 {
+                return (codex ? [.blue] : []) + (gemini ? geminiTints : []) + (claude ? [.orange] : [])
+            }
+            return claude ? [.orange, .pink] : codex ? [.blue, .cyan] : geminiTints
         case .needsPermission, .awaitingAnswer: return [.red]
         }
     }
@@ -54,6 +58,7 @@ enum MenuBarActivity: Equatable {
 struct AgentMenuBarContentView: View {
     @ObservedObject private var claudeCodeManager = ClaudeCodeManager.shared
     @ObservedObject private var codexManager = CodexManager.shared
+    @ObservedObject private var geminiManager = GeminiManager.shared
     @ObservedObject private var tworld = TWorldSession.shared
     @ObservedObject private var network = NetworkInfoManager.shared
     @StateObject private var settings = AppSettings.shared
@@ -134,6 +139,12 @@ struct AgentMenuBarContentView: View {
             if settings.showSourceCodex && settings.showCodexUsage, codexManager.rateLimits.hasData {
                 MenuSection {
                     ClangNotchContentView.CodexUsageNotchSection(rateLimits: codexManager.rateLimits)
+                }
+            }
+
+            if settings.showSourceGemini && settings.showGeminiUsage, let usage = geminiManager.usage {
+                MenuSection {
+                    ClangNotchContentView.GeminiUsageNotchSection(usage: usage)
                 }
             }
 

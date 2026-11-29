@@ -14,6 +14,10 @@ L = "func L(_ korean: String, _ english: String) -> String { korean }\n"
 DEMO = "enum DemoMode { static let isActive = false }\n"
 LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 
+# `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
+_motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
+GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index("\n}\n", _motion.index("struct GlowTone: Equatable {")) + 3]
+
 checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift"], L),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
@@ -22,10 +26,14 @@ checks = [
     ("SessionAppChecks", ["ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
                           "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
                           "ClangNotch/Models/ClaudeCodeModels.swift",
-                          "ClangNotch/Models/AgentInputModels.swift",
+                          "ClangNotch/Models/AgentInputModels.swift", "ClangNotch/Models/GeminiModels.swift",
                           "ClangNotch/Core/Helpers/DisclaimedLaunch.swift"], L),
     ("ClaudeQuestionHookChecks", ["ClangNotch/Core/ClaudeCode/ClaudeQuestionHooks.swift", "ClangNotch/Core/Hooks/HookSocket.swift"], ""),
     ("ClaudeNotificationHookChecks", ["ClangNotch/Core/ClaudeCode/ClaudeNotificationHooks.swift", "ClangNotch/Core/Hooks/HookSocket.swift"], ""),
+    ("GeminiChecks", ["ClangNotch/Core/Gemini/GeminiHooks.swift", "ClangNotch/Core/Gemini/GeminiTranscript.swift",
+                      "ClangNotch/Core/Gemini/GeminiTurns.swift", "ClangNotch/Core/Gemini/GeminiStatusLine.swift",
+                      "ClangNotch/Models/GeminiModels.swift", "ClangNotch/Models/ModelName.swift",
+                      "ClangNotch/Core/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + GLOW_TONE),
     ("NextStepHookChecks", ["ClangNotch/Core/Permission/NextStepHooks.swift", "ClangNotch/Core/Hooks/HookSocket.swift"], ""),
     ("SessionOfferChecks", ["ClangNotch/Core/Permission/SessionOffer.swift", "ClangNotch/Core/Permission/NextStepHooks.swift",
                             "ClangNotch/Core/Hooks/HookSocket.swift"], ""),

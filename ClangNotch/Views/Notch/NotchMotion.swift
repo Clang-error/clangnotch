@@ -77,15 +77,79 @@ extension View {
     }
 }
 
+/// One colour of the glow: its body and the band's bright core.
+struct GlowTone: Equatable {
+    let glow: Color
+    let bright: Color
+    /// Its share of a sweep or a colour cycle against the others: an agent is 1, so each agent
+    /// at work gets the same stretch and Gemini's colours share one.
+    var weight: Double = 1
+    /// Runs on into the next blending tone at an even pace, with no hold and no easing: Gemini's
+    /// spectrum. Between agents the colour still holds and eases over.
+    var blends = false
+
+    /// Gemini's icon (2025) has no one colour. Its blue, green, yellow and red, in the order of
+    /// their hues so each runs into the next, with three steps between each pair found in HSB:
+    /// straight across in RGB, blue to red went through grey and yellow to green through olive,
+    /// and four colours held and eased in turn flickered (user, 2026-11-29). Blue first, so it
+    /// comes out of Codex's blue, and red last, into Claude's orange. Its blue alone is Codex's
+    /// (#3186FF against 0.2/0.5/1.0).
+    static let gemini: [GlowTone] = {
+        let anchors = [(0.19, 0.53, 1.0), (0.0, 0.73, 0.36), (0.98, 0.74, 0.02), (0.99, 0.25, 0.24)]
+            .map { NSColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
+        let steps = 4
+        var colours: [NSColor] = []
+        for (from, to) in zip(anchors, anchors.dropFirst()) {
+            var (h1, s1, b1, h2, s2, b2, alpha) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+            from.getHue(&h1, saturation: &s1, brightness: &b1, alpha: &alpha)
+            to.getHue(&h2, saturation: &s2, brightness: &b2, alpha: &alpha)
+            for step in 0..<steps {
+                let t = CGFloat(step) / CGFloat(steps)
+                colours.append(NSColor(colorSpace: .sRGB, hue: h1 + (h2 - h1) * t, saturation: s1 + (s2 - s1) * t,
+                                       brightness: b1 + (b2 - b1) * t, alpha: 1))
+            }
+        }
+        colours.append(anchors[anchors.count - 1])
+        return colours.map {
+            GlowTone(glow: Color(nsColor: $0), bright: Color(nsColor: $0.blended(withFraction: 0.4, of: .white) ?? $0),
+                     weight: 1 / Double(colours.count), blends: true)
+        }
+    }()
+
+    /// Where each tone's hold starts and ends over one sweep, as pairs: shares by weight laid
+    /// over `visible` (the part of the sweep the band is on the notch), the first tone from 0 and
+    /// the last to 1, a fade between neighbours of at most 0.4 and of at most 0.8 of a tone that
+    /// has neighbours on both sides (all of it for a blending one, which then holds nowhere). Two
+    /// tones give 0, 0.3, 0.7, 1 whatever `visible` is, the timing they had before more tones came.
+    static func keyTimes(_ weights: [Double], blends: [Bool] = [], visible: ClosedRange<Double> = 0...1) -> [Double] {
+        let count = weights.count
+        guard count > 1 else { return [0, 1] }
+        let total = weights.reduce(0, +)
+        let shares = weights.map { $0 / total * (visible.upperBound - visible.lowerBound) }
+        var boundaries: [Double] = []
+        var edge = visible.lowerBound
+        for share in shares.dropLast() {
+            edge += share
+            boundaries.append(edge)
+        }
+        func cap(_ index: Int) -> Double {
+            index == 0 || index == count - 1 ? .infinity : (blends.indices.contains(index) && blends[index] ? 1 : 0.8) * shares[index]
+        }
+        let fades = (0..<(count - 1)).map { min(0.4, cap($0), cap($0 + 1)) }
+        return (0..<count).flatMap { index in
+            [index == 0 ? 0 : boundaries[index - 1] + fades[index - 1] / 2,
+             index == count - 1 ? 1 : boundaries[index] - fades[index] / 2]
+        }
+    }
+}
+
 /// How text is lit like the notch glow: a bright band sweeps across it every 3s (the glow's
-/// sweep period). With a `secondary` colour (Claude and Codex both working) the text
-/// eases from one agent's colour to the other's and back every 6s. Paused when idle.
+/// sweep period). With more than one tone (agents working together, or Gemini's four) the text
+/// eases from one to the next, 3 s per agent, and round again. Paused when idle.
 struct GlowSweepText {
     var active: Bool
-    var color: Color
-    var bright: Color
-    var secondary: Color? = nil
-    var secondaryBright: Color? = nil
+    /// Never empty.
+    var tones: [GlowTone]
 
     /// Same as `NotchGlowLayers`': `Color.mix(with:by:)` needs macOS 15; the target is 14.2.
     static func blend(_ from: Color, _ to: Color?, _ fraction: Double) -> Color {
@@ -139,23 +203,25 @@ private struct SweptTextLayers: NSViewRepresentable {
             return [base, NSColor(GlowSweepText.blend(band, white, 0.65)).cgColor, base]
         }
         view.update(SweptTextView.Config(
-            colors: colors(glow.bright, glow.color),
-            secondary: glow.secondary.map { colors(glow.secondaryBright ?? glow.bright, $0) },
+            colors: glow.tones.map { colors($0.bright, $0.glow) },
+            weights: glow.tones.map(\.weight),
+            blends: glow.tones.map(\.blends),
             still: still))
     }
 }
 
 final class SweptTextView: NSView {
     struct Config: Equatable {
-        /// Base, band, base.
-        var colors: [CGColor]
-        /// The same for the other agent, when both work.
-        var secondary: [CGColor]?
+        /// Base, band, base, per tone.
+        var colors: [[CGColor]]
+        var weights: [Double]
+        var blends: [Bool]
         var still: Bool
     }
 
     private static let period = 3.0
-    private static let colourCycle = 6.0
+    /// Seconds from one tone to the next (two tones: there and back in 6 s, as before 2026-11-29).
+    static let colourStep = 3.0
     private static let sine = CAMediaTimingFunction(controlPoints: 0.37, 0, 0.63, 1)
 
     private let gradient = CAGradientLayer()
@@ -209,7 +275,7 @@ final class SweptTextView: NSView {
         let (start, end) = Self.points(at: phase)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        gradient.colors = new.colors
+        gradient.colors = new.colors[0]
         gradient.startPoint = start
         gradient.endPoint = end
         CATransaction.commit()
@@ -220,14 +286,12 @@ final class SweptTextView: NSView {
             animation.isRemovedOnCompletion = false
             gradient.add(animation, forKey: animation.keyPath)
         }
-        if let secondary = new.secondary {
-            let colours = CABasicAnimation(keyPath: "colors")
-            colours.fromValue = new.colors
-            colours.toValue = secondary
-            colours.duration = Self.colourCycle / 2
-            colours.autoreverses = true
-            colours.timingFunction = Self.sine
-            add(colours, cycle: Self.colourCycle)
+        if new.colors.count > 1 {
+            let colours = toneCycle("colors", new.colors, weights: new.weights, blends: new.blends, sine: Self.sine)
+            colours.repeatCount = .infinity
+            colours.timeOffset = now.truncatingRemainder(dividingBy: colours.duration)
+            colours.isRemovedOnCompletion = false
+            gradient.add(colours, forKey: "colors")
         }
         guard !new.still else { return }
         for (keyPath, from, to) in [("startPoint", Self.points(at: 0).0, Self.points(at: 1).0),
@@ -241,20 +305,39 @@ final class SweptTextView: NSView {
     }
 }
 
+/// Each tone in turn, `SweptTextView.colourStep` per agent (Gemini's colours share one, at an even
+/// pace), and back to the first: the 요약 줄's dot and text change together.
+private func toneCycle(_ keyPath: String, _ values: [Any], weights: [Double], blends: [Bool],
+                       sine: CAMediaTimingFunction) -> CAKeyframeAnimation {
+    let total = weights.reduce(0, +)
+    var times: [Double] = [0]
+    for weight in weights { times.append((times.last ?? 0) + weight / total) }
+    times[times.count - 1] = 1
+    let animation = CAKeyframeAnimation(keyPath: keyPath)
+    animation.values = values + [values[0]]
+    animation.keyTimes = times.map { NSNumber(value: $0) }
+    animation.timingFunctions = values.indices.map { index in
+        blends[index] && blends[(index + 1) % values.count] ? CAMediaTimingFunction(name: .linear) : sine
+    }
+    animation.duration = SweptTextView.colourStep * total
+    return animation
+}
+
 /// The 요약 줄's status dot. Grey when quiet; while working it breathes in the working
-/// agent's colour, and with a `secondary` (both agents working) it eases between the two
-/// colours on `GlowSweepText`'s 6s cycle, so dot and text change together.
+/// agent's colour, and with more than one (agents together, Gemini's four) it eases from one to
+/// the next on `GlowSweepText`'s cycle, so dot and text change together.
 /// Core Animation since 2026-11-16: as a 25 fps `TimelineView` it kept SwiftUI drawing the open
 /// notch over again for as long as anything worked.
 struct StatusDot: View {
     var active: Bool
-    var color: Color
-    var secondary: Color? = nil
+    /// Never empty.
+    var tones: [GlowTone]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        StatusDotLayers(active: active, color: NSColor(color), secondary: secondary.map { NSColor($0) },
+        StatusDotLayers(active: active, colors: tones.map { NSColor($0.glow) }, weights: tones.map(\.weight),
+                        blends: tones.map(\.blends),
                         quiet: (scheme == .dark ? NSColor.white : .black).withAlphaComponent(0.35),
                         still: reduceMotion)
             // The view is the 7 pt dot plus room for its 3 pt glow, which an NSView would cut off.
@@ -266,32 +349,33 @@ struct StatusDot: View {
 
 private struct StatusDotLayers: NSViewRepresentable {
     let active: Bool
-    let color: NSColor
-    let secondary: NSColor?
+    let colors: [NSColor]
+    let weights: [Double]
+    let blends: [Bool]
     let quiet: NSColor
     let still: Bool
 
     func makeNSView(context: Context) -> StatusDotView { StatusDotView() }
 
     func updateNSView(_ view: StatusDotView, context: Context) {
-        view.update(StatusDotView.Config(active: active, color: color, secondary: secondary, quiet: quiet, still: still))
+        view.update(StatusDotView.Config(active: active, colors: colors, weights: weights, blends: blends, quiet: quiet, still: still))
     }
 }
 
 final class StatusDotView: NSView {
     struct Config: Equatable {
         var active: Bool
-        var color: NSColor
-        var secondary: NSColor?
+        var colors: [NSColor]
+        var weights: [Double]
+        var blends: [Bool]
         var quiet: NSColor
         var still: Bool
     }
 
     static let dot: CGFloat = 7
     static let side: CGFloat = 19
-    /// The breath: 2.4 s there and back. The colours: 6 s there and back.
+    /// The breath: 2.4 s there and back. The colours: `SweptTextView.colourStep` each.
     private static let breath = 2.4
-    private static let colourCycle = 6.0
     /// The cosine the timeline used, as a curve.
     private static let sine = CAMediaTimingFunction(controlPoints: 0.37, 0, 0.63, 1)
 
@@ -324,7 +408,7 @@ final class StatusDotView: NSView {
         guard config != new else { return }
         config = new
         dotLayer.removeAllAnimations()
-        let fill = new.active ? new.color : new.quiet
+        let fill = new.active ? new.colors[0] : new.quiet
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dotLayer.backgroundColor = fill.cgColor
@@ -350,9 +434,14 @@ final class StatusDotView: NSView {
         }
         add("opacity", from: 1.0, to: 0.55, cycle: Self.breath)
         add("shadowOpacity", from: 0.8, to: 0.0, cycle: Self.breath)
-        if let secondary = new.secondary {
-            add("backgroundColor", from: new.color.cgColor, to: secondary.cgColor, cycle: Self.colourCycle)
-            add("shadowColor", from: new.color.cgColor, to: secondary.cgColor, cycle: Self.colourCycle)
+        if new.colors.count > 1 {
+            for keyPath in ["backgroundColor", "shadowColor"] {
+                let colours = toneCycle(keyPath, new.colors.map(\.cgColor), weights: new.weights, blends: new.blends, sine: Self.sine)
+                colours.repeatCount = .infinity
+                colours.timeOffset = now.truncatingRemainder(dividingBy: colours.duration)
+                colours.isRemovedOnCompletion = false
+                dotLayer.add(colours, forKey: keyPath)
+            }
         }
     }
 }
@@ -396,6 +485,9 @@ struct Breathing: ViewModifier {
 /// the model's name, which the open notch still shows.
 struct ClosedElapsedLabel: View {
     let since: Date
+    /// Off where something sits right before the time (the 셸 표시): the caller then reserves the
+    /// room around both, so that thing stays beside the time as it gets shorter.
+    var reservesWidth = true
 
     /// Room for "00m 00s" whatever the time, so the wing doesn't change width as it counts.
     static let width: CGFloat = {
@@ -418,6 +510,6 @@ struct ClosedElapsedLabel: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .frame(width: Self.width, alignment: .trailing)
+        .frame(width: reservesWidth ? Self.width : nil, alignment: .trailing)
     }
 }

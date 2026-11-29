@@ -8,6 +8,8 @@ private struct AgentIcon: View {
         Group {
             if agent == .claude {
                 Image("ClaudeIcon").resizable()
+            } else if agent == .gemini {
+                Image("GeminiIcon").resizable()
             } else {
                 Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
             }

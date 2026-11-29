@@ -79,6 +79,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     /// windows (settings, 새로운 점, a sign-in) up.
     private static var nothingGoingOn: Bool {
         let agents = ClaudeCodeManager.shared.isWorkingOrAsking || CodexManager.shared.hasAnySessionActivity
+            || GeminiManager.shared.hasAnySessionActivity
             || !CodexManager.shared.pendingInputRequests.isEmpty
         let notchClosed = AirPodsDropdown.shared.notchState == .closed
         let windowUp = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }

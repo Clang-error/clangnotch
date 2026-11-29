@@ -125,7 +125,14 @@ struct FixtureSession { let id: String }
         var availableSessions: [FixtureSession] = []
         var hasAnySessionActivity: Bool { state.isActive }
     }
+    struct Gemini {
+        var sessionStates: [String: GeminiState] = [:]
+        var workingSubagents = 0
+        var hasAnySessionActivity: Bool { sessionStates.values.contains { $0.isActive } }
+        var workingIconCount: Int { sessionStates.values.filter { $0.isActive }.count + workingSubagents }
+    }
     struct Settings {
+        var showSourceGemini = true
         var showSourceCodex = true
         var showSourceClaudeCode = true
         var showPermissionIndicator = true
@@ -138,6 +145,7 @@ struct FixtureSession { let id: String }
     }
     var claudeCodeManager = Claude()
     var codexManager = Codex()
+    var geminiManager = Gemini()
     var settings = Settings()
     var keyboardLockManager = NotchChromeFixture.State()
     var batteryManager = NotchChromeFixture.State()
@@ -147,20 +155,21 @@ struct FixtureSession { let id: String }
     let notchVM = NotchViewModel()
     var closedDisplayedLabel = ""
     var claudeWingShells = 0
-    struct DoneFlash { enum Source { case claude, codex }; let id = UUID(); let source: Source }
+    struct DoneFlash { enum Source { case claude, codex, gemini }; let id = UUID(); let source: Source }
     var doneFlash: DoneFlash?
     var claudeHasRealActivity: Bool { claudeCodeManager.state.isActive }
     var codexHasRealActivity: Bool { settings.showSourceCodex && codexManager.state.isActive }
-    func layout() -> (leftVisible: Bool, claudeOnRight: Bool, leftWidth: CGFloat, rightWidth: CGFloat, batteryWings: Bool, airPodsWings: Bool, mediaWings: Bool) {
+    var geminiHasRealActivity: Bool { settings.showSourceGemini && geminiManager.hasAnySessionActivity }
+    func layout() -> (leftVisible: Bool, claudeOnRight: Bool, leftWidth: CGFloat, rightWidth: CGFloat, batteryWings: Bool, airPodsWings: Bool, mediaWings: Bool, geminiIcon: Bool, geminiOnRight: Bool, geminiBesideClaude: Bool) {
 '''
 # The wing caps, as the view has them.
 questions = questions.replace("    func layout() -> (leftVisible", "".join(
     line.replace("private static", "static") + "\n" for line in view.splitlines()
-    if "static let wingLabelCap" in line) + "    func layout() -> (leftVisible", 1)
+    if "static let wingLabelCap" in line or "static let geminiBesideIconSize" in line) + "    func layout() -> (leftVisible", 1)
 # Run the exact closed-header decisions and width calculations, without its view rendering.
 questions += block("private var closedHeader:").split("{", 1)[1].split("        if !hasAnyContent {")[0]
 questions += '''
-        return (hasLeftWing, showsSimultaneousClaudeWing, leftWingWidth, baseRightWingWidth, showsBatteryWings, showsAirPodsWings, showsMediaWings)
+        return (hasLeftWing, showsSimultaneousClaudeWing, leftWingWidth, baseRightWingWidth, showsBatteryWings, showsAirPodsWings, showsMediaWings, showsGeminiIcon, showsSimultaneousGeminiWing, showsGeminiBesideClaude)
     }
 }
 '''
@@ -180,6 +189,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Models/NotchSizing.swift"),
         str(root / "ClangNotch/Models/NotchViewModel.swift"),
         str(root / "ClangNotch/Models/CodexModels.swift"),
+        str(root / "ClangNotch/Models/GeminiModels.swift"),
         str(root / "ClangNotch/Models/AgentInputModels.swift"),
         str(root / "ClangNotch/Models/ClaudeCodeModels.swift"),
         str(root / "ClangNotch/Views/Notch/NotchShape.swift"),

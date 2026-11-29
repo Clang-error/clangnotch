@@ -8,10 +8,9 @@ import SwiftUI
 struct NotchGlowLayers: NSViewRepresentable, Animatable {
     var topCornerRadius: CGFloat
     var bottomCornerRadius: CGFloat
-    let glowColor: NSColor
-    let brightColor: NSColor
-    let secondaryGlowColor: NSColor?
-    let secondaryBrightColor: NSColor?
+    /// The colours the glow goes through in each sweep, in order: one per agent at work, and
+    /// Gemini's four (`GlowTone`). One tone holds still.
+    let tones: [GlowTone]
     let tracesOutline: Bool
     /// Holds the band still where the clock puts it (Reduce Motion, hidden notch).
     let paused: Bool
@@ -32,8 +31,8 @@ struct NotchGlowLayers: NSViewRepresentable, Animatable {
     func updateNSView(_ view: NotchGlowLayerView, context: Context) {
         view.configure(NotchGlowLayerView.Config(
             topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-            glow: glowColor.srgb, bright: brightColor.srgb,
-            secondaryGlow: secondaryGlowColor?.srgb, secondaryBright: secondaryBrightColor?.srgb,
+            glows: tones.map { NSColor($0.glow).srgb }, brights: tones.map { NSColor($0.bright).srgb },
+            weights: tones.map(\.weight), blends: tones.map(\.blends),
             tracesOutline: tracesOutline, paused: paused, maxFrameRate: maxFrameRate, wingFade: wingFade, tabProgress: tabProgress,
             island: context.environment.notchIsland))
     }
@@ -43,10 +42,11 @@ final class NotchGlowLayerView: NSView {
     struct Config: Equatable {
         var topCornerRadius: CGFloat
         var bottomCornerRadius: CGFloat
-        var glow: NSColor
-        var bright: NSColor
-        var secondaryGlow: NSColor?
-        var secondaryBright: NSColor?
+        /// Never empty; the same count each.
+        var glows: [NSColor]
+        var brights: [NSColor]
+        var weights: [Double]
+        var blends: [Bool]
         var tracesOutline: Bool
         var paused: Bool
         var maxFrameRate: Float
@@ -268,9 +268,9 @@ final class NotchGlowLayerView: NSView {
         animated.forEach { $0.removeAllAnimations() }
 
         // Model values at the current phase: what shows while paused, and under the animations.
-        let mix = config.secondaryGlow == nil ? 0 : Self.smoothstep(0.3, 0.7, phase)
-        let glow = Self.blend(config.glow, config.secondaryGlow, mix)
-        let bright = Self.blend(config.bright, config.secondaryBright, mix)
+        let times = toneKeyTimes(config)
+        let glow = Self.tone(config.glows, times: times, at: phase)
+        let bright = Self.tone(config.brights, times: times, at: phase)
         for (halo, style) in zip(haloLayers, Self.halos) {
             halo.shadowRadius = style.radius
             halo.shadowColor = glow.withAlphaComponent(style.opacity).cgColor
@@ -318,36 +318,59 @@ final class NotchGlowLayerView: NSView {
             add(travel, to: band, key: "travel")
         }
 
-        // Cross-fade to the secondary colour while the band crosses the middle instead of
-        // flipping at exactly half way. The flip back at the wrap happens while the band is
-        // off the notch, so it stays invisible.
-        guard let secondaryGlow = config.secondaryGlow else { return }
-        let secondaryBright = config.secondaryBright ?? config.bright
-        func colourKeyframes(_ keyPath: String, _ from: Any, _ to: Any) -> CAKeyframeAnimation {
+        // Each tone holds for its share of the sweep and cross-fades into the next instead of
+        // flipping (`GlowTone.keyTimes`; two tones: the first until 0.3, the second from 0.7).
+        // The flip back at the wrap happens while the band is off the notch, so it stays invisible.
+        guard config.glows.count > 1 else { return }
+        func colourKeyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
             let animation = CAKeyframeAnimation(keyPath: keyPath)
-            animation.values = [from, from, to, to]
-            animation.keyTimes = [0, 0.3, 0.7, 1]
-            // Ease in-out across the middle, close to the old smoothstep.
-            animation.timingFunctions = [CAMediaTimingFunction(name: .linear),
-                                         CAMediaTimingFunction(name: .easeInEaseOut),
-                                         CAMediaTimingFunction(name: .linear)]
+            animation.values = values.flatMap { [$0, $0] }
+            animation.keyTimes = times.map { NSNumber(value: $0) }
+            // Holds linear, the fades eased in-out, close to the old smoothstep; within a blending
+            // run (Gemini's spectrum) linear too, so the colour moves at one pace.
+            animation.timingFunctions = (0..<(times.count - 1)).map { segment in
+                let tone = segment / 2
+                let even = segment % 2 == 0 || config.blends[tone] && config.blends[tone + 1]
+                return CAMediaTimingFunction(name: even ? .linear : .easeInEaseOut)
+            }
             return animation
         }
         for (halo, style) in zip(haloLayers, Self.halos) {
-            add(colourKeyframes("shadowColor", config.glow.withAlphaComponent(style.opacity).cgColor,
-                                secondaryGlow.withAlphaComponent(style.opacity).cgColor), to: halo, key: "colour")
+            add(colourKeyframes("shadowColor", config.glows.map { $0.withAlphaComponent(style.opacity).cgColor }),
+                to: halo, key: "colour")
         }
         if config.tracesOutline {
             for (layer, style) in zip(traceLayers, Self.outlineLayers) {
-                let from = (style.isBright ? config.bright : config.glow).withAlphaComponent(style.opacity).cgColor
-                let to = (style.isBright ? secondaryBright : secondaryGlow).withAlphaComponent(style.opacity).cgColor
-                add(colourKeyframes("strokeColor", from, to), to: layer, key: "colour")
+                let colours = style.isBright ? config.brights : config.glows
+                add(colourKeyframes("strokeColor", colours.map { $0.withAlphaComponent(style.opacity).cgColor }),
+                    to: layer, key: "colour")
             }
         } else {
-            add(colourKeyframes("colors", Self.bandColors(glow: config.glow, bright: config.bright),
-                                Self.bandColors(glow: secondaryGlow, bright: secondaryBright)),
+            add(colourKeyframes("colors", zip(config.glows, config.brights).map { Self.bandColors(glow: $0, bright: $1) }),
                 to: band, key: "colour")
         }
+    }
+
+    /// The closed band is on the notch only while its centre is: the tones are laid over that
+    /// part of the sweep, or Gemini's first colour would pass while the band is still off the
+    /// edge. The traced outline is lit all round.
+    private func toneKeyTimes(_ config: Config) -> [Double] {
+        let band = Double(Self.bandWidth)
+        let visible = config.tracesOutline ? 0...1 : (band / 2) / (1 + band)...(1 + band / 2) / (1 + band)
+        return GlowTone.keyTimes(config.weights, blends: config.blends, visible: visible)
+    }
+
+    /// The colour at a phase, by the key times.
+    private static func tone(_ colours: [NSColor], times: [Double], at phase: Double) -> NSColor {
+        guard colours.count > 1 else { return colours[0] }
+        for index in 0..<(colours.count - 1) {
+            let holdEnd = times[index * 2 + 1], nextStart = times[index * 2 + 2]
+            if phase <= holdEnd { return colours[index] }
+            if phase < nextStart {
+                return blend(colours[index], colours[index + 1], smoothstep(holdEnd, nextStart, phase))
+            }
+        }
+        return colours[colours.count - 1]
     }
 
     /// The closed band slides from fully off the leading edge to fully off the trailing edge.

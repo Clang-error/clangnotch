@@ -1,0 +1,442 @@
+import Foundation
+
+/// Antigravity CLI and app (Gemini): the hooks entry in `~/.gemini/config/hooks.json`, what its command
+/// does with the app gone, and the transcript reading.
+@main
+struct GeminiChecks {
+    static func main() throws {
+        try hooks()
+        try commandWithoutApp()
+        try transcript()
+        turns()
+        try cancelLog()
+        hosts()
+        toneTimes()
+        try statusLine()
+        usage()
+        precondition(ModelName.short("gemini-4-neon-high") == "Gemini 4 Neon")
+        precondition(ModelName.short("gemini-4-argon-medium") == "Gemini 4 Argon")
+        precondition(ModelName.short("gemini-3.5-flash") == "Gemini 3.5 Flash")
+        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app); CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's; usage from its JSON")
+    }
+
+    static func hooks() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("config/hooks.json")
+        let socket = "/Users/me/Library/Application Support/ClangNotch/hook.sock"
+
+        // A fresh install makes the file with our entry only.
+        try GeminiHooks.install(in: file, socket: socket)
+        var json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        let entry = json[GeminiHooks.key] as! [String: Any]
+        precondition(Set(entry.keys) == ["SessionStart", "PreInvocation", "PostToolUse", "Stop"],
+                     "PreToolUse must never be installed: an answer without a decision denies the tool")
+        let command = ((entry["Stop"] as! [[String: Any]])[0]["command"] as! String)
+        precondition(command.contains("--unix-socket '\(socket)'") && command.contains("http://localhost/gemini-hook")
+            && command.hasSuffix("; echo '{}'"))
+        let post = (entry["PostToolUse"] as! [[String: Any]])[0]
+        precondition(post["matcher"] as? String == "*" && (post["hooks"] as! [[String: Any]]).count == 1)
+        precondition(!FileManager.default.fileExists(atPath: file.appendingPathExtension("clangnotch-bak").path),
+                     "Nothing to back up for a file that didn't exist")
+
+        // Someone else's entry stays; installing again changes nothing.
+        try FileManager.default.removeItem(at: file)
+        let original = Data(#"{"lint":{"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}"#.utf8)
+        try original.write(to: file)
+        try GeminiHooks.install(in: file, socket: socket)
+        let installed = try Data(contentsOf: file)
+        json = try JSONSerialization.jsonObject(with: installed) as! [String: Any]
+        precondition(Set(json.keys) == ["lint", GeminiHooks.key])
+        precondition((try? Data(contentsOf: file.appendingPathExtension("clangnotch-bak"))) == original)
+        try GeminiHooks.install(in: file, socket: socket)
+        let again = try Data(contentsOf: file)
+        precondition(again == installed, "A second install must not rewrite the file")
+
+        // A moved socket updates the command.
+        try GeminiHooks.install(in: file, socket: "/tmp/other.sock")
+        json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        let moved = (((json[GeminiHooks.key] as! [String: Any])["Stop"] as! [[String: Any]])[0]["command"] as! String)
+        precondition(moved.contains("'/tmp/other.sock'"))
+
+        // Removal leaves the other entry; with ours the only one, the file goes.
+        try GeminiHooks.remove(from: file)
+        json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        precondition(Set(json.keys) == ["lint"])
+        try FileManager.default.removeItem(at: file)
+        try GeminiHooks.install(in: file, socket: socket)
+        try GeminiHooks.remove(from: file)
+        precondition(!FileManager.default.fileExists(atPath: file.path))
+        try GeminiHooks.remove(from: file)
+    }
+
+    /// agy runs hooks synchronously and reads their stdout as JSON: with nothing listening the
+    /// command must still print `{}`, and quickly.
+    static func commandWithoutApp() throws {
+        let socket = FileManager.default.temporaryDirectory.appendingPathComponent("absent-\(UUID().uuidString).sock").path
+        let entry = GeminiHooks.entry(socket: socket)
+        let command = ((entry["Stop"] as! [[String: Any]])[0]["command"] as! String)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        let start = Date()
+        try process.run()
+        input.fileHandleForWriting.write(Data(#"{"hookEventName":"Stop"}"#.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        let printed = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        precondition(printed == "{}\n", "Printed \(printed ?? "nil")")
+        precondition(process.terminationStatus == 0)
+        precondition(Date().timeIntervalSince(start) < 1.5, "A closed socket must not hold agy up")
+    }
+
+    /// Hook orders captured from agy 1.5.19 on 2026-11-29 (times in seconds from the first).
+    static func turns() {
+        let base = Date(timeIntervalSince1970: 1_795_000_000)
+        func replay(_ events: [(Double, [String: Any])], parentOf: @escaping (String) -> String? = { _ in nil })
+            -> (GeminiTurns, [GeminiTurns.Finish], [Double: Bool]) {
+            var turns = GeminiTurns()
+            var finishes: [GeminiTurns.Finish] = []
+            var working: [Double: Bool] = [:]
+            for (at, event) in events {
+                finishes += turns.receive(event, at: base.addingTimeInterval(at), parentOf: parentOf)
+                working[at] = turns.states["P"]?.isTurnInProgress
+            }
+            return (turns, finishes, working)
+        }
+        func hook(_ id: String, _ event: String, _ extra: [String: Any] = [:]) -> [String: Any] {
+            ["conversationId": id, "hookEventName": event, "modelName": "gemini-4-neon-high"].merging(extra) { $1 }
+        }
+        let prompt: [String: Any] = ["lastUserInput": "Read a.txt, then run sleep 3"]
+        let stop: [String: Any] = ["terminationReason": "NO_TOOL_CALL", "fullyIdle": true]
+
+        // `-p` with two tools: one turn, one Done, the tools newest first.
+        var (turns, finishes, _) = replay([
+            (0, hook("P", "SessionStart", prompt)), (0, hook("P", "PreInvocation", prompt.merging(["invocationNum": 0]) { $1 })),
+            (7, hook("P", "PostToolUse", prompt.merging(["toolCall": ["id": "c1", "name": "read_file", "args": ["Path": "/tmp/a.txt"]], "error": ""]) { $1 })),
+            (7, hook("P", "PostInvocation", prompt)), (7, hook("P", "PreInvocation", prompt.merging(["invocationNum": 1]) { $1 })),
+            (19, hook("P", "PostToolUse", prompt.merging(["toolCall": ["id": "c2", "name": "run_command", "args": ["CommandLine": "sleep 3"]], "error": ""]) { $1 })),
+            (19, hook("P", "PostInvocation", prompt)), (19, hook("P", "PreInvocation", prompt.merging(["invocationNum": 2]) { $1 })),
+            (26, hook("P", "PostInvocation", prompt)), (26, hook("P", "Stop", prompt.merging(stop) { $1 })),
+        ])
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 26)])
+        precondition(turns.states["P"]?.isTurnInProgress == false && turns.states["P"]?.model == "gemini-4-neon-high")
+        precondition(turns.states["P"]?.recentTools.map(\.name) == ["run_command", "read_file"]
+            && turns.states["P"]?.recentTools.first?.argument == "sleep 3")
+
+        // A subagent: the parent's two Stops both say fullyIdle false and nothing of the parent's
+        // follows its subagent's Stop. The parent works until then; the subagent is never listed.
+        let sub = ["lastUserInput": "Start one subagent"] as [String: Any]
+        let parentStop: [String: Any] = sub.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 }
+        var working: [Double: Bool]
+        (turns, finishes, working) = replay([
+            (0, hook("P", "SessionStart", sub)), (0, hook("P", "PreInvocation", sub.merging(["invocationNum": 0]) { $1 })),
+            (8, hook("P", "PostToolUse", sub.merging(["toolCall": ["id": "c1", "name": "invoke_subagent", "args": [:]]]) { $1 })),
+            (8, hook("S", "SessionStart")), (8, hook("P", "PostInvocation", sub)), (8, hook("S", "PreInvocation")),
+            (8, hook("P", "PreInvocation", sub.merging(["invocationNum": 1]) { $1 })),
+            (13, hook("S", "PostToolUse", ["toolCall": ["id": "s1", "name": "read_file", "args": [:]]])),
+            (13, hook("S", "PostInvocation")), (13, hook("S", "PreInvocation")), (13, hook("P", "PostInvocation", sub)),
+            (13, hook("P", "Stop", parentStop)),
+            (22, hook("S", "PostToolUse", ["toolCall": ["id": "s2", "name": "send_message", "args": [:]]])),
+            (22, hook("P", "PreInvocation", sub.merging(["invocationNum": 0]) { $1 })), (22, hook("S", "PostInvocation")),
+            (22, hook("S", "PreInvocation")), (28, hook("P", "PostInvocation", sub)), (28, hook("P", "Stop", parentStop)),
+            (33, hook("S", "PostInvocation")), (33, hook("S", "Stop", stop)),
+        ])
+        precondition(working[13] == true && working[28] == true, "A parent with its subagent at work keeps working")
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 33)], "One Done, when the subagent stops: \(finishes)")
+        precondition(turns.states["S"] == nil && turns.subagents == ["S"] && turns.workingSubagents.isEmpty)
+        precondition(turns.states["P"]?.isTurnInProgress == false)
+
+        // Interactive: Esc sends nothing; the next prompt's PreInvocation starts a turn of its own.
+        (turns, finishes, working) = replay([
+            (0, hook("P", "SessionStart", ["lastUserInput": "Run sleep 20, then reply TWO."])),
+            (0, hook("P", "PreInvocation", ["lastUserInput": "Run sleep 20, then reply TWO.", "invocationNum": 0])),
+            (16, hook("P", "PreInvocation", ["lastUserInput": "Reply THREE.", "invocationNum": 0])),
+            (21, hook("P", "PostInvocation", ["lastUserInput": "Reply THREE."])),
+            (21, hook("P", "Stop", ["lastUserInput": "Reply THREE."].merging(stop) { $1 })),
+        ])
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 5)], "Timed from the second prompt: \(finishes)")
+        precondition(turns.states["P"]?.lastUserPrompt == "Reply THREE.")
+
+        // A cancelled or failed loop ends without a Done; so does a turn ended from outside.
+        (turns, finishes, _) = replay([
+            (0, hook("P", "PreInvocation", prompt)),
+            (3, hook("P", "Stop", prompt.merging(["terminationReason": "USER_CANCELED", "fullyIdle": true]) { $1 })),
+        ])
+        precondition(finishes.isEmpty && turns.states["P"]?.isTurnInProgress == false)
+        (turns, _, _) = replay([(0, hook("P", "PreInvocation", prompt))])
+        turns.endTurn("P")
+        precondition(turns.states["P"]?.isTurnInProgress == false)
+
+        // The app came up mid-run: a subagent is known by its transcript, which names its parent.
+        (turns, _, _) = replay([(0, hook("P", "PreInvocation", prompt)), (0, hook("S", "PreInvocation"))],
+                               parentOf: { $0 == "S" ? "P" : nil })
+        precondition(turns.states["S"] == nil && turns.workingSubagents == ["S"] && turns.parents["S"] == "P")
+
+        // A killed run sends no Stop for its subagent: the parent's turn ends from outside and takes
+        // the subagent with it, so the next conversation's non-idle Stop isn't held for it.
+        (turns, finishes, _) = replay([
+            (0, hook("P", "PreInvocation", prompt)), (1, hook("S", "SessionStart")), (1, hook("S", "PreInvocation")),
+            (5, hook("P", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 })),
+        ], parentOf: { $0 == "S" ? "P" : nil })
+        precondition(finishes.isEmpty && turns.held["P"] != nil && turns.states["P"]?.isTurnInProgress == true)
+        turns.endTurn("P")
+        precondition(turns.states["P"]?.isTurnInProgress == false && turns.workingSubagents.isEmpty && turns.held.isEmpty)
+        let later = base.addingTimeInterval(60)
+        _ = turns.receive(hook("Q", "PreInvocation", prompt), at: later, parentOf: { _ in nil })
+        let next = turns.receive(hook("Q", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 }),
+                                 at: later.addingTimeInterval(3), parentOf: { _ in nil })
+        precondition(next == [GeminiTurns.Finish(id: "Q", elapsed: 3)])
+
+        // Two parents: one's subagent stopping releases that parent only.
+        (turns, finishes, _) = replay([
+            (0, hook("P", "PreInvocation", prompt)), (0, hook("Q", "PreInvocation", prompt)),
+            (1, hook("S", "PreInvocation")), (1, hook("T", "PreInvocation")),
+            (5, hook("P", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 })),
+            (5, hook("Q", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 })),
+            (9, hook("S", "Stop", stop)),
+        ], parentOf: { ["S": "P", "T": "Q"][$0] })
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 9)] && turns.held["Q"] != nil)
+
+        // A non-idle Stop with no subagent known to be at work ends the turn there.
+        (turns, finishes, _) = replay([
+            (0, hook("P", "PreInvocation", prompt)),
+            (4, hook("P", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 })),
+        ])
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 4)])
+    }
+
+    static func cancelLog() throws {
+        let logs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: logs) }
+        let id = "5b65a94c-add3-4345-b23e-a7a5b1db57d8"
+        let file = logs.appendingPathComponent("cli-20261129_023203.log")
+        func append(_ line: String) throws {
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((line + "\n").utf8))
+            try handle.close()
+        }
+        // A cancel already in the log when watching starts is an earlier turn's.
+        try "I1129 02:20:00.0 1 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        var watch = GeminiCancelWatch()
+        watch.begin(logs: [logs])
+        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        try append("I1129 02:32:36.200057    1312 http_helpers.go:787] URL: https://example")
+        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        try append("I1129 02:32:40.248185    1956 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)")
+        precondition(watch.newCancels(logs: [logs]) == [id])
+        precondition(watch.newCancels(logs: [logs]).isEmpty, "Each cancel is reported once")
+        // A look that lands inside a multibyte character (a Korean prompt being written) must not
+        // lose the cancel that follows it.
+        let korean = Array("I1129 02:33:00.0 1 input_loop.go:104] HandleUserInput called with text: \"한글\"\n".utf8)
+        let cut = korean.count - 4  // inside "글"
+        var handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(korean[..<cut]))
+        try handle.close()
+        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(korean[cut...]))
+        try handle.close()
+        try append("I1129 02:33:01.0 1 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)")
+        precondition(watch.newCancels(logs: [logs]) == [id], "The cancel after a split character is found")
+        // Another agy process's log, started after watching began, is read from its start.
+        try "I1129 02:40:00.0 2 x.go:1] Cancel requested for cascade abc-123\n"
+            .write(to: logs.appendingPathComponent("cli-20261129_024000.log"), atomically: true, encoding: .utf8)
+        precondition(watch.newCancels(logs: [logs]) == ["abc-123"])
+
+        // The app's folder beside the CLI's: its log is read too, and a file of the same name in
+        // each folder keeps its own place.
+        let appLogs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: appLogs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: appLogs) }
+        let appLog = appLogs.appendingPathComponent("language_server.log")
+        try "ERROR: logging before google.Init: I1130 04:16:14.1 1 server.go:2714] Starting language server process\n"
+            .write(to: appLog, atomically: true, encoding: .utf8)
+        try "x\n".write(to: logs.appendingPathComponent("language_server.log"), atomically: true, encoding: .utf8)
+        watch.begin(logs: [logs, appLogs])
+        let appId = "bcd8b12b-791e-4915-b2d0-6de123301fac"
+        let appHandle = try FileHandle(forWritingTo: appLog)
+        try appHandle.seekToEnd()
+        try appHandle.write(contentsOf: Data("ERROR: logging before google.Init: I1130 04:24:01.3 9134 cascade_manager.go:2678] Cancel requested for cascade \(appId) (kill_background_tasks=true)\n".utf8))
+        try appHandle.close()
+        precondition(watch.newCancels(logs: [logs, appLogs]) == [appId], "The app's cancel line is found")
+        // A relaunch starts the app's log over.
+        try "Cancel requested for cascade abc-456\n".write(to: appLog, atomically: true, encoding: .utf8)
+        precondition(watch.newCancels(logs: [logs, appLogs]) == ["abc-456"], "A log started over is read from its start")
+    }
+
+    static func hosts() {
+        let id = "bcd8b12b-791e-4915-b2d0-6de123301fac"
+        let tail = "\(id)/.system_generated/logs/transcript_full.jsonl"
+        let home = NSHomeDirectory()
+        precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity-cli/brain/\(tail)")) == .cli)
+        precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity/brain/\(tail)")) == .app)
+        precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity-ide/brain/\(tail)")) == nil, "Not the IDE")
+        precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity/brainy/\(tail)")) == nil)
+    }
+
+    static func statusLine() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("settings.json")
+        let socket = "/Users/me/Library/Application Support/ClangNotch/hook.sock"
+        func read() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any] }
+
+        // No status line of the user's: ours alone, printing nothing, agy's own line kept.
+        let original = Data(#"{"model":"Gemini 3.5 Flash (High)","toolPermission":"always-proceed"}"#.utf8)
+        try original.write(to: file)
+        try GeminiStatusLine.install(in: file, socket: socket)
+        var json = try read()
+        var line = json["statusLine"] as! [String: Any]
+        precondition(line["type"] as? String == "command" && line["stack_with_default"] as? Bool == true)
+        let ours = line["command"] as! String
+        precondition(ours.hasPrefix(GeminiStatusLine.marker) && ours.contains("http://localhost/gemini-status") && ours.hasSuffix(">/dev/null 2>&1"))
+        precondition(json["model"] as? String == "Gemini 3.5 Flash (High)" && json["toolPermission"] as? String == "always-proceed")
+        precondition((try? Data(contentsOf: file.appendingPathExtension("clangnotch-statusline-bak"))) == original)
+        let installed = try Data(contentsOf: file)
+        try GeminiStatusLine.install(in: file, socket: socket)
+        let again = try Data(contentsOf: file)
+        precondition(again == installed, "A second install must not rewrite the file")
+        try GeminiStatusLine.remove(from: file)
+        json = try read()
+        precondition(json["statusLine"] == nil && json["model"] as? String == "Gemini 3.5 Flash (High)")
+
+        // The user's own status line keeps running after ours, and comes back as it was.
+        try Data(#"{"statusLine":{"type":"command","command":"~/bin/line.sh","stack_with_default":false}}"#.utf8).write(to: file)
+        try GeminiStatusLine.install(in: file, socket: socket)
+        line = try read()["statusLine"] as! [String: Any]
+        let wrapped = line["command"] as! String
+        precondition(wrapped.hasPrefix(GeminiStatusLine.marker) && wrapped.hasSuffix("| ~/bin/line.sh") && line["stack_with_default"] as? Bool == false)
+        try GeminiStatusLine.install(in: file, socket: "/tmp/moved.sock")
+        let moved = (try read()["statusLine"] as! [String: Any])["command"] as! String
+        precondition(moved.contains("'/tmp/moved.sock'") && moved.hasSuffix("| ~/bin/line.sh") && moved.components(separatedBy: GeminiStatusLine.marker).count == 2,
+                     "Rewrapped once, not twice")
+        try GeminiStatusLine.remove(from: file)
+        line = try read()["statusLine"] as! [String: Any]
+        precondition(line["command"] as? String == "~/bin/line.sh")
+
+        // Ours alone, with nothing listening: prints nothing (agy's line stays as it was) and is quick.
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", GeminiStatusLine.command(socket: directory.appendingPathComponent("absent.sock").path)]
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        let start = Date()
+        try process.run()
+        input.fileHandleForWriting.write(Data(#"{"quota":{}}"#.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        precondition(output.fileHandleForReading.readDataToEndOfFile().isEmpty && Date().timeIntervalSince(start) < 1.5)
+    }
+
+    /// The status line JSON captured from agy 1.5.19 (2026-11-29), its email left out.
+    static func usage() {
+        let json: [String: Any] = [
+            "session_id": "d25347ba-0288-45bf-b1c9-c98a67c3c507", "product": "antigravity", "plan_tier": "Google AI Pro",
+            "quota": [
+                "3p-5h": ["remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0],
+                "gemini-5h": ["remaining_fraction": 0.9783859, "reset_time": "2026-11-28T21:20:41Z", "reset_in_seconds": 7934],
+                "gemini-weekly": ["remaining_fraction": 0.9945965, "reset_time": "2026-12-05T16:20:41Z", "reset_in_seconds": 594734],
+            ],
+        ]
+        let now = Date()
+        let usage = GeminiUsage.parse(json, at: now)!
+        precondition(usage.plan == "Google AI Pro" && usage.updatedAt == now)
+        precondition(abs(usage.fiveHour!.usedPercent - 2.16141) < 0.001 && abs(usage.weekly!.usedPercent - 0.54035) < 0.001)
+        precondition(usage.fiveHour!.resetsAt == ISO8601DateFormatter().date(from: "2026-11-28T21:20:41Z"))
+        // An unused window (the epoch as its reset) has no reset time; no quota at all is no usage.
+        let unused = GeminiUsage.parse(["quota": ["gemini-5h": ["remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"]]], at: now)!
+        precondition(unused.fiveHour?.resetsAt == nil && unused.fiveHour?.usedPercent == 0 && unused.weekly == nil)
+        precondition(GeminiUsage.parse(["plan_tier": "Google AI Pro"], at: now) == nil)
+        precondition(GeminiUsage.parse(["quota": ["3p-5h": ["remaining_fraction": 0.5]]], at: now) == nil, "Only Gemini's own windows")
+    }
+
+    /// Each agent its own stretch of the sweep, Gemini's four inside one; two tones keep 0.3/0.7.
+    static func toneTimes() {
+        func close(_ a: [Double], _ b: [Double]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-9 } }
+        let visible = (0.45 / 2) / 1.45...(1 + 0.45 / 2) / 1.45
+        precondition(close(GlowTone.keyTimes([1, 1], visible: visible), [0, 0.3, 0.7, 1]))
+        precondition(close(GlowTone.keyTimes([1, 1]), [0, 0.3, 0.7, 1]))
+        precondition(GlowTone.keyTimes([1]) == [0, 1])
+        for weights in [[0.25, 0.25, 0.25, 0.25], [0.25, 0.25, 0.25, 0.25, 1], [1, 0.25, 0.25, 0.25, 0.25, 1]] {
+            let times = GlowTone.keyTimes(weights, visible: visible)
+            precondition(times.first == 0 && times.last == 1 && zip(times, times.dropFirst()).allSatisfy { $0 <= $1 },
+                         "Holds and fades in order: \(times)")
+            // Every tone is held while the band's centre is on the notch.
+            for index in weights.indices {
+                let (start, end) = (times[index * 2], times[index * 2 + 1])
+                precondition(end > start && end > visible.lowerBound && start < visible.upperBound, "Tone \(index) shows: \(times)")
+            }
+        }
+        // Gemini's spectrum blends: no tone of it holds, so the colour never stops and starts.
+        let spectrum = GlowTone.gemini
+        precondition(spectrum.count > 4 && spectrum.allSatisfy(\.blends) && abs(spectrum.map(\.weight).reduce(0, +) - 1) < 1e-9)
+        let codex = GlowTone(glow: .blue, bright: .blue), claude = GlowTone(glow: .orange, bright: .orange)
+        let three = [codex] + spectrum + [claude]
+        let flow = GlowTone.keyTimes(three.map(\.weight), blends: three.map(\.blends), visible: visible)
+        for index in 1..<(three.count - 1) where three[index].blends {
+            precondition(abs(flow[index * 2 + 1] - flow[index * 2]) < 1e-9, "Spectrum tone \(index) holds: \(flow)")
+        }
+        precondition(flow[1] > flow[0] && flow[flow.count - 1] > flow[flow.count - 2], "Codex and Claude still hold")
+        precondition(zip(flow, flow.dropFirst()).allSatisfy { $0 <= $1 + 1e-12 })
+        // Gemini beside Claude: Claude holds as long as Gemini's four together (half the visible sweep each).
+        let pair = GlowTone.keyTimes([0.25, 0.25, 0.25, 0.25, 1], visible: visible)
+        precondition(pair[8] < 0.6 && abs((visible.lowerBound + visible.upperBound) / 2 - 0.5) < 1e-9)
+    }
+
+    static func transcript() throws {
+        func line(_ object: [String: Any]) -> String {
+            String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
+        }
+        var lines = [
+            line(["step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": "2026-11-28T16:20:41Z",
+                  "content": "<USER_REQUEST>\nRead a.txt\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>"]),
+            line(["step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T16:20:42Z",
+                  "model": "gemini-4-neon-high", "input_tokens": 2208, "output_tokens": 90, "cache_read_tokens": 0,
+                  "tool_calls": [["name": "view_file", "args": ["AbsolutePath": "\"/tmp/a.txt\"", "toolSummary": "\"Reading a.txt\""]]]]),
+        ]
+        // The call has no step yet: it is running.
+        var summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
+        precondition(summary.runningTool?.name == "view_file" && summary.runningTool?.displayName == "Read"
+            && summary.runningTool?.argument == "Reading a.txt")
+        precondition(summary.model == "gemini-4-neon-high" && summary.inputTokens == 2208 && summary.lastUserPrompt == "Read a.txt")
+        lines.append(line(["step_index": 2, "source": "MODEL", "type": "VIEW_FILE", "status": "DONE", "created_at": "2026-11-28T16:20:43Z",
+                           "content": "Created At: 2026-11-28T16:20:43Z\nCompleted At: 2026-11-28T16:20:45Z\nhi"]))
+        lines.append(line(["step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T16:20:46Z",
+                           "tool_calls": [["name": "run_command", "args": ["CommandLine": "sleep 3"]]]]))
+        lines.append(line(["step_index": 4, "source": "MODEL", "type": "RUN_COMMAND", "status": "RUNNING", "created_at": "2026-11-28T16:20:47Z"]))
+        summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
+        precondition(summary.runningTool?.displayName == "Shell" && summary.runningTool?.argument == "sleep 3")
+        precondition(summary.finishedTools.count == 1 && summary.finishedTools[0].displayName == "Read"
+            && summary.finishedTools[0].durationMs == 2000)
+        lines[lines.count - 1] = line(["step_index": 4, "source": "MODEL", "type": "RUN_COMMAND", "status": "ERROR",
+                                       "created_at": "2026-11-28T16:20:47Z", "content": "Completed At: 2026-11-28T16:20:50Z"])
+        lines.append(line(["step_index": 5, "source": "SYSTEM", "type": "EPHEMERAL_MESSAGE", "status": "DONE", "created_at": "2026-11-28T16:20:50Z"]))
+        lines.append(line(["step_index": 6, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T16:20:51Z",
+                           "content": "a.txt says hi"]))
+        summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
+        precondition(summary.runningTool == nil && summary.lastAnswer == "a.txt says hi")
+        precondition(summary.finishedTools.first?.failed == true, "A step that ended in ERROR failed")
+
+        // A subagent's conversation opens with its parent's message.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try (line(["step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE",
+                   "content": "<SYSTEM_MESSAGE>\n[Message] sender=d6f728dc-523d priority=HIGH content=Read a.txt"]) + "\n").write(to: file, atomically: true, encoding: .utf8)
+        precondition(GeminiTranscript.isSubagent(file))
+        try (lines[0] + "\n").write(to: file, atomically: true, encoding: .utf8)
+        precondition(!GeminiTranscript.isSubagent(file))
+        precondition(GeminiTranscript.read(file)?.lastUserPrompt == "Read a.txt")
+    }
+}

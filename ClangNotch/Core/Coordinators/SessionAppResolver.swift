@@ -31,6 +31,36 @@ enum SessionAppResolver {
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    // MARK: - Antigravity CLI and app
+
+    /// The process running a conversation: it holds `presence/<conversation id>.lock` open while
+    /// it runs (seen 2026-11-29, agy 1.5.19, `-p` and interactive alike; the app's
+    /// `language_server` for the conversation open in it, 2026-11-30). nil once it exits.
+    static func geminiProcess(conversationId: String, host: GeminiHost) -> pid_t? {
+        guard UUID(uuidString: conversationId) != nil else { return nil }
+        let lock = host.presence.appendingPathComponent("\(conversationId).lock")
+        guard FileManager.default.fileExists(atPath: lock.path) else { return nil }
+        return output("/usr/sbin/lsof", ["-a", "-c", host.processName, "-t", "--", lock.path])
+            .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }.first
+    }
+
+    /// Every conversation the host runs now, with its process: the presence locks its processes
+    /// hold, in one lsof (`-F pn`: a `p<pid>` line, then an `n<path>` line per file).
+    static func geminiLiveConversations(host: GeminiHost) -> [String: pid_t] {
+        let presence = host.presence
+        guard FileManager.default.fileExists(atPath: presence.path) else { return [:] }
+        var live: [String: pid_t] = [:]
+        var pid: pid_t?
+        for line in output("/usr/sbin/lsof", ["-a", "-c", host.processName, "-F", "pn", "+d", presence.path]).split(separator: "\n") {
+            if line.hasPrefix("p") {
+                pid = pid_t(line.dropFirst())
+            } else if line.hasPrefix("n"), line.hasSuffix(".lock"), let pid {
+                live[URL(fileURLWithPath: String(line.dropFirst())).deletingPathExtension().lastPathComponent] = pid
+            }
+        }
+        return live
+    }
+
     // MARK: - Claude desktop app
 
     /// The Claude desktop app's id (`local_…`) for the session that holds a conversation, from

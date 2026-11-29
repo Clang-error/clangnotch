@@ -1,6 +1,6 @@
 import Foundation
 
-/// Listens on `HookSocket.path` for what the agents post: Claude Code's
+/// Listens on `HookSocket.path` for what the agents post: Antigravity CLI's hooks and status line (`GeminiHooks`, `GeminiStatusLine`), Claude Code's
 /// `Notification` and AskUserQuestion hooks, the status line bridge, the permission, next-step
 /// and session offer hooks (held open until the notch answers). Hooks forwarded from SSH hosts come
 /// in on `HookSocket.remotePath`.
@@ -56,6 +56,14 @@ final class HookReceiver {
         switch request.route {
         case .claudeHook:
             handleClaudeHook(request.body)
+        case .geminiHook:
+            if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+                GeminiManager.shared.receiveHook(json)
+            }
+        case .geminiStatus:
+            if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+                GeminiManager.shared.receiveStatusLine(json)
+            }
         case .permissionHook:
             if let reply = request.reply {
                 PermissionRequestCenter.shared.receive(request.body, reply: reply)
@@ -89,7 +97,7 @@ final class HookReceiver {
             ClaudeCodeManager.shared.handleRemoteHook(host: host, json: json)
         case .permissionHook:
             if let reply = request.reply { PermissionRequestCenter.shared.receiveRemoteQuestion(json, reply: reply) }
-        case .nextStepHook, .sessionOfferHook, .other:
+        case .geminiHook, .geminiStatus, .nextStepHook, .sessionOfferHook, .other:
             request.reply?.send(nil)
         }
     }

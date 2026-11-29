@@ -8,6 +8,11 @@ public final class AppSettings: ObservableObject {
     @AppStorage("showMenuBarItem") public var showMenuBarItem: Bool = false
     @AppStorage("showSourceCodex") public var showSourceCodex: Bool = true
     @AppStorage("showSourceClaudeCode") public var showSourceClaudeCode: Bool = true
+    /// Antigravity CLI (`agy`) and the Antigravity app, shown as Gemini: their hooks in
+    /// `~/.gemini/config/hooks.json` stay only while this is on (`GeminiManager`).
+    @AppStorage("showSourceGemini") public var showSourceGemini: Bool = true
+    /// The Gemini 사용량 카드, from agy's status line (`GeminiStatusLine`, installed only while on).
+    @AppStorage("showGeminiUsage") public var showGeminiUsage: Bool = true
 
     // Clipboard history (NSPasteboard polling): text, copied files and images. The list lives in
     // memory; images are kept in the app's cache folder.

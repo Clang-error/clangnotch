@@ -3,7 +3,8 @@ import Combine
 
 /// A tool approval waiting on the 권한 드롭다운.
 struct PermissionRequestItem: Identifiable, Equatable {
-    enum Agent { case claude, codex }
+    /// `.gemini` only finishes turns (the 완료 드롭다운): Antigravity CLI asks nothing through a hook.
+    enum Agent { case claude, codex, gemini }
 
     let id = UUID()
     let agent: Agent
@@ -112,6 +113,7 @@ final class PermissionRequestCenter: ObservableObject {
         let sessionId: String? = switch agent {
         case .claude: ClaudeCodeManager.shared.sessionId(forTranscript: transcript)
         case .codex: CodexManager.shared.availableSessions.first { $0.jsonlFile.path == transcript }?.id
+        case .gemini: nil
         }
         let cwd = json["cwd"] as? String ?? ""
         let detail = Self.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)

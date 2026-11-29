@@ -18,6 +18,17 @@ struct HookHTTPServerChecks {
         if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: local) {
             precondition(route == .permissionHook, "Routed to the permission hook")
         }
+        // Antigravity CLI's events (2026-11-29): routed, and answered at once like the Claude hook.
+        if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: head("POST /gemini-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
+            precondition(route == .geminiHook, "Routed to the Gemini hook")
+        } else {
+            preconditionFailure("The Gemini hook is accepted")
+        }
+        if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: head("POST /gemini-status HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
+            precondition(route == .geminiStatus, "Routed to the Gemini status line")
+        } else {
+            preconditionFailure("The Gemini status line is accepted")
+        }
         precondition(accepts(head("POST /permission-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")),
                      "The SSH tunnel's curl posts to http://localhost/ with no port")
         precondition(accepts(head("POST /claude-hook HTTP/1.1", "Host: LOCALHOST:4318", "Content-Length: 2")),

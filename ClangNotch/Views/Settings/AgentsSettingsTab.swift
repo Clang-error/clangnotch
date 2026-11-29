@@ -176,6 +176,18 @@ struct AgentsSettingsTab: View {
             } header: {
                 Text("Codex")
             }
+
+            Section {
+                Toggle(L("사용", "Enabled"), isOn: $settings.showSourceGemini)
+                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
+                              L("Gemini의 한도를 사용량 카드에 표시. Antigravity CLI 화면이 열려 있는 동안 갱신.",
+                                "Shows Gemini's limits in the usage card. Updated while Antigravity CLI is open."),
+                              isOn: $settings.showGeminiUsage)
+                    .disabled(!settings.showSourceGemini)
+                    .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncStatusLine() }
+            } header: {
+                Text("Gemini")
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -438,6 +450,7 @@ private struct AgentsCardOrderView: View {
         switch card {
         case .claudeUsage: return L("Claude 사용량", "Claude usage")
         case .codexUsage: return L("Codex 사용량", "Codex usage")
+        case .geminiUsage: return L("Gemini 사용량", "Gemini usage")
         case .tasks: return "Current Tasks"
         case .sessions: return "Sessions"
         }
@@ -448,6 +461,7 @@ private struct AgentsCardOrderView: View {
         switch card {
         case .claudeUsage: return settings.showSourceClaudeCode
         case .codexUsage: return settings.showSourceCodex && settings.showCodexUsage
+        case .geminiUsage: return settings.showSourceGemini && settings.showGeminiUsage
         case .tasks: return settings.showSourceClaudeCode && settings.showTodoList
         case .sessions: return true
         }

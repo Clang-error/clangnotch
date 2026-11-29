@@ -5,10 +5,8 @@ import SwiftUI
 struct NotchGlowBorder: View {
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
-    let glowColor: Color
-    let brightColor: Color
-    let secondaryGlowColor: Color?
-    let secondaryBrightColor: Color?
+    /// Gone through in order each sweep (`NotchGlowLayers.tones`).
+    let tones: [GlowTone]
     /// Travel along the outline at a constant speed instead of sweeping across it.
     /// The open panel's tall sides would otherwise light all at once and vanish.
     let tracesOutline: Bool
@@ -24,19 +22,13 @@ struct NotchGlowBorder: View {
     init(
         topCornerRadius: CGFloat,
         bottomCornerRadius: CGFloat,
-        glowColor: Color,
-        brightColor: Color,
-        secondaryGlowColor: Color? = nil,
-        secondaryBrightColor: Color? = nil,
+        tones: [GlowTone],
         tracesOutline: Bool = false,
         wingFade: WingFade? = nil
     ) {
         self.topCornerRadius = topCornerRadius
         self.bottomCornerRadius = bottomCornerRadius
-        self.glowColor = glowColor
-        self.brightColor = brightColor
-        self.secondaryGlowColor = secondaryGlowColor
-        self.secondaryBrightColor = secondaryBrightColor
+        self.tones = tones
         self.tracesOutline = tracesOutline
         self.wingFade = wingFade
     }
@@ -50,9 +42,7 @@ struct NotchGlowBorder: View {
     var body: some View {
         NotchGlowLayers(
             topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-            glowColor: NSColor(glowColor), brightColor: NSColor(brightColor),
-            secondaryGlowColor: secondaryGlowColor.map { NSColor($0) },
-            secondaryBrightColor: secondaryBrightColor.map { NSColor($0) },
+            tones: tones,
             tracesOutline: tracesOutline,
             paused: reduceMotion || !ui.isVisible,
             // Battery saver: at most 30 fps on battery. Measured 2026-11-09 on battery: GPU use
@@ -105,35 +95,34 @@ struct ClosedNotchToolTransitionWipe: View {
     let trigger: String
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
-    let glowColor: Color
-    let secondaryGlowColor: Color?
+    /// Gone through in order across the wipe, each for its weight's share: the agents at work,
+    /// as the glow's tones (their bright colours).
+    let tones: [GlowTone]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchIsland) private var island
     @State private var progress: CGFloat = 1
     @State private var isVisible = false
-    @State private var useSecondaryColor = false
+    @State private var colorIndex = 0
     @State private var wipeTask: Task<Void, Never>?
 
     init(
         trigger: String,
         topCornerRadius: CGFloat,
         bottomCornerRadius: CGFloat,
-        glowColor: Color,
-        secondaryGlowColor: Color? = nil
+        tones: [GlowTone]
     ) {
         self.trigger = trigger
         self.topCornerRadius = topCornerRadius
         self.bottomCornerRadius = bottomCornerRadius
-        self.glowColor = glowColor
-        self.secondaryGlowColor = secondaryGlowColor
+        self.tones = tones
     }
 
     var body: some View {
         GeometryReader { proxy in
             let bandWidth: CGFloat = 48
             let bandOffset = -bandWidth + progress * (proxy.size.width + bandWidth)
-            let activeColor = useSecondaryColor ? (secondaryGlowColor ?? glowColor) : glowColor
+            let activeColor = tones.isEmpty ? Color.clear : tones[min(colorIndex, tones.count - 1)].bright
 
             if isVisible {
                 NotchShape(
@@ -179,7 +168,7 @@ struct ClosedNotchToolTransitionWipe: View {
         withTransaction(transaction) {
             progress = 0
             isVisible = true
-            useSecondaryColor = false
+            colorIndex = 0
         }
 
         wipeTask = Task {
@@ -187,24 +176,23 @@ struct ClosedNotchToolTransitionWipe: View {
             // to settle keeps expansion and contraction transitions symmetrical.
             try? await Task.sleep(for: .milliseconds(360))
             guard !Task.isCancelled else { return }
-            if secondaryGlowColor != nil {
-                withAnimation(.easeInOut(duration: 0.325)) {
-                    progress = 0.5
+            // The 0.65 s sweep shared by weight, each colour fading into the next with it rather
+            // than flipping (two agents: 0.325 s each, as before).
+            let weights = tones.isEmpty ? [1] : tones.map(\.weight)
+            let total = weights.reduce(0, +)
+            var reached = 0.0
+            for (index, weight) in weights.enumerated() {
+                let step = 0.65 * weight / total
+                reached += weight / total
+                // Gemini's spectrum at one pace, not eased at each of its steps.
+                let blends = tones.indices.contains(index) && tones[index].blends
+                withAnimation(blends ? .linear(duration: step) : .easeInOut(duration: step)) {
+                    colorIndex = index
+                    progress = CGFloat(reached)
                 }
-                try? await Task.sleep(for: .milliseconds(325))
+                try? await Task.sleep(for: .seconds(step))
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeInOut(duration: 0.325)) {
-                    // Animated with the sweep so the colour fades over rather than flips.
-                    useSecondaryColor = true
-                    progress = 1
-                }
-            } else {
-                withAnimation(.easeInOut(duration: 0.65)) {
-                    progress = 1
-                }
             }
-            try? await Task.sleep(for: .milliseconds(secondaryGlowColor == nil ? 650 : 325))
-            guard !Task.isCancelled else { return }
             isVisible = false
         }
     }
@@ -217,6 +205,8 @@ struct ClosedToolTransitionLabel: View {
     let label: String
     let foregroundOpacity: Double
     let glowColor: Color
+    /// The running line's colours, when not `glowColor` alone: Gemini's four, side by side.
+    var trackColors: [Color]? = nil
     /// Waiting on the user: the line holds still.
     var isPaused = false
 
@@ -233,7 +223,7 @@ struct ClosedToolTransitionLabel: View {
             .truncationMode(.tail)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(ClosedToolTrack(color: glowColor, isPaused: isPaused))
+            .background(ClosedToolTrack(colors: trackColors ?? [glowColor], isPaused: isPaused))
             .contentTransition(.opacity)
             .animation(.easeInOut(duration: 0.18), value: label)
             .overlay {
@@ -295,7 +285,7 @@ struct ClosedToolTransitionLabel: View {
 /// while an agent works (measured with the timeline stopped: 7.5% → 2.3% of a core, WindowServer
 /// 33% → 26%). The render server moves the segment now, like the glow.
 private struct ClosedToolTrack: NSViewRepresentable {
-    let color: Color
+    let colors: [Color]
     var isPaused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -310,7 +300,7 @@ private struct ClosedToolTrack: NSViewRepresentable {
     func updateNSView(_ view: ClosedToolTrackView, context: Context) {
         let ink: NSColor = scheme == .dark ? .white : .black
         view.update(ClosedToolTrackView.Config(
-            color: NSColor(color), rail: ink.withAlphaComponent(0.1),
+            colors: colors.map { NSColor($0) }, rail: ink.withAlphaComponent(0.1),
             held: isPaused, still: reduceMotion || !ui.isVisible,
             // Battery saver: at most 30 fps on battery, as for the glow.
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0,
@@ -323,7 +313,8 @@ private struct ClosedToolTrack: NSViewRepresentable {
 /// pill's capsule cuts the line's ends as SwiftUI's clip did.
 final class ClosedToolTrackView: NSView {
     struct Config: Equatable {
-        var color: NSColor
+        /// Left to right along the segment; one colour fills it.
+        var colors: [NSColor]
         var rail: NSColor
         /// Waiting on the user: the segment holds where it was.
         var held: Bool
@@ -339,7 +330,7 @@ final class ClosedToolTrackView: NSView {
     private static let segment: CGFloat = 0.35
 
     private let rail = CALayer()
-    private let runner = CALayer()
+    private let runner = CAGradientLayer()
     private let fadeMask = CAGradientLayer()
     private var config: Config?
     private var laidOutWidth: CGFloat = 0
@@ -354,6 +345,8 @@ final class ClosedToolTrackView: NSView {
         rail.cornerRadius = Self.lineHeight / 2
         runner.cornerRadius = Self.lineHeight / 2
         runner.anchorPoint = CGPoint(x: 0, y: 0.5)
+        runner.startPoint = CGPoint(x: 0, y: 0.5)
+        runner.endPoint = CGPoint(x: 1, y: 0.5)
         rail.addSublayer(runner)
         layer?.addSublayer(rail)
         fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
@@ -382,7 +375,7 @@ final class ClosedToolTrackView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         rail.backgroundColor = new.rail.cgColor
-        runner.backgroundColor = new.color.cgColor
+        runner.colors = (new.colors.count == 1 ? new.colors + new.colors : new.colors).map(\.cgColor)
         CATransaction.commit()
         if old?.held != new.held || old?.still != new.still || old?.maxFrameRate != new.maxFrameRate {
             restart()

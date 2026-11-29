@@ -160,6 +160,51 @@ struct NotchLayoutChecks {
         wings.claudeCodeManager.pendingInputRequests.removeAll()
         wings.claudeCodeManager.state.activeTools.removeAll()
         wings.airPodsWingContent = nil
+        // 셸 표시 (2026-11-29, 시안 A): the shells go to the right wing's inner start, not between the
+        // icons and the label; Claude's left wing keeps its width.
+        wings.claudeCodeManager.state.isThinking = true
+        let noShells = wings.layout()
+        wings.claudeWingShells = 2
+        let withShells = wings.layout()
+        check(withShells.leftWidth == noShells.leftWidth && withShells.rightWidth == noShells.rightWidth + ClosedShellCount.width(for: 2) + 4,
+              "Shells widen the right wing only")
+        wings.codexManager.state.isThinking = true
+        let pairedShells = wings.layout()
+        wings.claudeWingShells = 0
+        let pairedNone = wings.layout()
+        check(pairedShells.claudeOnRight && pairedShells.rightWidth == pairedNone.rightWidth + ClosedShellCount.width(for: 2) + 4
+              && pairedShells.leftWidth == pairedNone.leftWidth, "Beside Codex, the shells lead Claude's right wing")
+        wings.codexManager.state.isThinking = false
+        wings.claudeCodeManager.state.isThinking = false
+        // Gemini (Antigravity CLI) takes whichever side is free (2026-11-29).
+        var geminiTurn = GeminiState()
+        geminiTurn.isTurnInProgress = true
+        geminiTurn.turnStartTime = Date()
+        wings.geminiManager.sessionStates = ["g1": geminiTurn]
+        let geminiAlone = wings.layout()
+        check(geminiAlone.leftVisible && geminiAlone.geminiIcon && !geminiAlone.claudeOnRight && !geminiAlone.geminiOnRight && geminiAlone.rightWidth > 0,
+              "Gemini alone takes the single-agent layout with its icon on the left and the time on the right")
+        wings.claudeCodeManager.state.isThinking = true
+        let geminiClaude = wings.layout()
+        check(geminiClaude.geminiIcon && geminiClaude.claudeOnRight && !geminiClaude.geminiBesideClaude,
+              "Gemini beside Claude takes Codex's left wing, Claude keeps the right")
+        wings.claudeCodeManager.state.isThinking = false
+        wings.codexManager.state.isThinking = true
+        let geminiCodex = wings.layout()
+        check(!geminiCodex.geminiIcon && geminiCodex.geminiOnRight && !geminiCodex.claudeOnRight,
+              "Gemini beside Codex takes Claude's right wing, Codex keeps the left")
+        wings.claudeCodeManager.state.isThinking = true
+        let three = wings.layout()
+        wings.settings.showSourceGemini = false
+        let hidden = wings.layout()
+        check(!hidden.geminiBesideClaude && !hidden.geminiOnRight && hidden.claudeOnRight, "A hidden Gemini source leaves the Claude and Codex wings as they were")
+        check(!three.geminiIcon && !three.geminiOnRight && three.claudeOnRight && three.geminiBesideClaude
+              && three.rightWidth == hidden.rightWidth + 16 && three.leftWidth == hidden.leftWidth,
+              "All three: Codex left, Claude right, Gemini's small icon (6 + 10 pt) riding Claude's wing")
+        wings.settings.showSourceGemini = true
+        wings.claudeCodeManager.state.isThinking = false
+        wings.codexManager.state.isThinking = false
+        wings.geminiManager.sessionStates = [:]
         questions.triggerCodexInputNotice(request("짧은 질문"))
         let shortHeight = questions.notchVM.notchSize.height
         check(shortHeight < 170, "A short question must not leave a large empty band")
@@ -188,12 +233,8 @@ struct NotchLayoutChecks {
         claudeQuestion.dismissQuestionNotice()
         check(!claudeQuestion.showQuestionNotice && claudeQuestion.notchVM.notchState == .closed)
         check(claudeQuestion.claudeInputRequest == claudeInput, "Manual collapse must keep the question pending")
-        // The shell chip sits beside the icons, so it counts in the wing's width (2026-11-26: as a
-        // mark on the icon's corner it covered the zigzag).
-        check(ClosedAgentIconStack.width(for: 2, shells: 0) == ClosedAgentIconStack.width(for: 2), "No shells, no chip")
-        check(ClosedAgentIconStack.width(for: 2, shells: 2) == ClosedAgentIconStack.width(for: 2) + 4 + ClosedAgentIconStack.chipWidth(for: 2),
-              "The chip widens the stack by its width and the gap")
-        check(ClosedAgentIconStack.chipWidth(for: 1) < ClosedAgentIconStack.chipWidth(for: 2), "One shell: the terminal alone")
+        // 셸 표시: one shell is the terminal alone, from two on its number too.
+        check(ClosedShellCount.width(for: 1) < ClosedShellCount.width(for: 2), "One shell: the terminal alone")
         print("PASS: question layout, Claude waiting past 12s, source replacement and manual collapse")
     }
 }

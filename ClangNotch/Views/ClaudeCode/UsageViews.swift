@@ -189,6 +189,70 @@ struct UsagePaceLine: View {
     }
 }
 
+/// One limit window of the Codex and Gemini 사용량 카드: its length, used share, reset, the bar
+/// and the pace line. (Claude's rows are `UsageBarRow`, from its own usage data.)
+struct UsageWindowRow: View {
+    let minutes: Int
+    /// 0…100.
+    let usedPercent: Double
+    let resetsAt: Date?
+    @AppStorage("usagePaceEnabled") private var paceEnabled = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Image(systemName: minutes >= 1_440 ? "calendar" : "clock")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                Text(windowLabel)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text("\(Int(usedPercent.rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(levelColor)
+                    .contentTransition(.numericText(value: usedPercent))
+                    .animation(.smooth, value: usedPercent)
+                if let resetsAt {
+                    Text("• \(relativeResetText(resetsAt)) · \(resetsAt, format: .dateTime.hour().minute())")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            let length = TimeInterval(minutes * 60)
+            UsageBar(percent: usedPercent, color: levelColor,
+                     projectedFraction: paceEnabled
+                        ? UsagePace.projectedFraction(percent: usedPercent, resetsAt: resetsAt, window: length) : nil)
+            if paceEnabled {
+                UsagePaceLine(percent: usedPercent, resetsAt: resetsAt, window: length)
+            }
+        }
+    }
+
+    private func relativeResetText(_ date: Date) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.day, .hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        var calendar = Calendar.current
+        calendar.locale = Locale(identifier: L("ko_KR", "en_US"))
+        formatter.calendar = calendar
+        return formatter.string(from: max(0, date.timeIntervalSinceNow)) ?? L("0분", "0m")
+    }
+
+    private var windowLabel: String {
+        if minutes % 1_440 == 0 { return L("\(minutes / 1_440)일", "\(minutes / 1_440)d") }
+        if minutes % 60 == 0 { return L("\(minutes / 60)시간", "\(minutes / 60)h") }
+        return L("\(minutes)분", "\(minutes)m")
+    }
+
+    private var levelColor: Color {
+        if usedPercent >= 80 { return .red }
+        if usedPercent >= 50 { return .orange }
+        return .green
+    }
+}
+
 /// Single usage bar row
 struct UsageBarRow: View {
     let label: String

@@ -5,6 +5,8 @@ import Network
 final class HookHTTPServer {
     enum Route {
         case claudeHook
+        case geminiHook
+        case geminiStatus
         case permissionHook
         case nextStepHook
         case sessionOfferHook
@@ -61,6 +63,12 @@ final class HookHTTPServer {
     private static func route(for path: String) -> Route {
         if path.hasSuffix("/claude-hook") {
             return .claudeHook
+        }
+        if path.hasSuffix("/gemini-hook") {
+            return .geminiHook
+        }
+        if path.hasSuffix("/gemini-status") {
+            return .geminiStatus
         }
         if path.hasSuffix("/permission-hook") {
             return .permissionHook

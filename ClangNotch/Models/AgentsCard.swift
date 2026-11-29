@@ -3,7 +3,7 @@ import Foundation
 /// The Agents tab's cards that can be reordered (설정 -> 에이전트 -> Agents 탭 카드). NEEDS YOU
 /// isn't one of them: what waits on an answer always comes first.
 enum AgentsCard: String, CaseIterable, Identifiable {
-    case claudeUsage, codexUsage, tasks, sessions
+    case claudeUsage, codexUsage, geminiUsage, tasks, sessions
 
     var id: String { rawValue }
 

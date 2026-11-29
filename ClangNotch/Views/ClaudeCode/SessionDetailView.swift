@@ -28,19 +28,25 @@ struct SessionDetailView: View {
     let target: SessionDetailTarget
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
+    @ObservedObject var geminiManager = GeminiManager.shared
     let onBack: () -> Void
     var openTitle = L("터미널 열기", "Open terminal")
     let onOpenTerminal: () -> Void
     @State private var pickedStepID: String?
 
     private var accent: Color {
-        target.agent == .codex ? Color(red: 0.2, green: 0.5, blue: 1.0) : Color(red: 0.9, green: 0.4, blue: 0.1)
+        switch target.agent {
+        case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
+        case .gemini: GlowTone.gemini[0].glow
+        case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)
+        }
     }
 
     private var cwd: String {
         switch target.agent {
         case .claude: manager.sessionStates[target.sessionId]?.cwd ?? ""
         case .codex: codexManager.availableSessions.first { $0.id == target.sessionId }?.cwd ?? ""
+        case .gemini: geminiManager.availableSessions.first { $0.id == target.sessionId }?.cwd ?? ""
         }
     }
 
@@ -48,6 +54,7 @@ struct SessionDetailView: View {
         switch target.agent {
         case .claude: manager.sessionStates[target.sessionId]?.isActive == true
         case .codex: codexManager.sessionStates[target.sessionId]?.isActive == true
+        case .gemini: geminiManager.sessionStates[target.sessionId]?.isActive == true
         }
     }
 
@@ -65,6 +72,12 @@ struct SessionDetailView: View {
             return (state.recentTools.reversed() + state.activeTools).map {
                 SessionStep(id: $0.id, name: $0.change != nil ? "apply_patch" : $0.toolName, argument: $0.argument,
                             isRunning: $0.isRunning, failed: ($0.exitCode ?? 0) != 0, change: $0.change)
+            }
+        case .gemini:
+            guard let state = geminiManager.sessionStates[target.sessionId] else { return [] }
+            return (state.recentTools.reversed() + state.activeTools).map {
+                SessionStep(id: $0.id, name: $0.displayName, argument: $0.argument,
+                            isRunning: $0.isRunning, failed: $0.failed, change: nil)
             }
         }
     }
@@ -193,13 +206,19 @@ struct SessionDetailView: View {
             guard let usage = codexManager.sessionStates[target.sessionId]?.tokenUsage,
                   usage.contextTokens > 0 else { return nil }
             return (usage.contextTokens, usage.modelContextWindow)
+        case .gemini:
+            // agy's transcript names no context window size.
+            return nil
         }
     }
 
     /// The model the session runs, named short ("Opus 5.5", `ModelName`); nil until a reply has named it.
     private var modelName: String? {
-        let model = target.agent == .claude ? manager.sessionStates[target.sessionId]?.model
-            : codexManager.sessionStates[target.sessionId]?.model
+        let model: String? = switch target.agent {
+        case .claude: manager.sessionStates[target.sessionId]?.model
+        case .codex: codexManager.sessionStates[target.sessionId]?.model
+        case .gemini: geminiManager.sessionStates[target.sessionId]?.model
+        }
         return model.flatMap(ModelName.short)
     }
 

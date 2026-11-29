@@ -21,6 +21,8 @@ final class MenuBarController: NSObject {
     private static let claudeColors = [NSColor(srgbRed: 1.0, green: 0.62, blue: 0.18, alpha: 1), NSColor(srgbRed: 1.0, green: 0.31, blue: 0.48, alpha: 1)]
     private static let codexColors = [NSColor(srgbRed: 0.18, green: 0.49, blue: 1.0, alpha: 1), NSColor(srgbRed: 0.15, green: 0.83, blue: 0.90, alpha: 1)]
     private static let bothColors: [NSColor] = [.systemOrange, .systemBlue]
+    /// Gemini's icon has no one colour: its spectrum, blue to red, as the notch's glow has it.
+    private static let geminiColors = GlowTone.gemini.map { NSColor($0.glow) }
     // Idle is the same notch in a mid grey: a thin outline vanished next to the white
     // template icons around it. Colour alone separates idle from the flowing states.
     private static let idleGray = NSColor(white: 0.75, alpha: 1)
@@ -56,7 +58,8 @@ final class MenuBarController: NSObject {
         // objectWillChange fires before the mutation, so settle briefly before reading.
         Publishers.MergeMany(
             ClaudeCodeManager.shared.objectWillChange.eraseToAnyPublisher(),
-            CodexManager.shared.objectWillChange.eraseToAnyPublisher()
+            CodexManager.shared.objectWillChange.eraseToAnyPublisher(),
+            GeminiManager.shared.objectWillChange.eraseToAnyPublisher()
         )
         .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
         .sink { [weak self] _ in
@@ -154,10 +157,14 @@ final class MenuBarController: NSObject {
                 button.image = Self.notchGlyph(colors: [Self.idleGray])
                 staticIconKey = "idle"
             }
-        case .working(let claude, let codex, _):
+        case .working(let claude, let codex, let gemini, _):
             let key: String
             let colors: [NSColor]
-            if claude && codex { key = "both"; colors = Self.bothColors }
+            if gemini && (claude || codex) {
+                key = "gemini+\(claude)+\(codex)"
+                colors = (codex ? [.systemBlue] : []) + Self.geminiColors + (claude ? [.systemOrange] : [])
+            } else if gemini { key = "gemini"; colors = Self.geminiColors }
+            else if claude && codex { key = "both"; colors = Self.bothColors }
             else if claude { key = "claude"; colors = Self.claudeColors }
             else { key = "codex"; colors = Self.codexColors }
             staticIconKey = nil
@@ -238,9 +245,12 @@ final class MenuBarController: NSObject {
             path.line(to: NSPoint(x: 1.5, y: 7.5))
             path.close()
             colors[0].set()
+            // Each period goes through every colour and back to the first (two colours: 0, 0.25,
+            // 0.5 as before Gemini's four came, 2026-11-29).
+            let stops = (0..<2).flatMap { period in colors.indices.map { (colors[$0], (CGFloat(period) + CGFloat($0) / CGFloat(colors.count)) / 2) } }
+                + [(colors[0], CGFloat(1))]
             if colors.count > 1,
-               let gradient = NSGradient(colorsAndLocations: (colors[0], 0), (colors[1], 0.25), (colors[0], 0.5),
-                                         (colors[1], 0.75), (colors[0], 1)) {
+               let gradient = NSGradient(colors: stops.map(\.0), atLocations: stops.map(\.1), colorSpace: .deviceRGB) {
                 // Two periods across 4× the glyph width, starting one period to the left so the
                 // visible window never leaves it; increasing phase slides the pattern rightward.
                 path.addClip()

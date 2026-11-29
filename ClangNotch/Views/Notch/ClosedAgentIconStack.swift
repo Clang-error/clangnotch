@@ -6,17 +6,13 @@ import SwiftUI
 /// shape stays symmetric top to bottom. No backing discs: every icon is ringed in black,
 /// which cuts it out of the copies behind it.
 struct ClosedAgentIconStack: View {
-    enum Agent { case claude, codex }
+    enum Agent { case claude, codex, gemini }
 
     let agent: Agent
     /// Working sessions of this agent; 1 draws the plain icon.
     let count: Int
     /// 아이콘 모자: the front icon's hat, then one per copy in order; empty draws none.
     var hats: [ClaudeIconHat?] = []
-    /// Background shells running: a blue chip with a terminal, and their number from two on,
-    /// between the icons and the label (2026-11-26: a mark on the icon's corner covered the
-    /// zigzag and squeezed its number). It widens the stack by `chipWidth` and a gap.
-    var shells = 0
     /// Copies spread toward the leading edge (left wing) or the trailing edge (right wing).
     let spreadsLeading: Bool
     let glowColor: Color
@@ -28,20 +24,9 @@ struct ClosedAgentIconStack: View {
     private static let columnStep: CGFloat = 9
     private static let rowOffset: CGFloat = 5
 
-    /// The width this stack takes for `count` sessions and `shells` background shells; it grows
-    /// only as copies or the shell chip are added.
-    static func width(for count: Int, shells: Int = 0) -> CGFloat {
-        iconsWidth(for: count) + (shells > 0 ? chipGap + chipWidth(for: shells) : 0)
-    }
-
-    private static func iconsWidth(for count: Int) -> CGFloat {
+    /// The width this stack takes for `count` sessions; it grows only as copies are added.
+    static func width(for count: Int) -> CGFloat {
         iconSize + columnStep * CGFloat(columns(for: count))
-    }
-
-    private static let chipGap: CGFloat = 4
-    /// Fixed per digit count, so the wing's width math needn't measure it.
-    static func chipWidth(for shells: Int) -> CGFloat {
-        shells <= 1 ? 14 : shells < 10 ? 21 : 26
     }
 
     private static func columns(for count: Int) -> Int {
@@ -65,19 +50,7 @@ struct ClosedAgentIconStack: View {
     }
 
     var body: some View {
-        // The chip sits on the label's side: after the icons in the left wing, before them in the right.
-        HStack(spacing: Self.chipGap) {
-            if shells > 0, !spreadsLeading { shellChip }
-            icons
-            if shells > 0, spreadsLeading { shellChip }
-        }
-        .frame(width: Self.width(for: count, shells: shells), alignment: spreadsLeading ? .trailing : .leading)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.6),
-                   value: shells)
-    }
-
-    private var icons: some View {
-        let width = Self.iconsWidth(for: count)
+        let width = Self.width(for: count)
         return ZStack(alignment: spreadsLeading ? .trailing : .leading) {
             // Outermost first, so each nearer icon lands on top of the ones behind it.
             ForEach(copies.reversed()) { copy in
@@ -125,22 +98,6 @@ struct ClosedAgentIconStack: View {
                    value: hats)
     }
 
-    private var shellChip: some View {
-        let blue = Color(red: 0.35, green: 0.7, blue: 1.0)
-        return HStack(spacing: 1.5) {
-            Image(systemName: "apple.terminal.fill")
-                .font(.system(size: 7, weight: .bold))
-            if shells > 1 {
-                Text("\(shells)")
-                    .font(.system(size: 7.5, weight: .bold).monospacedDigit())
-            }
-        }
-        .foregroundColor(blue)
-        .frame(width: Self.chipWidth(for: shells), height: 12)
-        .background(blue.opacity(0.18), in: Capsule())
-        .transition(hatTransition)
-    }
-
     private func hat(at index: Int) -> ClaudeIconHat? {
         hats.indices.contains(index) ? hats[index] : nil
     }
@@ -163,7 +120,7 @@ struct ClosedAgentIconStack: View {
                 }
             }
             switch agent {
-            case .claude:
+            case .claude, .gemini:
                 base.frame(width: Self.iconSize, height: Self.iconSize)
             case .codex:
                 base.renderingMode(.template)
@@ -174,6 +131,43 @@ struct ClosedAgentIconStack: View {
     }
 
     private var base: Image {
-        Image(agent == .claude ? "ClaudeIcon" : "ChatGPTIcon").resizable()
+        switch agent {
+        case .claude: Image("ClaudeIcon").resizable()
+        case .codex: Image("ChatGPTIcon").resizable()
+        case .gemini: Image("GeminiIcon").resizable()
+        }
+    }
+}
+
+/// 셸 표시: the working Claude sessions' background shells at the inner start of the right wing,
+/// before the 경과 시간 (or, with Claude on the right beside Codex, before its label): a terminal,
+/// their number from two on, and a dot, in the wing's grey (2026-11-29, 시안 A). The blue chip
+/// between the icons and the label before it read as something stuck in (user).
+struct ClosedShellCount: View {
+    let count: Int
+
+    /// The room it takes, fixed per digit count so the wing's width math needn't measure it; it
+    /// draws at its own width, so whatever follows it sits right after it.
+    static func width(for count: Int) -> CGFloat {
+        count <= 1 ? 19 : count < 10 ? 26 : 32
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            HStack(spacing: 1.5) {
+                Image(systemName: "apple.terminal")
+                    .font(.system(size: 9, weight: .medium))
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                }
+            }
+            .foregroundColor(NotchPalette.ink.opacity(0.6))
+            Text("·")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundColor(NotchPalette.ink.opacity(0.3))
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }

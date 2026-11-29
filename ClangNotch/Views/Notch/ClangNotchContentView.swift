@@ -51,6 +51,7 @@ struct ClangNotchContentView: View {
     @StateObject private var appearance = NotchAppearance.shared
     @StateObject private var claudeCodeManager = ClaudeCodeManager.shared
     @StateObject private var codexManager = CodexManager.shared
+    @StateObject private var geminiManager = GeminiManager.shared
     // Not observed: only the tabs they are handed to read what these publish, and a copy
     // or a change in the sounding apps would otherwise redraw the whole notch.
     private let clipboardManager = ClipboardManager.shared
@@ -176,13 +177,37 @@ struct ClangNotchContentView: View {
     // looking grainy and sluggish against the black notch.
     private let codexGlowColor = Color(red: 0.2, green: 0.5, blue: 1.0)
     private let codexBrightColor = Color(red: 0.5, green: 0.75, blue: 1.0)
+    /// Gemini's wing colour where one is needed (the icon's glow, the label's wipe): its blue;
+    /// the label's running line takes all four.
+    private let geminiTone = GlowTone.gemini[0].bright
+    private let geminiTrackColors = GlowTone.gemini.map(\.bright)
+    /// Gemini's icon riding Claude's wing while all three agents work.
+    private static let geminiBesideIconSize: CGFloat = 10
     // The closed wing's GPT icon glow keeps the original Codex blue.
     private let codexIndicatorColor = Color(red: 0.1, green: 0.3, blue: 0.7)
     // Apple Pay's confirmation blue (dark-mode system blue).
     private let doneBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
     private struct DoneFlash: Equatable {
-        enum Source { case claude, codex }
+        enum Source {
+            case claude, codex, gemini
+
+            init(_ agent: PermissionRequestItem.Agent) {
+                switch agent {
+                case .claude: self = .claude
+                case .codex: self = .codex
+                case .gemini: self = .gemini
+                }
+            }
+
+            var agent: PermissionRequestItem.Agent {
+                switch self {
+                case .claude: .claude
+                case .codex: .codex
+                case .gemini: .gemini
+                }
+            }
+        }
         let id = UUID()
         let source: Source
         /// The finished turn; tapping the Done wing goes to its session.
@@ -250,6 +275,11 @@ struct ClangNotchContentView: View {
             || codexManager.sessionStates.values.contains { $0.isActive })
     }
 
+    /// Gemini (Antigravity CLI or app) has a turn running (not just the grace after one).
+    private var geminiHasRealActivity: Bool {
+        settings.showSourceGemini && geminiManager.sessionStates.values.contains { $0.isActive }
+    }
+
     private var hasSimultaneousClaudeCodexActivity: Bool {
         claudeHasRealActivity && codexHasRealActivity
     }
@@ -258,12 +288,28 @@ struct ClangNotchContentView: View {
     private var anyAIActive: Bool {
         claudeCodeManager.hasAnySessionActivity
             || (settings.showSourceCodex && codexManager.hasAnySessionActivity)
+            || (settings.showSourceGemini && geminiManager.hasAnySessionActivity)
     }
 
     /// Real work state used for the one-shot closed-notch entrance. Retained idle
     /// sessions do not retrigger it, and tool changes keep the current panel steady.
     private var hasLiveAgentActivity: Bool {
-        claudeHasRealActivity || codexHasRealActivity
+        claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
+    }
+
+    /// The glow's colours while agents work, in the wings' order: Codex (left), Gemini's four,
+    /// Claude (right). One agent alone is its own colour; Gemini alone, its four.
+    private var activityTones: [GlowTone] {
+        var tones: [GlowTone] = []
+        if codexHasRealActivity { tones.append(GlowTone(glow: codexGlowColor, bright: codexBrightColor)) }
+        if geminiHasRealActivity { tones += GlowTone.gemini }
+        if claudeHasRealActivity { tones.append(GlowTone(glow: claudeGlowColor, bright: claudeBrightColor)) }
+        return tones.isEmpty ? [GlowTone(glow: currentGlowColor, bright: currentBrightColor)] : tones
+    }
+
+    /// More than one agent at work, Gemini among them.
+    private var geminiSharesWings: Bool {
+        geminiHasRealActivity && (claudeHasRealActivity || codexHasRealActivity)
     }
 
     private var hasClipboard: Bool {
@@ -390,10 +436,11 @@ struct ClangNotchContentView: View {
         // The 완료 드롭다운 glows only for work still really going on: the finished session's
         // activity grace period lit it and then cut it off mid-dropdown.
         if notchVM.notchState == .peeking && doneNotice != nil {
-            return claudeHasRealActivity || codexHasRealActivity
+            return claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
         }
         return claudeCodeManager.hasAnySessionActivity
             || (settings.showSourceCodex && codexManager.hasAnySessionActivity)
+            || (settings.showSourceGemini && geminiManager.hasAnySessionActivity)
     }
 
     /// Opening from closed, the tethering glow is the same closed-sweep view it already was,
@@ -417,18 +464,15 @@ struct ClangNotchContentView: View {
                 // Tethering at a saved place: the glow sweeps red, agents working or not.
                 // Opening from closed, it keeps the closed sweep until the surface settles.
                 NotchGlowBorder(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-                                glowColor: errorGlowColor, brightColor: errorBrightColor,
+                                tones: [GlowTone(glow: errorGlowColor, bright: errorBrightColor)],
                                 tracesOutline: closedGlowTraces || notchVM.notchState != .closed
                                     && (isGlowSettled || !glowExpandsFromClosed),
                                 wingFade: wingFade)
             } else if shouldShowActivityGlow {
-                let showBothSources = hasSimultaneousClaudeCodexActivity
-                    && !(dropdownNotices.waitsOnAnswer && notchVM.notchState == .peeking)
+                // A question or approval dropdown glows in the asking agent's colour alone.
+                let asking = dropdownNotices.waitsOnAnswer && notchVM.notchState == .peeking
                 NotchGlowBorder(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-                                glowColor: showBothSources ? codexGlowColor : currentGlowColor,
-                                brightColor: showBothSources ? codexBrightColor : currentBrightColor,
-                                secondaryGlowColor: showBothSources ? claudeGlowColor : nil,
-                                secondaryBrightColor: showBothSources ? claudeBrightColor : nil,
+                                tones: asking ? [GlowTone(glow: currentGlowColor, bright: currentBrightColor)] : activityTones,
                                 tracesOutline: closedGlowTraces || notchVM.notchState != .closed,
                                 wingFade: wingFade)
             }
@@ -454,8 +498,7 @@ struct ClangNotchContentView: View {
                     trigger: closedDisplayedLabel,
                     topCornerRadius: topCornerRadius,
                     bottomCornerRadius: bottomCornerRadius,
-                    glowColor: hasSimultaneousClaudeCodexActivity ? codexBrightColor : currentBrightColor,
-                    secondaryGlowColor: hasSimultaneousClaudeCodexActivity ? claudeBrightColor : nil
+                    tones: activityTones
                 )
                 .mask { WingFadeMask(fade: wingFade).animation(WingFade.animation, value: wingFade).padding(-24) }
             }
@@ -486,8 +529,12 @@ struct ClangNotchContentView: View {
             return claudeGlowColor
         } else if codexHasRealActivity {
             return codexGlowColor
+        } else if geminiHasRealActivity {
+            return GlowTone.gemini[0].glow
         } else if settings.showSourceCodex && codexManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
             return codexGlowColor
+        } else if settings.showSourceGemini && geminiManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+            return GlowTone.gemini[0].glow
         }
         return claudeGlowColor
     }
@@ -504,8 +551,12 @@ struct ClangNotchContentView: View {
             return claudeBrightColor
         } else if codexHasRealActivity {
             return codexBrightColor
+        } else if geminiHasRealActivity {
+            return GlowTone.gemini[0].bright
         } else if settings.showSourceCodex && codexManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
             return codexBrightColor
+        } else if settings.showSourceGemini && geminiManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+            return GlowTone.gemini[0].bright
         }
         return claudeBrightColor
     }
@@ -703,6 +754,9 @@ struct ClangNotchContentView: View {
                 .onChange(of: settings.showSourceCodex) { _, enabled in
                     codexManager.setTrackingEnabled(enabled)
                 }
+                .onChange(of: settings.showSourceGemini) { _, enabled in
+                    geminiManager.setTrackingEnabled(enabled)
+                }
     }
 
     private var layoutChanges: some View {
@@ -779,6 +833,10 @@ struct ClangNotchContentView: View {
                     guard let turn, settings.showSourceCodex else { return }
                     recordTurn(turn, .codex)
                     handleCompletedTurn(turn, .codex)
+                }
+                .onChange(of: geminiManager.lastCompletedTurn) { _, turn in
+                    guard let turn, settings.showSourceGemini else { return }
+                    handleCompletedTurn(turn, .gemini)
                 }
                 .onChange(of: baseNotchActive) { wasActive, isActive in
                     // A collapse from the panel lands on the notch and clears there instead.
@@ -1019,10 +1077,27 @@ struct ClangNotchContentView: View {
     /// 2026-11-12). Longer text ends in "…".
     private static let wingLabelCap: CGFloat = 96
 
+    /// The 경과 시간 with the 셸 표시 right before it: both in the room the two reserve, pushed to its
+    /// end, so the shells stay beside the time as "1m 05s" turns back into "4s" (user, 2026-11-29: a
+    /// gap opened between them, the time keeping its own fixed room).
+    @ViewBuilder
+    private func elapsedWithShells(since start: Date?, shells: Int) -> some View {
+        if shells > 0 {
+            HStack(spacing: 4) {
+                ClosedShellCount(count: shells)
+                if let start { ClosedElapsedLabel(since: start, reservesWidth: false) }
+            }
+            .frame(width: ClosedShellCount.width(for: shells) + (start == nil ? 0 : 4 + ClosedElapsedLabel.width), alignment: .trailing)
+            .transition(.opacity)
+        } else if let start {
+            ClosedElapsedLabel(since: start)
+        }
+    }
+
     /// A closed wing's Claude icons. With 설정 › 실험 기능 › "Claude 아이콘에 모자 씌우기" on,
     /// each wears its session's hat (아이콘 모자).
     private func claudeWingIcons(count: Int, spreadsLeading: Bool, glowColor: Color) -> some View {
-        ClosedAgentIconStack(agent: .claude, count: count, hats: claudeWingHats, shells: claudeWingShells,
+        ClosedAgentIconStack(agent: .claude, count: count, hats: claudeWingHats,
                              spreadsLeading: spreadsLeading, glowColor: glowColor)
             // A turn that only thinks writes nothing for minutes, so nothing would redraw
             // the wing when it reaches the hard hat: sleep until then, once.
@@ -1033,7 +1108,7 @@ struct ClangNotchContentView: View {
             }
     }
 
-    /// Background shells of the working Claude sessions, for the terminal mark on the icon.
+    /// Background shells of the working Claude sessions, for the 셸 표시 in the right wing.
     private var claudeWingShells: Int {
         guard settings.showClaudeBackgroundShells else { return 0 }
         return claudeCodeManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count }
@@ -1115,8 +1190,24 @@ struct ClangNotchContentView: View {
         let isCodexActive = settings.showSourceCodex && codexManager.hasAnySessionActivity
         let isClaudeQuestionWait = settings.showSourceClaudeCode && !claudeCodeManager.pendingInputRequests.isEmpty
         let isCodexQuestionWait = settings.showSourceCodex && !codexManager.pendingInputRequests.isEmpty
-        let isSimultaneousClaudeCodex = (claudeHasRealActivity || isClaudeQuestionWait)
-            && (codexHasRealActivity || isCodexQuestionWait)
+        let claudePresent = claudeHasRealActivity || isClaudeQuestionWait
+        let codexPresent = codexHasRealActivity || isCodexQuestionWait
+
+        // Antigravity CLI (Gemini): only the tool its transcript shows running; no hook says a
+        // tool started, and a finished one's name would sit over its thinking.
+        let geminiStates = settings.showSourceGemini ? Array(geminiManager.sessionStates.values) : []
+        let currentGeminiTool = geminiStates.filter(\.isActive).compactMap(\.activeTool).first
+        let isGeminiActive = settings.showSourceGemini && geminiManager.hasAnySessionActivity
+        let geminiLabel = currentGeminiTool?.displayName ?? "Thinking"
+        let geminiIconCount = max(geminiManager.workingIconCount, 1)
+        let geminiTurnStart = geminiStates.compactMap(\.turnStartTime).max()
+        // Gemini takes the side that is free: Codex's left beside Claude, Claude's right beside
+        // Codex. With both of them at work it rides Claude's wing as a small icon (4-A, 2026-11-29).
+        let geminiOnLeft = geminiHasRealActivity && claudePresent && !codexPresent
+        let geminiOnRight = geminiHasRealActivity && codexPresent && !claudePresent
+        let geminiAlone = isGeminiActive && !isClaudeActive && !isCodexActive && !claudePresent && !codexPresent
+        // Two agents, one wing each: Codex or Gemini on the left, Claude or Gemini on the right.
+        let isPairedWings = (claudePresent && codexPresent) || geminiOnLeft || geminiOnRight
 
         let hasPermissionNeeded = settings.showPermissionIndicator
             && (!claudeCodeManager.sessionsNeedingPermission.isEmpty || !codexManager.pendingInputRequests.isEmpty)
@@ -1127,9 +1218,11 @@ struct ClangNotchContentView: View {
         let currentClaudeTool: ClaudeToolExecution? = claudeActiveTool ?? recentClaudeTool
         let currentCodexTool: CodexToolExecution? = codexActiveTool ?? recentCodexTool
         let isThinking = (isClaudeActive && currentClaudeTool == nil) || (isCodexActive && currentCodexTool == nil)
+            || (geminiAlone && currentGeminiTool == nil)
 
         // Get current tool name (prefer Codex if active, otherwise Claude)
         let currentToolName: String? = {
+            if geminiAlone { return currentGeminiTool?.displayName }
             if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
                 return codexTool.toolName
             }
@@ -1144,10 +1237,10 @@ struct ClangNotchContentView: View {
         // short "Waiting" with the 날개 알약 line stopped instead.
         let isQuestionWait = isClaudeQuestionWait || isCodexQuestionWait
         // Keep Codex on the left and working Claude on the right, as when both work.
-        let showsCodexQuestionOnLeft = isCodexQuestionWait && isSimultaneousClaudeCodex
-        let showsClaudeQuestionOnRight = isClaudeQuestionWait && isSimultaneousClaudeCodex
-        let showsQuestionOnRight = showsClaudeQuestionOnRight || (isQuestionWait && !isSimultaneousClaudeCodex)
-        let showsQuestionWaitOnLeft = isQuestionWait && !isSimultaneousClaudeCodex
+        let showsCodexQuestionOnLeft = isCodexQuestionWait && isPairedWings
+        let showsClaudeQuestionOnRight = isClaudeQuestionWait && isPairedWings
+        let showsQuestionOnRight = showsClaudeQuestionOnRight || (isQuestionWait && !isPairedWings)
+        let showsQuestionWaitOnLeft = isQuestionWait && !isPairedWings
 
         // A finished turn takes both wings for a moment, but never over something that
         // waits on the user (Locked, Answer, Needs OK).
@@ -1160,7 +1253,7 @@ struct ClangNotchContentView: View {
 
         // When fully idle (no tool/thinking), the closed notch shows nothing.
         let showLeftWing = showsDone
-            || ((hasCurrentTool || isThinking) && (!isQuestionWait || isSimultaneousClaudeCodex))
+            || ((hasCurrentTool || isThinking) && (!isQuestionWait || isPairedWings))
             || showsCodexQuestionOnLeft
             || showsQuestionWaitOnLeft
 
@@ -1182,13 +1275,14 @@ struct ClangNotchContentView: View {
         // With Claude and Codex both running, each wing takes one agent: Codex on the
         // left (the glow sweep starts blue), Claude on the right.
         let sourceLabel = showsQuestionWaitOnLeft ? "Waiting"
-            : isSimultaneousClaudeCodex
-            ? (currentCodexTool?.toolName ?? "Thinking")
+            : isPairedWings
+            ? (geminiOnLeft ? geminiLabel : currentCodexTool?.toolName ?? "Thinking")
             : (currentToolName ?? "Thinking")
         let closedLabel = closedDisplayedLabel.isEmpty ? sourceLabel : closedDisplayedLabel
         let labelCapsuleWidth = min(Self.wingLabelCap, measuredTextWidth(closedLabel, 10, .medium) + 12)
-        let showsClaudeIcon = (hasCurrentTool || isThinking) && isClaudeActive && !isCodexActive
+        let showsClaudeIcon = (hasCurrentTool || isThinking) && isClaudeActive && !isCodexActive && !geminiOnLeft
         let showsCodexIcon = (hasCurrentTool || isThinking) && isCodexActive
+        let showsGeminiIcon = (hasCurrentTool || isThinking) && !showsCodexIcon && (geminiAlone || geminiOnLeft)
         // Working sessions per agent, counted like the 요약 줄's "작업 중 N"; the wing icon
         // gets one zigzag copy behind it per extra session.
         let claudeWorkingCount = claudeCodeManager.availableSessions
@@ -1200,15 +1294,24 @@ struct ClangNotchContentView: View {
         let codexWorkingCount = codexManager.availableSessions
             .filter { codexManager.sessionStates[$0.id]?.isActive == true }.count
         let leftIconWidth: CGFloat = showsCodexIcon ? ClosedAgentIconStack.width(for: codexWorkingCount)
-            : showsClaudeIcon ? ClosedAgentIconStack.width(for: claudeIconCount, shells: claudeWingShells)
+            : showsGeminiIcon ? ClosedAgentIconStack.width(for: geminiIconCount)
+            : showsClaudeIcon ? ClosedAgentIconStack.width(for: claudeIconCount)
             : 8
         let leftWingWidth: CGFloat = showsDone ? 12 + 6 + measuredTextWidth("Done", 10, .medium)
             : showsCodexQuestionOnLeft ? 58
             : showsQuestionWaitOnLeft ? 12 + 6 + labelCapsuleWidth
             : (showLeftWing ? leftIconWidth + 6 + labelCapsuleWidth : 0)
         let simultaneousClaudeLabel = currentClaudeTool?.displayName ?? "Thinking"
-        let showsSimultaneousClaudeWing = isSimultaneousClaudeCodex && !isClaudeQuestionWait
+        let showsSimultaneousClaudeWing = isPairedWings && !geminiOnRight && !isClaudeQuestionWait
             && (isCodexQuestionWait || !hasPermissionNeeded) && !showsDone
+        // Gemini's wing in Claude's place beside Codex, the mirror of Claude's.
+        let showsSimultaneousGeminiWing = geminiOnRight && (isCodexQuestionWait || !hasPermissionNeeded) && !showsDone
+        // All three at work: Gemini's small icon at the outer edge of Claude's wing.
+        let showsGeminiBesideClaude = showsSimultaneousClaudeWing && geminiHasRealActivity && !geminiOnLeft
+        // 셸 표시: wherever Claude's work shows on the right, its time alone or its own wing.
+        let showsShellCount = claudeWingShells > 0 && !showsDone && !isKeyboardLocked
+            && (showsSimultaneousClaudeWing || showsClaudeIcon && !isPairedWings)
+        let shellCountWidth: CGFloat = showsShellCount ? ClosedShellCount.width(for: claudeWingShells) + 4 : 0
 
         // A locked keyboard owns the right wing — while input is blocked, nothing else
         // there is worth reading.
@@ -1220,7 +1323,7 @@ struct ClangNotchContentView: View {
             ?? claudeCodeManager.sessionStates.values.compactMap(\.turnStartTime).max()
         let codexTurnStart = codexManager.state.turnStartTime
             ?? codexManager.sessionStates.values.compactMap(\.turnStartTime).max()
-        let thinkingTurnStart = isCodexActive ? codexTurnStart : claudeTurnStart
+        let thinkingTurnStart = isCodexActive ? codexTurnStart : geminiAlone ? geminiTurnStart : claudeTurnStart
         // The spinner alone, or the time, a gap and the spinner.
         let runningWidth: (Date?) -> CGFloat = { $0 == nil ? 8 : ClosedElapsedLabel.width + 4 + 8 }
         let agentRightWingWidth: CGFloat = {
@@ -1229,19 +1332,25 @@ struct ClangNotchContentView: View {
             }
             if showsDone { return DoneCheckmarkView.size }
             if showsSimultaneousClaudeWing {
-                return min(Self.wingLabelCap, measuredTextWidth(simultaneousClaudeLabel, 10, .medium) + 12) + 6
-                    + ClosedAgentIconStack.width(for: claudeIconCount, shells: claudeWingShells)
+                return shellCountWidth + min(Self.wingLabelCap, measuredTextWidth(simultaneousClaudeLabel, 10, .medium) + 12) + 6
+                    + ClosedAgentIconStack.width(for: claudeIconCount)
+                    + (showsGeminiBesideClaude ? 6 + Self.geminiBesideIconSize : 0)
+            }
+            if showsSimultaneousGeminiWing {
+                return min(Self.wingLabelCap, measuredTextWidth(geminiLabel, 10, .medium) + 12) + 6
+                    + ClosedAgentIconStack.width(for: geminiIconCount)
             }
             if showsQuestionOnRight || hasPermissionNeeded { return 58 }
+            if geminiAlone, currentGeminiTool != nil { return runningWidth(geminiTurnStart) }
             if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
                 if codexTool.isRunning { return runningWidth(codexTurnStart) }
                 return measuredMonoTextWidth(codexTool.formattedDuration, 9)
             }
             if let claudeTool = currentClaudeTool {
-                if claudeTool.isRunning { return runningWidth(claudeTurnStart) }
-                return measuredMonoTextWidth(claudeTool.formattedDuration, 9)
+                if claudeTool.isRunning { return shellCountWidth + runningWidth(claudeTurnStart) }
+                return shellCountWidth + measuredMonoTextWidth(claudeTool.formattedDuration, 9)
             }
-            if isThinking { return runningWidth(thinkingTurnStart) }
+            if isThinking { return shellCountWidth + runningWidth(thinkingTurnStart) }
             return 0
         }()
         // Tethering at a saved place: with the agents quiet it takes both wings ("테더링" and
@@ -1377,6 +1486,10 @@ struct ClangNotchContentView: View {
                                     .overlay {
                                         if settings.experimentalClaudeIconHats { ClaudeIconHatView(hat: .crown) }
                                     }
+                            } else if doneFlash.source == .gemini {
+                                Image("GeminiIcon")
+                                    .resizable()
+                                    .frame(width: 12, height: 12)
                             } else {
                                 Image("ChatGPTIcon")
                                     .resizable()
@@ -1390,8 +1503,9 @@ struct ClangNotchContentView: View {
                                 .fixedSize()
                         } else if hasCurrentTool || isThinking {
                             // Source-specific indicator color
-                            let indicatorColor = isCodexActive ? codexIndicatorColor : claudeGlowColor
-                            let isActive = isCodexActive || isClaudeActive
+                            let indicatorColor = isCodexActive ? codexIndicatorColor
+                                : showsGeminiIcon ? geminiTone : claudeGlowColor
+                            let isActive = isCodexActive || isClaudeActive || isGeminiActive
                             if showsClaudeIcon {
                                 claudeWingIcons(count: claudeIconCount, spreadsLeading: true, glowColor: indicatorColor)
                                     .matchedGeometryEffect(id: "claudeWingIcon", in: wingIconNamespace)
@@ -1399,6 +1513,10 @@ struct ClangNotchContentView: View {
                                 ClosedAgentIconStack(agent: .codex, count: codexWorkingCount,
                                                      spreadsLeading: true, glowColor: indicatorColor)
                                     // Codex taking the left wing from Claude pops in there.
+                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                            } else if showsGeminiIcon {
+                                ClosedAgentIconStack(agent: .gemini, count: geminiIconCount,
+                                                     spreadsLeading: true, glowColor: indicatorColor)
                                     .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                             } else {
                                 Circle()
@@ -1411,8 +1529,9 @@ struct ClangNotchContentView: View {
                                 // Single Text so content changes crossfade instead of popping.
                                 ClosedToolTransitionLabel(
                                     label: closedLabel,
-                                    foregroundOpacity: currentToolName != nil ? 0.85 : 0.7,
-                                    glowColor: indicatorColor
+                                    foregroundOpacity: currentToolName != nil || (showsGeminiIcon && currentGeminiTool != nil) ? 0.85 : 0.7,
+                                    glowColor: indicatorColor,
+                                    trackColors: showsGeminiIcon ? geminiTrackColors : nil
                                 )
                             }
                         }
@@ -1471,6 +1590,11 @@ struct ClangNotchContentView: View {
                             } else if showsSimultaneousClaudeWing {
                                 // Mirror of the left wing: label, then the dot at the outer edge.
                                 HStack(spacing: 6) {
+                                    if showsShellCount {
+                                        ClosedShellCount(count: claudeWingShells)
+                                            .padding(.trailing, -2)
+                                            .transition(.opacity)
+                                    }
                                     ClosedToolTransitionLabel(
                                         label: simultaneousClaudeLabel,
                                         foregroundOpacity: currentClaudeTool != nil ? 0.85 : 0.7,
@@ -1480,6 +1604,31 @@ struct ClangNotchContentView: View {
                                         // Same id as the left wing's Claude icon: when Codex joins,
                                         // Claude's icon glides across the notch instead of popping.
                                         .matchedGeometryEffect(id: "claudeWingIcon", in: wingIconNamespace)
+                                    if showsGeminiBesideClaude {
+                                        Image("GeminiIcon")
+                                            .resizable()
+                                            .frame(width: Self.geminiBesideIconSize, height: Self.geminiBesideIconSize)
+                                            .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                                    }
+                                }
+                            } else if showsSimultaneousGeminiWing {
+                                HStack(spacing: 6) {
+                                    ClosedToolTransitionLabel(
+                                        label: geminiLabel,
+                                        foregroundOpacity: currentGeminiTool != nil ? 0.85 : 0.7,
+                                        glowColor: geminiTone,
+                                        trackColors: geminiTrackColors
+                                    )
+                                    ClosedAgentIconStack(agent: .gemini, count: geminiIconCount,
+                                                         spreadsLeading: false, glowColor: geminiTone)
+                                        .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                                }
+                            } else if geminiAlone, currentGeminiTool != nil {
+                                HStack(spacing: 4) {
+                                    if let geminiTurnStart { ClosedElapsedLabel(since: geminiTurnStart) }
+                                    ProgressView()
+                                        .scaleEffect(0.3)
+                                        .frame(width: 8, height: 8)
                                 }
                             } else if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
                                 // Codex tool info
@@ -1501,11 +1650,14 @@ struct ClangNotchContentView: View {
                                 // Claude Code tool info
                                 HStack(spacing: 4) {
                                     if claudeTool.isRunning {
-                                        if let claudeTurnStart { ClosedElapsedLabel(since: claudeTurnStart) }
+                                        elapsedWithShells(since: claudeTurnStart, shells: showsShellCount ? claudeWingShells : 0)
                                         ProgressView()
                                             .scaleEffect(0.3)
                                             .frame(width: 8, height: 8)
                                     } else {
+                                        if showsShellCount {
+                                            ClosedShellCount(count: claudeWingShells).transition(.opacity)
+                                        }
                                         Text(claudeTool.formattedDuration)
                                             .font(.system(size: 9, design: .monospaced))
                                             .foregroundColor(NotchPalette.ink.opacity(0.6))
@@ -1515,7 +1667,7 @@ struct ClangNotchContentView: View {
                                 }
                             } else if isThinking {
                                 HStack(spacing: 4) {
-                                    if let thinkingTurnStart { ClosedElapsedLabel(since: thinkingTurnStart) }
+                                    elapsedWithShells(since: thinkingTurnStart, shells: showsShellCount ? claudeWingShells : 0)
                                     ProgressView()
                                         .scaleEffect(0.3)
                                         .frame(width: 8, height: 8)
@@ -1593,7 +1745,7 @@ struct ClangNotchContentView: View {
             // Codex joining or leaving moves Claude between the wings; animate it even if
             // the wings keep their width.
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.72),
-                       value: isSimultaneousClaudeCodex)
+                       value: isPairedWings)
             // The bars coming and going often leave the width as it is (the wings match the
             // wider side, the tool name while an agent works), and only a width change was
             // animated: music stopping dropped them in one frame (user, 2026-11-13).
@@ -1721,13 +1873,13 @@ struct ClangNotchContentView: View {
             SessionDetailView(
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
                 onBack: { showSessionDetail(nil) },
-                openTitle: openTitle(sessionDetail.agent == .codex ? .codex : .claude, sessionDetail.sessionId),
+                openTitle: openTitle(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
                 onOpenTerminal: {
                     // 확인 on an SSH host's session: back to the list.
-                    if acknowledgesOnly(sessionDetail.agent == .codex ? .codex : .claude, sessionDetail.sessionId) {
+                    if acknowledgesOnly(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId) {
                         showSessionDetail(nil)
                     } else {
-                        focusSession(sessionDetail.agent == .codex ? .codex : .claude, sessionDetail.sessionId)
+                        focusSession(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId)
                         notchVM.close()
                     }
                 }
@@ -1798,7 +1950,7 @@ struct ClangNotchContentView: View {
 
     private var overviewHasActivity: Bool {
         (settings.showSourceClaudeCode && claudeHasRealActivity)
-            || codexHasRealActivity
+            || codexHasRealActivity || geminiHasRealActivity
     }
 
     /// The 상태 캡슐's words: 대기 중, or 작업 중 and how many sessions work.
@@ -1807,6 +1959,7 @@ struct ClangNotchContentView: View {
                        ? claudeCodeManager.availableSessions.filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count : 0)
             + (settings.showSourceCodex
                ? codexManager.availableSessions.filter { codexManager.sessionStates[$0.id]?.isActive == true }.count : 0)
+            + (settings.showSourceGemini ? geminiManager.sessionStates.values.filter(\.isActive).count : 0)
         return !overviewHasActivity ? L("대기 중", "Quiet")
             : working > 0 ? L("작업 중 \(working)", "Working \(working)") : L("작업 중", "Working")
     }
@@ -1821,6 +1974,8 @@ struct ClangNotchContentView: View {
         let codexCount = settings.showSourceCodex ? codexManager.availableSessions.count : 0
         if claudeCount > 0 { parts.append(12 + 4 + text("\(claudeCount)")) }
         if codexCount > 0 { parts.append(12 + 4 + text("\(codexCount)")) }
+        let geminiCount = settings.showSourceGemini ? geminiManager.availableSessions.count : 0
+        if geminiCount > 0 { parts.append(12 + 4 + text("\(geminiCount)")) }
         // The bubble's symbol is about 20 pt wide at this size.
         if attentionCount > 0 { parts.append(10 + 20 + 6 + text("\(attentionCount)") + 10) }
         return parts.reduce(0, +) + CGFloat(parts.count - 1) * 12
@@ -1833,7 +1988,7 @@ struct ClangNotchContentView: View {
         HStack(spacing: 12) {
             let glow = overviewGlow
             HStack(spacing: 6) {
-                StatusDot(active: overviewHasActivity, color: glow.color, secondary: glow.secondary)
+                StatusDot(active: overviewHasActivity, tones: glow.tones)
                 if !compact {
                     // Lit by the glow while working; the grey only reaches the text when idle.
                     SweptText(text: overviewStatusText, glow: glow)
@@ -1857,6 +2012,12 @@ struct ClangNotchContentView: View {
                 let count = codexCount
                 overviewAgentCount(Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink), count)
                     .help(L("Codex 세션 \(count)", "Codex sessions: \(count)"))
+            }
+            let geminiCount = settings.showSourceGemini ? geminiManager.availableSessions.count : 0
+            if geminiCount > 0 {
+                let count = geminiCount
+                overviewAgentCount(Image("GeminiIcon").resizable(), count)
+                    .help(L("Gemini 세션 \(count)", "Gemini sessions: \(count)"))
             }
             if attentionCount > 0 {
                 Label("\(attentionCount)", systemImage: "bubble.left.and.exclamationmark.bubble.right")
@@ -1882,18 +2043,10 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// "작업 중" lit in the working agent's colour like the glow; both working → it alternates.
+    /// "작업 중" lit in the working agents' colours like the glow, one after another.
     private var overviewGlow: GlowSweepText {
-        let claude = settings.showSourceClaudeCode && claudeHasRealActivity
-        let codex = codexHasRealActivity
-        if claude && codex {
-            return GlowSweepText(active: true, color: codexGlowColor, bright: codexBrightColor,
-                                 secondary: claudeGlowColor, secondaryBright: claudeBrightColor)
-        }
-        let useCodex = codex && !claude
-        return GlowSweepText(active: overviewHasActivity,
-                             color: useCodex ? codexGlowColor : claudeGlowColor,
-                             bright: useCodex ? codexBrightColor : claudeBrightColor)
+        let claude = GlowTone(glow: claudeGlowColor, bright: claudeBrightColor)
+        return GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [claude])
     }
 
     /// One of the Agents tab's cards under NEEDS YOU, in the order 설정 -> 에이전트 -> Agents 탭 카드
@@ -1903,6 +2056,7 @@ struct ClangNotchContentView: View {
         switch card {
         case .claudeUsage: claudeUsageCard
         case .codexUsage: codexUsageCard
+        case .geminiUsage: geminiUsageCard
         case .tasks:
             // Show todo list if enabled and has items
             if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
@@ -1952,6 +2106,16 @@ struct ClangNotchContentView: View {
            !(DemoMode.isActive && (DemoMode.scene == .claude || DemoMode.scene == .ssh)) {
             NotchSection {
                 CodexUsageNotchSection(rateLimits: codexManager.rateLimits)
+            }
+        }
+    }
+
+    /// Once agy's status line has reported the account's limits (its TUI was open), as Codex's.
+    @ViewBuilder
+    private var geminiUsageCard: some View {
+        if settings.showSourceGemini && settings.showGeminiUsage, let usage = geminiManager.usage, !DemoMode.isActive {
+            NotchSection {
+                GeminiUsageNotchSection(usage: usage)
             }
         }
     }
@@ -2066,7 +2230,7 @@ struct ClangNotchContentView: View {
             } else if let tetherPlaceName {
                 TetherPeekHeader(placeName: tetherPlaceName)
             } else if let doneNotice {
-                DonePeekHeader(agent: doneNotice.source == .codex ? .codex : .claude,
+                DonePeekHeader(agent: doneNotice.source.agent,
                                elapsed: doneNotice.turn.elapsed,
                                accent: doneNotice.failure == nil ? doneBlue : Self.shellFailureRed, side: wingSide,
                                label: doneNotice.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
@@ -2328,7 +2492,6 @@ struct ClangNotchContentView: View {
     struct CodexUsageNotchSection: View {
         let rateLimits: CodexRateLimits
         @ObservedObject private var codexManager = CodexManager.shared
-        @AppStorage("usagePaceEnabled") private var paceEnabled = true
         @AppStorage("showCodexPlan") private var showPlan = true
 
         var body: some View {
@@ -2394,66 +2557,47 @@ struct ClangNotchContentView: View {
                     .disabled(codexManager.isRefreshingRateLimits)
                 }
                 if let primary = rateLimits.primary {
-                    rateLimitRow(primary)
+                    UsageWindowRow(minutes: primary.windowMinutes, usedPercent: primary.usedPercent, resetsAt: primary.resetsAt)
                 }
                 if let secondary = rateLimits.secondary {
-                    rateLimitRow(secondary)
+                    UsageWindowRow(minutes: secondary.windowMinutes, usedPercent: secondary.usedPercent, resetsAt: secondary.resetsAt)
                 }
             }
         }
+    }
 
-        private func rateLimitRow(_ window: CodexRateLimitWindow) -> some View {
-            VStack(alignment: .leading, spacing: 4) {
+    /// Gemini 사용량 카드: the 5-hour and weekly windows from agy's status line (`GeminiUsage`). No
+    /// refresh button: the numbers come only while agy's TUI is open.
+    struct GeminiUsageNotchSection: View {
+        let usage: GeminiUsage
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Image(systemName: window.windowMinutes >= 1_440 ? "calendar" : "clock")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                    Text(windowLabel(window.windowMinutes))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("\(Int(window.usedPercent.rounded()))%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundColor(levelColor(window.usedPercent))
-                        .contentTransition(.numericText(value: window.usedPercent))
-                        .animation(.smooth, value: window.usedPercent)
-                    if let resetsAt = window.resetsAt {
-                        Text("• \(relativeResetText(resetsAt)) · \(resetsAt, format: .dateTime.hour().minute())")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
+                    Text("Gemini")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.8)
+                        .foregroundColor(NotchPalette.ink.opacity(0.4))
+                    if let plan = usage.plan {
+                        PlanBadge(text: plan, tint: GlowTone.gemini[0].glow)
                     }
+                    if [usage.fiveHour, usage.weekly].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
+                        Text(L("한도 도달", "Limit reached"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.red)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.red.opacity(0.18), in: Capsule())
+                    }
+                    Spacer()
                 }
-                let length = TimeInterval(window.windowMinutes * 60)
-                UsageBar(percent: window.usedPercent, color: levelColor(window.usedPercent),
-                         projectedFraction: paceEnabled
-                            ? UsagePace.projectedFraction(percent: window.usedPercent, resetsAt: window.resetsAt, window: length) : nil)
-                if paceEnabled {
-                    UsagePaceLine(percent: window.usedPercent, resetsAt: window.resetsAt, window: length)
+                if let window = usage.fiveHour {
+                    UsageWindowRow(minutes: 300, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
+                }
+                if let window = usage.weekly {
+                    UsageWindowRow(minutes: 10_080, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
                 }
             }
-        }
-
-        private func relativeResetText(_ date: Date) -> String {
-            let formatter = DateComponentsFormatter()
-            formatter.allowedUnits = [.day, .hour, .minute]
-            formatter.unitsStyle = .abbreviated
-            formatter.maximumUnitCount = 2
-            var calendar = Calendar.current
-            calendar.locale = Locale(identifier: L("ko_KR", "en_US"))
-            formatter.calendar = calendar
-            return formatter.string(from: max(0, date.timeIntervalSinceNow)) ?? L("0분", "0m")
-        }
-
-        private func windowLabel(_ minutes: Int) -> String {
-            if minutes % 1_440 == 0 { return L("\(minutes / 1_440)일", "\(minutes / 1_440)d") }
-            if minutes % 60 == 0 { return L("\(minutes / 60)시간", "\(minutes / 60)h") }
-            return L("\(minutes)분", "\(minutes)m")
-        }
-
-        private func levelColor(_ percentage: Double) -> Color {
-            if percentage >= 80 { return .red }
-            if percentage >= 50 { return .orange }
-            return .green
         }
     }
 
@@ -3318,7 +3462,11 @@ struct ClangNotchContentView: View {
     // MARK: - 권한 드롭다운 / 완료 드롭다운
 
     private func agentAccent(_ agent: PermissionRequestItem.Agent) -> Color {
-        agent == .codex ? codexGlowColor : claudeGlowColor
+        switch agent {
+        case .claude: claudeGlowColor
+        case .codex: codexGlowColor
+        case .gemini: GlowTone.gemini[0].glow
+        }
     }
 
     @ViewBuilder
@@ -3339,7 +3487,7 @@ struct ClangNotchContentView: View {
     private func plainPermissionDropdown(_ item: PermissionRequestItem, expanded: Bool?) -> some View {
         PermissionDropdownView(
             item: item, position: 1, total: permissionCenter.queue.count, accent: agentAccent(item.agent),
-            inTerminal: item.sessionId.flatMap { sessionDestination(item.agent == .codex ? .codex : .claude, $0) }?.isTerminal ?? true,
+            inTerminal: item.sessionId.flatMap { sessionDestination(DoneFlash.Source(item.agent), $0) }?.isTerminal ?? true,
             expanded: expanded ?? (expandedPermission == item.id),
             onExpand: {
                 expandedPermission = item.id
@@ -3350,7 +3498,7 @@ struct ClangNotchContentView: View {
             permissionCenter.decide(item.id, decision)
             // "In terminal" also brings that terminal forward, where the prompt will be.
             if decision == .terminal, let sessionId = item.sessionId {
-                focusSession(item.agent == .codex ? .codex : .claude, sessionId)
+                focusSession(DoneFlash.Source(item.agent), sessionId)
             }
         }
         // Each request starts unread: the queue's next one is drawn in the same place, and its
@@ -3462,7 +3610,7 @@ struct ClangNotchContentView: View {
 
     private func doneDropdown(_ notice: DoneNotice) -> some View {
         DoneDropdownView(
-            agent: notice.source == .codex ? .codex : .claude,
+            agent: notice.source.agent,
             projectName: notice.projectName, turn: notice.turn,
             accent: notice.failure == nil ? doneBlue : Self.shellFailureRed,
             openTitle: openTitle(notice.source, notice.turn.sessionId), failure: notice.failure
@@ -3586,10 +3734,12 @@ struct ClangNotchContentView: View {
     /// enough there) or another dropdown holds the notch (it waits its turn).
     /// 오늘 and 완료 기록 (`AgentActivityLog`), whether or not the notch is open.
     private func recordTurn(_ turn: CompletedTurn, _ source: DoneFlash.Source) {
-        guard !DemoMode.isActive else { return }
+        // Gemini's turns aren't logged: 오늘 and 완료 기록 know Claude and Codex.
+        guard !DemoMode.isActive, source != .gemini else { return }
         let title: String? = switch source {
         case .claude: claudeCodeManager.sessionStates[turn.sessionId]?.title
         case .codex: codexManager.threadNames[turn.sessionId]
+        case .gemini: nil
         }
         let folder = projectName(source, turn.sessionId)
         let destination = sessionDestination(source, turn.sessionId)
@@ -3608,6 +3758,8 @@ struct ClangNotchContentView: View {
             AgentActivityLog.shared.record(turn, agent: .codex, conversationId: nil, title: title ?? folder, folder: folder,
                                            model: codexManager.sessionStates[turn.sessionId]?.model,
                                            inApp: destination == .codex)
+        case .gemini:
+            break
         }
     }
 
@@ -3698,6 +3850,7 @@ struct ClangNotchContentView: View {
         let title: String? = switch source {
         case .claude: claudeCodeManager.sessionStates[sessionId]?.title
         case .codex: codexManager.threadNames[sessionId]
+        case .gemini: nil
         }
         return [title, projectName(source, sessionId)].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: " · ")
@@ -3707,6 +3860,7 @@ struct ClangNotchContentView: View {
         let cwd: String? = switch source {
         case .claude: claudeCodeManager.sessionStates[sessionId]?.cwd
         case .codex: codexManager.availableSessions.first { $0.id == sessionId }?.cwd
+        case .gemini: geminiManager.availableSessions.first { $0.id == sessionId }?.cwd
         }
         guard let cwd, !cwd.isEmpty else { return "" }
         return URL(fileURLWithPath: cwd).lastPathComponent
@@ -3723,6 +3877,10 @@ struct ClangNotchContentView: View {
         case .codex:
             guard let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
             return codexManager.appDestination(for: session)
+        case .gemini:
+            // Antigravity CLI runs in a terminal (`GeminiManager.terminals` says which), the
+            // app's conversations in the Antigravity app.
+            return geminiManager.destination(for: sessionId)
         }
     }
 
@@ -3733,6 +3891,8 @@ struct ClangNotchContentView: View {
                 .flatMap { claudeCodeManager.terminalLocation(for: $0) }
         case .codex:
             return codexManager.sessionTerminals[sessionId]
+        case .gemini:
+            return geminiManager.terminals[sessionId]
         }
     }
 
@@ -3777,6 +3937,8 @@ struct ClangNotchContentView: View {
             if let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) {
                 codexManager.focusApp(for: session)
             }
+        case .gemini:
+            geminiManager.focusApp(for: sessionId)
         }
     }
 

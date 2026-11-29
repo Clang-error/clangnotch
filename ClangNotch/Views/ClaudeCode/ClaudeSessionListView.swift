@@ -4,15 +4,19 @@ private struct UnifiedWorkspaceGroup: Identifiable {
     let path: String
     var claude: [ClaudeSession] = []
     var codex: [CodexSession] = []
+    var gemini: [GeminiSession] = []
 
     var id: String { path }
     /// One row per session (a folder can hold several).
-    var rowID: String { (claude.first?.id ?? codex.first.map { "codex-\($0.id)" }) ?? path }
+    var rowID: String {
+        claude.first?.id ?? codex.first.map { "codex-\($0.id)" } ?? gemini.first.map { "gemini-\($0.id)" } ?? path
+    }
 }
 
 struct ClaudeSessionListView: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
+    @ObservedObject var geminiManager = GeminiManager.shared
     /// A row opens its 세션 화면.
     let onSelect: (SessionDetailTarget) -> Void
     /// When the rows came on show; nil while they aren't (the Sessions card on another page), so
@@ -32,13 +36,15 @@ struct ClaudeSessionListView: View {
                 let rows = frozen(groups.flatMap { group in
                     group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
                         + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
+                        + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
                 })
                 VStack(spacing: 8) {
                     ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
                         VStack(spacing: 3) {
                             UnifiedWorkspaceSessionRow(
                                 group: row,
-                                onSelect: onSelect, manager: manager, codexManager: codexManager
+                                onSelect: onSelect, manager: manager, codexManager: codexManager,
+                                geminiManager: geminiManager
                             )
                             SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
                                          shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
@@ -85,6 +91,8 @@ struct ClaudeSessionListView: View {
             if let session = manager.availableSessions.first(where: { $0.id == target.sessionId }) { manager.selectSession(session) }
         case .codex:
             if let session = codexManager.availableSessions.first(where: { $0.id == target.sessionId }) { codexManager.selectSession(session) }
+        case .gemini:
+            break
         }
         onSelect(target)
     }
@@ -101,6 +109,13 @@ struct ClaudeSessionListView: View {
             for session in codexManager.availableSessions {
                 let path = normalizedPath(session.cwd)
                 grouped[path, default: UnifiedWorkspaceGroup(path: path)].codex.append(session)
+            }
+        }
+
+        if AppSettings.shared.showSourceGemini {
+            for session in geminiManager.availableSessions {
+                let path = normalizedPath(session.cwd)
+                grouped[path, default: UnifiedWorkspaceGroup(path: path)].gemini.append(session)
             }
         }
 
@@ -147,6 +162,7 @@ struct ClaudeSessionListView: View {
     private func isActive(_ group: UnifiedWorkspaceGroup) -> Bool {
         group.claude.contains { manager.sessionStates[$0.id]?.isActive == true }
             || group.codex.contains { codexManager.sessionStates[$0.id]?.isActive == true }
+            || group.gemini.contains { geminiManager.sessionStates[$0.id]?.isActive == true }
     }
 
     private func latestActivity(for group: UnifiedWorkspaceGroup) -> Date {
@@ -167,6 +183,9 @@ struct ClaudeSessionListView: View {
         for session in group.codex {
             latest = max(latest, codexManager.sessionStates[session.id]?.lastUpdateTime ?? session.timestamp)
         }
+        for session in group.gemini {
+            latest = max(latest, geminiManager.sessionStates[session.id]?.lastUpdateTime ?? session.timestamp)
+        }
         return latest
     }
 
@@ -177,6 +196,7 @@ private struct UnifiedWorkspaceSessionRow: View {
     let onSelect: (SessionDetailTarget) -> Void
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
+    @ObservedObject var geminiManager: GeminiManager
     @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
     /// Bumped when the session reaches the hard hat (아이콘 모자), to redraw the row.
@@ -209,6 +229,10 @@ private struct UnifiedWorkspaceSessionRow: View {
 
     private var codexActive: Bool {
         group.codex.contains { codexManager.sessionStates[$0.id]?.isActive == true }
+    }
+
+    private var geminiActive: Bool {
+        group.gemini.contains { geminiManager.sessionStates[$0.id]?.isActive == true }
     }
 
     private var needsPermission: Bool {
@@ -246,6 +270,12 @@ private struct UnifiedWorkspaceSessionRow: View {
         }
         if group.codex.contains(where: { codexManager.sessionStates[$0.id]?.isThinking == true }) {
             return L("Codex: 생각 중", "Codex: Thinking")
+        }
+        if let tool = group.gemini.compactMap({ geminiManager.sessionStates[$0.id]?.activeTool }).first {
+            return "Gemini: \(tool.displayName)"
+        }
+        if group.gemini.contains(where: { geminiManager.sessionStates[$0.id]?.isThinking == true }) {
+            return L("Gemini: 생각 중", "Gemini: Thinking")
         }
         return nil
     }
@@ -290,6 +320,9 @@ private struct UnifiedWorkspaceSessionRow: View {
         if let session = group.codex.first {
             return codexManager.sessionStates[session.id]?.lastUserPrompt ?? String(session.id.prefix(8))
         }
+        if let session = group.gemini.first {
+            return geminiManager.sessionStates[session.id]?.lastUserPrompt ?? String(session.id.prefix(8))
+        }
         return nil
     }
 
@@ -297,6 +330,7 @@ private struct UnifiedWorkspaceSessionRow: View {
     private var activeOutline: Color? {
         if claudeActive { return Color(red: 0.9, green: 0.4, blue: 0.1) }
         if codexActive { return Color(red: 0.2, green: 0.5, blue: 1.0) }
+        if geminiActive { return GlowTone.gemini[0].glow }
         return nil
     }
 
@@ -307,20 +341,22 @@ private struct UnifiedWorkspaceSessionRow: View {
             .compactMap { $0.turnStartTime ?? $0.activeTools.first?.startTime }
         let codex = group.codex.compactMap { codexManager.sessionStates[$0.id] }.filter(\.isActive)
             .compactMap { $0.turnStartTime ?? $0.activeTools.first?.startTime }
-        return (claude + codex).min()
+        let gemini = group.gemini.compactMap { geminiManager.sessionStates[$0.id] }.filter(\.isActive)
+            .compactMap(\.turnStartTime)
+        return (claude + codex + gemini).min()
     }
 
     private var isMuted: Bool {
-        (group.claude.map(\.id) + group.codex.map(\.id)).contains(where: NotchSounds.isMuted)
+        sessionIDs.contains(where: NotchSounds.isMuted)
     }
 
     private var isQuiet: Bool {
-        (group.claude.map(\.id) + group.codex.map(\.id)).contains(where: QuietSessions.isQuiet)
+        sessionIDs.contains(where: QuietSessions.isQuiet)
     }
 
     /// 세션 고정: the row stays in the list whatever 쉬는 세션이 목록에 남는 시간 says
     /// (`SessionRetention`). A row can hold a Claude and a Codex session; both are pinned.
-    private var sessionIDs: [String] { group.claude.map(\.id) + group.codex.map(\.id) }
+    private var sessionIDs: [String] { group.claude.map(\.id) + group.codex.map(\.id) + group.gemini.map(\.id) }
     private var pinnedIDs: Set<String> { Set(settings.pinnedSessionIDs.split(separator: "\n").map(String.init)) }
     private var isPinned: Bool { sessionIDs.contains(where: pinnedIDs.contains) }
 
@@ -331,6 +367,7 @@ private struct UnifiedWorkspaceSessionRow: View {
         // An unpinned row that is past its time goes now, not at the next scan.
         manager.scanForSessions()
         codexManager.scanForSessions()
+        geminiManager.scanForSessions()
     }
 
     /// The session whose todos, context and tokens the open notch shows.
@@ -346,6 +383,8 @@ private struct UnifiedWorkspaceSessionRow: View {
             } else if let session = group.codex.first {
                 codexManager.selectSession(session)
                 onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id))
+            } else if let session = group.gemini.first {
+                onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id))
             }
         } label: {
             HStack(spacing: 8) {
@@ -368,6 +407,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                             }
                     }
                     if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: .blue, active: codexActive) }
+                    if !group.gemini.isEmpty { sourceIcon("GeminiIcon", glow: GlowTone.gemini[0].glow, active: geminiActive) }
                 }
                 .frame(width: 26, alignment: .leading)
 
@@ -387,6 +427,10 @@ private struct UnifiedWorkspaceSessionRow: View {
                         if let session = group.codex.first {
                             SourceBadge(label: codexManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Codex",
                                         color: .blue, active: codexActive)
+                        }
+                        if let session = group.gemini.first {
+                            SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini",
+                                        color: GlowTone.gemini[0].glow, active: geminiActive)
                         }
                         if subagentCount > 0 {
                             // 서브에이전트 배지: this session started subagents and they are at work.
@@ -489,6 +533,11 @@ private struct UnifiedWorkspaceSessionRow: View {
                 muteButton(session.id)
                 quietButton(session.id)
             }
+            ForEach(group.gemini) { session in
+                Button(L("Gemini 세션 ID 복사 (\(session.id.prefix(8)))", "Copy Gemini Session ID (\(session.id.prefix(8)))")) { copyToPasteboard(session.id) }
+                muteButton(session.id)
+                quietButton(session.id)
+            }
         }
     }
 
@@ -519,6 +568,8 @@ private struct UnifiedWorkspaceSessionRow: View {
         if let session = group.claude.first {
             return SessionAppDestination.claude(entrypoint: manager.sessionStates[session.id]?.entrypoint ?? .unknown, ideName: session.ideName)
         }
+        // Antigravity CLI runs in a terminal, the app's conversations in the Antigravity app.
+        if let session = group.gemini.first { return geminiManager.destination(for: session.id) }
         return nil
     }
 
