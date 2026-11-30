@@ -18,7 +18,7 @@ struct GeminiChecks {
         precondition(ModelName.short("gemini-4-neon-high") == "Gemini 4 Neon")
         precondition(ModelName.short("gemini-4-argon-medium") == "Gemini 4 Argon")
         precondition(ModelName.short("gemini-3.5-flash") == "Gemini 3.5 Flash")
-        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app); background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
+        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app), a turn given up on an error; background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
     }
 
     static func hooks() throws {
@@ -245,12 +245,12 @@ struct GeminiChecks {
             .write(to: file, atomically: true, encoding: .utf8)
         var watch = GeminiCancelWatch()
         watch.begin(logs: [logs])
-        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        precondition(watch.newEnds(logs: [logs]).isEmpty)
         try append("I1129 02:32:36.200057    1312 http_helpers.go:787] URL: https://example")
-        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        precondition(watch.newEnds(logs: [logs]).isEmpty)
         try append("I1129 02:32:40.248185    1956 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)")
-        precondition(watch.newCancels(logs: [logs]) == [id])
-        precondition(watch.newCancels(logs: [logs]).isEmpty, "Each cancel is reported once")
+        precondition(watch.newEnds(logs: [logs]) == [id])
+        precondition(watch.newEnds(logs: [logs]).isEmpty, "Each cancel is reported once")
         // A look that lands inside a multibyte character (a Korean prompt being written) must not
         // lose the cancel that follows it.
         let korean = Array("I1129 02:33:00.0 1 input_loop.go:104] HandleUserInput called with text: \"한글\"\n".utf8)
@@ -259,17 +259,17 @@ struct GeminiChecks {
         try handle.seekToEnd()
         try handle.write(contentsOf: Data(korean[..<cut]))
         try handle.close()
-        precondition(watch.newCancels(logs: [logs]).isEmpty)
+        precondition(watch.newEnds(logs: [logs]).isEmpty)
         handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data(korean[cut...]))
         try handle.close()
         try append("I1129 02:33:01.0 1 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)")
-        precondition(watch.newCancels(logs: [logs]) == [id], "The cancel after a split character is found")
+        precondition(watch.newEnds(logs: [logs]) == [id], "The cancel after a split character is found")
         // Another agy process's log, started after watching began, is read from its start.
         try "I1129 02:40:00.0 2 x.go:1] Cancel requested for cascade abc-123\n"
             .write(to: logs.appendingPathComponent("cli-20261129_024000.log"), atomically: true, encoding: .utf8)
-        precondition(watch.newCancels(logs: [logs]) == ["abc-123"])
+        precondition(watch.newEnds(logs: [logs]) == ["abc-123"])
 
         // The app's folder beside the CLI's: its log is read too, and a file of the same name in
         // each folder keeps its own place.
@@ -286,10 +286,34 @@ struct GeminiChecks {
         try appHandle.seekToEnd()
         try appHandle.write(contentsOf: Data("ERROR: logging before google.Init: I1130 04:24:01.3 9134 cascade_manager.go:2678] Cancel requested for cascade \(appId) (kill_background_tasks=true)\n".utf8))
         try appHandle.close()
-        precondition(watch.newCancels(logs: [logs, appLogs]) == [appId], "The app's cancel line is found")
+        precondition(watch.newEnds(logs: [logs, appLogs]) == [appId], "The app's cancel line is found")
         // A relaunch starts the app's log over.
         try "Cancel requested for cascade abc-456\n".write(to: appLog, atomically: true, encoding: .utf8)
-        precondition(watch.newCancels(logs: [logs, appLogs]) == ["abc-456"], "A log started over is read from its start")
+        precondition(watch.newEnds(logs: [logs, appLogs]) == ["abc-456"], "A log started over is read from its start")
+
+        // A turn given up on an error (measured 2026-11-30, app 2.35.1): no Stop, no id on the
+        // line; the running turn the log named last.
+        func appAppend(_ line: String) throws {
+            let handle = try FileHandle(forWritingTo: appLog)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((line + "\n").utf8))
+            try handle.close()
+        }
+        let other = "0f4387a3-8bc4-400d-8153-a4d9f73a43b9"
+        let error = "ERROR: logging before google.Init: E1130 13:43:57.586971   42149 errorreport.go:282] agent executor error: generating and executing: transport error (ResourceExhausted, HTTP 429): Resource has been exhausted (e.g. check quota)."
+        try appAppend("ERROR: logging before google.Init: I1130 13:43:51.4 43163 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=false, reason=\"The agent is killing its own task (`\(appId)/task-759`)\"")
+        try appAppend(error)
+        precondition(watch.newEnds(logs: [logs, appLogs], running: [appLogs: [appId, other]]) == [appId],
+                     "The error ends the running turn the log named last")
+        try appAppend(error)
+        precondition(watch.newEnds(logs: [logs, appLogs], running: [appLogs: [other]]) == [other],
+                     "Named turn gone: the one turn running for that host")
+        try appAppend(error)
+        precondition(watch.newEnds(logs: [logs, appLogs], running: [appLogs: [other, "c2"]]).isEmpty,
+                     "Two running and none named: neither")
+        try appAppend(error)
+        precondition(watch.newEnds(logs: [logs, appLogs], running: [logs: [other]]).isEmpty,
+                     "Another host's running turn is not this log's")
     }
 
     static func hosts() {

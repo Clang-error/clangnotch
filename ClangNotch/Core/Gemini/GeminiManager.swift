@@ -485,12 +485,19 @@ final class GeminiManager: ObservableObject {
 
     /// Each second whether the turn's process is still there (a Ctrl+C that quits agy, or the app
     /// quitting, sends nothing) and the transcript (rewritten at each step) when it changed; every
-    /// third, what was added to the logs (`GeminiCancelWatch`), for an Esc or a Ctrl+C that only
-    /// cancels; with no process known, after a quiet minute, once a minute, the presence lock.
+    /// third, what was added to the logs (`GeminiCancelWatch`), for an Esc, a Ctrl+C that only
+    /// cancels, or a turn given up on an error; with no process known, after a quiet minute, once a minute, the presence lock.
     private func poll() {
         pollTick &+= 1
         let now = Date()
-        let cancelled = pollTick % 3 == 0 ? cancelWatch.newCancels(logs: GeminiHost.allCases.map(\.logs)) : []
+        var cancelled: Set<String> = []
+        if pollTick % 3 == 0 {
+            var running: [URL: Set<String>] = [:]
+            for (id, state) in turns.states where state.isTurnInProgress {
+                running[host(of: id).logs, default: []].insert(id)
+            }
+            cancelled = cancelWatch.newEnds(logs: GeminiHost.allCases.map(\.logs), running: running)
+        }
         for (id, state) in turns.states where state.isTurnInProgress || !state.backgroundShells.isEmpty {
             if let pid = pids[id] {
                 // ESRCH: gone. EPERM can't happen for our own user's process, but means it's there.

@@ -266,43 +266,58 @@ enum GeminiTranscript {
 
 /// Esc in agy's TUI or in the Antigravity app sends no hook and only drops the running step from
 /// the transcript; their own logs (`GeminiHost.logs`) say "Cancel requested for cascade
-/// <conversation id>". Read from where the last look stopped, so only what was written since
-/// counts. Undocumented: a change there only leaves the turn to `GeminiManager`'s process check.
+/// <conversation id>". A turn that gives up on an error sends no `Stop` either (2026-11-30: the
+/// app, a 429 "AI credits balance is too low" after its tasks woke it; its error step reached the
+/// conversation's database but not the transcript): the log says "agent executor error:", with no
+/// id, so it is the running turn that file named last, or the one running for that host. Read
+/// from where the last look stopped, so only what was written since counts. Undocumented: a change
+/// there only leaves the turn to `GeminiManager`'s process check.
 struct GeminiCancelWatch {
     private var offsets: [String: UInt64] = [:]
+    /// The running conversation each file named last.
+    private var named: [String: String] = [:]
 
     /// From now on: what the logs hold already is passed over.
     mutating func begin(logs: [URL]) {
         offsets = [:]
+        named = [:]
         for file in Self.files(logs) {
             offsets[file.path] = Self.size(file)
         }
     }
 
-    /// Conversations cancelled since the last look.
-    mutating func newCancels(logs: [URL]) -> Set<String> {
-        var cancelled: Set<String> = []
-        for file in Self.files(logs) {
-            let size = Self.size(file)
-            var from = offsets[file.path] ?? 0
-            if size < from { from = 0 }  // started over
-            offsets[file.path] = size
-            guard size > from, let handle = try? FileHandle(forReadingFrom: file) else { continue }
-            defer { try? handle.close() }
-            try? handle.seek(toOffset: from)
-            guard let data = try? handle.read(upToCount: Int(size - from)) else { continue }
-            // Lossy: a look can land inside a Korean prompt agy is still writing, and a strict
-            // decode dropped that whole piece, the cancel after it too.
-            let text = String(decoding: data, as: UTF8.self)
-            let marker = "Cancel requested for cascade "
-            var rest = text[...]
-            while let found = rest.range(of: marker) {
-                let id = rest[found.upperBound...].prefix { $0.isHexDigit || $0 == "-" }
-                if !id.isEmpty { cancelled.insert(String(id)) }
-                rest = rest[found.upperBound...]
+    /// Conversations whose turn ended with no `Stop` since the last look: cancelled, or given up on
+    /// an error. `running`: each logs folder's running turns.
+    mutating func newEnds(logs: [URL], running: [URL: Set<String>] = [:]) -> Set<String> {
+        var ended: Set<String> = []
+        for folder in logs {
+            let turns = running[folder] ?? []
+            for file in Self.files([folder]) {
+                let size = Self.size(file)
+                var from = offsets[file.path] ?? 0
+                if size < from { from = 0 }  // started over
+                offsets[file.path] = size
+                guard size > from, let handle = try? FileHandle(forReadingFrom: file) else { continue }
+                defer { try? handle.close() }
+                try? handle.seek(toOffset: from)
+                guard let data = try? handle.read(upToCount: Int(size - from)) else { continue }
+                // Lossy: a look can land inside a Korean prompt agy is still writing, and a strict
+                // decode dropped that whole piece, the cancel after it too.
+                let text = String(decoding: data, as: UTF8.self)
+                for line in text.split(separator: "\n") {
+                    if let found = line.range(of: "Cancel requested for cascade ") {
+                        let id = line[found.upperBound...].prefix { $0.isHexDigit || $0 == "-" }
+                        if !id.isEmpty { ended.insert(String(id)) }
+                    } else if line.contains("agent executor error:") {
+                        let last = named[file.path].flatMap { turns.contains($0) ? $0 : nil }
+                        if let id = last ?? (turns.count == 1 ? turns.first : nil) { ended.insert(id) }
+                    } else if let id = turns.first(where: { line.contains($0) }) {
+                        named[file.path] = id
+                    }
+                }
             }
         }
-        return cancelled
+        return ended
     }
 
     private static func files(_ logs: [URL]) -> [URL] {
