@@ -46,14 +46,25 @@ struct ClaudeSessionListView: View {
                                 onSelect: onSelect, manager: manager, codexManager: codexManager,
                                 geminiManager: geminiManager
                             )
-                            SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
-                                         shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
-                                         openShell: { shell in
-                                             // Like the 세션 줄: its 세션 화면, on this shell.
-                                             guard let session = row.claude.first else { return }
-                                             manager.selectSession(session)
-                                             onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
-                                         })
+                            if let session = row.gemini.first {
+                                // Gemini's background tasks, as Claude's shells (their own switch is Gemini's).
+                                SubagentRows(subagents: [],
+                                             shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                             showsShells: true,
+                                             openShell: { shell in
+                                                 onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
+                                             })
+                            } else {
+                                SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
+                                             shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
+                                             showsShells: AppSettings.shared.showClaudeBackgroundShells,
+                                             openShell: { shell in
+                                                 // Like the 세션 줄: its 세션 화면, on this shell.
+                                                 guard let session = row.claude.first else { return }
+                                                 manager.selectSession(session)
+                                                 onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
+                                             })
+                            }
                         }
                         // Rows rise in one after another as the list opens (the first eight;
                         // past that the wait would be noticeable). A session that shows up
@@ -276,6 +287,11 @@ private struct UnifiedWorkspaceSessionRow: View {
         }
         if group.gemini.contains(where: { geminiManager.sessionStates[$0.id]?.isThinking == true }) {
             return L("Gemini: 생각 중", "Gemini: Thinking")
+        }
+        if let shells = group.gemini.compactMap({ geminiManager.sessionStates[$0.id] })
+            .first(where: \.isWaitingOnShells)?.backgroundShells.count {
+            return L("Gemini: 셸 \(shells)개 기다리는 중",
+                     shells == 1 ? "Gemini: waiting on 1 shell" : "Gemini: waiting on \(shells) shells")
         }
         return nil
     }
@@ -605,6 +621,8 @@ private struct UnifiedWorkspaceSessionRow: View {
 private struct SubagentRows: View {
     let subagents: [ClaudeSubagent]
     var shells: [ClaudeBackgroundShell] = []
+    /// Claude's follow 백그라운드 셸 표시; Gemini's tasks have only Gemini's own switch.
+    var showsShells = true
     /// A press on a 셸 줄: its session's 세션 화면 with the shell picked.
     var openShell: (ClaudeBackgroundShell) -> Void = { _ in }
     @ObservedObject private var settings = AppSettings.shared
@@ -613,9 +631,9 @@ private struct SubagentRows: View {
     private static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
 
     private var shownShells: [ClaudeBackgroundShell] {
-        settings.showClaudeBackgroundShells ? Array(shells.prefix(max(0, limit - subagents.count))) : []
+        showsShells ? Array(shells.prefix(max(0, limit - subagents.count))) : []
     }
-    private var total: Int { subagents.count + (settings.showClaudeBackgroundShells ? shells.count : 0) }
+    private var total: Int { subagents.count + (showsShells ? shells.count : 0) }
 
     var body: some View {
         if total > 0 {

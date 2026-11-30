@@ -141,9 +141,9 @@ struct GeminiTurns {
         states[id] = state
     }
 
-    /// Keeps the listed conversations and any with a turn running.
+    /// Keeps the listed conversations and any with a turn running or waiting on its tasks.
     mutating func keep(_ ids: Set<String>) {
-        states = states.filter { ids.contains($0.key) || $0.value.isTurnInProgress }
+        states = states.filter { ids.contains($0.key) || $0.value.isActive }
     }
 
     private func start(_ state: inout GeminiState, at now: Date) {
@@ -178,5 +178,34 @@ struct GeminiTurns {
             }
         }
         return nil
+    }
+}
+
+/// Which background tasks still run. Pure, replayed in `tests/GeminiChecks.swift`.
+enum GeminiTasks {
+    /// The ones listed before and the ones started since, minus those that ended; none once the
+    /// conversation's process is gone. One listed before stays when its start step has left the
+    /// transcript's tail (512 KB is about 45 steps of a busy session), or a long task dropped out
+    /// mid-run, let its held Done go early and never reported its failure.
+    static func running(previous: [ClaudeBackgroundShell], started: [GeminiTranscript.BackgroundTask],
+                        ends: [String: GeminiTranscript.TaskEnd], processAlive: Bool,
+                        shell: (GeminiTranscript.BackgroundTask) -> ClaudeBackgroundShell) -> [ClaudeBackgroundShell] {
+        guard processAlive else { return [] }
+        var running = previous.filter { ends[$0.id] == nil }
+        for task in started where ends[task.id] == nil && !running.contains(where: { $0.id == task.id }) {
+            running.append(shell(task))
+        }
+        return running
+    }
+
+    /// Tasks that left the list with an error: an exit code other than 0 or a signal's 143/144
+    /// (as Claude's `isFailure`). A cancel, or the process taking them along, is none.
+    static func failed(previous: [ClaudeBackgroundShell], running: [ClaudeBackgroundShell],
+                       ends: [String: GeminiTranscript.TaskEnd]) -> [(ClaudeBackgroundShell, Int)] {
+        previous.compactMap { shell in
+            guard !running.contains(where: { $0.id == shell.id }),
+                  case .exited(let code)? = ends[shell.id], code != 0, code != 143, code != 144 else { return nil }
+            return (shell, code)
+        }
     }
 }

@@ -167,10 +167,11 @@ public final class AppSettings: ObservableObject {
     @AppStorage(ShellWaitTime.modeKey) public var shellWaitMode: String = ShellWaitTime.Mode.standard.rawValue
     @AppStorage(ShellWaitTime.minutesKey) public var shellWaitMinutes: Int = ShellWaitTime.defaultMinutes
     @AppStorage("showTodoList") public var showTodoList: Bool = true
-    // "플랜 표시 (사용량 카드)" under Claude Code and under Codex: the plan badge beside each
+    // "플랜 표시 (사용량 카드)" under Claude Code, Codex and Gemini: the plan badge beside each
     // 사용량 카드's title.
     @AppStorage("showClaudePlan") public var showClaudePlan: Bool = true
     @AppStorage("showCodexPlan") public var showCodexPlan: Bool = true
+    @AppStorage("showGeminiPlan") public var showGeminiPlan: Bool = true
     // "사용량 한도 표시" under Codex: the Codex 사용량 카드 (notch and menu bar popover). Its
     // limits come in the session logs and, every 5 minutes while this is on, from the local
     // `codex app-server` (no sign-in of its own, unlike Claude's).

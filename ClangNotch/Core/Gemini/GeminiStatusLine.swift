@@ -30,6 +30,19 @@ enum GeminiStatusLine {
 
     private static let wrapJoint = "& printf '%s' \"$input\" | "
 
+    /// agy's TUI with no one at it, for the limits when no TUI is open (`GeminiManager.fetchUsage`):
+    /// its status line, ours alone for this run (`--settings` saves nothing, and a user's command
+    /// doesn't run), has them about 2.5 s after the start, before any prompt, so no quota is spent
+    /// and no conversation is made. Its log goes to `log`, rewritten each run, so agy's own
+    /// `log/` and its `cli.log` link, which `GeminiCancelWatch` reads, stay as they were
+    /// (measured 2026-11-30, agy 1.5.20).
+    static func fetchArguments(socket: String, log: String) -> [String] {
+        let statusLine: [String: Any] = ["statusLine": ["type": "command", "command": command(socket: socket)]]
+        let settings = String(data: try! JSONSerialization.data(withJSONObject: statusLine, options: .withoutEscapingSlashes),
+                              encoding: .utf8)!
+        return ["--log-file", log, "--settings", settings]
+    }
+
     static func install(in file: URL, socket: String) throws {
         try update(file) { settings in
             guard var statusLine = settings["statusLine"] as? [String: Any] else {

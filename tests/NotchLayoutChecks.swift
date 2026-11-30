@@ -202,6 +202,38 @@ struct NotchLayoutChecks {
               && three.rightWidth == hidden.rightWidth + 16 && three.leftWidth == hidden.leftWidth,
               "All three: Codex left, Claude right, Gemini's small icon (6 + 10 pt) riding Claude's wing")
         wings.settings.showSourceGemini = true
+        // Each agent's shells on its own wing (2026-11-30, 시안 A).
+        let two = ClosedShellCount.width(for: 2) + 4
+        wings.geminiWingShells = 2
+        let threeShells = wings.layout()
+        check(threeShells.rightWidth == three.rightWidth + 6 + ClosedShellCount.width(for: 2, small: true) && threeShells.leftWidth == three.leftWidth,
+              "All three: Gemini's shells, small, after its icon on Claude's wing")
+        wings.claudeCodeManager.state.isThinking = false
+        let besideCodex = wings.layout()
+        wings.geminiWingShells = 0
+        let besideCodexNone = wings.layout()
+        check(besideCodex.geminiOnRight && besideCodex.rightWidth == besideCodexNone.rightWidth + two && besideCodex.leftWidth == besideCodexNone.leftWidth,
+              "Beside Codex, Gemini's shells lead its right wing")
+        wings.codexManager.state.isThinking = false
+        wings.claudeCodeManager.state.isThinking = true
+        let besideClaudeNone = wings.layout()
+        wings.geminiWingShells = 2
+        let besideClaude = wings.layout()
+        check(besideClaude.geminiIcon && besideClaude.leftWidth == besideClaudeNone.leftWidth + two && besideClaude.rightWidth == besideClaudeNone.rightWidth,
+              "Beside Claude, Gemini's shells follow its label on the left; Claude's wing keeps its width")
+        wings.geminiWingShells = 0
+        wings.claudeWingShells = 2
+        let claudeBesideGemini = wings.layout()
+        wings.claudeWingShells = 0
+        check(claudeBesideGemini.leftWidth == besideClaudeNone.leftWidth && claudeBesideGemini.rightWidth == besideClaudeNone.rightWidth + two,
+              "Claude's shells lead Claude's wing, not Gemini's")
+        wings.claudeCodeManager.state.isThinking = false
+        let aloneNone = wings.layout()
+        wings.geminiWingShells = 2
+        let aloneShells = wings.layout()
+        wings.geminiWingShells = 0
+        check(aloneShells.rightWidth == aloneNone.rightWidth + two && aloneShells.leftWidth == aloneNone.leftWidth,
+              "Gemini alone: its shells before the time, as Claude's")
         wings.claudeCodeManager.state.isThinking = false
         wings.codexManager.state.isThinking = false
         wings.geminiManager.sessionStates = [:]

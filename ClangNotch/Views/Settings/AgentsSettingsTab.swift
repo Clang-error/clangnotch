@@ -147,7 +147,10 @@ struct AgentsSettingsTab: View {
                               isOn: $settings.showCodexUsage)
                     .disabled(!codexEnabled.wrappedValue)
                     .onChange(of: settings.showCodexUsage) { _, on in if on { CodexManager.shared.refresh() } }
-                CodexAccountStatus()
+                DetectedStatusRow(title: L("Codex 계정", "Codex Account"),
+                                  detected: FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.codex/auth.json"),
+                                  caption: L("Codex가 이 맥에 남긴 로그인 확인. 감지 안 되면 Codex에서 로그인.",
+                                             "Checks the sign-in Codex left on this Mac. Sign in with Codex if not detected."))
                 Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
                     .disabled(!codexEnabled.wrappedValue || !settings.showCodexUsage)
                 SettingToggle(L("SSH 원격 세션", "Remote sessions over SSH"),
@@ -180,11 +183,18 @@ struct AgentsSettingsTab: View {
             Section {
                 Toggle(L("사용", "Enabled"), isOn: $settings.showSourceGemini)
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
-                              L("Gemini의 한도를 사용량 카드에 표시. Antigravity CLI 화면이 열려 있는 동안 갱신.",
-                                "Shows Gemini's limits in the usage card. Updated while Antigravity CLI is open."),
+                              L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",
+                                "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),
                               isOn: $settings.showGeminiUsage)
                     .disabled(!settings.showSourceGemini)
-                    .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncStatusLine() }
+                    .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
+                // agy keeps its sign-in in the Keychain, out of reach without a prompt: only
+                // whether agy is there.
+                DetectedStatusRow(title: "Antigravity CLI", detected: GeminiManager.agyExecutable != nil,
+                                  caption: L("사용량을 읽을 agy 확인. 감지 안 되면 Antigravity CLI 설치.",
+                                             "Checks for the agy the usage is read from. Install Antigravity CLI if not detected."))
+                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
+                    .disabled(!settings.showSourceGemini || !settings.showGeminiUsage)
             } header: {
                 Text("Gemini")
             }
@@ -316,17 +326,17 @@ private struct RemoteHostsEditor: View {
     }
 }
 
-/// Codex 묶음's account line, the counterpart of "Claude Code 계정": Codex's own sign-in file
-/// is there. Only its presence is checked; the usage itself comes in the session logs.
-private struct CodexAccountStatus: View {
-    private var detected: Bool {
-        FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.codex/auth.json")
-    }
+/// An agent's "감지됨" line, the counterpart of "Claude Code 계정": Codex's own sign-in file, or
+/// the agy Gemini's usage is read from. Only its presence is checked.
+private struct DetectedStatusRow: View {
+    let title: String
+    let detected: Bool
+    let caption: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(L("Codex 계정", "Codex Account"))
+                Text(title)
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -339,7 +349,7 @@ private struct CodexAccountStatus: View {
                         .foregroundColor(.secondary)
                 }
             }
-            Text(L("Codex가 이 맥에 남긴 로그인 확인. 감지 안 되면 Codex에서 로그인.", "Checks the sign-in Codex left on this Mac. Sign in with Codex if not detected."))
+            Text(caption)
                 .font(.caption2)
                 .foregroundColor(.secondary.opacity(0.7))
         }
@@ -462,7 +472,7 @@ private struct AgentsCardOrderView: View {
         case .claudeUsage: return settings.showSourceClaudeCode
         case .codexUsage: return settings.showSourceCodex && settings.showCodexUsage
         case .geminiUsage: return settings.showSourceGemini && settings.showGeminiUsage
-        case .tasks: return settings.showSourceClaudeCode && settings.showTodoList
+        case .tasks: return (settings.showSourceClaudeCode && settings.showTodoList) || settings.showSourceGemini
         case .sessions: return true
         }
     }

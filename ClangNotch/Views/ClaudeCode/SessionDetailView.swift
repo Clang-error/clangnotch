@@ -82,10 +82,14 @@ struct SessionDetailView: View {
         }
     }
 
-    /// The session's background shells, listed under the steps (Claude only).
+    /// The session's background shells (Gemini's background tasks), listed under the steps.
     private var shellSteps: [SessionStep] {
-        guard target.agent == .claude, AppSettings.shared.showClaudeBackgroundShells else { return [] }
-        return (manager.sessionStates[target.sessionId]?.backgroundShells ?? []).map {
+        let shells: [ClaudeBackgroundShell] = switch target.agent {
+        case .claude: AppSettings.shared.showClaudeBackgroundShells ? manager.sessionStates[target.sessionId]?.backgroundShells ?? [] : []
+        case .gemini: geminiManager.sessionStates[target.sessionId]?.backgroundShells ?? []
+        case .codex: []
+        }
+        return shells.map {
             SessionStep(id: $0.id, name: $0.title, argument: $0.command, isRunning: true, failed: false,
                         change: nil, command: $0.command, shell: $0)
         }
@@ -93,9 +97,21 @@ struct SessionDetailView: View {
 
     /// Shells the session's finished turn waits on, for the header's badge.
     private var waitingShells: Int {
-        guard target.agent == .claude, let state = manager.sessionStates[target.sessionId],
-              state.shellWaitSince != nil, state.turnStartTime == nil else { return 0 }
-        return state.backgroundShells.count
+        switch target.agent {
+        case .claude:
+            guard let state = manager.sessionStates[target.sessionId],
+                  state.shellWaitSince != nil, state.turnStartTime == nil else { return 0 }
+            return state.backgroundShells.count
+        case .gemini:
+            guard let state = geminiManager.sessionStates[target.sessionId], state.isWaitingOnShells else { return 0 }
+            return state.backgroundShells.count
+        case .codex:
+            return 0
+        }
+    }
+
+    private func outputTail(of shell: ClaudeBackgroundShell) -> [String] {
+        target.agent == .gemini ? geminiManager.outputTail(of: shell) : manager.outputTail(of: shell)
     }
 
     /// The picked step, or the newest one that changed a file, or simply the newest.
@@ -421,7 +437,7 @@ struct SessionDetailView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                         if let shell = step.shell {
-                            let output = manager.outputTail(of: shell)
+                            let output = outputTail(of: shell)
                             if !output.isEmpty {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(L("출력", "Output"))

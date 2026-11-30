@@ -139,33 +139,42 @@ struct ClosedAgentIconStack: View {
     }
 }
 
-/// 셸 표시: the working Claude sessions' background shells at the inner start of the right wing,
-/// before the 경과 시간 (or, with Claude on the right beside Codex, before its label): a terminal,
-/// their number from two on, and a dot, in the wing's grey (2026-11-29, 시안 A). The blue chip
-/// between the icons and the label before it read as something stuck in (user).
+/// 셸 표시: background shells on their agent's own wing (2026-11-30, 시안 A): a terminal, their
+/// number from two on, and a dot towards the label, in the wing's grey. On the right wing before
+/// the label or the 경과 시간 (2026-11-29, 시안 A; the blue chip between the icons and the label
+/// read as something stuck in, user), on the left after the label (`dotLeads`), and small with no
+/// dot after Gemini's small icon on Claude's wing (`small`).
 struct ClosedShellCount: View {
     let count: Int
+    var dotLeads = false
+    var small = false
 
     /// The room it takes, fixed per digit count so the wing's width math needn't measure it; it
     /// draws at its own width, so whatever follows it sits right after it.
-    static func width(for count: Int) -> CGFloat {
-        count <= 1 ? 19 : count < 10 ? 26 : 32
+    static func width(for count: Int, small: Bool = false) -> CGFloat {
+        if small { return count <= 1 ? 9 : count < 10 ? 15 : 20 }
+        return count <= 1 ? 19 : count < 10 ? 26 : 32
+    }
+
+    private var dot: some View {
+        Text("·")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(NotchPalette.ink.opacity(0.3))
     }
 
     var body: some View {
         HStack(spacing: 3) {
-            HStack(spacing: 1.5) {
+            if dotLeads && !small { dot }
+            HStack(spacing: small ? 1 : 1.5) {
                 Image(systemName: "apple.terminal")
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: small ? 7 : 9, weight: .medium))
                 if count > 1 {
                     Text("\(count)")
-                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .font(.system(size: small ? 7 : 9, weight: .semibold).monospacedDigit())
                 }
             }
             .foregroundColor(NotchPalette.ink.opacity(0.6))
-            Text("·")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundColor(NotchPalette.ink.opacity(0.3))
+            if !dotLeads && !small { dot }
         }
         .lineLimit(1)
         .fixedSize()

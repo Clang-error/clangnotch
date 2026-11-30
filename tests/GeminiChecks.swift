@@ -8,6 +8,7 @@ struct GeminiChecks {
         try hooks()
         try commandWithoutApp()
         try transcript()
+        try backgroundTasks()
         turns()
         try cancelLog()
         hosts()
@@ -17,7 +18,7 @@ struct GeminiChecks {
         precondition(ModelName.short("gemini-4-neon-high") == "Gemini 4 Neon")
         precondition(ModelName.short("gemini-4-argon-medium") == "Gemini 4 Argon")
         precondition(ModelName.short("gemini-3.5-flash") == "Gemini 3.5 Flash")
-        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app); CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's; usage from its JSON")
+        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app); background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
     }
 
     static func hooks() throws {
@@ -208,6 +209,23 @@ struct GeminiChecks {
             (4, hook("P", "Stop", prompt.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false]) { $1 })),
         ])
         precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 4)])
+
+        // `-p` leaving a background task (measured 2026-11-30): the turn's Stop says it is not idle
+        // and ends it; the task's end comes as a PostToolUse that starts the next turn, whose
+        // PreInvocation 0 carries the same prompt; that turn's Stop is the last.
+        let task: [String: Any] = ["lastUserInput": "Run sleep 25 and reply started"]
+        (turns, finishes, working) = replay([
+            (0, hook("P", "SessionStart", task)), (0, hook("P", "PreInvocation", task.merging(["invocationNum": 0]) { $1 })),
+            (6, hook("P", "PreInvocation", task.merging(["invocationNum": 1]) { $1 })),
+            (8, hook("P", "Stop", task.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": false, "continuationActive": false]) { $1 })),
+            (31, hook("P", "PostToolUse", task.merging(["toolCall": ["id": "c1", "name": "run_command", "args": ["CommandLine": "sleep 25"]], "error": ""]) { $1 })),
+            (31, hook("P", "PreInvocation", task.merging(["invocationNum": 0]) { $1 })),
+            (40, hook("P", "Stop", task.merging(["terminationReason": "NO_TOOL_CALL", "fullyIdle": true]) { $1 })),
+        ])
+        precondition(working[8] == false && working[31] == true && working[40] == false,
+                     "The not-idle Stop ends the turn; the task's PostToolUse starts the next")
+        precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 8), GeminiTurns.Finish(id: "P", elapsed: 9)],
+                     "The first Finish is the one the manager holds on the task; the next turn's replaces it")
     }
 
     static func cancelLog() throws {
@@ -325,6 +343,14 @@ struct GeminiChecks {
         line = try read()["statusLine"] as! [String: Any]
         precondition(line["command"] as? String == "~/bin/line.sh")
 
+        // The launch for the limits: its own log, and ours alone for that run, not the user's line.
+        let fetch = GeminiStatusLine.fetchArguments(socket: socket, log: "/tmp/c/agy.log")
+        precondition(fetch.count == 4 && fetch[0] == "--log-file" && fetch[1] == "/tmp/c/agy.log" && fetch[2] == "--settings")
+        let session = try JSONSerialization.jsonObject(with: Data(fetch[3].utf8)) as! [String: Any]
+        let fetched = session["statusLine"] as! [String: Any]
+        precondition(session.count == 1 && fetched["type"] as? String == "command"
+            && fetched["command"] as? String == GeminiStatusLine.command(socket: socket))
+
         // Ours alone, with nothing listening: prints nothing (agy's line stays as it was) and is quick.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -393,6 +419,103 @@ struct GeminiChecks {
         // Gemini beside Claude: Claude holds as long as Gemini's four together (half the visible sweep each).
         let pair = GlowTone.keyTimes([0.25, 0.25, 0.25, 0.25, 1], visible: visible)
         precondition(pair[8] < 0.6 && abs((visible.lowerBound + visible.upperBound) / 2 - 0.5) < 1e-9)
+    }
+
+    /// Shapes from a real app conversation (2026-11-30): a `run_command` past its
+    /// `WaitMsBeforeAsync`, its end as a message file and as a system message, `update_steps`.
+    static func backgroundTasks() throws {
+        func line(_ object: [String: Any]) -> String {
+            String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
+        }
+        let conversation = "bcd8b12b-791e-4915-b2d0-6de123301fac"
+        let task = "\(conversation)/task-3"
+        var lines = [
+            line(["step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-29T19:18:28Z",
+                  "tool_calls": [["name": "update_steps", "args": ["steps": [["status": "done", "title": "구조 파악"],
+                                                                         ["status": "in_progress", "title": "학습 실행"],
+                                                                         ["status": "pending", "title": "비교"]]]],
+                                 ["name": "run_command", "args": ["CommandLine": "\"find ~ -name x; git status\"", "WaitMsBeforeAsync": 5000,
+                                                                  "toolSummary": "\"Find sessions and check git status\""]]]]),
+            line(["step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-29T19:18:34Z",
+                  "content": "Created At: 2026-11-30T04:18:34+09:00\nCompleted At: 2026-11-30T04:18:35+09:00\nOK"]),
+            line(["step_index": 3, "source": "MODEL", "type": "GENERIC", "status": "RUNNING", "created_at": "2026-11-29T19:18:35Z",
+                  "content": "Created At: 2026-11-30T04:18:35+09:00\nTool is running as a background task with task id: \(task)\nTask Description: find ~ -name x; git status\nTask logs are available at: file:///tmp/brain/\(conversation)/.system_generated/tasks/task-3.log"]),
+            // A file the agent read that quotes the same words further down starts nothing.
+            line(["step_index": 4, "source": "MODEL", "type": "VIEW_FILE", "status": "DONE", "created_at": "2026-11-29T19:18:40Z",
+                  "content": "Created At: 2026-11-30T04:18:40+09:00\n" + String(repeating: "x", count: 500) + "running as a background task with task id: other/task-9"]),
+            // `schedule`'s timer is a background task too, and no shell; nor one whose call has left the tail.
+            line(["step_index": 5, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-29T19:18:41Z",
+                  "tool_calls": [["name": "schedule", "args": ["DurationSeconds": "\"360\"", "TimerCondition": "\"\(task)\""]]]]),
+            line(["step_index": 6, "source": "MODEL", "type": "GENERIC", "status": "RUNNING", "created_at": "2026-11-29T19:18:42Z",
+                  "content": "Created At: 2026-11-30T04:18:42+09:00\nTool is running as a background task with task id: \(conversation)/task-6\nTask Description: Timer: 6m, Prompt: Check status of task-3"]),
+            line(["step_index": 7, "source": "MODEL", "type": "GENERIC", "status": "RUNNING", "created_at": "2026-11-29T19:18:43Z",
+                  "content": "Created At: 2026-11-30T04:18:43+09:00\nTool is running as a background task with task id: \(conversation)/task-7\nTask Description: Timer: 3m, Prompt: Wait for task-3"]),
+        ]
+        var summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
+        precondition(summary.backgroundTasks.count == 1, "One task; a quoted one further down and timers are not")
+        let started = summary.backgroundTasks[0]
+        precondition(started.id == task && started.title == "Find sessions and check git status"
+            && started.command == "find ~ -name x; git status"
+            && started.logFile?.path == "/tmp/brain/\(conversation)/.system_generated/tasks/task-3.log")
+        precondition(summary.endedTasks.isEmpty)
+        precondition(summary.steps == [GeminiTranscript.Step(title: "구조 파악", status: "done"),
+                                       GeminiTranscript.Step(title: "학습 실행", status: "in_progress"),
+                                       GeminiTranscript.Step(title: "비교", status: "pending")])
+        // Delivered later as a system message in the transcript.
+        lines.append(line(["step_index": 5, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": "2026-11-29T19:18:50Z",
+                           "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T19:18:50Z sender=\(task) priority=MESSAGE_PRIORITY_HIGH content=Task id \"\(task)\" finished with result:\nCommand exited with code 128.\n\nCommand output:\nfatal"]))
+        summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
+        precondition(summary.endedTasks == [task: .exited(128)])
+
+        // The message file, written as the task ends.
+        let messages = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: messages.appendingPathComponent("undelivered"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: messages) }
+        func message(_ name: String, _ object: [String: Any]) throws {
+            try JSONSerialization.data(withJSONObject: object).write(to: messages.appendingPathComponent(name))
+        }
+        try message("423b901f.json", ["sender": task, "recipient": conversation,
+                                      "content": "Task id \"\(task)\" finished with result:\nCommand exited with code 0.\n\nCommand output:\nok"])
+        try message("ea385175.json", ["sender": "\(conversation)/task-61", "hideFromUser": true,
+                                      "content": "Task id \"\(conversation)/task-61\" was canceled with result:\nTool execution was canceled"])
+        try message("read.json", ["423b901f": true])
+        // Another session's message to this one is not a task's end.
+        try message("b1.json", ["sender": "other-conversation", "content": "Task id \"x/task-1\" finished with result:\nCommand exited with code 1."])
+        precondition(GeminiTranscript.taskEnds(inMessages: messages) == [task: .exited(0), "\(conversation)/task-61": .canceled])
+
+        // A finished turn waits on a task that still holds it, timed from the first wait.
+        var state = GeminiState()
+        let start = Date(timeIntervalSince1970: 1000)
+        state.backgroundShells = [ClaudeBackgroundShell(id: task, isMonitor: false, title: "t", startTime: start, outputFile: nil)]
+        precondition(state.waitOnShells(at: start.addingTimeInterval(10)) && state.shellWaitSince == start.addingTimeInterval(10))
+        precondition(state.isActive && state.isWaitingOnShells && state.waitingShellTool?.displayName == "Shell")
+        precondition(state.waitOnShells(at: start.addingTimeInterval(60)) && state.shellWaitSince == start.addingTimeInterval(10),
+                     "A later turn keeps the first wait's clock")
+        state.backgroundShells[0].holdsDone = false
+        precondition(!state.waitOnShells(at: start.addingTimeInterval(70)) && state.shellWaitSince == nil && !state.isActive)
+
+        // Which still run, across transcript reads.
+        func shell(_ task: GeminiTranscript.BackgroundTask) -> ClaudeBackgroundShell {
+            ClaudeBackgroundShell(id: task.id, isMonitor: false, title: task.title, startTime: task.startTime, outputFile: nil)
+        }
+        let other = GeminiTranscript.BackgroundTask(id: "\(conversation)/task-90", title: "u", command: nil, startTime: start, logFile: nil)
+        var running = GeminiTasks.running(previous: [], started: [started, other], ends: [:], processAlive: true, shell: shell)
+        precondition(running.map(\.id) == [task, other.id])
+        // The start step of task-3 has left the 512 KB tail: it stays.
+        running = GeminiTasks.running(previous: running, started: [other], ends: [:], processAlive: true, shell: shell)
+        precondition(running.map(\.id) == [task, other.id], "A task whose start left the tail is still listed")
+        // task-3 fails, task-90 is canceled.
+        let ends: [String: GeminiTranscript.TaskEnd] = [task: .exited(1), other.id: .canceled]
+        let after = GeminiTasks.running(previous: running, started: [other], ends: ends, processAlive: true, shell: shell)
+        precondition(after.isEmpty)
+        let failed = GeminiTasks.failed(previous: running, running: after, ends: ends)
+        precondition(failed.count == 1 && failed[0].0.id == task && failed[0].1 == 1, "A cancel is no failure")
+        precondition(GeminiTasks.failed(previous: running, running: after, ends: [task: .exited(143)]).isEmpty, "Nor a signal")
+        // The process gone: nothing runs and nothing failed.
+        let gone = GeminiTasks.running(previous: running, started: [started, other], ends: [:], processAlive: false, shell: shell)
+        precondition(gone.isEmpty && GeminiTasks.failed(previous: running, running: gone, ends: [:]).isEmpty)
+        precondition(GeminiTranscript.taskEnd(in: "Task id \"a/task-1\" finished with result:\n\n\t\tThe command completed successfully.")?.1 == .exited(0),
+                     "Older agy's wording")
     }
 
     static func transcript() throws {

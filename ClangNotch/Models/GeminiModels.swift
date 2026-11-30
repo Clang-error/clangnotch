@@ -110,8 +110,35 @@ struct GeminiState: Equatable {
     var lastUserPrompt: String?
     /// The last hook or transcript change, for the turn's safety timeout.
     var lastUpdateTime: Date?
+    /// Background tasks still running (`GeminiTranscript.BackgroundTask`), as Claude's 셸 줄.
+    var backgroundShells: [ClaudeBackgroundShell] = []
+    /// Since when a finished turn has waited on its background tasks before its Done, as
+    /// Claude's (셸 기다리는 시간, `ShellWaitTime`).
+    var shellWaitSince: Date?
+    /// The agent's plan from its last `update_steps`, for the Current Tasks 카드.
+    var steps: [ClaudeTodoItem] = []
 
     var activeTools: [GeminiToolExecution] { activeTool.map { [$0] } ?? [] }
     var isThinking: Bool { isTurnInProgress && activeTool == nil }
-    var isActive: Bool { isTurnInProgress }
+    var isActive: Bool { isTurnInProgress || shellWaitSince != nil }
+    /// Waiting on its tasks after the turn: the wing says "Shell", timed from the first.
+    var isWaitingOnShells: Bool { !isTurnInProgress && shellWaitSince != nil && !backgroundShells.isEmpty }
+    var waitingShellTool: GeminiToolExecution? {
+        guard isWaitingOnShells, let shell = backgroundShells.first else { return nil }
+        return GeminiToolExecution(id: shell.id, name: "run_command", argument: nil, startTime: shell.startTime)
+    }
+
+    /// A turn ending at `now`: whether its tasks hold its Done, starting or keeping
+    /// `shellWaitSince` (timed from the first turn that waited on these tasks, as Claude's).
+    mutating func waitOnShells(at now: Date) -> Bool {
+        let holding = backgroundShells.filter(\.holdsDone)
+        if holding.isEmpty {
+            shellWaitSince = nil
+        } else if let since = shellWaitSince, holding.contains(where: { $0.startTime <= since }) {
+            // Still the same wait.
+        } else {
+            shellWaitSince = now
+        }
+        return shellWaitSince != nil
+    }
 }

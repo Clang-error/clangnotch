@@ -155,6 +155,7 @@ struct FixtureSession { let id: String }
     let notchVM = NotchViewModel()
     var closedDisplayedLabel = ""
     var claudeWingShells = 0
+    var geminiWingShells = 0
     struct DoneFlash { enum Source { case claude, codex, gemini }; let id = UUID(); let source: Source }
     var doneFlash: DoneFlash?
     var claudeHasRealActivity: Bool { claudeCodeManager.state.isActive }
