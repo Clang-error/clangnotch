@@ -91,10 +91,11 @@ struct TutorialView: View {
     private var sessionsPage: some View {
         page(.sessions,
              title: L("세션 카드, 날개", "Sessions card and wings"),
-             caption: L("Claude Code, Codex 작업 시 닫힌 노치 양옆 날개에 표시. 세션 줄 클릭 시 세션 화면 열림.",
-                        "While Claude Code or Codex works, the wings beside the closed notch show it. A session row opens its steps and diffs.")) {
-            // One column per agent: its switch, then its 실험 기능 (the same keys as 설정 -> 실험
+             caption: L("Claude Code, Codex, Gemini 작업 시 닫힌 노치 양옆 날개에 표시. 세션 줄 클릭 시 세션 화면 열림.",
+                        "While Claude Code, Codex or Gemini works, the wings beside the closed notch show it. A session row opens its steps and diffs.")) {
+            // One heading per agent: its switch, then its 실험 기능 (the same keys as 설정 -> 실험
             // 기능, shorter names under the agent's own heading; the setting's name is the tooltip).
+            // Three columns don't fit the window's width: Gemini, with no 실험 기능, goes under Codex.
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 5) {
                     columnHeading("Claude Code")
@@ -120,6 +121,9 @@ struct TutorialView: View {
                     switchRow(L("질문 답하기", "Answer questions"), $settings.experimentalCodexAppAnswers)
                         .help(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"))
                         .disabled(!settings.showSourceCodex)
+                    columnHeading("Gemini")
+                        .padding(.top, 8)
+                    switchRow(L("사용", "Enabled"), $settings.showSourceGemini)
                 }
                 // Codex's names are short; Claude's column gets the rest ("Answer new session offers").
                 .frame(width: 150)
