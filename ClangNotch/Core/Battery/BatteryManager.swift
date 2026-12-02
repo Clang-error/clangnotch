@@ -200,20 +200,19 @@ final class BatteryManager: ObservableObject {
     private func registerBluetoothEventsIfNeeded() {
         guard bluetoothEvents == nil else { return }
         bluetoothEvents = BluetoothEvents { [weak self] device, event in
-            if let address = device.addressString {
+            if let device {
                 switch event {
                 case .newConnection:
-                    let productID = unsafeBitCast(device, to: BTBatteryDevice.self).productID
-                    if AirPodsArt.kind(for: productID) != nil {
-                        AirPodsLidWatcher.shared.connected(address: address)
-                        AirPodsDropdown.shared.deviceConnected(address: address, productID: productID)
-                    } else if Self.isHeadset(device) {
-                        AirPodsDropdown.shared.headsetConnected(address: address, name: device.name ?? address)
+                    if AirPodsArt.kind(for: device.productID) != nil {
+                        AirPodsLidWatcher.shared.connected(address: device.address)
+                        AirPodsDropdown.shared.deviceConnected(address: device.address, productID: device.productID)
+                    } else if device.isHeadset {
+                        AirPodsDropdown.shared.headsetConnected(address: device.address, name: device.name ?? device.address)
                     }
                 case .disconnection:
                     // Lid closed on the buds: fold their card now.
-                    AirPodsDropdown.shared.caseClosed(address: address)
-                    AirPodsLidWatcher.shared.forget(address: address)
+                    AirPodsDropdown.shared.caseClosed(address: device.address)
+                    AirPodsLidWatcher.shared.forget(address: device.address)
                 case .knownConnection:
                     break
                 }
@@ -225,11 +224,6 @@ final class BatteryManager: ObservableObject {
                 self?.refreshFast()
             }
         }
-    }
-
-    /// Class of device Audio (0x04) with minor Headset, Hands-free or Headphones: no speakers or car kits.
-    private static func isHeadset(_ device: IOBluetoothDevice) -> Bool {
-        device.deviceClassMajor == 0x04 && [0x01, 0x02, 0x06].contains(device.deviceClassMinor)
     }
 
     private var tabVisible = false
@@ -1004,16 +998,36 @@ private enum Collector {
     @objc(productID) var productID: UInt16 { get }
 }
 
-/// IOBluetooth 연결·해제 알림을 받는 NSObject 어댑터. 알림은 메인 런루프로 온다.
+/// IOBluetooth 연결·해제 알림을 받는 NSObject 어댑터. 알림은 메인 런루프로도, IOBluetooth의
+/// 코디네이터 큐(`com.apple.bluetooth.iobluetooth.coordinatorQueue`)로도 온다: 거기서 에어팟
+/// 드롭다운 창을 만들다 앱이 죽었다(2026-11-27, 11-30 크래시 보고). 기기 값은 알림이 온 스레드에서
+/// 읽고(메인에서 IOBluetooth를 부르지 않게), 연결 목록과 `onChange`는 메인에서 다룬다.
 private final class BluetoothEvents: NSObject {
     /// 새 연결은 앱이 감시를 시작한 뒤 새로 붙은 것(에어팟 드롭다운용). 등록 때 이미 붙어 있던 기기는 known.
     enum Event { case newConnection, knownConnection, disconnection }
-    private let onChange: (IOBluetoothDevice, Event) -> Void
+    /// What the handler needs of a device, read on the thread the notification came on.
+    struct Device {
+        let address: String
+        let productID: UInt16
+        let name: String?
+        /// Class of device Audio (0x04) with minor Headset, Hands-free or Headphones: no speakers or car kits.
+        let isHeadset: Bool
+
+        init?(_ device: IOBluetoothDevice) {
+            guard let address = device.addressString else { return nil }
+            self.address = address
+            productID = unsafeBitCast(device, to: BTBatteryDevice.self).productID
+            name = device.name
+            isHeadset = device.deviceClassMajor == 0x04 && [0x01, 0x02, 0x06].contains(device.deviceClassMinor)
+        }
+    }
+    private let onChange: @MainActor (Device?, Event) -> Void
     private var connectNotification: IOBluetoothUserNotification?
-    /// 지금 연결된 기기 주소. 등록 때 이미 붙어 있던 기기는 미리 넣어 두어 새 연결로 치지 않는다.
+    /// 지금 연결된 기기 주소, 메인에서만 다룬다. 등록 때 이미 붙어 있던 기기는 미리 넣어 두어 새 연결로 치지 않는다.
     private var connectedAddresses: Set<String>
 
-    init(onChange: @escaping (IOBluetoothDevice, Event) -> Void) {
+    /// On the main thread, after IOBluetooth was first called off it (`BatteryManager.refresh`).
+    init(onChange: @escaping @MainActor (Device?, Event) -> Void) {
         self.onChange = onChange
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
         connectedAddresses = Set(paired.filter { $0.isConnected() }.compactMap(\.addressString))
@@ -1024,14 +1038,24 @@ private final class BluetoothEvents: NSObject {
 
     @objc private func connected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         device.register(forDisconnectNotification: self, selector: #selector(disconnected(_:device:)))
-        let isNew = device.addressString.map { connectedAddresses.insert($0).inserted } ?? false
-        onChange(device, isNew ? .newConnection : .knownConnection)
+        let read = Device(device)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let isNew = read.map { self.connectedAddresses.insert($0.address).inserted } ?? false
+                self.onChange(read, isNew ? .newConnection : .knownConnection)
+            }
+        }
     }
 
     @objc private func disconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         notification.unregister()
-        if let address = device.addressString { connectedAddresses.remove(address) }
-        onChange(device, .disconnection)
+        let read = Device(device)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let read { self.connectedAddresses.remove(read.address) }
+                self.onChange(read, .disconnection)
+            }
+        }
     }
 }
 
