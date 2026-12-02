@@ -370,6 +370,10 @@ struct ClaudeCodeState: Equatable {
     /// `pendingInputRequests` only then.
     var stagedWrapUp: ClaudeInputRequest?
 
+    /// The turn running now was started by another session's message: the shown box goes once
+    /// Claude uses a tool in it, and stays while it only answers (the app keeps drawing it).
+    var peerTurn = false
+
     mutating func showStagedWrapUp() {
         guard let box = stagedWrapUp else { return }
         stagedWrapUp = nil
@@ -412,5 +416,28 @@ struct ClaudeCodeState: Equatable {
             shellWaitSince = now
         }
         return !holding.isEmpty
+    }
+}
+
+/// Who a transcript user line comes from, for the next-step box: only the person answers it.
+enum ClaudeUserLineSource: Equatable {
+    case person
+    /// Another session's message (`<cross-session-message>`), a meta line that starts a turn.
+    case peer
+    /// Anything else: meta lines, and lines the host writes (`turnOrigin` other than `human`:
+    /// a started session's report, linked-session notes, a continuation after a quit).
+    case other
+
+    init(line json: [String: Any]) {
+        let isMeta = json["isMeta"] as? Bool == true
+        let text = (json["message"] as? [String: Any])?["content"] as? String
+        if isMeta, text?.contains("<cross-session-message") == true {
+            self = .peer
+        } else if isMeta {
+            self = .other
+        } else {
+            let origin = json["turnOrigin"] as? String
+            self = origin == nil || origin == "human" ? .person : .other
+        }
     }
 }

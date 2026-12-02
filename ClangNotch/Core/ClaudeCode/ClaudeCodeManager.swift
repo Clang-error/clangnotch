@@ -1248,7 +1248,7 @@ final class ClaudeCodeManager: ObservableObject {
 
         if let message = json["message"] as? [String: Any] {
             parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate,
-                                   isMeta: json["isMeta"] as? Bool == true)
+                                   source: ClaudeUserLineSource(line: json))
         }
         trackBackgroundShells(json, sessionId: sessionId, lineDate: lineDate)
     }
@@ -1324,7 +1324,7 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     private func parseMessageForSession(_ message: [String: Any], sessionId: String, lineDate: Date? = nil,
-                                        isMeta: Bool = false) {
+                                        source: ClaudeUserLineSource = .person) {
         guard var sessionState = sessionStates[sessionId] else { return }
 
         // "<synthetic>" marks Claude Code's own messages (an API error): keep the session's real
@@ -1395,6 +1395,12 @@ final class ClaudeCodeManager: ObservableObject {
                             tool.change = ToolChange.claude(toolName: toolName, input: item["input"])
                             tool.command = ClaudeToolExecution.command(from: item["input"])
 
+                            // Another session's message set Claude to work: the box it left is
+                            // behind it (user, 2026-11-30). One it only answers keeps it.
+                            if sessionState.peerTurn, toolName != wrapUpToolName {
+                                sessionState.pendingInputRequests.removeAll { $0.isWrapUp }
+                            }
+
                             // Shown from the turn's end until the user's next message, even
                             // when loaded from history.
                             if toolName == wrapUpToolName {
@@ -1431,13 +1437,17 @@ final class ClaudeCodeManager: ObservableObject {
         }
 
         // The user wrote (or pressed a box button, which sends its message): the box is answered.
-        // A task notification (a background shell or subagent ending) comes as a user line too.
-        if message["role"] as? String == "user", !isMeta,
+        // A task notification (a background shell or subagent ending) comes as a user line too,
+        // and so does a started session's report (`turnOrigin: host_synthetic`): the app keeps
+        // the box under the answer they get (user, 2026-12-01).
+        if message["role"] as? String == "user", source == .person,
            (message["content"] as? String).map({ !$0.hasPrefix("<task-notification>") }) ?? false
             || (message["content"] as? [[String: Any]])?.contains(where: { $0["type"] as? String == "text" }) == true {
             sessionState.pendingInputRequests.removeAll { $0.isWrapUp }
             sessionState.stagedWrapUp = nil
+            sessionState.peerTurn = false
         }
+        if message["role"] as? String == "user", source == .peer { sessionState.peerTurn = true }
 
         if let role = message["role"] as? String, role == "user",
            let content = message["content"] as? [[String: Any]] {
@@ -1488,6 +1498,7 @@ final class ClaudeCodeManager: ObservableObject {
             sessionState.isThinking = false
             let turnStart = sessionState.turnStartTime
             sessionState.turnStartTime = nil
+            sessionState.peerTurn = false
             // The closing message is out: the app draws the next-step box now, and so does the
             // notch, unless it waits a moment for the hook that lights the box's buttons.
             if hasAnswerText, sessionState.stagedWrapUp != nil,
