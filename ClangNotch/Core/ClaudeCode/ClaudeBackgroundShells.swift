@@ -13,6 +13,9 @@ import Foundation
 ///   `queued_command` attachment while a turn runs, and a user line that starts a turn. A
 ///   Monitor's output lines come as blocks with an `<event>` and no status. The tag also
 ///   carries Stop-hook feedback and other notices, which name no tracked task.
+/// - A Monitor whose `timeoutMs` runs out before its source ends gets no status either: its
+///   end is one more event, "[Monitor expired after 30m with 6 events delivered. Re-arm it…]"
+///   (2026-12-01: four in one session stayed listed as running for hours).
 /// - A Bash shell Claude stops with TaskStop gets no notification (2026-11-28, ten stops in
 ///   eight transcripts; only subagents got a `killed` one): the TaskStop result is its end.
 /// - While only shells run, the session's registry record says `status: shell`; each Monitor
@@ -96,7 +99,10 @@ enum ClaudeBackgroundShells {
         return text
     }
 
-    /// Every task notification block in `text`.
+    private static let expiryEvent = "[Monitor expired after "
+
+    /// Every task notification block in `text`; a Monitor's expiry counts as its end (status
+    /// "expired").
     static func notices(in text: String) -> [Notice] {
         var notices: [Notice] = []
         var rest = text[...]
@@ -113,8 +119,9 @@ enum ClaudeBackgroundShells {
             }
             let eventLines = (tag("event", in: block) ?? "").split(separator: "\n")
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            notices.append(Notice(taskId: taskId, status: tag("status", in: block), exitCode: exitCode,
-                                  event: eventLines.last, eventLines: eventLines))
+            let expired = eventLines.first?.hasPrefix(expiryEvent) == true
+            notices.append(Notice(taskId: taskId, status: tag("status", in: block) ?? (expired ? "expired" : nil),
+                                  exitCode: exitCode, event: eventLines.last, eventLines: eventLines))
         }
         return notices
     }

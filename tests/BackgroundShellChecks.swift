@@ -50,6 +50,14 @@ struct BackgroundShellChecks {
         precondition(ClaudeBackgroundShells.leavesShellRunning(lines([monitor, event])), "a Monitor's event is not its end")
         precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([monitor, ended("m1")])), "its notification is")
         precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([task])), "a TaskCreate's taskId is no shell")
+        let expired: [String: Any] = ["type": "user", "message": ["role": "user", "content":
+            "<task-notification>\n<task-id>m1</task-id>\n<summary>Monitor event: \"gate\"</summary>\n<event>[Monitor expired after 30m with 6 events delivered. Re-arm it if you still need the watch.]</event>\n</task-notification>"]]
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([monitor, event, expired])), "a Monitor's expiry is its end")
+        let quiet: [String: Any] = ["type": "queue-operation", "content":
+            "<task-notification>\n<task-id>m1</task-id>\n<event>[Monitor expired after 15m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>\n</task-notification>"]
+        precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([monitor, quiet])), "with no events too")
+        let bracketed: [String: Any] = ["type": "queue-operation", "content": "<task-notification>\n<task-id>m1</task-id>\n<event>[DriveLog] lap 3</event>\n</task-notification>"]
+        precondition(ClaudeBackgroundShells.leavesShellRunning(lines([monitor, bracketed])), "an event of the watched log in brackets is not")
         let abandoned: [String: Any] = ["type": "user", "message": ["role": "user",
             "content": "1 background shell command tasks didn't finish before the previous session ended. Task ids: b1."]]
         precondition(!ClaudeBackgroundShells.leavesShellRunning(lines([bash, abandoned])), "left over by an old process")
