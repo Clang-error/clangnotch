@@ -36,6 +36,9 @@ final class GeminiManager: ObservableObject {
     /// refresh is pressed, rather than run it for 20 s every five minutes.
     private var usageMisses = 0
     private let usageMissLimit = 3
+    /// The started agy's stop, put off while its status line still changes.
+    private var usageSettled: DispatchWorkItem?
+    private let usageSettleTime: TimeInterval = 1.5
     /// Where each conversation is: the terminal its `agy` runs in, looked up once when it is first
     /// heard, or the Antigravity app.
     private(set) var terminals: [String: TerminalLocation] = [:]
@@ -262,15 +265,15 @@ final class GeminiManager: ObservableObject {
               var parsed = GeminiUsage.parse(json, at: Date()) else { return }
         statusLineAt = parsed.updatedAt
         usageMisses = 0
-        // The plan comes about a second after the limits (measured 2026-11-30): the started agy
-        // waits for it, three seconds at most (an account may have none), and a line without it
-        // keeps the one known.
+        // agy reloads the limits three times as it starts and they change between loads, the plan
+        // coming about a second after the first (measured 2026-11-30): the started agy is
+        // stopped once its status line, sent only on a change, has been still for a while. A
+        // line without the plan keeps the one known.
         if let usageProcess {
-            if parsed.plan != nil {
-                Self.stop(usageProcess)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Self.stop(usageProcess) }
-            }
+            usageSettled?.cancel()
+            let stop = DispatchWorkItem { Self.stop(usageProcess) }
+            usageSettled = stop
+            DispatchQueue.main.asyncAfter(deadline: .now() + usageSettleTime, execute: stop)
         }
         parsed.plan = parsed.plan ?? usage?.plan
         var same = parsed

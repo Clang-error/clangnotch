@@ -403,7 +403,13 @@ struct GeminiChecks {
         let now = Date()
         let usage = GeminiUsage.parse(json, at: now)!
         precondition(usage.plan == "Google AI Pro" && usage.updatedAt == now)
-        precondition(abs(usage.fiveHour!.usedPercent - 2.16141) < 0.001 && abs(usage.weekly!.usedPercent - 0.54035) < 0.001)
+        // Whole percents left, rounded down as agy shows them: 97.8% left is 3% used.
+        precondition(usage.fiveHour!.usedPercent == 3 && usage.weekly!.usedPercent == 1)
+        func used(_ remaining: Double) -> Double? {
+            GeminiUsage.parse(["quota": ["gemini-5h": ["remaining_fraction": remaining]]], at: now)?.fiveHour?.usedPercent
+        }
+        precondition(used(0.0091) == 100 && used(0.0016) == 100, "agy's 0% left is all used (2026-11-30)")
+        precondition(used(0.34) == 66 && used(0) == 100 && used(1) == 0, "A whole percent stays whole")
         precondition(usage.fiveHour!.resetsAt == ISO8601DateFormatter().date(from: "2026-11-28T21:20:41Z"))
         // An unused window (the epoch as its reset) has no reset time; no quota at all is no usage.
         let unused = GeminiUsage.parse(["quota": ["gemini-5h": ["remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"]]], at: now)!

@@ -109,7 +109,7 @@ enum GeminiStatusLine {
 /// status line's `email` is never read.
 struct GeminiUsage: Equatable, Codable {
     struct Window: Equatable, Codable {
-        /// 0…100.
+        /// 0…100, whole: 100 less the whole percents left.
         let usedPercent: Double
         let resetsAt: Date?
     }
@@ -129,7 +129,10 @@ struct GeminiUsage: Equatable, Codable {
             // An unused window comes with the epoch as its reset.
             let reset = (entry["reset_time"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
                 .flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
-            return Window(usedPercent: min(max((1 - remaining) * 100, 0), 100), resetsAt: reset)
+            // Whole percents left, rounded down as agy shows them: 0.9% left is its "0%", and so
+            // 100% used here, not 99% (user, 2026-11-30).
+            let left = (remaining * 100 + 1e-9).rounded(.down)
+            return Window(usedPercent: min(max(100 - left, 0), 100), resetsAt: reset)
         }
         let usage = GeminiUsage(plan: (json["plan_tier"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                                 fiveHour: window("gemini-5h"), weekly: window("gemini-weekly"), updatedAt: now)
