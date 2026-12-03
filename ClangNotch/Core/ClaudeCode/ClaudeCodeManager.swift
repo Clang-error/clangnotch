@@ -193,6 +193,8 @@ final class ClaudeCodeManager: ObservableObject {
     private var lastEntryByFile: [String: (modified: Date, entry: Date, used: Date)] = [:]
     /// `leavesShellRunning`'s answer per transcript, until the file changes.
     private var shellsRunningByFile: [String: (modified: Date, running: Bool)] = [:]
+    /// Transcripts the scan running now asked `leavesShellRunning` about: their answers stay.
+    private var shellsAskedThisScan = Set<String>()
     /// A session must be this quiet before a missing registry record ends it, so a new or
     /// /clear'd session isn't ended in the moment before its record is rewritten.
     private let endedSessionGrace: TimeInterval = 30
@@ -364,7 +366,13 @@ final class ClaudeCodeManager: ObservableObject {
         // session, a pinned old one); without this they kept every transcript the app ever looked at.
         let unusedSince = Date().addingTimeInterval(-3600)
         lastEntryByFile = lastEntryByFile.filter { $0.value.used > unusedSince }
-        shellsRunningByFile = shellsRunningByFile.filter { lastEntryByFile[$0.key] != nil || listedFiles.contains($0.key) }
+        // Kept for every file this scan asked about: a quiet transcript of a live process is
+        // neither recent nor listed, and dropping its answer here read its tail again on every
+        // scan, about 5% of a core with twenty Claude sessions open (2026-12-04).
+        shellsRunningByFile = shellsRunningByFile.filter {
+            shellsAskedThisScan.contains($0.key) || lastEntryByFile[$0.key] != nil || listedFiles.contains($0.key)
+        }
+        shellsAskedThisScan.removeAll()
         cwdByFile = cwdByFile.filter { listedFiles.contains($0.key) }
         cwdMissByFile = cwdMissByFile.filter { lastEntryByFile[$0.key] != nil || listedFiles.contains($0.key) }
 
@@ -2240,6 +2248,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// Whether a quiet transcript's tail starts a background shell it never sees end; read again
     /// only once the file changes. The tail is the history load's, so what it finds comes back.
     private func leavesShellRunning(_ file: URL, modified: Date) -> Bool {
+        shellsAskedThisScan.insert(file.path)
         if let cached = shellsRunningByFile[file.path], cached.modified == modified { return cached.running }
         var running = false
         if let handle = try? FileHandle(forReadingFrom: file) {
