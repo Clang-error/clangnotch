@@ -278,6 +278,7 @@ final class MobileLink: ObservableObject {
                     since: state?.turnStartTime,
                     lastActivity: state?.pendingInputRequest != nil || state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
                     host: nil,
+                    shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label))
             }
@@ -292,7 +293,7 @@ final class MobileLink: ObservableObject {
                     state: state?.isActive == true ? .working : .idle,
                     since: state?.turnStartTime,
                     lastActivity: state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
-                    host: nil, shells: Self.shells(state?.backgroundShells ?? []),
+                    host: nil, shells: settings.showGeminiBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label))
             }

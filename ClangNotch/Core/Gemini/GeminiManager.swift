@@ -366,6 +366,11 @@ final class GeminiManager: ObservableObject {
         let started = (summaries[id]?.backgroundTasks ?? []).filter { $0.id.hasPrefix(id + "/") }
         let previous = turns.states[id]?.backgroundShells ?? []
         guard !started.isEmpty || !previous.isEmpty else { return }
+        // Switched off: none listed, so none holds the turn's Done either (as Claude's switch).
+        guard AppSettings.shared.showGeminiBackgroundShells else {
+            if !previous.isEmpty { turns.update(id) { $0.backgroundShells = [] } }
+            return
+        }
         let system = session.transcript.deletingLastPathComponent().deletingLastPathComponent()
         var ends = summaries[id]?.endedTasks ?? [:]
         let messages = system.appendingPathComponent("messages")

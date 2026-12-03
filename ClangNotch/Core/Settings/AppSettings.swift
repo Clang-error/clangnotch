@@ -163,6 +163,10 @@ public final class AppSettings: ObservableObject {
     @AppStorage("showPermissionIndicator") public var showPermissionIndicator: Bool = true
     /// 셸 줄, the wing's terminal mark, the wait for a turn's shells and the failure dropdown.
     @AppStorage("showClaudeBackgroundShells") public var showClaudeBackgroundShells: Bool = true
+    /// The same for Gemini's background tasks (2026-12-03; before, Gemini's 사용 switch only).
+    @AppStorage("showGeminiBackgroundShells") public var showGeminiBackgroundShells: Bool = true
+    /// Codex's background terminals as 셸 줄 and on its wing (2026-12-03, `CodexShells`).
+    @AppStorage("showCodexBackgroundShells") public var showCodexBackgroundShells: Bool = true
     /// 셸 기다리는 시간: `ShellWaitTime.Mode` raw value, and the minutes for 직접 지정.
     @AppStorage(ShellWaitTime.modeKey) public var shellWaitMode: String = ShellWaitTime.Mode.standard.rawValue
     @AppStorage(ShellWaitTime.minutesKey) public var shellWaitMinutes: Int = ShellWaitTime.defaultMinutes

@@ -151,6 +151,10 @@ struct CodexState: Equatable {
     /// Last prompt the user typed, to tell idle sessions of one folder apart in the list
     var lastUserPrompt: String?
 
+    /// Its background terminals (`CodexShells`), as Claude's 셸 줄. They hold no Done: unlike
+    /// Claude and Gemini, Codex isn't woken when one ends.
+    var backgroundShells: [ClaudeBackgroundShell] = []
+
     // Convenience accessors
     var hasActiveTools: Bool { !activeTools.isEmpty }
     var currentToolName: String? { activeTools.first?.toolName }

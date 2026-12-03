@@ -53,6 +53,7 @@ checks = [
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("NotchDropdownModelChecks", ["ClangNotch/Models/DropdownNotices.swift"], ""),
     ("CodexActivityScanChecks", ["ClangNotch/Models/CodexActivityScan.swift", "ClangNotch/Models/JSONLLineBuffer.swift"], ""),
+    ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift"], ""),
     ("FuzzChecks", ["ClangNotch/Core/Hooks/HookHTTPServer.swift", "ClangNotch/Core/Permission/PermissionText.swift",
                     "ClangNotch/Core/Permission/PermissionRisk.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
 ]

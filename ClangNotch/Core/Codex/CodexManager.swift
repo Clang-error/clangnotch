@@ -162,6 +162,15 @@ final class CodexManager: ObservableObject {
     private var stateThreadNames: [String: String] = [:]
 
     private var sessionScanTimer: Timer?
+    /// 셸 줄: Codex's shell processes, looked at every few seconds (`refreshBackgroundShells`).
+    private var shellTimer: Timer?
+    /// Each shell process seen (`CodexShells.Shell.key`): the session whose rollout names its
+    /// command, or "" once given up on.
+    private var shellOwners: [String: String] = [:]
+    private static let shellRefreshEvery: TimeInterval = 3
+    /// A shell no listed rollout names by this age is left alone (another session, or a command
+    /// the script built from pieces).
+    private static let shellMatchGiveUp: TimeInterval = 120
     private var rateLimitRefreshTimer: Timer?
     private var rateLimitProcess: Process?
     private var rateLimitOutputBuffer = Data()
@@ -543,6 +552,78 @@ final class CodexManager: ObservableObject {
                 self?.scanForSessions()
             }
         }
+        shellTimer = Timer.scheduledTimer(withTimeInterval: Self.shellRefreshEvery, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshBackgroundShells()
+            }
+        }
+    }
+
+    // MARK: - Background shells
+
+    /// Puts each listed local session's background terminals in its state: Codex's shells that
+    /// have run past `CodexShells.backgroundAfter`, given to the session whose rollout names the
+    /// command. Gone ones drop at once. Nothing runs while no local session is listed.
+    func refreshBackgroundShells() {
+        let local = availableSessions.filter { $0.remoteHost == nil }
+        let enabled = AppSettings.shared.showSourceCodex && AppSettings.shared.showCodexBackgroundShells
+        var lists: [String: [ClaudeBackgroundShell]] = [:]
+        if enabled, !local.isEmpty {
+            let now = Date()
+            let shells = CodexShells.running().filter { now.timeIntervalSince($0.start) >= CodexShells.backgroundAfter }
+            shellOwners = shellOwners.filter { key, _ in shells.contains { $0.key == key } }
+            var tails: [String: String] = [:]
+            for shell in shells where shellOwners[shell.key] == nil {
+                if let owner = owner(of: shell, among: local, tails: &tails) {
+                    shellOwners[shell.key] = owner
+                } else if now.timeIntervalSince(shell.start) > Self.shellMatchGiveUp {
+                    shellOwners[shell.key] = ""
+                }
+            }
+            for shell in shells {
+                guard let owner = shellOwners[shell.key], !owner.isEmpty else { continue }
+                let title = shell.command.split(separator: "\n").first.map(String.init) ?? shell.command
+                lists[owner, default: []].append(ClaudeBackgroundShell(
+                    id: shell.key, isMonitor: false, title: String(title.prefix(120)), startTime: shell.start,
+                    outputFile: nil, command: String(shell.command.prefix(4000)), holdsDone: false))
+            }
+        } else {
+            shellOwners = [:]
+        }
+        var states = sessionStates
+        for id in Set(states.keys).union(lists.keys) {
+            let shells = (lists[id] ?? []).sorted { $0.startTime < $1.startTime }
+            guard (states[id]?.backgroundShells ?? []) != shells else { continue }
+            var state = states[id] ?? CodexState()
+            state.backgroundShells = shells
+            states[id] = state
+        }
+        if states != sessionStates { sessionStates = states }
+    }
+
+    /// The listed session whose rollout, written since a little before the shell started, holds
+    /// its command; the one written last when several do.
+    private func owner(of shell: CodexShells.Shell, among sessions: [CodexSession], tails: inout [String: String]) -> String? {
+        let candidates = sessions.compactMap { session -> (CodexSession, Date)? in
+            guard let modified = (try? session.jsonlFile.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                  modified >= shell.start.addingTimeInterval(-60) else { return nil }
+            return (session, modified)
+        }.sorted { $0.1 > $1.1 }
+        for (session, _) in candidates {
+            let path = session.jsonlFile.path
+            if tails[path] == nil { tails[path] = Self.tail(of: session.jsonlFile) }
+            if let text = tails[path], CodexShells.mentions(text, command: shell.command) { return session.id }
+        }
+        return nil
+    }
+
+    /// The rollout's last part, where the call that started a running command is.
+    private static func tail(of file: URL, bytes: UInt64 = 1 << 20) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > bytes ? size - bytes : 0)
+        return String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
     }
 
     // MARK: - Direct Account Usage
@@ -1414,6 +1495,9 @@ final class CodexManager: ObservableObject {
     func stopWatching() {
         sessionScanTimer?.invalidate()
         sessionScanTimer = nil
+        shellTimer?.invalidate()
+        shellTimer = nil
+        shellOwners = [:]
         rateLimitRefreshTimer?.invalidate()
         rateLimitRefreshTimer = nil
         nextRateLimitRefreshAt = nil

@@ -141,6 +141,12 @@ struct AgentsSettingsTab: View {
 
             Section {
                 Toggle(L("사용", "Enabled"), isOn: codexEnabled)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
+                              L("Codex가 백그라운드로 넘긴 명령을 세션 아래 줄로 표시. 명령이 끝나면 줄도 사라짐.",
+                                "Commands Codex sends to the background, as rows under the session. A row goes when its command ends."),
+                              isOn: $settings.showCodexBackgroundShells)
+                    .disabled(!codexEnabled.wrappedValue)
+                    .onChange(of: settings.showCodexBackgroundShells) { CodexManager.shared.refreshBackgroundShells() }
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
                               L("Codex의 한도를 사용량 카드에 표시. 따로 로그인 없이 세션 기록과 해당 맥의 Codex에서 읽음.",
                                 "Shows Codex's limits in the usage card, read from its session logs and the Codex on this Mac. No extra sign-in."),
@@ -182,6 +188,11 @@ struct AgentsSettingsTab: View {
 
             Section {
                 Toggle(L("사용", "Enabled"), isOn: $settings.showSourceGemini)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
+                              L("Gemini가 백그라운드에서 돌리는 명령을 세션 아래 줄로 표시. 명령 종료까지 완료 보류, 실패 시 드롭다운.",
+                                "Commands Gemini runs in the background, as rows under the session. Done waits for them; a failure drops down."),
+                              isOn: $settings.showGeminiBackgroundShells)
+                    .disabled(!settings.showSourceGemini)
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
                               L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",
                                 "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),

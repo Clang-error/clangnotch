@@ -86,8 +86,8 @@ struct SessionDetailView: View {
     private var shellSteps: [SessionStep] {
         let shells: [ClaudeBackgroundShell] = switch target.agent {
         case .claude: AppSettings.shared.showClaudeBackgroundShells ? manager.sessionStates[target.sessionId]?.backgroundShells ?? [] : []
-        case .gemini: geminiManager.sessionStates[target.sessionId]?.backgroundShells ?? []
-        case .codex: []
+        case .gemini: AppSettings.shared.showGeminiBackgroundShells ? geminiManager.sessionStates[target.sessionId]?.backgroundShells ?? [] : []
+        case .codex: AppSettings.shared.showCodexBackgroundShells ? codexManager.sessionStates[target.sessionId]?.backgroundShells ?? [] : []
         }
         return shells.map {
             SessionStep(id: $0.id, name: $0.title, argument: $0.command, isRunning: true, failed: false,
@@ -111,7 +111,12 @@ struct SessionDetailView: View {
     }
 
     private func outputTail(of shell: ClaudeBackgroundShell) -> [String] {
-        target.agent == .gemini ? geminiManager.outputTail(of: shell) : manager.outputTail(of: shell)
+        switch target.agent {
+        case .gemini: geminiManager.outputTail(of: shell)
+        case .claude: manager.outputTail(of: shell)
+        // A Codex terminal's output goes to Codex alone.
+        case .codex: []
+        }
     }
 
     /// The picked step, or the newest one that changed a file, or simply the newest.

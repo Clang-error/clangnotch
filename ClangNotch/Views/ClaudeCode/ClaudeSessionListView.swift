@@ -47,12 +47,20 @@ struct ClaudeSessionListView: View {
                                 geminiManager: geminiManager
                             )
                             if let session = row.gemini.first {
-                                // Gemini's background tasks, as Claude's shells (their own switch is Gemini's).
+                                // Gemini's background tasks, as Claude's shells, under their own switch.
                                 SubagentRows(subagents: [],
                                              shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
-                                             showsShells: true,
+                                             showsShells: AppSettings.shared.showGeminiBackgroundShells,
                                              openShell: { shell in
                                                  onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
+                                             })
+                            } else if let session = row.codex.first {
+                                // Codex's background terminals (`CodexShells`), under their own switch.
+                                SubagentRows(subagents: [],
+                                             shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                             showsShells: AppSettings.shared.showCodexBackgroundShells,
+                                             openShell: { shell in
+                                                 onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id, step: shell.id))
                                              })
                             } else {
                                 SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
