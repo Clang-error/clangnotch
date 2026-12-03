@@ -150,12 +150,11 @@ Measured on an M5 Pro, on battery, release build, a one-minute `top` average. Wh
 | Accessibility | Volume and brightness keys, keyboard lock, moving the system overlay |
 | Notifications | Low battery alerts |
 | Location | Reading the Wi-Fi name (macOS won't share it without location access) |
+| Local Network | Battery of an iPhone or iPad connected over Wi-Fi |
 | Audio capture | Per-app volume |
 | Automation (Terminal) | Going to a session's tab, only if the session runs in Terminal |
 
 Approving from the notch adds hooks to `~/.claude/settings.json` and `~/.codex/hooks.json`, and backs up the original files first. The hooks post to a socket in `~/Library/Application Support/ClangNotch`, a folder only your account can open. Codex only runs a new hook after you trust it once in `/hooks`.
-
-iPhone and iPad battery needs [libimobiledevice](https://libimobiledevice.org). The install button in the Battery tab runs `brew install libimobiledevice` in Terminal.
 
 ## Build
 

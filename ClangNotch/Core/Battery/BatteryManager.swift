@@ -29,6 +29,9 @@ struct BatteryDevice: Identifiable, Equatable, Codable {
     /// iPhone·iPad seen over USB but not over Wi-Fi: Finder's "show when on Wi-Fi" is off, so
     /// it disappears with the cable. Optional so values saved before it still decode.
     var onlyOverUSB: Bool? = nil
+    /// An iPhone's or iPad's ProductType ("iPhone18,2"), so ClangNotch Mobile on that very
+    /// device can leave itself out of its list (2026-12-03).
+    var model: String? = nil
 }
 
 @MainActor
@@ -106,10 +109,32 @@ final class BatteryManager: ObservableObject {
                 self.log("notif auth granted=\(granted) error=\(error?.localizedDescription ?? "none")")
             }
         }
+        watchIOSDevices()
         setPolling(idleInterval)
         startFastPath()
         watchDisplays(true)
     }
+
+    /// iPhones and iPads come and go by notification (`IOSDeviceReader`); one that arrives is
+    /// read soon rather than at the next round, five minutes off, unless a round just ran.
+    private func watchIOSDevices() {
+        let reader = IOSDeviceReader.shared
+        reader.onArrival = {
+            MainActor.assumeIsolated {
+                let manager = BatteryManager.shared
+                guard manager.isMonitoring, Date().timeIntervalSince(manager.lastUpdated ?? .distantPast) > Self.arrivalGap else { return }
+                manager.arrivalRefresh?.cancel()
+                let work = DispatchWorkItem { manager.refresh() }
+                manager.arrivalRefresh = work
+                // Several arrive together at the start (USB and Wi-Fi, each device): one round.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+            }
+        }
+        reader.start()
+    }
+
+    private var arrivalRefresh: DispatchWorkItem?
+    private static let arrivalGap: TimeInterval = 30
 
     /// 설정에서 끌 때 호출 — 재실행을 기다리지 않고 타이머와 전원 알림을 푼다. 헤더 배터리 줄과
     /// 저배터리 배지가 묵은 값으로 남지 않게 목록도 비운다(캐시는 남아 다시 켜면 돌아온다).
@@ -227,6 +252,11 @@ final class BatteryManager: ObservableObject {
     }
 
     private var tabVisible = false
+    /// ClangNotch Mobile's Battery tab is showing: collected as often as for the Mac's own tab,
+    /// until a while after its last ask (it asks every 15 s).
+    private var phoneWatching = false
+    private var phoneWatchEnd: DispatchWorkItem?
+    private static let phoneWatchGrace: TimeInterval = 40
 
     /// Battery 탭이 보일 때 — 촘촘히 갱신.
     func start() {
@@ -252,6 +282,20 @@ final class BatteryManager: ObservableObject {
                 if self.macAdapterWatts != watts { self.macAdapterWatts = watts }
             }
         }
+    }
+
+    /// The phone's Battery tab asked (`MobileLink`).
+    func phoneLooked() {
+        phoneWatchEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            self?.phoneWatching = false
+            self?.updatePolling()
+        }
+        phoneWatchEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.phoneWatchGrace, execute: end)
+        guard !phoneWatching else { return }
+        phoneWatching = true
+        updatePolling()
     }
 
     /// 탭이 닫혀도 감시는 멈추지 않고 주기만 늘린다.
@@ -319,7 +363,7 @@ final class BatteryManager: ObservableObject {
     private func updatePolling() {
         guard isMonitoring, !DemoMode.isActive else { return }
         let lowIOS = closedNotchLowBattery?.kindKey == "ios"
-        setPolling(tabVisible || lowIOS ? activeInterval : idleInterval)
+        setPolling(tabVisible || phoneWatching || lowIOS ? activeInterval : idleInterval)
     }
 
     private func setPolling(_ seconds: TimeInterval) {
@@ -378,7 +422,7 @@ final class BatteryManager: ObservableObject {
             result.append(BatteryDevice(
                 id: cached.id, name: cached.name, symbol: cached.symbol,
                 percent: cached.percent, charging: cached.charging,
-                live: false, seenAt: cached.seenAt, parts: cached.parts
+                live: false, seenAt: cached.seenAt, parts: cached.parts, model: cached.model
             ))
         }
 
@@ -414,30 +458,6 @@ final class BatteryManager: ObservableObject {
         saveCache()
         checkAlerts()
         rearmLowBatteryBadge()
-    }
-
-    /// iPhone·iPad levels come from Homebrew's libimobiledevice; without it they just don't show.
-    static var hasIOSTools: Bool { Collector.tool("idevice_id") != nil && Collector.tool("ideviceinfo") != nil }
-
-    /// 아이폰 도구 줄's button: Homebrew (if missing) and libimobiledevice in a Terminal window.
-    /// A `.command` file opens in Terminal without asking for Automation permission.
-    static func installIOSTools() {
-        let script = """
-        #!/bin/zsh
-        if [ ! -x /opt/homebrew/bin/brew ] && [ ! -x /usr/local/bin/brew ]; then
-          /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-        fi
-        BREW=$(ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)
-        "$BREW" install libimobiledevice && echo "\n끝났습니다. 아이폰을 케이블로 연결하고 '이 컴퓨터 신뢰'를 누르세요. 이 창은 닫아도 됩니다."
-        """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ClangNotch 아이폰 도구 설치.command")
-        do {
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-            NSWorkspace.shared.open(url)
-        } catch {
-            debugLog("[Battery] install script failed: \(error)")
-        }
     }
 
     // MARK: - 닫힌 노치 배터리 부족 표시
@@ -695,8 +715,9 @@ extension BatteryDevice {
     }
 }
 
-private extension BatteryDevice {
+extension BatteryDevice {
     /// 정렬용 대분류. id 규칙에서 끌어낸다(mac 고정, iOS는 UDID, 블루투스는 MAC 주소).
+    /// ClangNotch Mobile's battery list reads it too.
     var kindKey: String {
         if id == "mac" { return "mac" }
         if id.hasPrefix("acc:") { return "bt" }
@@ -737,45 +758,19 @@ private enum Collector {
         return []
     }
 
-    // MARK: iOS 기기 (libimobiledevice)
-
-    private static var iosIdentities: [String: (name: String, symbol: String)] = [:]
-    private static let iosIdentitiesLock = NSLock()
+    // MARK: iOS 기기 (MobileDevice)
 
     private static func ios() -> [BatteryDevice] {
-        guard let idevice = tool("idevice_id"), let info = tool("ideviceinfo") else { return [] }
-
-        // USB와 네트워크 양쪽에 잡히는 기기가 있다. USB는 어디서든 되지만
-        // 네트워크는 로컬 네트워크 권한이 있어야 열리므로 USB를 우선한다.
-        let usb = Set(lines(shell(idevice, ["-l"])))
-        let net = Set(lines(shell(idevice, ["-n"])))
-
-        return usb.union(net).sorted().compactMap { udid -> BatteryDevice? in
-            let flags = usb.contains(udid) ? [] : ["-n"]
-            let battery = parseColonPairs(shell(info, flags + ["-u", udid, "-q", "com.apple.mobile.battery"]))
-            guard let percent = battery["BatteryCurrentCapacity"].flatMap({ Int($0) }) else { return nil }
-
-            // 이름과 기종은 기기마다 한 번만 묻는다: 수집 때마다 프로세스 둘을 더 띄울 값이 아니다.
-            // 이름을 바꾼 기기는 다음 실행부터 새 이름으로 보인다.
-            let identity = iosIdentitiesLock.withLock { iosIdentities[udid] } ?? {
-                let name = shell(info, flags + ["-u", udid, "-k", "DeviceName"])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                let product = shell(info, flags + ["-u", udid, "-k", "ProductType"])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                let identity = (name: name, symbol: product.hasPrefix("iPad") ? "ipad" : "iphone")
-                // 잠든 폰이 빈 이름을 돌려준 회차는 담아 두지 않는다.
-                if !name.isEmpty, !product.isEmpty { iosIdentitiesLock.withLock { iosIdentities[udid] = identity } }
-                return identity
-            }()
-
-            return BatteryDevice(
-                id: udid,
-                name: identity.name.isEmpty ? String(udid.prefix(8)) : identity.name,
-                symbol: identity.symbol,
-                percent: percent,
-                charging: battery["BatteryIsCharging"] == "true",
+        IOSDeviceReader.shared.read().map { reading in
+            BatteryDevice(
+                id: reading.udid,
+                name: reading.name.isEmpty ? String(reading.udid.prefix(8)) : reading.name,
+                symbol: reading.model.hasPrefix("iPad") ? "ipad" : "iphone",
+                percent: reading.percent,
+                charging: reading.charging,
                 live: true, seenAt: Date(), parts: [],
-                onlyOverUSB: usb.contains(udid) && !net.contains(udid)
+                onlyOverUSB: reading.onlyOverUSB,
+                model: reading.model.isEmpty ? nil : reading.model
             )
         }
     }
@@ -943,17 +938,9 @@ private enum Collector {
 
     // MARK: 도구
 
-    /// libimobiledevice는 Homebrew로 깔리고, 아키텍처마다 경로가 다르다.
-    static func tool(_ name: String) -> String? {
-        ["/opt/homebrew/bin/", "/usr/local/bin/"]
-            .map { $0 + name }
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    /// 무선 기기가 응답하지 않으면 lockdownd 연결이 매달릴 수 있어 워치독을 건다.
+    /// system_profiler, with a watchdog: a stuck run doesn't hold the collection.
     private static func shell(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> String {
         let process = Process()
-        // libimobiledevice sits in the Homebrew folder, which the user (and so any program) can write.
         DisclaimedLaunch.configure(process, executable: path, arguments: args)
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -969,22 +956,6 @@ private enum Collector {
         watchdog.cancel()
 
         return String(data: data, encoding: .utf8) ?? ""
-    }
-
-    private static func lines(_ text: String) -> [String] {
-        text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// "BatteryCurrentCapacity: 47" 형태의 ideviceinfo 출력을 딕셔너리로.
-    private static func parseColonPairs(_ text: String) -> [String: String] {
-        var result: [String: String] = [:]
-        for line in lines(text) {
-            guard let range = line.range(of: ": ") else { continue }
-            result[String(line[..<range.lowerBound])] = String(line[range.upperBound...])
-        }
-        return result
     }
 }
 

@@ -78,8 +78,8 @@ final class TetherAppUsage: ObservableObject {
     @Published private(set) var unavailable = false
 
     private var counter: FlowCounter?
-    /// The network `counter` adds to.
-    private var counting: Network?
+    /// The network `counter` adds to; nil off both.
+    private(set) var counting: Network?
     private var pathMonitor: NWPathMonitor?
     /// The longest period shown; older days are dropped.
     private static let keptDays = Period.month.days

@@ -8,6 +8,8 @@ import Foundation
 ///   within its few minutes. The reply hands the phone a token of its own.
 /// - `GET /status` with `Authorization: Bearer <token>`: a `MobileStatus` and its `ETag`; with
 ///   `If-None-Match` and nothing changed but `sentAt`, 304 and no body.
+/// - `GET /network` and `GET /battery`, the same way: a `MobileNetwork` or a `MobileBattery`,
+///   asked only while the phone's tab for it shows, and 404 while the Mac's switch for it is off.
 /// - `POST /unpair` with the token: the Mac forgets this phone, as its own 삭제 would.
 /// - `POST /tokens` with the token and a `MobileTokens`: where the Mac's APNs pushes for the
 ///   Live Activity go (`MobileLiveActivity`).
@@ -75,6 +77,89 @@ struct MobileStatus: Codable, Equatable {
     var sessions: [MobileSession]
     /// One per agent with a reading; an agent without one is missing, not at 0%.
     var usage: [MobileUsage]
+    /// Which of the phone's other tabs the Mac has something for; nil from a Mac before them.
+    var features: MobileFeatures?
+}
+
+struct MobileFeatures: Codable, Equatable {
+    /// 설정 › 네트워크 › 앱별 사용량, either switch.
+    var network: Bool
+    /// 설정 › 기능 › 배터리 잔량.
+    var battery: Bool
+}
+
+/// The Speed tab's 앱별 사용량 card, for each record whose switch is on.
+struct MobileNetwork: Codable, Equatable {
+    enum Kind: String, Codable {
+        case tether, wifi
+    }
+
+    enum Period: String, Codable, CaseIterable {
+        case today, week, month
+    }
+
+    struct Record: Codable, Equatable {
+        var kind: Kind
+        /// 오늘, 7일 and 30일, in that order.
+        var periods: [Totals]
+    }
+
+    struct Totals: Codable, Equatable {
+        var period: Period
+        var bytes: Int64
+        /// Most first, the first `MobileNetwork.shownApps`.
+        var apps: [App]
+        /// The apps past those.
+        var restCount: Int
+        var restBytes: Int64
+    }
+
+    struct App: Codable, Equatable, Identifiable {
+        /// The Mac's own id for it; `unattributedID` for what the interface moved past the apps.
+        var id: String
+        var name: String
+        var bytes: Int64
+    }
+
+    static let unattributedID = "unattributed"
+    static let shownApps = 15
+
+    var records: [Record]
+    /// The record the Mac counts into now; nil off both.
+    var counting: Kind?
+}
+
+/// The Battery tab's 기기 줄.
+struct MobileBattery: Codable, Equatable {
+    struct Device: Codable, Equatable, Identifiable {
+        enum Kind: String, Codable {
+            case mac, ios, bluetooth
+        }
+
+        var id: String
+        var kind: Kind
+        var name: String
+        /// An SF Symbol, as the Mac draws it.
+        var symbol: String
+        var percent: Int
+        var charging: Bool
+        /// Only for a level kept from before, the device having stopped answering: when it was read.
+        var seenAt: Date?
+        /// AirPods' left, right and case.
+        var parts: [Part]?
+        /// The Mac: minutes to full while charging, else to empty.
+        var minutesLeft: Int?
+        /// An iPhone's or iPad's model ("iPhone18,2"), so a phone can leave itself out.
+        var model: String?
+    }
+
+    struct Part: Codable, Equatable {
+        /// "L", "R", or "case".
+        var label: String
+        var percent: Int
+    }
+
+    var devices: [Device]
 }
 
 struct MobileSession: Codable, Equatable, Identifiable {

@@ -72,7 +72,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("tworldHotspotSSID") public var tworldHotspotSSID: String = "아이폰"
 
     // Battery levels for Mac, Bluetooth accessories and iOS devices.
-    // Wireless iPhone/iPad readings need libimobiledevice + Local Network permission.
+    // Wireless iPhone/iPad readings need Local Network permission (IOSDeviceReader).
     @AppStorage("enableBattery") public var enableBattery: Bool = true
 
     // 에어팟 드롭다운: name and levels under the notch when AirPods connect. Needs enableBattery.

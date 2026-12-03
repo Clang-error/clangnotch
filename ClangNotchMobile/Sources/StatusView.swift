@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// The paired Mac's agents, sessions and usage, read again every few seconds while the app is
-/// open. A plain grouped form, as the system's own settings: text and values, colour only where
+/// The 에이전트 tab: the paired Mac's agents, sessions and usage (`RootView` reads them again
+/// every few seconds while it shows). A plain grouped form, as the system's own settings: text and values, colour only where
 /// it says which agent or that something waits on you. On an iPad's full width, two columns:
 /// the agents and sessions, and beside them the usage, each scrolling on its own.
 struct StatusView: View {
     let link: MacLink
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var showSettings = false
-    private static let refreshEvery: Duration = .seconds(3)
     /// The usage column beside the sessions: this share of the width, at most `usageColumnMax`.
     private static let usageShare: CGFloat = 0.4
     private static let usageColumnMax: CGFloat = 400
@@ -21,21 +18,8 @@ struct StatusView: View {
             }
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsSheet(link: link) }
+            .settingsButton(link: link)
             .refreshable { await link.refresh() }
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            link.becameActive()
-            while !Task.isCancelled {
-                await link.refresh()
-                try? await Task.sleep(for: Self.refreshEvery)
-            }
         }
     }
 
@@ -99,11 +83,21 @@ struct StatusView: View {
     }
 
     private var fetchedLine: some View {
+        FetchedLine(error: link.fetchError, fetchedAt: link.fetchedAt)
+    }
+}
+
+/// Under a tab's list: how long ago its reading came, or why it didn't.
+struct FetchedLine: View {
+    let error: String?
+    let fetchedAt: Date?
+
+    var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Group {
-                if let error = link.fetchError {
+                if let error {
                     Text(error).foregroundStyle(.orange)
-                } else if let fetchedAt = link.fetchedAt {
+                } else if let fetchedAt {
                     let seconds = max(0, Int(context.date.timeIntervalSince(fetchedAt)))
                     Text(L("\(seconds)초 전에 받음", "Updated \(seconds)s ago"))
                 } else {
@@ -112,6 +106,28 @@ struct StatusView: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+extension View {
+    /// The gear at the top right of each tab, opening 설정.
+    func settingsButton(link: MacLink) -> some View {
+        modifier(SettingsButton(link: link))
+    }
+}
+
+private struct SettingsButton: ViewModifier {
+    let link: MacLink
+    @State private var showSettings = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                }
+            }
+            .sheet(isPresented: $showSettings) { SettingsSheet(link: link) }
     }
 }
 
@@ -355,9 +371,13 @@ private struct WindowRow: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule()
-                        .fill(window.usedPercent >= 90 ? Color.red : color)
-                        .frame(width: max(4, geo.size.width * min(max(window.usedPercent, 0), 100) / 100))
+                    // Nothing while it reads 0%: a floor of a few points read as some use
+                    // (2026-12-03). The label rounds, so 0.4% is "0%" and no bar.
+                    if window.usedPercent.rounded() > 0 {
+                        Capsule()
+                            .fill(window.usedPercent >= 90 ? Color.red : color)
+                            .frame(width: max(4, geo.size.width * min(window.usedPercent, 100) / 100))
+                    }
                 }
                 .overlay(alignment: .leading) {
                     if let projected = window.pace?.projected {
@@ -374,10 +394,16 @@ private struct WindowRow: View {
                     paceLine(pace)
                 }
                 Spacer(minLength: 8)
-                if let resets = window.resetsAt, resets > Date() {
-                    Text(L("\(resets.formatted(.relative(presentation: .numeric))) 초기화",
-                           "Resets \(resets.formatted(.relative(presentation: .numeric)))"))
-                        .foregroundStyle(.secondary)
+                if let resets = window.resetsAt {
+                    // As the notch's card writes it, "5일 14시간": the system's relative format
+                    // rounded that up to "6일 후" (2026-12-03). Ticks by the minute.
+                    TimelineView(.everyMinute) { context in
+                        let left = resets.timeIntervalSince(context.date)
+                        if left > 0 {
+                            Text(L("\(Self.duration(left)) 뒤 초기화", "Resets in \(Self.duration(left))"))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             .font(.footnote)

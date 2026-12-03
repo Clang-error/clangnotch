@@ -148,12 +148,11 @@ M5 Pro, 배터리 전원, 릴리스 빌드에서 `top`으로 잰 1분 평균. �
 | 손쉬운 사용 | 볼륨, 밝기 키, 키보드 잠금, 시스템 표시 옮기기 |
 | 알림 | 배터리 부족 알림 |
 | 위치 | Wi-Fi 이름 읽기(macOS가 위치 권한 없이는 안 알려 줌) |
+| 로컬 네트워크 | Wi-Fi로 연결된 아이폰, 아이패드 배터리 |
 | 오디오 캡처 | 앱별 볼륨 |
 | 자동화(Terminal) | 세션이 도는 탭으로 이동. Terminal에서 도는 세션일 때만 |
 
 노치에서 승인하기를 쓰면 `~/.claude/settings.json`과 `~/.codex/hooks.json`에 훅이 추가되고, 원래 파일은 백업해 둡니다. 훅은 이 계정만 열 수 있는 `~/Library/Application Support/ClangNotch` 폴더의 소켓으로 보냅니다. Codex는 새 훅을 `/hooks`에서 한 번 신뢰해야 실행합니다.
-
-아이폰, 아이패드 배터리를 보려면 [libimobiledevice](https://libimobiledevice.org)가 필요합니다. Battery 탭의 설치 버튼을 누르면 터미널에서 `brew install libimobiledevice`를 실행합니다.
 
 ## 빌드
 

@@ -13,7 +13,9 @@ import Network
 /// - What goes out is what the notch shows: folder names, session names (a summary of the
 ///   conversation where the agent makes one), states, usage percents and plans, and the 셸 줄:
 ///   a shell's name, which is its command's first line when the agent gave none, and a Monitor's
-///   last output line. No account, no prompt, no answer, no whole command.
+///   last output line. No account, no prompt, no answer, no whole command. With their switches
+///   on, also the Speed tab's 앱별 사용량 (app names and bytes, no network name) and the Battery
+///   tab's devices, each only while the phone's tab for it shows.
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -167,10 +169,20 @@ final class MobileLink: ObservableObject {
             let sentAt = current.sentAt
             current.sentAt = .distantPast
             guard let unstamped = try? MobileWire.encoder.encode(current) else { return .status(500) }
-            let tag = "\"" + SHA256.hash(data: unstamped).prefix(8).map { String(format: "%02x", $0) }.joined() + "\""
+            let tag = Self.tag(unstamped)
             if request.ifNoneMatch == tag { return MobileServer.Response(status: 304, body: nil, tag: tag) }
             current.sentAt = sentAt
             return MobileServer.Response(status: 200, body: try? MobileWire.encoder.encode(current), tag: tag)
+        case ("GET", "/network"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let network = network() else { return .status(404) }
+            return Self.reply(network, ifNoneMatch: request.ifNoneMatch)
+        case ("GET", "/battery"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let battery = battery() else { return .status(404) }
+            return Self.reply(battery, ifNoneMatch: request.ifNoneMatch)
         default:
             return .status(404)
         }
@@ -298,7 +310,71 @@ final class MobileLink: ObservableObject {
             return $0.id < $1.id
         }
 
-        return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: usage())
+        return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: usage(),
+                            features: MobileFeatures(
+                                network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
+                                battery: settings.enableBattery))
+    }
+
+    /// The Speed tab's 앱별 사용량 for each record whose switch is on; nil with both off.
+    private func network() -> MobileNetwork? {
+        let settings = AppSettings.shared
+        let usage = TetherAppUsage.shared
+        let kinds: [(MobileNetwork.Kind, TetherAppUsage.Network)] =
+            (settings.experimentalTetherAppUsage ? [(.tether, .tether)] : [])
+            + (settings.experimentalWifiAppUsage ? [(.wifi, .wifi)] : [])
+        guard !kinds.isEmpty else { return nil }
+        let records = kinds.map { kind, network in
+            MobileNetwork.Record(kind: kind, periods: MobileNetwork.Period.allCases.map { period in
+                let apps = usage.apps(on: network, in: Self.period(period))
+                let rest = apps.dropFirst(MobileNetwork.shownApps)
+                return MobileNetwork.Totals(
+                    period: period, bytes: apps.reduce(0) { $0 + $1.bytes },
+                    apps: apps.prefix(MobileNetwork.shownApps).map {
+                        MobileNetwork.App(id: $0.id == TetherAppUsage.App.unattributedID ? MobileNetwork.unattributedID : $0.id,
+                                          name: $0.name, bytes: $0.bytes)
+                    },
+                    restCount: rest.count, restBytes: rest.reduce(0) { $0 + $1.bytes })
+            })
+        }
+        let counting: MobileNetwork.Kind? = switch usage.counting {
+        case .tether: .tether
+        case .wifi: .wifi
+        case nil: nil
+        }
+        return MobileNetwork(records: records, counting: counting)
+    }
+
+    private static func period(_ period: MobileNetwork.Period) -> TetherAppUsage.Period {
+        switch period {
+        case .today: .today
+        case .week: .week
+        case .month: .month
+        }
+    }
+
+    /// The Battery tab's devices; nil while 배터리 잔량 is off. Asking keeps the Mac collecting
+    /// as often as for its own tab, for a while.
+    private func battery() -> MobileBattery? {
+        guard AppSettings.shared.enableBattery else { return nil }
+        let manager = BatteryManager.shared
+        manager.phoneLooked()
+        return MobileBattery(devices: manager.devices.map { device in
+            let kind: MobileBattery.Device.Kind = switch device.kindKey {
+            case "mac": .mac
+            case "ios": .ios
+            default: .bluetooth
+            }
+            return MobileBattery.Device(
+                id: device.id, kind: kind, name: device.name, symbol: device.symbol,
+                percent: device.percent, charging: device.charging,
+                // A live device's time is each collection's, which would change every reply.
+                seenAt: device.live ? nil : device.seenAt,
+                parts: device.parts.isEmpty ? nil : device.parts.map {
+                    MobileBattery.Part(label: $0.label == "케이스" ? "case" : $0.label, percent: $0.percent)
+                },
+                minutesLeft: device.minutesLeft, model: device.model)
+        })
     }
 
     private func usage() -> [MobileUsage] {
@@ -378,6 +454,19 @@ final class MobileLink: ObservableObject {
 
     private static func capitalized(_ text: String) -> String {
         text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// An `ETag` for a reply's body.
+    private static func tag(_ body: Data) -> String {
+        "\"" + SHA256.hash(data: body).prefix(8).map { String(format: "%02x", $0) }.joined() + "\""
+    }
+
+    /// 200 with the body and its tag, or 304 when the phone has that one already.
+    private static func reply(_ value: some Encodable, ifNoneMatch: String?) -> MobileServer.Response {
+        guard let body = try? MobileWire.encoder.encode(value) else { return .status(500) }
+        let tag = tag(body)
+        if ifNoneMatch == tag { return MobileServer.Response(status: 304, body: nil, tag: tag) }
+        return MobileServer.Response(status: 200, body: body, tag: tag)
     }
 
     private static func hash(_ token: String) -> String {

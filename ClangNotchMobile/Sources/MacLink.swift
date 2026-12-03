@@ -31,6 +31,14 @@ final class MacLink {
     private(set) var isPairing = false
     /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed.
     private var statusTag: String?
+    /// The 네트워크 and 배터리 tabs' readings, asked only while their tab shows, with their tags
+    /// and when they last came.
+    private(set) var network: MobileNetwork?
+    private(set) var battery: MobileBattery?
+    private(set) var networkFetchedAt: Date?
+    private(set) var batteryFetchedAt: Date?
+    private var networkTag: String?
+    private var batteryTag: String?
     var pairError: String?
 
     private static let macKey = "pairedMac"
@@ -115,8 +123,36 @@ final class MacLink {
                 .init(minutes: 10_080, usedPercent: 64, resetsAt: now.addingTimeInterval(200_000),
                       pace: .init(tier: .fast, limitAt: now.addingTimeInterval(90_000), projected: 1)),
             ], limitReached: true),
-        ])
+        ], features: MobileFeatures(network: true, battery: true))
         fetchedAt = now
+        func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
+            list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
+        }
+        let today = apps([("Safari", 812_000_000), ("Claude", 164_000_000), ("nsurlsessiond", 98_000_000),
+                          ("Slack", 41_000_000), (MobileNetwork.unattributedID, 23_000_000), ("Codex", 12_400_000),
+                          ("Music", 6_100_000)])
+        network = MobileNetwork(records: [
+            .init(kind: .wifi, periods: MobileNetwork.Period.allCases.enumerated().map { index, period in
+                let scale = Int64([1, 6, 21][index])
+                let list = today.map { MobileNetwork.App(id: $0.id, name: $0.name, bytes: $0.bytes * scale) }
+                return .init(period: period, bytes: list.reduce(0) { $0 + $1.bytes } + 9_000_000 * scale,
+                             apps: list, restCount: 4, restBytes: 9_000_000 * scale)
+            }),
+            .init(kind: .tether, periods: MobileNetwork.Period.allCases.map {
+                .init(period: $0, bytes: 310_000_000, apps: apps([("Safari", 250_000_000), ("Claude", 60_000_000)]),
+                      restCount: 0, restBytes: 0)
+            }),
+        ], counting: .wifi)
+        networkFetchedAt = now
+        battery = MobileBattery(devices: [
+            .init(id: "mac", kind: .mac, name: "MacBook", symbol: "macbook", percent: 76, charging: true, minutesLeft: 48),
+            .init(id: "ipad", kind: .ios, name: "iPad mini", symbol: "ipad", percent: 54, charging: false, model: "iPad16,1"),
+            .init(id: "pods", kind: .bluetooth, name: "AirPods Pro", symbol: "airpods.pro", percent: 81, charging: false,
+                  parts: [.init(label: "L", percent: 81), .init(label: "R", percent: 79), .init(label: "case", percent: 45)]),
+            .init(id: "kb", kind: .bluetooth, name: "NuPhy Kick75", symbol: "keyboard", percent: 14, charging: false,
+                  seenAt: now.addingTimeInterval(-1_800)),
+        ])
+        batteryFetchedAt = now
     }
     #endif
 
@@ -162,28 +198,98 @@ final class MacLink {
         #if DEBUG
         if CommandLine.arguments.contains("-demo") { fetchedAt = Date(); return }
         #endif
-        guard let mac, let token = Keychain.token() else { return }
+        switch await fetch("/status", MobileStatus.self, tag: status == nil ? nil : statusTag) {
+        case .changed(let new, let tag):
+            status = new
+            liveActivity.reflect(new)
+            statusTag = tag
+            fetchedAt = Date()
+        case .same:
+            fetchedAt = Date()
+        case .off, .failed:
+            break
+        }
+    }
+
+    /// The 네트워크 tab, while it shows.
+    func refreshNetwork() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { networkFetchedAt = Date(); return }
+        #endif
+        switch await fetch("/network", MobileNetwork.self, tag: network == nil ? nil : networkTag) {
+        case .changed(let new, let tag):
+            network = new
+            networkTag = tag
+            networkFetchedAt = Date()
+        case .same:
+            networkFetchedAt = Date()
+        case .off:
+            // Switched off on the Mac: the tab goes.
+            network = nil
+            status?.features?.network = false
+        case .failed:
+            break
+        }
+    }
+
+    /// The 배터리 tab, while it shows.
+    func refreshBattery() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { batteryFetchedAt = Date(); return }
+        #endif
+        switch await fetch("/battery", MobileBattery.self, tag: battery == nil ? nil : batteryTag) {
+        case .changed(let new, let tag):
+            battery = new
+            batteryTag = tag
+            batteryFetchedAt = Date()
+        case .same:
+            batteryFetchedAt = Date()
+        case .off:
+            battery = nil
+            status?.features?.battery = false
+        case .failed:
+            break
+        }
+    }
+
+    private enum Fetched<Value> {
+        case changed(Value, tag: String?)
+        /// 304: what the phone holds is current.
+        case same
+        /// 404: the Mac's switch for it is off.
+        case off
+        /// `fetchError` says why.
+        case failed
+    }
+
+    /// A GET with the token and the tag of what the phone holds; sets or clears `fetchError`, and
+    /// forgets the Mac on 401 (removed there, or the Mac paired anew).
+    private func fetch<Value: Decodable>(_ path: String, _ type: Value.Type, tag: String?) async -> Fetched<Value> {
+        guard let mac, let token = Keychain.token() else { return .failed }
         do {
-            let response = try await MacHTTP.send(host: mac.host, port: mac.port, method: "GET", path: "/status",
-                                                  token: token, ifNoneMatch: status == nil ? nil : statusTag)
+            let response = try await MacHTTP.send(host: mac.host, port: mac.port, method: "GET", path: path,
+                                                  token: token, ifNoneMatch: tag)
             switch response.status {
-            case 304:
-                fetchedAt = Date()
-                fetchError = nil
             case 200:
-                status = try MobileWire.decoder.decode(MobileStatus.self, from: response.body)
-                if let status { liveActivity.reflect(status) }
-                statusTag = response.tag
-                fetchedAt = Date()
+                let value = try MobileWire.decoder.decode(Value.self, from: response.body)
                 fetchError = nil
+                return .changed(value, tag: response.tag)
+            case 304:
+                fetchError = nil
+                return .same
+            case 404:
+                fetchError = nil
+                return .off
             case 401:
-                // Removed on the Mac, or the Mac paired anew.
                 forget()
+                return .failed
             default:
                 fetchError = L("맥이 응답하지 않음.", "The Mac didn't answer.")
+                return .failed
             }
         } catch {
             fetchError = L("맥에 닿지 않음.", "Can't reach the Mac.")
+            return .failed
         }
     }
 
@@ -206,6 +312,12 @@ final class MacLink {
         statusTag = nil
         fetchedAt = nil
         fetchError = nil
+        network = nil
+        networkTag = nil
+        networkFetchedAt = nil
+        battery = nil
+        batteryTag = nil
+        batteryFetchedAt = nil
     }
 }
 

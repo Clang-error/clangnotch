@@ -13,9 +13,11 @@ import os
 ///   began, the shells and subagents running, and each agent's usage percents and 사용량 추정
 ///   (`AgentActivityAttributes` on the phone, whose 설정 picks what shows). No folder or session
 ///   names.
-/// - Sent only on a change, at priority 5 (outside the hourly budget), except a new 답 대기, at
-///   10 with an alert. Every 10 minutes the same state again moves the stale date on, so a Mac
-///   that went to sleep leaves an activity marked stale rather than a confident count.
+/// - Sent only on a change. A change in the counts (agents at work, 답 대기, shells, subagents)
+///   goes at priority 10, a new 답 대기 with an alert: at 5 a sleeping phone, Always-On display
+///   and all, held it until its screen woke (2026-12-03). Usage moving alone goes at 5, outside
+///   the hourly budget. Every 10 minutes the same state again moves the stale date on, at 5, so a
+///   Mac that went to sleep leaves an activity marked stale rather than a confident count.
 /// - Work starting with no activity: push-to-start. All quiet for a minute: end. Past 7.5 of the
 ///   8 hours an activity may run: end and start again.
 /// - A phone set to 항상 켜 두기 (`Device.alwaysOn`) keeps its activity through the quiet too, for
@@ -40,6 +42,8 @@ final class MobileLiveActivity {
         var geminiUsage: Usage?
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
+        /// What the Lock Screen counts, without the usage.
+        var counts: [Int] { [claude, codex, gemini, asking, shells, subagents] }
 
         static let quiet = State(claude: 0, codex: 0, gemini: 0, asking: 0, since: nil, shells: 0, subagents: 0)
     }
@@ -162,9 +166,9 @@ final class MobileLiveActivity {
             let newAsking = state.asking > (record.state?.asking ?? 0)
             let refreshEvery = state.isQuiet ? Self.quietRefreshEvery : Self.refreshEvery
             guard state != record.state || now.timeIntervalSince(record.at) > refreshEvery else { continue }
-            // Priority 5 may wait for a moment the phone chooses; work ending or 답 대기 changing
-            // shouldn't, so those go at 10 (a few an hour, inside Apple's budget).
-            let urgent = state.isQuiet != (record.state?.isQuiet ?? true) || state.asking != (record.state?.asking ?? 0)
+            // Priority 5 waits for the phone to wake; the counts shouldn't, so they go at 10 (a
+            // few an hour, inside Apple's budget, raised by the app's frequent-updates key).
+            let urgent = state.counts != (record.state ?? .quiet).counts
             push(update: state, alerting: newAsking, urgent: urgent, to: token, device: device)
             record.state = state
             record.at = now

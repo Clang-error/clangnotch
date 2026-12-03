@@ -11,7 +11,7 @@ struct ClangNotchMobileApp: App {
                 if link.mac == nil {
                     PairView(link: link)
                 } else {
-                    StatusView(link: link)
+                    RootView(link: link)
                 }
             }
             .preferredColorScheme(appearance.scheme)

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// macOS charges a child's privacy requests to the app that started it (its responsible
 /// process): the Now Playing `perl` showed ClangNotch as responsible (2026-11-21). So a
-/// `codex`, `tmux` or `idevice_id` that another program put in `~/.local/bin` or the Homebrew
+/// `codex` or `tmux` that another program put in `~/.local/bin` or the Homebrew
 /// folder (both writable by the user), or a terminal CLI named by another process's
 /// environment, ran with this app's Accessibility, Input Monitoring, Location and audio grants.
 ///

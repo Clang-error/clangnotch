@@ -12,7 +12,6 @@ struct BatteryView: View {
                 ForEach(manager.lowPriorityDevices) { low in
                     lowBatteryBadgeRow(low)
                 }
-                if !BatteryManager.hasIOSTools && !DemoMode.isActive { iosToolsRow }
                 if manager.devices.isEmpty {
                     emptyState
                 } else {
@@ -119,27 +118,6 @@ struct BatteryView: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 4)
-    }
-
-    /// 아이폰 도구 줄: shown until libimobiledevice is installed.
-    private var iosToolsRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "iphone")
-                .font(.system(size: 11))
-                .foregroundColor(NotchPalette.ink.opacity(0.6))
-            Text(L("아이폰·아이패드 배터리 도구", "iPhone and iPad battery tool"))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.8))
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Button(L("설치", "Install")) { BatteryManager.installIOSTools() }
-                .controlSize(.small)
-                .help(L("Homebrew, libimobiledevice 설치 (터미널)", "Homebrew and libimobiledevice, in Terminal"))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .notchCard(cornerRadius: 12)
-        .padding(.horizontal, 6)
     }
 
     private var headerIDs: [String] {

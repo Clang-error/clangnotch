@@ -185,9 +185,12 @@ private struct UsageLine: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.15))
-                    Capsule()
-                        .fill(Self.color(tier, percent: percent))
-                        .frame(width: max(3, geo.size.width * CGFloat(min(percent, 100)) / 100))
+                    // Nothing at 0%, as the app's bars.
+                    if percent > 0 {
+                        Capsule()
+                            .fill(Self.color(tier, percent: percent))
+                            .frame(width: max(3, geo.size.width * CGFloat(min(percent, 100)) / 100))
+                    }
                 }
             }
             .frame(height: 5)
