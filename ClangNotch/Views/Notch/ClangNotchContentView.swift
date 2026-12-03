@@ -181,8 +181,6 @@ struct ClangNotchContentView: View {
     /// the label's running line takes all four.
     private let geminiTone = GlowTone.gemini[0].bright
     private let geminiTrackColors = GlowTone.gemini.map(\.bright)
-    /// Gemini's icon riding Claude's wing while all three agents work.
-    private static let geminiBesideIconSize: CGFloat = 10
     // The closed wing's GPT icon glow keeps the original Codex blue.
     private let codexIndicatorColor = Color(red: 0.1, green: 0.3, blue: 0.7)
     // Apple Pay's confirmation blue (dark-mode system blue).
@@ -1078,11 +1076,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Widest a wing's tool name may get. Both wings take the wider one's width, so a long name
-    /// comes back twice: 124 made a bar across the menu bar with a long command running (user,
-    /// 2026-11-12). Longer text ends in "…".
-    private static let wingLabelCap: CGFloat = 96
-
     /// The 경과 시간 with the 셸 표시 right before it: both in the room the two reserve, pushed to its
     /// end, so the shells stay beside the time as "1m 05s" turns back into "4s" (user, 2026-11-29: a
     /// gap opened between them, the time keeping its own fixed room).
@@ -1093,7 +1086,7 @@ struct ClangNotchContentView: View {
                 ClosedShellCount(count: shells)
                 if let start { ClosedElapsedLabel(since: start, reservesWidth: false) }
             }
-            .frame(width: ClosedShellCount.width(for: shells) + (start == nil ? 0 : 4 + ClosedElapsedLabel.width), alignment: .trailing)
+            .frame(width: ClosedWingPart.time(start: start, shells: shells).width, alignment: .trailing)
             .transition(.opacity)
         } else if let start {
             ClosedElapsedLabel(since: start)
@@ -1135,8 +1128,14 @@ struct ClangNotchContentView: View {
     /// Background tasks of the working Gemini sessions, for the 셸 표시 on Gemini's wing: each
     /// agent's on its own (2026-11-30, 시안 A; they were added up on Claude's, user).
     private var geminiWingShells: Int {
-        settings.showSourceGemini
+        settings.showSourceGemini && settings.showGeminiBackgroundShells
             ? geminiManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
+    }
+
+    /// Background terminals of the working Codex sessions, for the 셸 표시 on Codex's wing.
+    private var codexWingShells: Int {
+        settings.showSourceCodex && settings.showCodexBackgroundShells
+            ? codexManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
     /// The hat of every working Claude session, in the order the wing draws its icons. The
@@ -1171,23 +1170,25 @@ struct ClangNotchContentView: View {
             .min()
     }
 
-    @ViewBuilder
-    private var closedHeader: some View {
-        // Claude Code active tool (from JSONL parsing) - check all sessions
+    private var closedWingInput: ClosedWingInput {
+        var input = ClosedWingInput()
+        let claudeTool: (ClaudeToolExecution) -> ClosedWingInput.Tool = {
+            .init(name: $0.displayName, isRunning: $0.isRunning, duration: $0.isRunning ? "" : $0.formattedDuration)
+        }
+        let codexTool: (CodexToolExecution) -> ClosedWingInput.Tool = {
+            .init(name: $0.toolName, isRunning: $0.isRunning, duration: $0.isRunning ? "" : $0.formattedDuration)
+        }
+
         let claudeActiveTool = claudeCodeManager.state.activeTools.first
             ?? claudeCodeManager.sessionStates.values.compactMap { $0.activeTools.first }.first
-            // A session that only waits on its subagents shows what one of them is running.
             ?? claudeCodeManager.sessionStates.values.compactMap { $0.subagents.compactMap(\.tool).first }.first
-            // One whose finished turn waits on its background shells names the first of them.
             ?? (settings.showClaudeBackgroundShells
                 ? claudeCodeManager.sessionStates.values
                     .first { $0.shellWaitSince != nil && $0.turnStartTime == nil }?.backgroundShells.first?.asTool
                 : nil)
-        // Recent completed Claude tool (within last 5 seconds).
         // Only while the session is still active — once activity ends, notchActive goes
         // false (clear background), so drawing wings here would ghost over the desktop.
         let recentClaudeTool: ClaudeToolExecution? = {
-            // Back to thinking: the model line beats a finished tool's time.
             guard claudeCodeManager.hasAnySessionActivity,
                   !claudeCodeManager.state.isThinking,
                   let recent = claudeCodeManager.state.recentTools.first,
@@ -1195,14 +1196,23 @@ struct ClangNotchContentView: View {
                   Date().timeIntervalSince(endTime) < 5.0 else { return nil }
             return recent
         }()
-        let isClaudeActive = claudeCodeManager.hasAnySessionActivity
+        input.claude.isActive = claudeCodeManager.hasAnySessionActivity
+        input.claude.isWorking = claudeHasRealActivity
+        input.claude.activeTool = claudeActiveTool.map(claudeTool)
+        input.claude.recentTool = recentClaudeTool.map(claudeTool)
+        input.claude.isQuestionWaiting = settings.showSourceClaudeCode && !claudeCodeManager.pendingInputRequests.isEmpty
+        input.claude.iconCount = claudeCodeManager.availableSessions
+            .filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count
+            + claudeCodeManager.availableSessions
+            .reduce(0) { $0 + (claudeCodeManager.sessionStates[$1.id].map { $0.isActive ? $0.subagents.count : 0 } ?? 0) }
+        input.claude.shells = claudeWingShells
+        input.claude.turnStart = claudeCodeManager.state.turnStartTime
+            ?? claudeCodeManager.sessionStates.values.compactMap(\.turnStartTime).max()
 
-        // Codex active tool (from JSONL parsing)
         let codexActiveTool: CodexToolExecution? = settings.showSourceCodex
             ? (codexManager.state.activeTools.first
                 ?? codexManager.sessionStates.values.compactMap { $0.activeTools.first }.first)
             : nil
-        // Recent completed Codex tool (within last 5 seconds) — same activity gate as above.
         let recentCodexTool: CodexToolExecution? = {
             guard settings.showSourceCodex,
                   codexManager.hasAnySessionActivity,
@@ -1212,246 +1222,236 @@ struct ClangNotchContentView: View {
                   Date().timeIntervalSince(endTime) < 5.0 else { return nil }
             return recent
         }()
-        let isCodexActive = settings.showSourceCodex && codexManager.hasAnySessionActivity
-        let isClaudeQuestionWait = settings.showSourceClaudeCode && !claudeCodeManager.pendingInputRequests.isEmpty
-        let isCodexQuestionWait = settings.showSourceCodex && !codexManager.pendingInputRequests.isEmpty
-        let claudePresent = claudeHasRealActivity || isClaudeQuestionWait
-        let codexPresent = codexHasRealActivity || isCodexQuestionWait
-
-        // Antigravity CLI (Gemini): only the tool its transcript shows running; no hook says a
-        // tool started, and a finished one's name would sit over its thinking. A finished turn
-        // waiting on its background tasks says "Shell", as Claude's.
-        let geminiStates = settings.showSourceGemini ? Array(geminiManager.sessionStates.values) : []
-        let currentGeminiTool = geminiStates.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
-        let isGeminiActive = settings.showSourceGemini && geminiManager.hasAnySessionActivity
-        let geminiLabel = currentGeminiTool?.displayName ?? "Thinking"
-        let geminiIconCount = max(geminiManager.workingIconCount, 1)
-        let geminiTurnStart = geminiStates.compactMap(\.turnStartTime).max()
-        // Gemini takes the side that is free: Codex's left beside Claude, Claude's right beside
-        // Codex. With both of them at work it rides Claude's wing as a small icon (4-A, 2026-11-29).
-        let geminiOnLeft = geminiHasRealActivity && claudePresent && !codexPresent
-        let geminiOnRight = geminiHasRealActivity && codexPresent && !claudePresent
-        let geminiAlone = isGeminiActive && !isClaudeActive && !isCodexActive && !claudePresent && !codexPresent
-        // Two agents, one wing each: Codex or Gemini on the left, Claude or Gemini on the right.
-        let isPairedWings = (claudePresent && codexPresent) || geminiOnLeft || geminiOnRight
-
-        let hasPermissionNeeded = settings.showPermissionIndicator
-            && (!claudeCodeManager.sessionsNeedingPermission.isEmpty || !codexManager.pendingInputRequests.isEmpty)
-        // A system-wide keyboard block has to stay visible without opening anything.
-        let isKeyboardLocked = keyboardLockManager.isLocked
-
-        // Determine what tool to show (prefer active Codex, then active Claude, then recent)
-        let currentClaudeTool: ClaudeToolExecution? = claudeActiveTool ?? recentClaudeTool
-        let currentCodexTool: CodexToolExecution? = codexActiveTool ?? recentCodexTool
-        let isThinking = (isClaudeActive && currentClaudeTool == nil) || (isCodexActive && currentCodexTool == nil)
-            || (geminiAlone && currentGeminiTool == nil)
-
-        // Get current tool name (prefer Codex if active, otherwise Claude)
-        let currentToolName: String? = {
-            if geminiAlone { return currentGeminiTool?.displayName }
-            if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
-                return codexTool.toolName
-            }
-            return currentClaudeTool?.displayName
-        }()
-        let hasCurrentTool = currentToolName != nil
-
-        // A lone question waiting on an answer is announced by the right wing's
-        // "Answer". Its tool name on the left would say nothing new and blow the bar up:
-        // "AskUserQuestion" alone claims 120pt, and since both wings must claim the same
-        // width to stay centred, that is 240pt of empty black bar. The left wing shows a
-        // short "Waiting" with the 날개 알약 line stopped instead.
-        let isQuestionWait = isClaudeQuestionWait || isCodexQuestionWait
-        // Keep Codex on the left and working Claude on the right, as when both work.
-        let showsCodexQuestionOnLeft = isCodexQuestionWait && isPairedWings
-        let showsClaudeQuestionOnRight = isClaudeQuestionWait && isPairedWings
-        let showsQuestionOnRight = showsClaudeQuestionOnRight || (isQuestionWait && !isPairedWings)
-        let showsQuestionWaitOnLeft = isQuestionWait && !isPairedWings
-
-        // A finished turn takes both wings for a moment, but never over something that
-        // waits on the user (Locked, Answer, Needs OK).
-        let showsDone = doneFlash != nil && !isKeyboardLocked && !isQuestionWait && !hasPermissionNeeded
-        // 날개에만: the 에어팟 드롭다운's card takes both wings for its time, over the agents,
-        // Done, tethering and music, but, like Done, never over something that waits on the user.
-        let airPodsWings = isKeyboardLocked || isQuestionWait || hasPermissionNeeded ? nil
-            : airPodsWingContent
-        let showsAirPodsWings = airPodsWings != nil
-
-        // When fully idle (no tool/thinking), the closed notch shows nothing.
-        let showLeftWing = showsDone
-            || ((hasCurrentTool || isThinking) && (!isQuestionWait || isPairedWings))
-            || showsCodexQuestionOnLeft
-            || showsQuestionWaitOnLeft
-
-        let measuredTextWidth: (String, CGFloat, NSFont.Weight) -> CGFloat = { text, size, weight in
-            ceil((text as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: size, weight: weight)
-            ]).width)
-        }
-        // Durations draw in the monospaced design, which is wider than the proportional font
-        // above; a wing sized to the narrower font wrapped "1.1s" as "1." over "1s".
-        let measuredMonoTextWidth: (String, CGFloat) -> CGFloat = { text, size in
-            ceil((text as NSString).size(withAttributes: [
-                .font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-            ]).width)
-        }
-
-        // The closed panel follows the content instead of reserving a full tool row.
-        // Long commands still stop at the previous compact cap and truncate there.
-        // With Claude and Codex both running, each wing takes one agent: Codex on the
-        // left (the glow sweep starts blue), Claude on the right.
-        let sourceLabel = showsQuestionWaitOnLeft ? "Waiting"
-            : isPairedWings
-            ? (geminiOnLeft ? geminiLabel : currentCodexTool?.toolName ?? "Thinking")
-            : (currentToolName ?? "Thinking")
-        let closedLabel = closedDisplayedLabel.isEmpty ? sourceLabel : closedDisplayedLabel
-        let labelCapsuleWidth = min(Self.wingLabelCap, measuredTextWidth(closedLabel, 10, .medium) + 12)
-        let showsClaudeIcon = (hasCurrentTool || isThinking) && isClaudeActive && !isCodexActive && !geminiOnLeft
-        let showsCodexIcon = (hasCurrentTool || isThinking) && isCodexActive
-        let showsGeminiIcon = (hasCurrentTool || isThinking) && !showsCodexIcon && (geminiAlone || geminiOnLeft)
-        // Working sessions per agent, counted like the 요약 줄's "작업 중 N"; the wing icon
-        // gets one zigzag copy behind it per extra session.
-        let claudeWorkingCount = claudeCodeManager.availableSessions
-            .filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count
-        // Claude's icon gets a copy per subagent at work too, as for a session (user, 2026-11-22:
-        // only the experimental hats said subagents were running).
-        let claudeIconCount = claudeWorkingCount + claudeCodeManager.availableSessions
-            .reduce(0) { $0 + (claudeCodeManager.sessionStates[$1.id].map { $0.isActive ? $0.subagents.count : 0 } ?? 0) }
-        let codexWorkingCount = codexManager.availableSessions
+        input.codex.isActive = settings.showSourceCodex && codexManager.hasAnySessionActivity
+        input.codex.isWorking = codexHasRealActivity
+        input.codex.activeTool = codexActiveTool.map(codexTool)
+        input.codex.recentTool = recentCodexTool.map(codexTool)
+        input.codex.isQuestionWaiting = settings.showSourceCodex && !codexManager.pendingInputRequests.isEmpty
+        input.codex.iconCount = codexManager.availableSessions
             .filter { codexManager.sessionStates[$0.id]?.isActive == true }.count
-        let leftIconWidth: CGFloat = showsCodexIcon ? ClosedAgentIconStack.width(for: codexWorkingCount)
-            : showsGeminiIcon ? ClosedAgentIconStack.width(for: geminiIconCount)
-            : showsClaudeIcon ? ClosedAgentIconStack.width(for: claudeIconCount)
-            : 8
-        // Gemini's 셸 표시, on whichever wing Gemini has: after its label on the left beside Claude,
-        // before its label on the right beside Codex, before the time alone, and small after its
-        // icon on Claude's wing.
-        let geminiShells = geminiWingShells
-        let showsGeminiShells = geminiShells > 0 && !showsDone && !isKeyboardLocked
-        let geminiShellWidth: CGFloat = showsGeminiShells ? ClosedShellCount.width(for: geminiShells) + 4 : 0
-        let showsGeminiShellsOnLeft = showsGeminiShells && showsGeminiIcon && geminiOnLeft
-        let leftWingWidth: CGFloat = showsDone ? 12 + 6 + measuredTextWidth("Done", 10, .medium)
-            : showsCodexQuestionOnLeft ? 58
-            : showsQuestionWaitOnLeft ? 12 + 6 + labelCapsuleWidth
-            : (showLeftWing ? leftIconWidth + 6 + labelCapsuleWidth + (showsGeminiShellsOnLeft ? geminiShellWidth : 0) : 0)
-        let simultaneousClaudeLabel = currentClaudeTool?.displayName ?? "Thinking"
-        let showsSimultaneousClaudeWing = isPairedWings && !geminiOnRight && !isClaudeQuestionWait
-            && (isCodexQuestionWait || !hasPermissionNeeded) && !showsDone
-        // Gemini's wing in Claude's place beside Codex, the mirror of Claude's.
-        let showsSimultaneousGeminiWing = geminiOnRight && (isCodexQuestionWait || !hasPermissionNeeded) && !showsDone
-        // All three at work: Gemini's small icon at the outer edge of Claude's wing.
-        let showsGeminiBesideClaude = showsSimultaneousClaudeWing && geminiHasRealActivity && !geminiOnLeft
-        // 셸 표시: wherever Claude's work shows on the right, its time alone or its own wing.
-        let claudeShells = claudeWingShells
-        let showsShellCount = claudeShells > 0 && !showsDone && !isKeyboardLocked
-            && (showsSimultaneousClaudeWing || showsClaudeIcon && !isPairedWings)
-        let shellCountWidth: CGFloat = showsShellCount ? ClosedShellCount.width(for: claudeShells) + 4 : 0
-        let showsGeminiShellsBesideClaude = showsGeminiShells && showsGeminiBesideClaude
-        // The time alone speaks for Gemini only while Gemini works alone.
-        let timeShells = showsShellCount ? claudeShells : showsGeminiShells && geminiAlone ? geminiShells : 0
-        let timeShellWidth: CGFloat = showsShellCount ? shellCountWidth : showsGeminiShells && geminiAlone ? geminiShellWidth : 0
-
-        // A locked keyboard owns the right wing — while input is blocked, nothing else
-        // there is worth reading.
-        // "Answer" plus its dot is all the right wing carries while a question waits,
-        // so it claims only that much rather than a tool row's full 120.
-        // 경과 시간: the turn the wing speaks for is the shown session's, else the working
-        // session's that started last.
-        let claudeTurnStart = claudeCodeManager.state.turnStartTime
-            ?? claudeCodeManager.sessionStates.values.compactMap(\.turnStartTime).max()
-        let codexTurnStart = codexManager.state.turnStartTime
+        input.codex.shells = codexWingShells
+        input.codex.turnStart = codexManager.state.turnStartTime
             ?? codexManager.sessionStates.values.compactMap(\.turnStartTime).max()
-        let thinkingTurnStart = isCodexActive ? codexTurnStart : geminiAlone ? geminiTurnStart : claudeTurnStart
-        // The spinner alone, or the time, a gap and the spinner.
-        let runningWidth: (Date?) -> CGFloat = { $0 == nil ? 8 : ClosedElapsedLabel.width + 4 + 8 }
-        let agentRightWingWidth: CGFloat = {
-            if isKeyboardLocked {
-                return measuredTextWidth("Locked", 10, .semibold) + 18
-            }
-            if showsDone { return DoneCheckmarkView.size }
-            if showsSimultaneousClaudeWing {
-                return shellCountWidth + min(Self.wingLabelCap, measuredTextWidth(simultaneousClaudeLabel, 10, .medium) + 12) + 6
-                    + ClosedAgentIconStack.width(for: claudeIconCount)
-                    + (showsGeminiBesideClaude ? 6 + Self.geminiBesideIconSize : 0)
-                    + (showsGeminiShellsBesideClaude ? 6 + ClosedShellCount.width(for: geminiShells, small: true) : 0)
-            }
-            if showsSimultaneousGeminiWing {
-                return geminiShellWidth + min(Self.wingLabelCap, measuredTextWidth(geminiLabel, 10, .medium) + 12) + 6
-                    + ClosedAgentIconStack.width(for: geminiIconCount)
-            }
-            if showsQuestionOnRight || hasPermissionNeeded { return 58 }
-            if geminiAlone, currentGeminiTool != nil { return geminiShellWidth + runningWidth(geminiTurnStart) }
-            if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
-                if codexTool.isRunning { return runningWidth(codexTurnStart) }
-                return measuredMonoTextWidth(codexTool.formattedDuration, 9)
-            }
-            if let claudeTool = currentClaudeTool {
-                if claudeTool.isRunning { return shellCountWidth + runningWidth(claudeTurnStart) }
-                return shellCountWidth + measuredMonoTextWidth(claudeTool.formattedDuration, 9)
-            }
-            if isThinking { return timeShellWidth + runningWidth(thinkingTurnStart) }
-            return 0
-        }()
-        // Tethering at a saved place: with the agents quiet it takes both wings ("테더링" and
-        // "집 · 12분"); while they work it shrinks to a red hotspot icon at the right edge.
-        let tetherPlace = tetherMonitor.activePlaceName
-        let showsTetherWings = tetherPlace != nil && !showLeftWing && agentRightWingWidth == 0 && !showsAirPodsWings
-        let tetherRightLabel = tetherPlace.map { "\($0) · \(tetherMonitor.connectedLabel)" } ?? ""
-        let tetherLeftWidth = 14 + 6 + measuredTextWidth(L("테더링", "Tethering"), 10, .semibold)
-        let baseRightWingWidth = showsTetherWings ? measuredTextWidth(tetherRightLabel, 10, .medium) : agentRightWingWidth
-        let showsTetherIcon = tetherPlace != nil && !showsTetherWings
-        let tetherIconWidth: CGFloat = showsTetherIcon ? 14 + (baseRightWingWidth > 0 ? 6 : 0) : 0
 
-        // 지금 재생 표시: with the agents quiet and no tethering it takes both wings (the artwork
-        // on the left, bars on the right, as in the Dynamic Island); otherwise it shrinks to a
-        // few bars at the right edge, like the tethering icon.
-        let showsMediaWings = nowPlayingMonitor.isShowing && !showLeftWing && agentRightWingWidth == 0
-            && tetherPlace == nil && !showsAirPodsWings
-        let showsMediaMini = nowPlayingMonitor.isShowing && !showsMediaWings && settings.nowPlayingMiniWhileWorking
-        let mediaArtSize: CGFloat = 20
-        let mediaWingWidth: CGFloat = showsMediaWings ? MediaWaveform.Style.wing.width : 0
-        let mediaMiniWidth: CGFloat = showsMediaMini
-            ? MediaWaveform.Style.mini.width + (baseRightWingWidth > 0 || showsTetherIcon ? 6 : 0) : 0
+        // Gemini: only the tool its transcript shows running; no hook says a tool started.
+        let geminiStates = settings.showSourceGemini ? Array(geminiManager.sessionStates.values) : []
+        input.gemini.isActive = settings.showSourceGemini && geminiManager.hasAnySessionActivity
+        input.gemini.isWorking = geminiHasRealActivity
+        input.gemini.activeTool = geminiStates.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
+            .map { .init(name: $0.displayName) }
+        input.gemini.iconCount = max(geminiManager.workingIconCount, 1)
+        input.gemini.shells = geminiWingShells
+        input.gemini.turnStart = geminiStates.compactMap(\.turnStartTime).max()
 
-        // A low priority battery rides at the outer edge of the right wing and stays there
-        // whatever else the wing is showing, until it recovers or is switched off. With nothing
-        // else on the wings it takes both: the device on the left, its battery on the right.
-        let lowBattery = batteryManager.closedNotchLowBattery
-        let showsBatteryWings = lowBattery != nil && !showLeftWing && agentRightWingWidth == 0
-            && tetherPlace == nil && !nowPlayingMonitor.isShowing && !showsAirPodsWings
-        let batteryBadgeWidth: CGFloat = lowBattery == nil ? 0
-            : ClosedLowBatteryBadge.width(showsIcon: !showsBatteryWings)
-                + (baseRightWingWidth > 0 || showsTetherIcon || showsMediaMini || showsMediaWings ? 6 : 0)
-        let rightWingWidth = airPodsWings?.rightWidth
-            ?? baseRightWingWidth + mediaWingWidth + tetherIconWidth + mediaMiniWidth + batteryBadgeWidth
+        input.needsPermission = settings.showPermissionIndicator
+            && (!claudeCodeManager.sessionsNeedingPermission.isEmpty || !codexManager.pendingInputRequests.isEmpty)
+        input.isKeyboardLocked = keyboardLockManager.isLocked
+        input.done = doneFlash.map {
+            switch $0.source {
+            case .claude: return .claude
+            case .codex: return .codex
+            case .gemini: return .gemini
+            }
+        }
+        input.airPods = airPodsWingContent.map { (left: $0.leftWidth, right: $0.rightWidth) }
+        input.tether = tetherMonitor.activePlaceName.map { (place: $0, connected: tetherMonitor.connectedLabel) }
+        input.tetherTitle = L("테더링", "Tethering")
+        input.isNowPlaying = nowPlayingMonitor.isShowing
+        input.nowPlayingMini = settings.nowPlayingMiniWhileWorking
+        input.hasLowBattery = batteryManager.closedNotchLowBattery != nil
+        input.shownLabel = closedDisplayedLabel
+        return input
+    }
 
-        // Both wings have to claim the same width, otherwise this centred row slides
-        // sideways by half the difference and the shorter side's content ends up under
-        // the physical notch. The slots include each wing's edge padding.
-        let hasLeftWing = showLeftWing || showsTetherWings || showsMediaWings || showsBatteryWings || showsAirPodsWings
-        let leftContentWidth = airPodsWings?.leftWidth
-            ?? (showsTetherWings ? tetherLeftWidth : showsMediaWings ? mediaArtSize
-                : showsBatteryWings ? ClosedLowBatteryBadge.wingIconWidth : leftWingWidth)
-        // Music alone on the wings sits as far from the surface's sides as from its top and
-        // bottom, as in the Dynamic Island (user's photo, 2026-11-15): the 앨범 그림 6 pt in, the
-        // 음파 막대 7. The header's own 14 pt and the usual 8 left the picture 16 pt in, adrift
-        // of the side while 6 pt from the top. (The side is 6 pt inside the frame.)
-        // The other wings follow the same rule (2026-11-16): an agent's 12 pt icon sits 10 pt
-        // from the top and bottom, so 10 pt from the side, where the old 8 left it 16 pt in.
-        let wingEdgePadding: CGFloat = 2
-        let leftEdgePadding: CGFloat = showsMediaWings ? -2 : wingEdgePadding
-        let rightEdgePadding: CGFloat = showsMediaWings && lowBattery == nil ? -1 : wingEdgePadding
-        let leftSlot: CGFloat = hasLeftWing ? leftContentWidth + leftEdgePadding : 0
-        let rightSlot: CGFloat = rightWingWidth > 0 ? rightWingWidth + rightEdgePadding : 0
-        let wingWidth = max(leftSlot, rightSlot)
+    private func wingColor(_ agent: ClosedWingAgent) -> Color {
+        switch agent {
+        case .claude: return claudeGlowColor
+        case .codex: return codexIndicatorColor
+        case .gemini: return geminiTone
+        }
+    }
 
-        // If nothing to show, just return the notch width
-        let hasAnyContent = hasLeftWing || rightWingWidth > 0
-        // Each wing occupies exactly `wingWidth`; the physical notch stays fixed between them.
+    @ViewBuilder
+    private func closedWingPart(_ part: ClosedWingPart, airPods: [ClosedAirPodsWings.Piece] = []) -> some View {
+        switch part {
+        case .airPods:
+            ClosedAirPodsWings.Row(pieces: airPods)
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
+        case .artwork:
+            if let playing = nowPlayingMonitor.nowPlaying {
+                MediaArtwork(playing: playing, size: ClosedWingLayout.artworkSize)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
+        case .batteryIcon:
+            if let lowBattery = batteryManager.closedNotchLowBattery {
+                Image(systemName: lowBattery.compactSymbol)
+                    .font(.system(size: 15))
+                    .foregroundColor(NotchPalette.ink.opacity(0.92))
+                    .frame(width: part.width)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
+        case .hotspot:
+            Image(systemName: "personalhotspot")
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: part.width)
+        case .tetherTitle(let text):
+            Text(text)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+        case .tetherStatus(let text):
+            Text(text)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.75))
+                .lineLimit(1)
+                .fixedSize()
+        case .answer(let agent):
+            HStack(spacing: 4) {
+                Image(systemName: "bubble.left.and.bubble.right")
+                    .font(.system(size: 8))
+                Text("Answer")
+                    .font(.system(size: 9, weight: .medium))
+            }
+            .foregroundColor(agent == .codex ? .blue : .orange)
+        case .needsOK:
+            HStack(spacing: 4) {
+                NeedsOKDot()
+                Text("Needs OK")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundColor(.orange)
+            }
+        case .locked:
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("Locked")
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundColor(lockedTint)
+        case .mark(let agent, let done):
+            switch agent {
+            case .claude:
+                Image("ClaudeIcon")
+                    .resizable()
+                    .frame(width: part.width, height: part.width)
+                    .overlay {
+                        if done, settings.experimentalClaudeIconHats { ClaudeIconHatView(hat: .crown) }
+                    }
+            case .gemini:
+                Image("GeminiIcon")
+                    .resizable()
+                    .frame(width: part.width, height: part.width)
+            case .codex:
+                Image("ChatGPTIcon")
+                    .resizable()
+                    .foregroundColor(NotchPalette.ink)
+                    .frame(width: part.width, height: part.width)
+            }
+        case .doneText:
+            Text("Done")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(doneBlue)
+                .lineLimit(1)
+                .fixedSize()
+        case .check:
+            DoneCheckmarkView(color: doneBlue)
+                .id(doneFlash?.id)
+        case .icons(let agent, let count, let leading):
+            if agent == .claude {
+                claudeWingIcons(count: count, spreadsLeading: leading, glowColor: wingColor(agent))
+                    // One id on both wings: when Codex joins, Claude's icon glides across the
+                    // notch instead of popping.
+                    .matchedGeometryEffect(id: "claudeWingIcon", in: wingIconNamespace)
+            } else {
+                ClosedAgentIconStack(agent: agent == .codex ? .codex : .gemini, count: count,
+                                     spreadsLeading: leading, glowColor: wingColor(agent))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+            }
+        case .dot(let active):
+            Circle()
+                .fill(claudeGlowColor)
+                .frame(width: part.width, height: part.width)
+                .shadow(color: claudeGlowColor.opacity(active ? 0.6 : 0.3), radius: active ? 3 : 1)
+        case .label(let text, let strong, let tone, let paused):
+            ClosedToolTransitionLabel(
+                label: text,
+                foregroundOpacity: strong ? 0.85 : 0.7,
+                glowColor: wingColor(tone),
+                trackColors: tone == .gemini ? geminiTrackColors : nil,
+                isPaused: paused
+            )
+        case .shells(let count, let place):
+            ClosedShellCount(count: count, dotLeads: place == .afterLabel, small: place == .small)
+                .padding(place == .afterLabel ? .leading : .trailing, part.tuck)
+                .transition(.opacity)
+        case .geminiMark:
+            Image("GeminiIcon")
+                .resizable()
+                .frame(width: part.width, height: part.width)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+        case .time(let start, let shells):
+            elapsedWithShells(since: start, shells: shells)
+        case .spinner:
+            ProgressView()
+                .scaleEffect(0.3)
+                .frame(width: part.width, height: part.width)
+        case .duration(let text):
+            Text(text)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(NotchPalette.ink.opacity(0.6))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        case .bars, .miniBars, .batteryBadge:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func closedWingEdgePart(_ part: ClosedWingPart, trailing: CGFloat) -> some View {
+        switch part {
+        case .bars:
+            MediaWaveform(style: .wing, playing: nowPlayingMonitor.nowPlaying?.isPlaying ?? false,
+                          color: nowPlayingMonitor.nowPlaying?.accent)
+                .frame(width: part.width, height: MediaWaveform.Style.wing.height)
+                .opacity(rightWingLayerOpacity)
+                .animation(WingFade.animation, value: rightWingLayerOpacity)
+                .padding(.trailing, trailing)
+                .transition(.opacity)
+        case .hotspot:
+            Image(systemName: "personalhotspot")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(errorBrightColor)
+                .frame(width: part.width)
+                .padding(.trailing, trailing)
+        case .miniBars:
+            MediaWaveform(style: .mini, playing: nowPlayingMonitor.nowPlaying?.isPlaying ?? false,
+                          color: nowPlayingMonitor.nowPlaying?.accent)
+                .frame(width: part.width, height: MediaWaveform.Style.mini.height)
+                .opacity(rightWingLayerOpacity)
+                .animation(WingFade.animation, value: rightWingLayerOpacity)
+                .padding(.trailing, trailing)
+                .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .trailing)))
+        case .batteryBadge(let showsIcon):
+            if let lowBattery = batteryManager.closedNotchLowBattery {
+                ClosedLowBatteryBadge(device: lowBattery, showsIcon: showsIcon)
+                    .frame(width: part.width, alignment: .trailing)
+                    .padding(.trailing, trailing)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var closedHeader: some View {
+        let layout = ClosedWingLayout(closedWingInput)
+        let sourceLabel = layout.sourceLabel
+        let wingWidth = layout.wingWidth
         let totalWidth = notchVM.closedNotchSize.width + wingWidth * 2
 
-        if !hasAnyContent {
-            // Empty state - just the notch, no wings
+        if !layout.hasAnyContent {
             Spacer()
                 .frame(width: notchVM.closedNotchSize.width)
                 // The surface can stay drawn with nothing in it (the tethering glow), so give
@@ -1467,311 +1467,49 @@ struct ClangNotchContentView: View {
                 }
         } else {
             HStack(spacing: 0) {
-                // Left wing
-                if hasLeftWing {
-                    HStack(spacing: 6) {
-                        if let airPodsWings {
-                            ClosedAirPodsWings.Row(pieces: airPodsWings.left)
-                                .transition(.scale(scale: 0.5).combined(with: .opacity))
-                        } else if showsMediaWings, let playing = nowPlayingMonitor.nowPlaying {
-                            MediaArtwork(playing: playing, size: mediaArtSize)
-                                .transition(.scale(scale: 0.5).combined(with: .opacity))
-                        } else if showsBatteryWings, let lowBattery {
-                            Image(systemName: lowBattery.compactSymbol)
-                                .font(.system(size: 15))
-                                .foregroundColor(NotchPalette.ink.opacity(0.92))
-                                .frame(width: ClosedLowBatteryBadge.wingIconWidth)
-                                .transition(.scale(scale: 0.5).combined(with: .opacity))
-                        } else if showsTetherWings {
-                            Image(systemName: "personalhotspot")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 14)
-                            Text(L("테더링", "Tethering"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize()
-                        } else if showsCodexQuestionOnLeft {
-                            HStack(spacing: 4) {
-                                Image(systemName: "bubble.left.and.bubble.right")
-                                    .font(.system(size: 8))
-                                Text("Answer")
-                                    .font(.system(size: 9, weight: .medium))
-                            }
-                            .foregroundColor(.blue)
-                        } else if showsQuestionWaitOnLeft {
-                            let waitColor = isCodexQuestionWait ? codexIndicatorColor : claudeGlowColor
-                            Group {
-                                if isCodexQuestionWait {
-                                    Image("ChatGPTIcon")
-                                        .resizable()
-                                        .foregroundColor(NotchPalette.ink)
-                                } else {
-                                    Image("ClaudeIcon")
-                                        .resizable()
-                                }
-                            }
-                            .frame(width: 12, height: 12)
-                            ClosedToolTransitionLabel(
-                                label: closedLabel,
-                                foregroundOpacity: 0.7,
-                                glowColor: waitColor,
-                                isPaused: true
-                            )
-                        } else if showsDone, let doneFlash {
-                            if doneFlash.source == .claude {
-                                Image("ClaudeIcon")
-                                    .resizable()
-                                    .frame(width: 12, height: 12)
-                                    .overlay {
-                                        if settings.experimentalClaudeIconHats { ClaudeIconHatView(hat: .crown) }
-                                    }
-                            } else if doneFlash.source == .gemini {
-                                Image("GeminiIcon")
-                                    .resizable()
-                                    .frame(width: 12, height: 12)
-                            } else {
-                                Image("ChatGPTIcon")
-                                    .resizable()
-                                    .foregroundColor(NotchPalette.ink)
-                                    .frame(width: 12, height: 12)
-                            }
-                            Text("Done")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(doneBlue)
-                                .lineLimit(1)
-                                .fixedSize()
-                        } else if hasCurrentTool || isThinking {
-                            // Source-specific indicator color
-                            let indicatorColor = isCodexActive ? codexIndicatorColor
-                                : showsGeminiIcon ? geminiTone : claudeGlowColor
-                            let isActive = isCodexActive || isClaudeActive || isGeminiActive
-                            if showsClaudeIcon {
-                                claudeWingIcons(count: claudeIconCount, spreadsLeading: true, glowColor: indicatorColor)
-                                    .matchedGeometryEffect(id: "claudeWingIcon", in: wingIconNamespace)
-                            } else if showsCodexIcon {
-                                ClosedAgentIconStack(agent: .codex, count: codexWorkingCount,
-                                                     spreadsLeading: true, glowColor: indicatorColor)
-                                    // Codex taking the left wing from Claude pops in there.
-                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-                            } else if showsGeminiIcon {
-                                ClosedAgentIconStack(agent: .gemini, count: geminiIconCount,
-                                                     spreadsLeading: true, glowColor: indicatorColor)
-                                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-                            } else {
-                                Circle()
-                                    .fill(indicatorColor)
-                                    .frame(width: 8, height: 8)
-                                    .shadow(color: indicatorColor.opacity(isActive ? 0.6 : 0.3), radius: isActive ? 3 : 1)
-                            }
-
-                            if hasCurrentTool || isThinking {
-                                // Single Text so content changes crossfade instead of popping.
-                                ClosedToolTransitionLabel(
-                                    label: closedLabel,
-                                    foregroundOpacity: currentToolName != nil || (showsGeminiIcon && currentGeminiTool != nil) ? 0.85 : 0.7,
-                                    glowColor: indicatorColor,
-                                    trackColors: showsGeminiIcon ? geminiTrackColors : nil
-                                )
-                            }
-                            if showsGeminiShellsOnLeft {
-                                ClosedShellCount(count: geminiShells, dotLeads: true)
-                                    .padding(.leading, -2)
-                                    .transition(.opacity)
-                            }
+                if layout.hasLeftWing {
+                    HStack(spacing: ClosedWingLayout.leftSpacing) {
+                        ForEach(layout.left) { item in
+                            closedWingPart(item.part, airPods: airPodsWingContent?.left ?? [])
                         }
                     }
-                    // The activity label anchors to the outer-left edge of its wing;
-                    // only the right-side stats hug the physical notch.
-                    .foregroundColor(showsTetherWings ? errorBrightColor : nil)
-                    .frame(width: leftContentWidth, alignment: .leading)
-                    .padding(.leading, leftEdgePadding)
+                    .foregroundColor(layout.takeover == .tether ? errorBrightColor : nil)
+                    .frame(width: layout.leftWidth, alignment: .leading)
+                    .padding(.leading, layout.leftEdgePadding)
                 }
 
-                // Unused width belongs between the outer-aligned content and the
-                // physical notch, not before the content.
-                if leftSlot < wingWidth {
-                    Spacer().frame(width: wingWidth - leftSlot)
+                if layout.leftSlot < wingWidth {
+                    Spacer().frame(width: wingWidth - layout.leftSlot)
                 }
 
                 Spacer().frame(width: notchVM.closedNotchSize.width)
 
-                if rightSlot < wingWidth {
-                    Spacer().frame(width: wingWidth - rightSlot)
+                if layout.rightSlot < wingWidth {
+                    Spacer().frame(width: wingWidth - layout.rightSlot)
                 }
 
-                if let airPodsWings {
-                    if rightWingWidth > 0 {
-                        ClosedAirPodsWings.Row(pieces: airPodsWings.right)
-                            .frame(width: rightWingWidth, alignment: .trailing)
-                            .padding(.trailing, wingEdgePadding)
+                if layout.takeover == .airPods {
+                    if layout.rightWidth > 0 {
+                        ClosedAirPodsWings.Row(pieces: airPodsWingContent?.right ?? [])
+                            .frame(width: layout.rightWidth, alignment: .trailing)
+                            .padding(.trailing, layout.rightTrailingPadding)
                             .transition(.scale(scale: 0.5).combined(with: .opacity))
                     }
                 } else {
-                    // Right wing - tool info or status
-                    if baseRightWingWidth > 0 {
-                        Group {
-                            if isKeyboardLocked {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 10, weight: .semibold))
-                                    Text("Locked")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-                                .foregroundColor(lockedTint)
-                            } else if showsDone, let doneFlash {
-                                DoneCheckmarkView(color: doneBlue)
-                                    .id(doneFlash.id)
-                            } else if showsQuestionOnRight {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "bubble.left.and.bubble.right")
-                                        .font(.system(size: 8))
-                                    Text("Answer")
-                                        .font(.system(size: 9, weight: .medium))
-                                }
-                                .foregroundColor(showsClaudeQuestionOnRight || !isCodexQuestionWait ? .orange : .blue)
-                            } else if showsSimultaneousClaudeWing {
-                                // Mirror of the left wing: label, then the dot at the outer edge.
-                                HStack(spacing: 6) {
-                                    if showsShellCount {
-                                        ClosedShellCount(count: claudeShells)
-                                            .padding(.trailing, -2)
-                                            .transition(.opacity)
-                                    }
-                                    ClosedToolTransitionLabel(
-                                        label: simultaneousClaudeLabel,
-                                        foregroundOpacity: currentClaudeTool != nil ? 0.85 : 0.7,
-                                        glowColor: claudeGlowColor
-                                    )
-                                    claudeWingIcons(count: claudeIconCount, spreadsLeading: false, glowColor: claudeGlowColor)
-                                        // Same id as the left wing's Claude icon: when Codex joins,
-                                        // Claude's icon glides across the notch instead of popping.
-                                        .matchedGeometryEffect(id: "claudeWingIcon", in: wingIconNamespace)
-                                    if showsGeminiBesideClaude {
-                                        Image("GeminiIcon")
-                                            .resizable()
-                                            .frame(width: Self.geminiBesideIconSize, height: Self.geminiBesideIconSize)
-                                            .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-                                    }
-                                    if showsGeminiShellsBesideClaude {
-                                        ClosedShellCount(count: geminiShells, small: true)
-                                            .transition(.opacity)
-                                    }
-                                }
-                            } else if showsSimultaneousGeminiWing {
-                                HStack(spacing: 6) {
-                                    if showsGeminiShells {
-                                        ClosedShellCount(count: geminiShells)
-                                            .padding(.trailing, -2)
-                                            .transition(.opacity)
-                                    }
-                                    ClosedToolTransitionLabel(
-                                        label: geminiLabel,
-                                        foregroundOpacity: currentGeminiTool != nil ? 0.85 : 0.7,
-                                        glowColor: geminiTone,
-                                        trackColors: geminiTrackColors
-                                    )
-                                    ClosedAgentIconStack(agent: .gemini, count: geminiIconCount,
-                                                         spreadsLeading: false, glowColor: geminiTone)
-                                        .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-                                }
-                            } else if geminiAlone, currentGeminiTool != nil {
-                                HStack(spacing: 4) {
-                                    elapsedWithShells(since: geminiTurnStart, shells: showsGeminiShells ? geminiShells : 0)
-                                    ProgressView()
-                                        .scaleEffect(0.3)
-                                        .frame(width: 8, height: 8)
-                                }
-                            } else if let codexTool = currentCodexTool, isCodexActive || codexActiveTool != nil {
-                                // Codex tool info
-                                HStack(spacing: 4) {
-                                    if codexTool.isRunning {
-                                        if let codexTurnStart { ClosedElapsedLabel(since: codexTurnStart) }
-                                        ProgressView()
-                                            .scaleEffect(0.3)
-                                            .frame(width: 8, height: 8)
-                                    } else {
-                                        Text(codexTool.formattedDuration)
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundColor(NotchPalette.ink.opacity(0.6))
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                    }
-                                }
-                            } else if let claudeTool = currentClaudeTool, !hasPermissionNeeded {
-                                // Claude Code tool info
-                                HStack(spacing: 4) {
-                                    if claudeTool.isRunning {
-                                        elapsedWithShells(since: claudeTurnStart, shells: showsShellCount ? claudeShells : 0)
-                                        ProgressView()
-                                            .scaleEffect(0.3)
-                                            .frame(width: 8, height: 8)
-                                    } else {
-                                        if showsShellCount {
-                                            ClosedShellCount(count: claudeShells).transition(.opacity)
-                                        }
-                                        Text(claudeTool.formattedDuration)
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundColor(NotchPalette.ink.opacity(0.6))
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                    }
-                                }
-                            } else if isThinking {
-                                HStack(spacing: 4) {
-                                    elapsedWithShells(since: thinkingTurnStart, shells: timeShells)
-                                    ProgressView()
-                                        .scaleEffect(0.3)
-                                        .frame(width: 8, height: 8)
-                                }
-                            } else if hasPermissionNeeded {
-                                HStack(spacing: 4) {
-                                    NeedsOKDot()
-                                    Text("Needs OK")
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundColor(.orange)
-                                }
-                            } else if showsTetherWings {
-                                Text(tetherRightLabel)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(NotchPalette.ink.opacity(0.75))
-                                    .lineLimit(1)
-                                    .fixedSize()
+                    if layout.rightWidth > 0 {
+                        HStack(spacing: layout.rightSpacing) {
+                            ForEach(layout.right) { item in
+                                closedWingPart(item.part)
                             }
                         }
-                        .frame(width: baseRightWingWidth, alignment: .trailing)
-                        .padding(.trailing, lowBattery == nil && !showsTetherIcon && !showsMediaMini ? wingEdgePadding : 6)
+                        .frame(width: layout.rightWidth, alignment: .trailing)
+                        .padding(.trailing, layout.rightTrailingPadding)
+                        // One arrangement's parts come and go together, with their frame and
+                        // padding, as the branches of the `if`/`else` this was did.
+                        .id(layout.rightGroup)
                     }
-                    if showsMediaWings {
-                        MediaWaveform(style: .wing, playing: nowPlayingMonitor.nowPlaying?.isPlaying ?? false,
-                                      color: nowPlayingMonitor.nowPlaying?.accent)
-                            .frame(width: mediaWingWidth, height: MediaWaveform.Style.wing.height)
-                            .opacity(rightWingLayerOpacity)
-                            .animation(WingFade.animation, value: rightWingLayerOpacity)
-                            .padding(.trailing, lowBattery == nil ? rightEdgePadding : 6)
-                            .transition(.opacity)
-                    }
-                    if showsTetherIcon {
-                        Image(systemName: "personalhotspot")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(errorBrightColor)
-                            .frame(width: 14)
-                            .padding(.trailing, lowBattery == nil && !showsMediaMini ? wingEdgePadding : 6)
-                    }
-                    if showsMediaMini {
-                        MediaWaveform(style: .mini, playing: nowPlayingMonitor.nowPlaying?.isPlaying ?? false,
-                                      color: nowPlayingMonitor.nowPlaying?.accent)
-                            .frame(width: MediaWaveform.Style.mini.width, height: MediaWaveform.Style.mini.height)
-                            .opacity(rightWingLayerOpacity)
-                            .animation(WingFade.animation, value: rightWingLayerOpacity)
-                            .padding(.trailing, lowBattery == nil ? wingEdgePadding : 6)
-                            .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .trailing)))
-                    }
-                    if let lowBattery {
-                        ClosedLowBatteryBadge(device: lowBattery, showsIcon: !showsBatteryWings)
-                            .frame(width: ClosedLowBatteryBadge.width(showsIcon: !showsBatteryWings), alignment: .trailing)
-                            .padding(.trailing, wingEdgePadding)
+                    ForEach(Array(layout.edge.enumerated()), id: \.element.id) { index, item in
+                        closedWingEdgePart(item.part, trailing: layout.trailingPadding(afterEdge: index))
                     }
                 }
             }
@@ -1793,19 +1531,18 @@ struct ClangNotchContentView: View {
             }
             .opacity(closedJellyContentOpacity)
             .animation(.easeInOut(duration: 0.18), value: closedDisplayedLabel)
-            // Same curve as the surface, so the content moves with the black edge.
             .animation(closedWingResizeAnimation, value: totalWidth)
             // Codex joining or leaving moves Claude between the wings; animate it even if
             // the wings keep their width.
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.72),
-                       value: isPairedWings)
+                       value: layout.isPairedWings)
             // The bars coming and going often leave the width as it is (the wings match the
             // wider side, the tool name while an agent works), and only a width change was
             // animated: music stopping dropped them in one frame (user, 2026-11-13).
-            .animation(.easeOut(duration: 0.28), value: showsMediaMini)
-            .animation(.easeOut(duration: 0.28), value: showsMediaWings)
-            .animation(.easeOut(duration: 0.28), value: showsBatteryWings)
-            .animation(.easeOut(duration: 0.28), value: showsAirPodsWings)
+            .animation(.easeOut(duration: 0.28), value: layout.showsMediaMini)
+            .animation(.easeOut(duration: 0.28), value: layout.takeover == .media)
+            .animation(.easeOut(duration: 0.28), value: layout.takeover == .battery)
+            .animation(.easeOut(duration: 0.28), value: layout.takeover == .airPods)
         }
     }
 
@@ -3028,7 +2765,6 @@ struct ClangNotchContentView: View {
             onSubmit(answers)
         }
     }
-
 
     private struct NotchSection<Content: View>: View {
         let title: String?

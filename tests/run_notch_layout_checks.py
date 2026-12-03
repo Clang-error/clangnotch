@@ -98,79 +98,16 @@ questions += '''
     var airPodsWingContent: ClosedAirPodsWings?
 '''
 questions += block("private var baseNotchActive:").replace("private var", "var", 1) + "\n}\n"
-questions += '''
-enum ClosedLowBatteryBadge {
-    static let wingIconWidth: CGFloat = 20
-    static func width(showsIcon: Bool) -> CGFloat { showsIcon ? 40.5 : 29.5 }
-}
-// 날개에만's laid-out card: only its widths matter to the wing math.
-struct ClosedAirPodsWings { var leftWidth: CGFloat = 68; var rightWidth: CGFloat = 54 }
-enum MediaWaveform {
-    struct Style { let width: CGFloat; static let wing = Style(width: 16.3); static let mini = Style(width: 6.0) }
-}
-struct FixtureSession { let id: String }
-@MainActor final class ClosedWingFixture {
-    struct Claude {
-        var state = ClaudeCodeState()
-        var sessionStates: [String: ClaudeCodeState] = [:]
-        var pendingInputRequests: [ClaudeInputRequest] = []
-        var sessionsNeedingPermission: [Int] = []
-        var availableSessions: [FixtureSession] = []
-        var hasAnySessionActivity: Bool { state.isActive }
-    }
-    struct Codex {
-        var state = CodexState()
-        var sessionStates: [String: CodexState] = [:]
-        var pendingInputRequests: [CodexInputRequest] = []
-        var availableSessions: [FixtureSession] = []
-        var hasAnySessionActivity: Bool { state.isActive }
-    }
-    struct Gemini {
-        var sessionStates: [String: GeminiState] = [:]
-        var workingSubagents = 0
-        var hasAnySessionActivity: Bool { sessionStates.values.contains { $0.isActive } }
-        var workingIconCount: Int { sessionStates.values.filter { $0.isActive }.count + workingSubagents }
-    }
-    struct Settings {
-        var showSourceGemini = true
-        var showSourceCodex = true
-        var showSourceClaudeCode = true
-        var showPermissionIndicator = true
-        var nowPlayingMiniWhileWorking = true
-        var showClaudeBackgroundShells = true
-    }
-    struct Tether {
-        var activePlaceName: String?
-        var connectedLabel = ""
-    }
-    var claudeCodeManager = Claude()
-    var codexManager = Codex()
-    var geminiManager = Gemini()
-    var settings = Settings()
-    var keyboardLockManager = NotchChromeFixture.State()
-    var batteryManager = NotchChromeFixture.State()
-    var tetherMonitor = Tether()
-    var nowPlayingMonitor = NotchChromeFixture.NowPlaying()
-    var airPodsWingContent: ClosedAirPodsWings?
-    let notchVM = NotchViewModel()
-    var closedDisplayedLabel = ""
-    var claudeWingShells = 0
-    var geminiWingShells = 0
-    struct DoneFlash { enum Source { case claude, codex, gemini }; let id = UUID(); let source: Source }
-    var doneFlash: DoneFlash?
-    var claudeHasRealActivity: Bool { claudeCodeManager.state.isActive }
-    var codexHasRealActivity: Bool { settings.showSourceCodex && codexManager.state.isActive }
-    var geminiHasRealActivity: Bool { settings.showSourceGemini && geminiManager.hasAnySessionActivity }
+# The wings: the view's `closedWingInput`, laid out by ClosedWingLayout over ClosedWingFixture.swift.
+wing_start = view.index("    private var closedWingInput:")
+wing_input = view[wing_start:view.index("\n    }", wing_start) + len("\n    }")].replace("private var", "var", 1)
+questions += "extension ClosedWingFixture {\n" + wing_input + '''
     func layout() -> (leftVisible: Bool, claudeOnRight: Bool, leftWidth: CGFloat, rightWidth: CGFloat, batteryWings: Bool, airPodsWings: Bool, mediaWings: Bool, geminiIcon: Bool, geminiOnRight: Bool, geminiBesideClaude: Bool) {
-'''
-# The wing caps, as the view has them.
-questions = questions.replace("    func layout() -> (leftVisible", "".join(
-    line.replace("private static", "static") + "\n" for line in view.splitlines()
-    if "static let wingLabelCap" in line or "static let geminiBesideIconSize" in line) + "    func layout() -> (leftVisible", 1)
-# Run the exact closed-header decisions and width calculations, without its view rendering.
-questions += block("private var closedHeader:").split("{", 1)[1].split("        if !hasAnyContent {")[0]
-questions += '''
-        return (hasLeftWing, showsSimultaneousClaudeWing, leftWingWidth, baseRightWingWidth, showsBatteryWings, showsAirPodsWings, showsMediaWings, showsGeminiIcon, showsSimultaneousGeminiWing, showsGeminiBesideClaude)
+        let layout = ClosedWingLayout(closedWingInput)
+        let geminiIcon = layout.left.contains { if case .icons(.gemini, _, _) = $0.part { return true } else { return false } }
+        return (layout.hasLeftWing, layout.rightGroup == "claudeWing", layout.leftWidth, layout.rightWidth,
+                layout.takeover == .battery, layout.takeover == .airPods, layout.takeover == .media,
+                geminiIcon, layout.rightGroup == "geminiWing", layout.right.contains { $0.part == .geminiMark })
     }
 }
 '''
@@ -199,6 +136,8 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Views/Notch/ThinScrollers.swift"),
         str(root / "ClangNotch/Views/Notch/ClosedAgentIconStack.swift"),
         str(root / "ClangNotch/Views/Notch/ClaudeIconHat.swift"),
+        str(root / "ClangNotch/Views/Notch/ClosedWingLayout.swift"),
+        str(root / "tests/ClosedWingFixture.swift"),
         str(root / "ClangNotch/Window/NotchDetector.swift"),
         str(enum_file), str(root / "tests/NotchLayoutChecks.swift"),
         "-o", str(binary),
