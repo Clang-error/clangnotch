@@ -86,6 +86,15 @@ final class ClaudeUsageManager: ObservableObject {
         didSet { UserDefaults.standard.set(rateLimitedUntil?.timeIntervalSince1970 ?? 0, forKey: rateLimitedUntilKey) }
     }
     private let rateLimitedUntilKey = "claudeUsageRateLimitedUntil"
+    /// When the endpoint was last asked, and its last good answer. A launch shows that answer at
+    /// once and asks again only `minInterval` after the last ask: every launch asked straight
+    /// away, so a day of rebuilding the app (each install a launch) ran into a 429 and an hour's
+    /// wait with an empty card (2026-12-03, 16:21).
+    private var lastRequest: Date {
+        didSet { UserDefaults.standard.set(lastRequest.timeIntervalSince1970, forKey: lastRequestKey) }
+    }
+    private let lastRequestKey = "claudeUsageLastRequest"
+    private let lastResponseKey = "claudeUsageLastResponse"
     private var isRateLimited: Bool { rateLimitedUntil.map { $0 > Date() } ?? false }
 
     /// Token cache. Reading Claude Code's own Keychain item re-prompts for access every
@@ -123,6 +132,8 @@ final class ClaudeUsageManager: ObservableObject {
         rateLimitStreak = UserDefaults.standard.integer(forKey: rateLimitStreakKey)
         let until = UserDefaults.standard.double(forKey: rateLimitedUntilKey)
         if until > Date().timeIntervalSince1970 { rateLimitedUntil = Date(timeIntervalSince1970: until) }
+        lastRequest = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: lastRequestKey))
+        if let data = UserDefaults.standard.data(forKey: lastResponseKey) { try? apply(data) }
     }
 
     // MARK: - Public Methods
@@ -131,10 +142,16 @@ final class ClaudeUsageManager: ObservableObject {
     func startRefreshing() {
         guard !DemoMode.isActive else { return }
         stopRefreshing()
-        Task { await fetchUsage(interactive: false) }
         // The plan badge's 5x / 20x lives only in the blob, which polls on the cached token
         // never read: read it once when no tier has been seen yet.
         if rateLimitTier == nil { Task { await refreshSubscriptionPlan() } }
+        let sinceLast = Date().timeIntervalSince(lastRequest)
+        guard sinceLast >= minInterval else {
+            // Asked a moment ago (a relaunch): the saved answer stands until the interval is up.
+            scheduleNextRefresh(after: minInterval - sinceLast)
+            return
+        }
+        Task { await fetchUsage(interactive: false) }
         scheduleNextRefresh()
     }
 
@@ -212,6 +229,7 @@ final class ClaudeUsageManager: ObservableObject {
             return
         }
 
+        lastRequest = Date()
         var request = URLRequest(url: usageURL)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -249,14 +267,8 @@ final class ClaudeUsageManager: ObservableObject {
                 throw ClaudeUsageError.httpError(statusCode: http.statusCode)
             }
 
-            let usage = try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
-            usageData = ClaudeUsageData(
-                fiveHour: parseLimitDataOptional(usage.fiveHour),
-                sevenDay: parseLimitDataOptional(usage.sevenDay),
-                opus: parseLimitDataOptional(usage.sevenDayOpus),
-                sonnet: parseLimitDataOptional(usage.sevenDaySonnet),
-                fable: parseLimitEntry(usage.fable)
-            )
+            try apply(data)
+            UserDefaults.standard.set(data, forKey: lastResponseKey)
             rateLimitedUntil = nil
             rateLimitStreak = 0
 
@@ -417,9 +429,22 @@ final class ClaudeUsageManager: ObservableObject {
         return max(0, date.timeIntervalSinceNow)
     }
 
-    private func scheduleNextRefresh() {
+    /// The endpoint's answer as `usageData`.
+    private func apply(_ data: Data) throws {
+        let usage = try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
+        usageData = ClaudeUsageData(
+            fiveHour: parseLimitDataOptional(usage.fiveHour),
+            sevenDay: parseLimitDataOptional(usage.sevenDay),
+            opus: parseLimitDataOptional(usage.sevenDayOpus),
+            sonnet: parseLimitDataOptional(usage.sevenDaySonnet),
+            fable: parseLimitEntry(usage.fable)
+        )
+    }
+
+    /// The next poll, `after` seconds from now or the usual interval.
+    private func scheduleNextRefresh(after: TimeInterval? = nil) {
         refreshTimer?.invalidate()
-        let interval = nextInterval()
+        let interval = after ?? nextInterval()
         nextRefreshAt = Date().addingTimeInterval(interval)
         refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
