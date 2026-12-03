@@ -49,6 +49,9 @@ struct SpeedTestView: View {
                 // The demo's hotspot, whatever this Mac's settings say.
                 TWorldUsageView()
             }
+            if let usageNetwork = TetherAppUsage.network(ssid: network.ssid) {
+                TetherAppUsageView(network: usageNetwork)
+            }
             Spacer(minLength: 0)
             if let finishedAt = manager.finishedAt {
                 measuredAtRow(finishedAt)
@@ -62,6 +65,8 @@ struct SpeedTestView: View {
             // Also detects leaving the hotspot while the Speed tab stays open.
             while !Task.isCancelled {
                 network.refresh()
+                // Notices a hotspot added to the list since the last network change.
+                TetherAppUsage.shared.check()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }

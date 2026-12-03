@@ -202,6 +202,13 @@ public final class AppSettings: ObservableObject {
     // Under it, "쉴 때도 표시": the black pill stays with nothing going on, as the OLED MacBook's
     // camera cutout does. Off: it comes and goes like the notch on a display without a housing.
     @AppStorage("experimentalExternalIslandIdle") public var experimentalExternalIslandIdle: Bool = true
+    // 설정 › 네트워크 › 앱별 사용량 › "테더링 앱별 사용량" (실험 기능 until 2026-12-03; the keys
+    // keep their names so the switches stay as set): on a listed hotspot, each app's data since
+    // tethering began, in the Speed tab under the SKT card (`TetherAppUsage`). Off by default.
+    @AppStorage("experimentalTetherAppUsage") public var experimentalTetherAppUsage: Bool = false
+    // "Wi-Fi 앱별 사용량": the same on any other Wi-Fi, in its own record, under the Speed tab's
+    // buttons (`TetherAppUsage`). Off by default.
+    @AppStorage("experimentalWifiAppUsage") public var experimentalWifiAppUsage: Bool = false
     // 설정 › 실험 기능 › "입력 효과음": a sound for every key and mouse button that goes down
     // (`TypingSounds`).
     @AppStorage("experimentalTypingSounds") public var experimentalTypingSounds: Bool = false

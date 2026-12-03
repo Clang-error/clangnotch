@@ -1027,6 +1027,7 @@ struct ClangNotchContentView: View {
             // 배터리 부족 알림은 탭을 열지 않아도 울려야 하므로 기동 시부터 감시한다.
             if settings.enableBattery { batteryManager.startMonitoring() }
             tetherMonitor.start()
+            TetherAppUsage.shared.syncWithSettings()
         }
         .onDisappear {
             NotchTabShortcuts.shared.setActive(false)

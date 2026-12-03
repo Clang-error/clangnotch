@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Wi-Fi name, the SKT shared-data balance and tethering places.
+/// Wi-Fi name, data by app (from 실험 기능, 2026-12-03), the SKT shared-data balance and
+/// tethering places.
 struct NetworkSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var network = NetworkInfoManager.shared
@@ -31,6 +32,21 @@ struct NetworkSettingsTab: View {
                 }
             } header: {
                 Text(L("네트워크 이름", "Network name"))
+            }
+
+            Section {
+                SettingToggle(L("테더링 앱별 사용량", "Data by app while tethering"),
+                              L("테더링 중 앱마다 쓴 데이터를 Speed 탭의 테더링 아래에 표시. 아이폰 핫스팟 SSID 목록의 Wi-Fi에 연결된 동안만 셈.",
+                                "Shows how much data each app used while tethering, under tethering in the Speed tab. Counts only while on a Wi-Fi in the iPhone hotspot SSID list."),
+                              isOn: $settings.experimentalTetherAppUsage)
+                    .onChange(of: settings.experimentalTetherAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }
+                SettingToggle(L("Wi-Fi 앱별 사용량", "Data by app on Wi-Fi"),
+                              L("Wi-Fi에서 앱마다 쓴 데이터를 Speed 탭에 표시. 테더링 핫스팟은 따로 셈.",
+                                "Shows how much data each app used on Wi-Fi in the Speed tab. Tethering hotspots count apart."),
+                              isOn: $settings.experimentalWifiAppUsage)
+                    .onChange(of: settings.experimentalWifiAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }
+            } header: {
+                Text(L("앱별 사용량", "Data by app"))
             }
 
             TWorldSettingsView()
