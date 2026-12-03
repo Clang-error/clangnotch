@@ -163,6 +163,10 @@ private struct SessionBlock: View {
     var body: some View {
         VStack(spacing: 10) {
             SessionRow(session: session)
+            ForEach(session.subagentList ?? []) { subagent in
+                Divider().padding(.leading, 16)
+                SubagentRow(subagent: subagent, color: session.agent.color)
+            }
             ForEach(session.shells ?? []) { shell in
                 Divider().padding(.leading, 16)
                 ShellRow(shell: shell)
@@ -219,6 +223,7 @@ private struct SessionsSections: View {
             Section(L("쉬는 세션", "Idle")) {
                 ForEach(idle) { session in
                     SessionRow(session: session)
+                    ForEach(session.subagentList ?? []) { SubagentRow(subagent: $0, color: session.agent.color) }
                     ForEach(session.shells ?? []) { ShellRow(shell: $0) }
                 }
             }
@@ -311,6 +316,41 @@ private struct ShellRow: View {
         let kind = Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")).foregroundColor(Self.blue)
         guard let event = shell.lastEvent else { return kind }
         return kind + Text("  " + event).foregroundColor(.secondary)
+    }
+}
+
+/// A subagent under its session's row, as the notch's 서브에이전트 줄: its task, then its type in
+/// the agent's colour and the tool it runs; how long it has run.
+private struct SubagentRow: View {
+    let subagent: MobileSubagent
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(subagent.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                subtitle
+                    .font(.footnote)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let since = subagent.since {
+                Text(since, style: .timer)
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, alignment: .trailing)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.vertical, 1)
+    }
+
+    private var subtitle: Text {
+        let kind = Text(subagent.type).foregroundColor(color)
+        return kind + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))).foregroundColor(.secondary)
     }
 }
 

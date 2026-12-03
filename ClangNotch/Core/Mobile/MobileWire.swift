@@ -160,11 +160,27 @@ struct MobileSession: Codable, Equatable, Identifiable {
     /// The SSH host of a session running on a server; nil on the Mac itself.
     var host: String?
     var shells: [MobileShell]?
+    /// How many subagents run (Claude), for the Live Activity; kept beside the list for phones
+    /// from before it.
     var subagents: Int?
+    /// The 서브에이전트 줄 (2026-12-04).
+    var subagentList: [MobileSubagent]?
     /// Named short ("Opus 5.5").
     var model: String?
     /// "Terminal", "Claude app", "Codex app", "VS Code", "Antigravity", "SSH".
     var environment: String?
+}
+
+/// A subagent a Claude session runs, as its 서브에이전트 줄.
+struct MobileSubagent: Codable, Equatable, Identifiable {
+    var id: String
+    /// The task name the session gave it.
+    var title: String
+    /// "general-purpose", "Explore", a project agent's name.
+    var type: String
+    /// The tool it runs now; nil while it thinks.
+    var tool: String?
+    var since: Date?
 }
 
 struct MobileShell: Codable, Equatable, Identifiable {

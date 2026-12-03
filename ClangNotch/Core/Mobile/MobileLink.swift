@@ -246,6 +246,12 @@ final class MobileLink: ObservableObject {
                     host: session.remoteHost,
                     shells: settings.showClaudeBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     subagents: (state?.subagents.count).flatMap { $0 > 0 ? $0 : nil },
+                    subagentList: state.flatMap { state in
+                        state.subagents.isEmpty ? nil : state.subagents.map {
+                            MobileSubagent(id: $0.id, title: $0.description, type: $0.agentType,
+                                           tool: $0.tool?.displayName, since: $0.startTime)
+                        }
+                    },
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
                         : SessionAppDestination.claude(entrypoint: state?.entrypoint ?? .unknown, ideName: session.ideName)?.label))

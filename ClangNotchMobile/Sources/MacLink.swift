@@ -90,6 +90,11 @@ final class MacLink {
                             MobileShell(id: "b1", title: "맵 tar 전송", isMonitor: false, since: now.addingTimeInterval(-95)),
                             MobileShell(id: "b2", title: "서버 로그", isMonitor: true, since: now.addingTimeInterval(-410),
                                         lastEvent: "Loaded level DeadCoast"),
+                          ], subagents: 2, subagentList: [
+                            MobileSubagent(id: "a1", title: "차량 물리 코드 찾기", type: "Explore", tool: "Grep",
+                                           since: now.addingTimeInterval(-64)),
+                            MobileSubagent(id: "a2", title: "맵 경계 검토", type: "general-purpose", tool: nil,
+                                           since: now.addingTimeInterval(-23)),
                           ], model: "Opus 5.5", environment: "Claude app"),
             MobileSession(id: "3", agent: .codex, project: "ble-notes", title: nil, state: .working,
                           since: now.addingTimeInterval(-41), lastActivity: now, host: "chomelab",
