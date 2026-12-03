@@ -55,6 +55,12 @@ final class MacLink {
         if mac != nil { liveActivity.start() }
     }
 
+    /// The app came forward: the Mac gets the Live Activity's tokens again.
+    func becameActive() {
+        guard mac != nil else { return }
+        Task { await liveActivity.resendTokens() }
+    }
+
     /// 설정 -> 라이브 액티비티 changed.
     func redrawLiveActivity() {
         liveActivity.redraw()

@@ -1,6 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import os
 
 /// The Mac's side of ClangNotch Mobile's Live Activity (2026-12-03): APNs pushes that start,
 /// update and end it on each paired phone, so it goes on with the app closed.
@@ -72,6 +73,9 @@ final class MobileLiveActivity {
     private static let restartAfter: TimeInterval = 7.5 * 3600
 
     private var sent: [UUID: Sent] = [:]
+    /// Each push and its answer, kept in the unified log: an activity left saying "작업 중" was
+    /// only explained once these were readable (2026-12-03).
+    private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
     private var watch: AnyCancellable?
     private var tick: Timer?
     private var signer: Signer?
@@ -122,9 +126,16 @@ final class MobileLiveActivity {
 
             if state.isQuiet, device.alwaysOn != true {
                 record.quietSince = record.quietSince ?? now
-                if device.activityToken != nil, now.timeIntervalSince(record.quietSince!) >= Self.endAfterQuiet {
+                guard let token = device.activityToken else { continue }
+                if now.timeIntervalSince(record.quietSince!) >= Self.endAfterQuiet {
                     end(device)
                     record.state = nil
+                } else if record.state?.isQuiet == false {
+                    // The work just ended: say so now, not only at the end a minute on, or the
+                    // Lock Screen goes on saying "작업 중" (2026-12-03).
+                    push(update: state, alerting: false, urgent: true, to: token, device: device)
+                    record.state = state
+                    record.at = now
                 }
                 continue
             }
@@ -151,7 +162,10 @@ final class MobileLiveActivity {
             let newAsking = state.asking > (record.state?.asking ?? 0)
             let refreshEvery = state.isQuiet ? Self.quietRefreshEvery : Self.refreshEvery
             guard state != record.state || now.timeIntervalSince(record.at) > refreshEvery else { continue }
-            push(update: state, alerting: newAsking, to: token, device: device)
+            // Priority 5 may wait for a moment the phone chooses; work ending or 답 대기 changing
+            // shouldn't, so those go at 10 (a few an hour, inside Apple's budget).
+            let urgent = state.isQuiet != (record.state?.isQuiet ?? true) || state.asking != (record.state?.asking ?? 0)
+            push(update: state, alerting: newAsking, urgent: urgent, to: token, device: device)
             record.state = state
             record.at = now
         }
@@ -195,7 +209,7 @@ final class MobileLiveActivity {
         send(aps, to: token, priority: 10, device: device, kind: .start)
     }
 
-    private func push(update state: State, alerting: Bool, to token: String, device: MobileLink.Device) {
+    private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device) {
         var aps = Self.aps(state, event: "update")
         aps["stale-date"] = Int(Date().timeIntervalSince1970) + Int(state.isQuiet ? Self.quietStaleAfter : Self.staleAfter)
         if alerting {
@@ -204,7 +218,7 @@ final class MobileLiveActivity {
                             "body": L("답을 기다리는 세션 \(state.asking)개", "\(state.asking) waiting for you"),
                             "sound": "default"]
         }
-        send(aps, to: token, priority: alerting ? 10 : 5, device: device, kind: .update)
+        send(aps, to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update)
     }
 
     private func end(_ device: MobileLink.Device) {
@@ -238,10 +252,17 @@ final class MobileLiveActivity {
         request.setValue("liveactivity", forHTTPHeaderField: "apns-push-type")
         request.setValue(String(priority), forHTTPHeaderField: "apns-priority")
         let deviceID = device.id
-        URLSession.shared.dataTask(with: request) { data, response, _ in
+        let deviceName = device.name
+        let sandbox = device.sandbox != false
+        let counts = "\(aps["content-state"].map { "\($0)" } ?? "")".replacingOccurrences(of: "\n", with: " ")
+        URLSession.shared.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             let reason = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["reason"] as? String
-            debugLog("[Mobile] APNs \(kind) -> \(status) \(reason ?? "")")
+            Self.logger.notice("""
+                APNs \(String(describing: kind), privacy: .public) p\(priority) to \(deviceName, privacy: .public) \
+                (\(sandbox ? "sandbox" : "production", privacy: .public)) -> \(status) \(reason ?? error?.localizedDescription ?? "", privacy: .public) \
+                \(counts, privacy: .public)
+                """)
             guard status == 400 || status == 410 else { return }
             // The token is no good any more (the activity was dismissed, the app reinstalled):
             // forget it, so a start comes next rather than updates nobody gets.

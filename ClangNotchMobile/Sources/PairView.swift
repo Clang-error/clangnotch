@@ -51,8 +51,8 @@ struct PairView: View {
                     if let error = link.pairError {
                         Text(error).foregroundStyle(.orange)
                     } else {
-                        Text(L("QR 위치: 맥의 ClangNotch 설정 -> 실험 기능 -> 아이폰 앱 연결 -> 아이폰 추가.",
-                               "The QR is in ClangNotch on the Mac: Settings -> Experimental -> iPhone app -> Add iPhone."))
+                        Text(L("QR 위치: 맥의 ClangNotch 설정 -> 실험 기능 -> 모바일 앱 연결 -> 기기 추가.",
+                               "The QR is in ClangNotch on the Mac: Settings -> Experimental -> Mobile app -> Add device."))
                     }
                 }
             }

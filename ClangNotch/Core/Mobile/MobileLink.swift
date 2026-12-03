@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import Network
 
-/// 설정 › 실험 기능 › "아이폰 앱 연결" (2026-12-03): the iPhone's ClangNotch Mobile reads this
+/// 설정 › 실험 기능 › "모바일 앱 연결" (2026-12-03): ClangNotch Mobile on an iPhone or iPad reads this
 /// Mac's sessions and usage over Tailscale while it is open (`MobileWire`, `MobileServer`).
 ///
 /// - Listens on the Mac's Tailscale address only, again whenever the network changes (Tailscale
@@ -140,14 +140,18 @@ final class MobileLink: ObservableObject {
             guard let token = request.bearer, let index = deviceIndex(token),
                   let tokens = try? JSONDecoder().decode(MobileTokens.self, from: request.body) else { return .status(401) }
             seen(index)
-            devices[index].sandbox = tokens.sandbox
+            // The environment belongs to the tokens it came with: a report of 항상 켜 두기 alone
+            // turned a development phone's stored tokens into "production" ones (2026-12-03).
+            if tokens.pushToStart != nil || tokens.activity != nil { devices[index].sandbox = tokens.sandbox }
             if let alwaysOn = tokens.alwaysOn { devices[index].alwaysOn = alwaysOn }
             // They go into an APNs URL path: hex of a token's length only.
             for token in [tokens.pushToStart, tokens.activity].compactMap({ $0 }) where !token.isEmpty {
                 guard MobileWire.isPushToken(token) else { return .status(400) }
             }
             if let start = tokens.pushToStart { devices[index].pushToStartToken = start.isEmpty ? nil : start }
-            if let activity = tokens.activity {
+            if let activity = tokens.activity, activity != devices[index].activityToken {
+                // The phone repeats its tokens each time its app comes forward: only a new one
+                // starts the 8 hours over.
                 devices[index].activityToken = activity.isEmpty ? nil : activity
                 devices[index].activityStartedAt = activity.isEmpty ? nil : Date()
             }

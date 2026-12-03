@@ -2,35 +2,22 @@ import SwiftUI
 
 /// The paired Mac's agents, sessions and usage, read again every few seconds while the app is
 /// open. A plain grouped form, as the system's own settings: text and values, colour only where
-/// it says which agent or that something waits on you.
+/// it says which agent or that something waits on you. On an iPad's full width, two columns:
+/// the agents and sessions, and beside them the usage, each scrolling on its own.
 struct StatusView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showSettings = false
     private static let refreshEvery: Duration = .seconds(3)
+    /// The usage column beside the sessions: this share of the width, at most `usageColumnMax`.
+    private static let usageShare: CGFloat = 0.4
+    private static let usageColumnMax: CGFloat = 400
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                Form {
-                    if let status = link.status {
-                        AgentsSection(sessions: status.sessions)
-                        SessionsSections(sessions: status.sessions)
-                        ForEach(status.usage, id: \.agent) { UsageSection(usage: $0).id($0.agent) }
-                        Section {} footer: { fetchedLine }
-                    } else {
-                        Section {} footer: { fetchedLine }
-                    }
-                }
-                .headerProminence(.increased)
-                #if DEBUG
-                .task {
-                    // `-demoBottom`: the usage sections on screen, for a screenshot.
-                    guard CommandLine.arguments.contains("-demoBottom"), let last = link.status?.usage.last else { return }
-                    try? await Task.sleep(for: .milliseconds(400))
-                    proxy.scrollTo(last.agent, anchor: .bottom)
-                }
-                #endif
+            Group {
+                if sizeClass == .regular { columns } else { list }
             }
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
@@ -44,10 +31,70 @@ struct StatusView: View {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            link.becameActive()
             while !Task.isCancelled {
                 await link.refresh()
                 try? await Task.sleep(for: Self.refreshEvery)
             }
+        }
+    }
+
+    /// A phone, or an iPad in a narrow window: one list.
+    private var list: some View {
+        ScrollViewReader { proxy in
+            Form {
+                sessionsContent
+                usageContent
+                Section {} footer: { fetchedLine }
+            }
+            .headerProminence(.increased)
+            #if DEBUG
+            .task {
+                // `-demoBottom`: the usage sections on screen, for a screenshot.
+                guard CommandLine.arguments.contains("-demoBottom"), let last = link.status?.usage.last else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                proxy.scrollTo(last.agent, anchor: .bottom)
+            }
+            #endif
+        }
+    }
+
+    /// An iPad at full width: the sessions, and the usage in a column beside them.
+    private var columns: some View {
+        GeometryReader { geo in
+        HStack(alignment: .top, spacing: 0) {
+            Form {
+                sessionsContent
+                Section {} footer: { fetchedLine }
+            }
+            .frame(maxWidth: .infinity)
+            Form {
+                if link.status?.usage.isEmpty == false {
+                    usageContent
+                } else if link.status != nil {
+                    Section(L("사용량", "Usage")) {
+                        Text(L("읽은 사용량 없음", "No usage read")).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: min(Self.usageColumnMax, geo.size.width * Self.usageShare))
+        }
+        }
+        .headerProminence(.increased)
+    }
+
+    @ViewBuilder
+    private var sessionsContent: some View {
+        if let status = link.status {
+            AgentsSection(sessions: status.sessions)
+            SessionsSections(sessions: status.sessions)
+        }
+    }
+
+    @ViewBuilder
+    private var usageContent: some View {
+        if let status = link.status {
+            ForEach(status.usage, id: \.agent) { UsageSection(usage: $0).id($0.agent) }
         }
     }
 

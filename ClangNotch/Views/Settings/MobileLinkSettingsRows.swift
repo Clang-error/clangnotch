@@ -2,7 +2,7 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Under 설정 › 실험 기능 › "아이폰 앱 연결": the pairing QR and the paired phones (`MobileLink`).
+/// Under 설정 › 실험 기능 › "모바일 앱 연결": the pairing QR and the paired devices (`MobileLink`).
 struct MobileLinkSettingsRows: View {
     @ObservedObject private var link = MobileLink.shared
 
@@ -15,7 +15,7 @@ struct MobileLinkSettingsRows: View {
                 if let pairing = link.pairing, pairing.expires > context.date {
                     pairingRow(pairing, now: context.date)
                 } else {
-                    Button(L("아이폰 추가", "Add iPhone")) { link.beginPairing() }
+                    Button(L("기기 추가", "Add device")) { link.beginPairing() }
                 }
             }
         }
@@ -46,7 +46,7 @@ struct MobileLinkSettingsRows: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("아이폰의 ClangNotch 앱으로 QR을 찍어 연결.", "Scan the QR with ClangNotch on the iPhone."))
+                Text(L("아이폰, 아이패드의 ClangNotch 앱으로 QR을 찍어 연결.", "Scan the QR with ClangNotch on the iPhone or iPad."))
                 let left = Int(pairing.expires.timeIntervalSince(now).rounded(.up))
                 Text(L("코드 \(pairing.code), \(left / 60):\(String(format: "%02d", left % 60)) 남음",
                        "Code \(pairing.code), \(left / 60):\(String(format: "%02d", left % 60)) left"))

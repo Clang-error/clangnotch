@@ -41,6 +41,23 @@ final class LiveActivityLink {
         Task { await sendAlwaysOn() }
     }
 
+    /// The app came forward: the Mac gets the tokens there are now, even ones sent before. It
+    /// forgets one APNs turns away, and an activity whose token it lost stayed on "작업 중" until
+    /// the app was opened (2026-12-03).
+    func resendTokens() async {
+        var tokens = MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox, alwaysOn: LiveActivityPrefs.alwaysOn)
+        if #available(iOS 17.2, *), let start = Activity<AgentActivityAttributes>.pushToStartToken {
+            tokens.pushToStart = Self.hex(start)
+        }
+        if let current = Activity<AgentActivityAttributes>.activities.last?.pushToken {
+            tokens.activity = Self.hex(current)
+        }
+        if await link?.sendTokens(tokens) == true {
+            if let start = tokens.pushToStart { sentPushToStart = start }
+            if let activity = tokens.activity { sentActivity = activity }
+        }
+    }
+
     /// Tells the Mac whether to keep the activity through the quiet.
     func sendAlwaysOn() async {
         _ = await link?.sendTokens(MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox,
