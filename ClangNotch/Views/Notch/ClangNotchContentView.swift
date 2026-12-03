@@ -1028,6 +1028,7 @@ struct ClangNotchContentView: View {
             if settings.enableBattery { batteryManager.startMonitoring() }
             tetherMonitor.start()
             TetherAppUsage.shared.syncWithSettings()
+            MobileLink.shared.syncWithSettings()
         }
         .onDisappear {
             NotchTabShortcuts.shared.setActive(false)

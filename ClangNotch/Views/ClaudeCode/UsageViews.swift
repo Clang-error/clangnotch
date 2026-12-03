@@ -117,7 +117,31 @@ enum UsagePace {
         }
     }
 
+    /// Where the window is heading: the limit this long from now, or about this percent at reset.
+    enum Forecast {
+        case limitIn(TimeInterval)
+        case atReset(Int)
+
+        var tier: Tier {
+            switch self {
+            case .limitIn: return .fast
+            case .atReset(let percent): return percent >= 80 ? .brisk : .easy
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .limitIn(let seconds): return L("\(UsagePace.duration(seconds)) 뒤 한도 도달", "limit in \(UsagePace.duration(seconds))")
+            case .atReset(let percent): return L("리셋 때 약 \(percent)%", "about \(percent)% at reset")
+            }
+        }
+    }
+
     static func summary(percent: Double, resetsAt: Date?, window: TimeInterval) -> (tier: Tier, detail: String)? {
+        forecast(percent: percent, resetsAt: resetsAt, window: window).map { ($0.tier, $0.detail) }
+    }
+
+    static func forecast(percent: Double, resetsAt: Date?, window: TimeInterval) -> Forecast? {
         guard let resetsAt, percent >= 1, percent < 100 else { return nil }
         let remaining = resetsAt.timeIntervalSinceNow
         let elapsed = window - remaining
@@ -128,14 +152,12 @@ enum UsagePace {
         // "limit in 5d 9h" next to a reset in 5d 9h said nothing. It has to come at least 5%
         // of the window (15 minutes of 5 hours, 8 hours of a week) early.
         if rate > 0, (100 - percent) / rate < remaining - window * 0.05 {
-            let timeToFull = (100 - percent) / rate
-            return (.fast, L("\(duration(timeToFull)) 뒤 한도 도달", "limit in \(duration(timeToFull))"))
+            return .limitIn((100 - percent) / rate)
         }
-        let projected = min(100, Int((percent + rate * remaining).rounded()))
-        return (projected >= 80 ? .brisk : .easy, L("리셋 때 약 \(projected)%", "about \(projected)% at reset"))
+        return .atReset(min(100, Int((percent + rate * remaining).rounded())))
     }
 
-    private static func duration(_ seconds: TimeInterval) -> String {
+    nonisolated fileprivate static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int(seconds / 60))
         if minutes < 60 { return L("\(minutes)분", "\(minutes)m") }
         if minutes < 1_440 { return L("\(minutes / 60)시간 \(minutes % 60)분", "\(minutes / 60)h \(minutes % 60)m") }

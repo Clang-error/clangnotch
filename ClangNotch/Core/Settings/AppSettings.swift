@@ -209,6 +209,9 @@ public final class AppSettings: ObservableObject {
     // "Wi-Fi 앱별 사용량": the same on any other Wi-Fi, in its own record, under the Speed tab's
     // buttons (`TetherAppUsage`). Off by default.
     @AppStorage("experimentalWifiAppUsage") public var experimentalWifiAppUsage: Bool = false
+    // 설정 › 실험 기능 › "아이폰 앱 연결": ClangNotch Mobile reads the sessions and usage over
+    // Tailscale (`MobileLink`). Off by default.
+    @AppStorage("experimentalMobileLink") public var experimentalMobileLink: Bool = false
     // 설정 › 실험 기능 › "입력 효과음": a sound for every key and mouse button that goes down
     // (`TypingSounds`).
     @AppStorage("experimentalTypingSounds") public var experimentalTypingSounds: Bool = false

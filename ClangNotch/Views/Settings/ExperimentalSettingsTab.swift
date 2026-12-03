@@ -64,6 +64,19 @@ struct ExperimentalSettingsTab: View {
             }
 
             Section {
+                SettingToggle(L("아이폰 앱 연결", "iPhone app"),
+                              L("Tailscale로 연결한 아이폰의 ClangNotch 앱에 세션과 사용량을 표시.",
+                                "Shows sessions and usage in ClangNotch on an iPhone over Tailscale."),
+                              isOn: $settings.experimentalMobileLink)
+                    .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
+                if settings.experimentalMobileLink {
+                    MobileLinkSettingsRows()
+                }
+            } header: {
+                Text(L("아이폰", "iPhone"))
+            }
+
+            Section {
                 SettingToggle(L("입력 효과음", "Typing sounds"),
                               L("키보드와 마우스 버튼을 누를 때마다 소리 팩 폴더에 넣은 소리를 냄.",
                                 "A sound from your sound pack folder for every key and mouse button pressed."),
