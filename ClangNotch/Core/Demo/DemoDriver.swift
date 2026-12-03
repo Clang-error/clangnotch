@@ -490,7 +490,7 @@ final class DemoDriver {
                 state.lastUpdateTime = now
                 state.tokenUsage = ClaudeTokenUsage(inputTokens: 2_400 + Int(progress * 180),
                                                     cacheReadInputTokens: script.nearCompaction
-                                                        ? 868_000 + Int(progress * 150) : 30_000 + Int(progress * 2_600),
+                                                        ? 338_000 + Int(progress * 150) : 30_000 + Int(progress * 2_600),
                                                     cacheCreationInputTokens: 3_100 + Int(progress * 420))
                 state.recentMessages = [ClaudeMessage(role: .user, text: script.prompt)]
                 func tool(_ index: Int, _ step: Step, _ begin: TimeInterval) -> ClaudeToolExecution {

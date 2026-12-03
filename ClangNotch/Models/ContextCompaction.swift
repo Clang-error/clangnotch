@@ -3,10 +3,11 @@ import Foundation
 /// "곧 압축될 수 있음": a session close to its automatic compaction, for the 세션 줄's 미리보기
 /// 줄 and the 세션 화면's context bar (user, 2026-11-13).
 ///
-/// Claude Code compacts about 33k short of its window: 967k of 1M in 93 compactions on this
-/// Mac. It also applies summaries it prepared in the background anywhere past 200k, which
-/// nothing announces, so the note only covers the point it can't get past. Codex compacted at
-/// 89 and 95% of its window (two seen). The note starts a little before either.
+/// Claude Code compacts about 33k short of its auto-compact window (`ClaudeAutoCompact`, the
+/// limit here): 967k of 1M in 93 compactions on this Mac, and 366k and 367k of "auto"'s 400k
+/// since 2.1.335. It also applies summaries it prepared in the background anywhere past 200k,
+/// which nothing announces, so the note only covers the point it can't get past. Codex compacted
+/// at 89 and 95% of its window (two seen). The note starts a little before either.
 enum ContextCompaction {
     enum Agent { case claude, codex }
 

@@ -1878,13 +1878,19 @@ final class ClaudeCodeManager: ObservableObject {
         return used > 200_000 ? 1_000_000 : 200_000
     }
 
-    /// How much of its window the session's last message used (the context bar's numbers).
+    /// How much the session's last message used, and its auto-compact window (the context bar's
+    /// numbers).
     func contextUse(for sessionId: String) -> (used: Int, limit: Int)? {
         guard let usage = sessionStates[sessionId]?.tokenUsage else { return nil }
         // Same input-only sum Claude Code's own used_percentage uses.
         let used = usage.inputTokens + usage.cacheCreationInputTokens + usage.cacheReadInputTokens
         guard used > 0 else { return nil }
-        return (used, contextWindow(for: sessionId, used: used))
+        // Measured against the auto-compact window, not the model's whole one (user, 2026-12-03).
+        // Past it, the session runs with a window this can't read (CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+        // a project's settings): the model's whole window then.
+        let window = contextWindow(for: sessionId, used: used)
+        let compact = ClaudeAutoCompact.window(model: sessionStates[sessionId]?.model, contextWindow: window)
+        return (used, used > compact ? window : compact)
     }
 
     private static let windowByModelKey = "claudeContextWindowByModel"
