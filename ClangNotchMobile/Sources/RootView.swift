@@ -1,12 +1,7 @@
 import SwiftUI
 
-/// The paired Mac's tabs: 에이전트 always, 네트워크 and 배터리 while their switches on the Mac are on
-/// (설정 › 네트워크 › 앱별 사용량, 설정 › 기능 › 배터리 잔량). With neither, the agents alone,
-/// without a tab bar of one.
-///
-/// Only the tab in front is asked for, and only while the app is (2026-12-03): 에이전트 every 3 s,
-/// 네트워크 every 10 s (the Mac counts every 10 s), 배터리 every 15 s (the Mac collects every
-/// minute while asked).
+/// Only the tab in front is asked for, and only while the app is: 에이전트 every 3 s, 네트워크
+/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s.
 struct RootView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
@@ -69,7 +64,7 @@ struct RootView: View {
         }
     }
 
-    /// `-demoTab network` or `battery` in a DEBUG build: that tab first, for a screenshot.
+    /// `-demoTab network` or `battery` in a DEBUG build.
     private static var firstTab: Tab {
         #if DEBUG
         let arguments = CommandLine.arguments

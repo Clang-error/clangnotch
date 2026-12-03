@@ -1,13 +1,10 @@
 import Foundation
 
-// Antigravity CLI (`agy`, Google's successor to Gemini CLI since 2026-06) and the Antigravity
-// app: their conversations under `<root>/brain/<conversation id>/`, told apart by the hooks
-// `GeminiHooks` installs. Shown as "Gemini" in the notch.
+// Antigravity CLI (`agy`) and the Antigravity app, shown as "Gemini" in the notch.
 
 /// Where a conversation runs. The Antigravity app runs the same agent as `agy`, with the same
-/// hooks (it reads `~/.gemini/config/hooks.json` too), the same transcript and presence locks and
-/// the same cancel line in its log, under a folder of its own (measured 2026-11-30, app 2.35.1).
-/// Antigravity IDE (`antigravity-ide/`) is not one of them.
+/// hooks, transcript and presence locks, under a folder of its own. Antigravity IDE
+/// (`antigravity-ide/`) is not one of them.
 enum GeminiHost: Equatable, Sendable, CaseIterable {
     case cli, app
 
@@ -20,12 +17,11 @@ enum GeminiHost: Equatable, Sendable, CaseIterable {
     var presence: URL { root.appendingPathComponent("presence") }
 
     /// The process that holds a running conversation's presence lock: one `agy` per
-    /// conversation; the app's `language_server`, one for all of its conversations, so for the
-    /// app it only says whether the app is still open.
+    /// conversation, but one `language_server` for all of the app's, so for the app it only
+    /// says whether the app is still open.
     var processName: String { self == .cli ? "agy" : "language_server" }
 
-    /// Where it writes "Cancel requested for cascade <id>" (`GeminiCancelWatch`): one
-    /// `cli-*.log` per `agy` process; the app's `language_server.log`, started over at each launch.
+    /// One `cli-*.log` per `agy` process; the app's `language_server.log` starts over at each launch.
     var logs: URL {
         self == .cli ? root.appendingPathComponent("log")
             : URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Logs/Antigravity")
@@ -39,11 +35,10 @@ enum GeminiHost: Equatable, Sendable, CaseIterable {
     }
 }
 
-/// A conversation `agy` or the Antigravity app is running or ran lately.
 struct GeminiSession: Identifiable, Equatable {
     let id: String  // conversationId
     let host: GeminiHost
-    /// The agent's working folder, from its hooks or `history.jsonl`; empty when neither has it.
+    /// Empty when neither the hooks nor `history.jsonl` has it.
     var cwd: String
     let transcript: URL
     var timestamp: Date
@@ -53,10 +48,9 @@ struct GeminiSession: Identifiable, Equatable {
     }
 }
 
-/// One tool step, from a planner response's `tool_calls` and the step that ran it.
 struct GeminiToolExecution: Identifiable, Equatable {
     let id: String
-    /// The tool as `agy` names it (`run_command`, `view_file`).
+    /// As `agy` names it (`run_command`, `view_file`).
     let name: String
     let argument: String?
     let startTime: Date
@@ -65,7 +59,6 @@ struct GeminiToolExecution: Identifiable, Equatable {
 
     var isRunning: Bool { endTime == nil }
 
-    /// The wing's word for it, in the words the other agents' wings use.
     var displayName: String { Self.displayName(for: name) }
 
     static func displayName(for name: String) -> String {
@@ -101,35 +94,31 @@ struct GeminiState: Equatable {
     var inputTokens = 0
     var outputTokens = 0
     var cacheReadTokens = 0
-    /// The tool the transcript shows running; `agy` writes a step only when it starts and ends.
     var activeTool: GeminiToolExecution?
     var recentTools: [GeminiToolExecution] = []
     /// From the first `PreInvocation` until a `Stop` with nothing left in the background.
     var isTurnInProgress = false
     var turnStartTime: Date?
     var lastUserPrompt: String?
-    /// The last hook or transcript change, for the turn's safety timeout.
+    /// The last hook or transcript change.
     var lastUpdateTime: Date?
-    /// Background tasks still running (`GeminiTranscript.BackgroundTask`), as Claude's 셸 줄.
     var backgroundShells: [ClaudeBackgroundShell] = []
-    /// Since when a finished turn has waited on its background tasks before its Done, as
-    /// Claude's (셸 기다리는 시간, `ShellWaitTime`).
+    /// Since when a finished turn has waited on its background tasks before its Done.
     var shellWaitSince: Date?
-    /// The agent's plan from its last `update_steps`, for the Current Tasks 카드.
+    /// The agent's plan from its last `update_steps`.
     var steps: [ClaudeTodoItem] = []
 
     var activeTools: [GeminiToolExecution] { activeTool.map { [$0] } ?? [] }
     var isThinking: Bool { isTurnInProgress && activeTool == nil }
     var isActive: Bool { isTurnInProgress || shellWaitSince != nil }
-    /// Waiting on its tasks after the turn: the wing says "Shell", timed from the first.
     var isWaitingOnShells: Bool { !isTurnInProgress && shellWaitSince != nil && !backgroundShells.isEmpty }
     var waitingShellTool: GeminiToolExecution? {
         guard isWaitingOnShells, let shell = backgroundShells.first else { return nil }
         return GeminiToolExecution(id: shell.id, name: "run_command", argument: nil, startTime: shell.startTime)
     }
 
-    /// A turn ending at `now`: whether its tasks hold its Done, starting or keeping
-    /// `shellWaitSince` (timed from the first turn that waited on these tasks, as Claude's).
+    /// Whether a turn ending at `now` has its Done held by its tasks. `shellWaitSince` is timed
+    /// from the first turn that waited on these tasks.
     mutating func waitOnShells(at now: Date) -> Bool {
         let holding = backgroundShells.filter(\.holdsDone)
         if holding.isEmpty {

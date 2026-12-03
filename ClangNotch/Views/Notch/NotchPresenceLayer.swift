@@ -1,21 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// 노치 위치 알림 and the startup glow (2026-11-18), drawn as Core Animation layers so the render
-/// server moves them: SwiftUI's repeating scale laid the whole notch out on the main thread every
-/// frame (3.4% of a core while the cursor rested on the quiet notch, measured against 0.2%).
-///
-/// The surface (`presence`) grows out, breathes and draws back in, reaching the same distance
-/// past both sides and the bottom. Over a camera housing it starts at the housing's edges (its
-/// sides sit `sideInset` inside the frame, so they are pushed out by that much), grows 3 pt and
-/// breathes between 3 and 6 pt; on a bare edge it grows from 8 pt inside and breathes out to
-/// 3 pt. The glow is the outline lit in the startup colour, breathing with it; without the
-/// surface it lies on the notch's own outline (a notch already showing its wings). Under Reduce
-/// Motion both only fade.
+/// 노치 위치 알림 and the startup glow, drawn as Core Animation layers so the render server moves
+/// them: SwiftUI's repeating scale lays the whole notch out on the main thread every frame
+/// (3.4% of a core against 0.2%).
 struct NotchPresenceLayer: NSViewRepresentable {
     var presence: Bool
-    /// Going away while the quiet notch stays closed: it draws back in. Otherwise (opened, or the
-    /// wings came and the notch's own surface took over) it goes at once.
+    /// The surface draws back in when it goes; otherwise it goes at once.
     var fadesOut: Bool
     var housing: Bool
     var glow: Bool
@@ -26,8 +17,7 @@ struct NotchPresenceLayer: NSViewRepresentable {
     var still: Bool
     /// 다이내믹 아일랜드: the outline also reaches past the top, so the view has room above too.
     var island = false
-    /// A surface that stays when quiet (the island's pill, 쉴 때도 표시): grow out from its edges,
-    /// as from a housing, not from inside.
+    /// A surface that stays when quiet: grow out from its edges, as from a housing, not from inside.
     var standing = false
 
     /// Room around the surface for its growth and the glow's halo, which an NSView would cut off.
@@ -44,7 +34,6 @@ struct NotchPresenceLayer: NSViewRepresentable {
 }
 
 extension View {
-    /// Hangs a `NotchPresenceLayer` from the top of a surface `size` wide and tall, with its margin.
     func notchPresenceLayer(_ layer: NotchPresenceLayer) -> some View {
         overlay(alignment: .top) {
             let above = layer.island ? NotchPresenceLayer.margin : 0
@@ -72,27 +61,25 @@ final class NotchPresenceView: NSView {
         var standing: Bool
     }
 
-    /// The breath: 0.8 s each way, starting once the surface has grown.
+    /// Seconds each way.
     private static let breath = 0.8
     private static var breathingStart: Double {
         let parts = ClangNotchContentView.breathingStart.components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
     private static let line = NSColor(red: 0.75, green: 0.9, blue: 1.0, alpha: 1)
-    /// The same blue, deeper, for the halo: the pale startup colour vanished on a light wallpaper.
+    /// Deeper for the halo: the pale line colour vanishes on a light wallpaper.
     private static let halo = NSColor(red: 0.2, green: 0.55, blue: 1.0, alpha: 1)
 
-    /// Holds everything the surface's coming and going fades.
     private let content = CALayer()
     private let surfaceLayer = CAShapeLayer()
     private let glowLayer = CALayer()
-    /// The line with a tight halo, over the same line with a wide one.
     private let haloNear = CAShapeLayer()
     private let haloFar = CAShapeLayer()
     private var config: Config?
     private var showingSurface = false
     private var glowing = false
-    /// When the surface's breathing began (or begins), so the glow breathes in step with it.
+    /// So the glow breathes in step with the surface.
     private var breathBegin: CFTimeInterval = 0
 
     override var isFlipped: Bool { true }
@@ -131,17 +118,16 @@ final class NotchPresenceView: NSView {
 
     // MARK: Geometry
 
-    /// How far the surface reaches past its own edges, by stage.
+    /// How far the surface reaches past its own edges, by stage, in points.
     private struct Outsets { var start, grown, breath, end: CGFloat }
     private func outsets(_ c: Config) -> Outsets {
         c.housing || c.standing ? Outsets(start: 0, grown: 3, breath: 6, end: 0) : Outsets(start: -8, grown: 0, breath: 3, end: -6)
     }
 
-    /// The outline `outset` past the surface on both sides and below. Over a housing the sides are
-    /// pushed out by `sideInset` first, so outset 0 is the housing's own edges.
+    /// Over a housing the sides are pushed out by `sideInset` first, so outset 0 is the
+    /// housing's own edges.
     private func path(_ c: Config, outset: CGFloat, surface: Bool, fill: Bool) -> CGPath {
         let base = surface && c.housing ? c.sideInset : 0
-        // The island floats, so its outline reaches past the top too.
         let above = c.island ? outset : 0
         // The island's view starts `margin` higher (`notchPresenceLayer`).
         let rect = CGRect(x: NotchPresenceLayer.margin - base - outset, y: (c.island ? NotchPresenceLayer.margin : 0) - above,
@@ -165,7 +151,6 @@ final class NotchPresenceView: NSView {
         if new.presence != showingSurface {
             new.presence ? showSurface(new) : hideSurface(new, animated: new.fadesOut && !new.still)
         } else if showingSurface, old?.size != new.size || old?.housing != new.housing || old?.sideInset != new.sideInset {
-            // Resized while showing: in place at its grown size, breathing again from there.
             setOutlines(new, outset: outsets(new).grown)
             if !new.still { breathe(new, from: CACurrentMediaTime()) }
         } else if !showingSurface, glowing, old?.size != new.size || old?.sideInset != new.sideInset {
@@ -184,9 +169,8 @@ final class NotchPresenceView: NSView {
         }
     }
 
-    /// Puts the surface and the glow's line at `outset` (the glow on the bare outline without the
-    /// surface). No surface unless it shows: the glow alone over a notch with its wings up drew
-    /// the black surface over the wings (user, 2026-11-18).
+    /// No surface path unless it shows: the glow alone over a notch with its wings up would
+    /// draw the black surface over the wings.
     private func setOutlines(_ c: Config, outset: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -243,7 +227,6 @@ final class NotchPresenceView: NSView {
         breathe(c, from: CACurrentMediaTime() + Self.breathingStart)
     }
 
-    /// The surface breathes from its grown outline out to `breath` and back, for as long as it shows.
     private func breathe(_ c: Config, from begin: CFTimeInterval) {
         breathBegin = begin
         let o = outsets(c)
@@ -282,7 +265,7 @@ final class NotchPresenceView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
-            // Gone: back to the bare outline for a glow that may still show.
+            // Back to the bare outline for a glow that may still show.
             guard let self, !self.showingSurface, let config = self.config else { return }
             self.setOutlines(config, outset: 0)
         }
@@ -344,7 +327,6 @@ final class NotchPresenceView: NSView {
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         glowLayer.add(fade, forKey: "fade")
         if !showingSurface, content.animation(forKey: "fade") == nil {
-            // Without the surface the content holds only the glow: let it go once that has faded.
             CATransaction.setCompletionBlock { [weak self] in
                 guard let self, !self.showingSurface, !self.glowing else { return }
                 CATransaction.begin()

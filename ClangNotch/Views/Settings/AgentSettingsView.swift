@@ -2,12 +2,10 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Height of the window's unified toolbar, which the sidebar and the page title sit under
-/// so the traffic lights, the back/forward control and the title share one line.
+/// Height of the window's unified toolbar.
 private let settingsTitleBarHeight: CGFloat = 52
 private let settingsSidebarWidth: CGFloat = 220
-/// Where the first toolbar item starts (past the traffic lights) and how wide the
-/// back/forward control is, both measured on macOS 26.
+/// Both measured on macOS 26.
 private let toolbarItemsStart: CGFloat = 96
 private let navControlWidth: CGFloat = 73
 
@@ -16,11 +14,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Sidebar groups, top to bottom; 정보 is the card above them.
     static let groups: [[SettingsPage]] = [[.general, .notch], [.notchTabs, .hud, .batteryAlerts, .media, .network],
                                            [.agents, .security], [.experimental]]
 
-    /// 기능's pages, indented under its row in the sidebar (one page until 2026-11-19).
     static let features: [SettingsPage] = [.notchTabs, .hud, .batteryAlerts, .media]
     var isFeature: Bool { Self.features.contains(self) }
 
@@ -105,8 +101,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which page is shown and the back/forward history, shared by the SwiftUI view and the
-/// window's toolbar. Lives outside the language `.id`, so switching language keeps the page.
+/// Lives outside the language `.id`, so switching language keeps the page.
 @MainActor
 final class SettingsNavigator: ObservableObject {
     @Published private(set) var history: [SettingsPage] = [.general]
@@ -126,9 +121,8 @@ final class SettingsNavigator: ObservableObject {
     func forward() { if canGoForward { index += 1 } }
 }
 
-/// The settings window's toolbar: an invisible spacer that pushes the back/forward control
-/// to where the page column starts. A real toolbar item, because SwiftUI buttons drawn
-/// under the title bar never get the click: WindowServer takes it as a window drag.
+/// A real toolbar item, because SwiftUI buttons drawn under the title bar never get the click:
+/// WindowServer takes it as a window drag.
 @MainActor
 final class SettingsToolbarController: NSObject, NSToolbarDelegate {
     let toolbar = NSToolbar(identifier: "SettingsToolbar")
@@ -210,7 +204,6 @@ public struct AgentSettingsView: View {
             SettingsSidebar(selection: page, query: $query, open: navigator.open)
             Divider()
             VStack(spacing: 0) {
-                // The back/forward control is a toolbar item to the left of this.
                 Text(page.title)
                     .font(.system(size: 15, weight: .bold))
                     .padding(.leading, 12 + navControlWidth + 12)
@@ -220,7 +213,7 @@ public struct AgentSettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        // Rebuilds every page when the language changes; the picker lives on 일반.
+        // Rebuilds every page when the language changes.
         .id(settings.settingsLanguage)
         .background {
             Group {
@@ -229,10 +222,8 @@ public struct AgentSettingsView: View {
             }
             .opacity(0)
         }
-        // 설정 -> 일반 -> 설정 창 색상: on the window, so its toolbar and sidebar follow too.
         .background(SettingsWindowAppearance(mode: settings.settingsAppearance))
-        // The window's height (600, set where it is made), not a fixed one: a fixed 600 asked for
-        // 600 below the toolbar, so the window grew 52pt and that strip stayed empty (2026-11-11).
+        // No fixed height: a fixed 600 asked for 600 below the toolbar, so the window grew 52pt.
         .frame(width: 780)
         .frame(maxHeight: .infinity)
         .ignoresSafeArea(.container, edges: .top)
@@ -327,7 +318,6 @@ private struct SettingsSidebar: View {
         .background(Capsule().fill(Color.primary.opacity(0.07)))
     }
 
-    /// The 정보 page's entry: app icon, name and version, like a status card.
     private var aboutCard: some View {
         Button { open(.about) } label: {
             HStack(spacing: 10) {
@@ -352,8 +342,6 @@ private struct SettingsSidebar: View {
         .buttonStyle(.plain)
     }
 
-    /// 사이드바 업데이트 버튼: at the foot of the sidebar while a newer version is downloaded and
-    /// waiting, on every page, for whoever doesn't find 설정 -> 정보 (user, 2026-11-16).
     private func updateButton(_ version: String) -> some View {
         Button { updates.install() } label: {
             HStack(spacing: 8) {
@@ -378,8 +366,6 @@ private struct SettingsSidebar: View {
         .disabled(updates.isInstalling)
     }
 
-    /// 기능 itself: opens its first page; its pages hang under it, indented. Bold while one of
-    /// them shows, which is the one highlighted.
     private var featuresRow: some View {
         Button { open(SettingsPage.features[0]) } label: {
             HStack(spacing: 10) {
@@ -420,7 +406,6 @@ private struct SettingsSidebar: View {
     }
 }
 
-/// A white symbol on a coloured rounded square, like System Settings' sidebar.
 private struct SettingsPageIcon: View {
     private let symbol: String?
     private let tint: Color
@@ -462,7 +447,6 @@ private struct SettingsPageIcon: View {
     AgentSettingsView(navigator: SettingsNavigator())
 }
 
-/// Sets the settings window's appearance from 설정 창 색상: nil follows macOS, else light or dark.
 /// Set on the NSWindow rather than with `preferredColorScheme`, which on macOS doesn't go back to
 /// following the system once it has been set to a scheme.
 private struct SettingsWindowAppearance: NSViewRepresentable {

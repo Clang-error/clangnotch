@@ -15,7 +15,6 @@ final class TWorldSession: ObservableObject {
     private let vault = TWorldCookieVault()
     private let client = TWorldClient()
     private var cookies: [HTTPCookie] = []
-    /// Request headers and URL captured from the T world page (see `TWorldHeaderCapture`).
     private var headers: [String: String] = [:]
     private var endpoint: URL?
     private var lastCaptureAt: Date?
@@ -34,7 +33,6 @@ final class TWorldSession: ObservableObject {
     /// When the 10-minute loop is allowed to query again; the tick that follows may be up to 30s late.
     var nextAutoRefresh: Date? { lastAttempt?.addingTimeInterval(600) }
 
-    /// `--demo --demo-scene tether`: a made-up balance; the account is never asked.
     func demoApply(_ balance: TWorldBalance) {
         self.balance = balance
         requiresLogin = false
@@ -64,10 +62,8 @@ final class TWorldSession: ObservableObject {
         await task.value
     }
 
-    /// The BFF's line context (what fills T-SvcMgmtNum/T-DubScrbInfo server-side) lapses after
-    /// roughly half an hour idle, and only a fresh T ID hand-off rebuilds it. One query every
-    /// ten minutes keeps it alive whether or not any card is showing, so the WebView route
-    /// stays the exception. The first query runs shortly after launch.
+    /// The BFF's line context lapses after roughly half an hour idle, and only a fresh T ID
+    /// hand-off rebuilds it: one query every ten minutes keeps it alive.
     private func startKeepAlive() {
         guard keepAliveTimer == nil else { return }
         let timer = Timer(timeInterval: 600, repeats: true) { [weak self] _ in
@@ -86,7 +82,6 @@ final class TWorldSession: ObservableObject {
         keepAliveTimer = nil
     }
 
-    /// The SKT 공유 데이터 switch: off stops the queries and automatic sign-ins at once.
     func syncWithSettings() async {
         guard AppSettings.shared.enableTWorld else { stopKeepAlive(); return }
         await prepare()
@@ -139,9 +134,8 @@ final class TWorldSession: ObservableObject {
     }
 
     private func recover(after error: TWorldError) async throws -> (TWorldBalance, [HTTPCookie]) {
-        // A server error is worth one re-capture: the API's required headers changed on
-        // 2026-09-23 (T-SvcMgmtNum, T-DubScrbInfo) and the page's own request is the
-        // only source of the current set. Not more than every 30 minutes, though.
+        // A server error is worth one re-capture: the page's own request is the only source of
+        // the API's current required headers. Not more than every 30 minutes, though.
         let staleCapture = lastCaptureAt.map { Date().timeIntervalSince($0) > 1_800 } ?? true
         guard error == .loginRequired || (error == .serviceUnavailable && (headers.isEmpty || staleCapture)) else { throw error }
         silentLogins.removeAll { Date().timeIntervalSince($0) > 86_400 }
@@ -159,7 +153,6 @@ final class TWorldSession: ObservableObject {
         endpoint = capture.endpoint
     }
 
-    /// Stored in the Keychain only; the next refresh signs in with it right away.
     func saveCredentials(id: String, password: String) async {
         await prepare()
         let trimmed = TWorldCredentials(id: id.trimmingCharacters(in: .whitespaces), password: password)

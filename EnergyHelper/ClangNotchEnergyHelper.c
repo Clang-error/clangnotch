@@ -1,18 +1,10 @@
-// ClangNotch's energy mode helper: a launchd daemon (SMAppService, installed only when the user
-// asks for it from the Battery tab) that runs one fixed `pmset` command as root, so changing the
-// Mac's energy mode doesn't ask for the password every time (user, 2026-11-18).
-//
-// What it accepts is kept as small as it can be:
-// - only a caller signed by this team with the app's identifier (the peer code signing
-//   requirement, checked by XPC against the running process, so a process whose code was
-//   changed after launch fails it; TEAM_ID comes from the build's DEVELOPMENT_TEAM). A release
-//   build also refuses a caller that allows a debugger (get-task-allow, which development builds
-//   carry): attaching to it would be a way to send messages as ClangNotch. The app is built with
-//   the hardened runtime and no library validation or DYLD exceptions, so nothing can be loaded
-//   into it either;
-// - only a mode number 0, 1 or 2 and two flags for how this Mac's pmset names it. Every word it
-//   runs is a fixed string here; nothing from the message reaches the command line. Someone who
-//   did get in as ClangNotch could change the energy mode and nothing else.
+// A launchd daemon that runs one fixed `pmset` command as root. What it accepts is kept small:
+// - only a caller signed by this team with the app's identifier (XPC checks the requirement
+//   against the running process). A release build also refuses a caller that allows a debugger
+//   (get-task-allow): attaching to it would be a way to send messages as ClangNotch. The app
+//   has the hardened runtime and no DYLD exceptions, so nothing can be loaded into it either;
+// - only a mode number 0, 1 or 2 and two flags. Every word it runs is a fixed string here;
+//   nothing from the message reaches the command line.
 // It exits 20 s after the last message; launchd starts it again on the next one.
 #include <dispatch/dispatch.h>
 #include <spawn.h>

@@ -1,9 +1,7 @@
 import Foundation
 
-/// Splits appended file data into complete UTF-8 lines and keeps the unfinished tail.
 /// Only bytes not looked at before are searched, and the consumed lines are dropped in one cut:
-/// searching from the start and cutting each line off in turn made a long line arriving in
-/// pieces cost the square of its length (GitHub issue #3).
+/// otherwise a long line arriving in pieces cost the square of its length.
 struct JSONLLineBuffer {
     private var pending = Data()
     /// Bytes at the start of `pending` already known to hold no newline.

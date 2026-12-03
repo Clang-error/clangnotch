@@ -24,8 +24,7 @@ enum SessionAppResolver {
         return terminalOwner ? .terminal : nil
     }
 
-    /// Whether any codex process holds the file open. A live session keeps its rollout open
-    /// (the Codex app for every loaded thread), so false means its writer has exited.
+    /// A live session keeps its rollout open, so false means its writer has exited.
     static func isOpenByCodex(_ file: URL) -> Bool {
         !output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -33,9 +32,8 @@ enum SessionAppResolver {
 
     // MARK: - Antigravity CLI and app
 
-    /// The process running a conversation: it holds `presence/<conversation id>.lock` open while
-    /// it runs (seen 2026-11-29, agy 1.5.19, `-p` and interactive alike; the app's
-    /// `language_server` for the conversation open in it, 2026-11-30). nil once it exits.
+    /// The process running a conversation holds `presence/<conversation id>.lock` open while it
+    /// runs. nil once it exits.
     static func geminiProcess(conversationId: String, host: GeminiHost) -> pid_t? {
         guard UUID(uuidString: conversationId) != nil else { return nil }
         let lock = host.presence.appendingPathComponent("\(conversationId).lock")
@@ -44,8 +42,7 @@ enum SessionAppResolver {
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }.first
     }
 
-    /// Every conversation the host runs now, with its process: the presence locks its processes
-    /// hold, in one lsof (`-F pn`: a `p<pid>` line, then an `n<path>` line per file).
+    /// One lsof for all (`-F pn`: a `p<pid>` line, then an `n<path>` line per file).
     static func geminiLiveConversations(host: GeminiHost) -> [String: pid_t] {
         let presence = host.presence
         guard FileManager.default.fileExists(atPath: presence.path) else { return [:] }
@@ -63,10 +60,8 @@ enum SessionAppResolver {
 
     // MARK: - Claude desktop app
 
-    /// The Claude desktop app's id (`local_…`) for the session that holds a conversation, from
-    /// its session store: one JSON per session, named by that id, with the conversation in
-    /// `cliSessionId`. nil for an archived session, which the app's link can't reach.
-    /// For a click only: it looks through every record (hundreds).
+    /// The Claude desktop app's id (`local_…`) for the session that holds a conversation; nil
+    /// for an archived session. For a click only: it looks through every record (hundreds).
     static func claudeDesktopSession(conversationId: String) -> String? {
         let store = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
@@ -88,7 +83,6 @@ enum SessionAppResolver {
     /// What a terminal leaves in a process it starts.
     private struct Traces {
         let environment: [String]
-        /// The controlling terminal as a device path ("/dev/ttys012").
         let tty: String?
 
         subscript(name: String) -> String? {
@@ -98,22 +92,18 @@ enum SessionAppResolver {
         }
     }
 
-    /// The terminal a process runs in and, where that terminal can be told, the way to the
-    /// process's tab or pane: read from what the terminal left in the process. nil when
-    /// nothing names a terminal. The parent chain can't tell: Rex's shells hang off its
-    /// background server, and a CLI's own path is inside ChatGPT.app.
+    /// Read from what the terminal left in the process; nil when nothing names a terminal. The
+    /// parent chain can't tell: Rex's shells hang off its background server, and a CLI's own
+    /// path is inside ChatGPT.app.
     static func terminal(pid: pid_t) -> TerminalLocation? {
         guard let environment = processArguments(pid: pid)?.environment else { return nil }
         let traces = Traces(environment: environment, tty: tty(pid: pid))
         return tmuxLocation(traces) ?? location(traces)
     }
 
-    /// Every terminal that can show one tab or pane, by what it sets in its shells; any other
-    /// only comes forward as an app. A terminal has to name the tab itself (an id or the
-    /// tty): Ghostty and Alacritty don't, so they stay app-only.
-    /// Run on this Mac: Rex, Warp (2026-09-30), tmux. Written from their documentation and
-    /// never run, as none is installed here: iTerm2, kitty, WezTerm; Terminal's script is
-    /// compiled against its dictionary but not run either (2026-11-10).
+    /// A terminal has to name the tab itself (an id or the tty): Ghostty and Alacritty don't,
+    /// so they stay app-only. Run for real: Rex, Warp, tmux. Written from documentation and
+    /// never run: iTerm2, kitty, WezTerm, Terminal.
     private static func location(_ traces: Traces) -> TerminalLocation? {
         // macOS sets this for whatever LaunchServices opened, so any terminal app has it.
         var location = TerminalLocation(bundleIdentifier: traces["__CFBundleIdentifier"])
@@ -124,16 +114,13 @@ enum SessionAppResolver {
             location.bundleIdentifier = "com.superlogical.rex"
             if let directory = traces["REX_BIN_DIR"], let session = traces["REX_SESSION"], let block = traces["REX_BLOCK"] {
                 let rex = [directory + "/rex"] + (traces["REX_SERVER"].map { ["-S", $0] } ?? []) + ["--autostart=false"]
-                // The app may be showing another of its sessions: that one first, then the
-                // pane, which also switches to its window.
+                // The app may be showing another of its sessions: that one first, then the pane.
                 location.tab = .commands([
                     rex + ["do", "session.select", "session_id=" + session],
                     rex + ["focus", "-s", session, block]
                 ])
             }
         case "Apple_Terminal":
-            // Scriptable only; a tab is known by its tty. macOS asks once to let ClangNotch
-            // control Terminal.
             if let tty = traces.tty {
                 location.tab = .commands([["/usr/bin/osascript", "-e", """
                     tell application "Terminal"
@@ -150,7 +137,6 @@ enum SessionAppResolver {
                     """]])
             }
         case "iTerm.app":
-            // `iterm2:reveal?sessionid=` takes the whole variable and brings that session forward.
             var link = URLComponents()
             link.scheme = "iterm2"
             link.path = "reveal"
@@ -169,17 +155,15 @@ enum SessionAppResolver {
                let kitty = traces["KITTY_PID"].flatMap({ pid_t($0) }).flatMap({ executablePath(pid: $0) }) {
                 location.tab = .commands([[kitty, "@", "--to", socket, "focus-window", "--match", "id:" + window]])
             } else if let url = traces["WARP_FOCUS_URL"].flatMap(URL.init(string:)), url.scheme == "warp" {
-                // Warp sets `WARP_FOCUS_URL=warp://session/<uuid>` in every tab's shell.
                 location.tab = .url(url)
             }
         }
         return location.bundleIdentifier == nil && location.tab == nil ? nil : location
     }
 
-    /// A process inside tmux. Its tty is the pane's and its terminal variables are those of
-    /// whichever terminal started the tmux server, so the terminal is taken from a client
-    /// attached to the pane's session, and tmux shows the pane before the terminal shows
-    /// that client's tab. With no client attached the pane is on no screen: an empty location.
+    /// Inside tmux the tty is the pane's and the terminal variables are those of whichever
+    /// terminal started the server, so the terminal is taken from a client attached to the
+    /// pane's session. With no client attached: an empty location.
     private static func tmuxLocation(_ traces: Traces) -> TerminalLocation? {
         // TMUX is "<socket>,<server pid>,<session>".
         guard let pane = traces["TMUX_PANE"], let fields = traces["TMUX"]?.split(separator: ","), fields.count >= 2,
@@ -202,11 +186,9 @@ enum SessionAppResolver {
         return location
     }
 
-    /// The terminal of a Codex session, or nil when no terminal opened it. When the rollout's
-    /// writer runs in a terminal, that is exact. Current Codex CLIs instead attach to a shared
+    /// nil when no terminal opened the session. Current Codex CLIs attach to a shared
     /// `codex app-server` that writes every rollout, so: the client whose arguments name the
-    /// session (`resume <id>`), else the client that opened the session's server connection
-    /// (`codexConnectionDate`), else the only one in the session's folder.
+    /// session, else the one that opened its server connection, else the only one in its folder.
     /// With several left, only their app is known, so a click doesn't jump to the wrong tab.
     static func codexTerminal(file: URL, sessionId: String, cwd: String) -> TerminalLocation? {
         let writers = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
@@ -235,18 +217,17 @@ enum SessionAppResolver {
         return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
     }
 
-    /// When the client holding the session connected to the shared server. Nothing links a
-    /// thread to a client's pid, but the server's log names the connection each thread request
-    /// came in on, and a client connects right after it starts (measured 2026-10-31). The
-    /// thread's own time won't do: it comes after any dialog the TUI opens with. nil once the
-    /// log has rotated the connection out, or if a Codex update changes these lines.
+    /// Nothing links a thread to a client's pid, but the server's log names the connection each
+    /// thread request came in on, and a client connects right after it starts. The thread's own
+    /// time won't do: it comes after any dialog the TUI opens with. nil once the log has
+    /// rotated the connection out.
     private static func codexConnectionDate(sessionId: String) -> Date? {
         guard UUID(uuidString: sessionId) != nil,
               let names = try? FileManager.default.contentsOfDirectory(atPath: codexDirectory.path),
               let name = names.filter({ $0.hasPrefix("logs_") && $0.hasSuffix(".sqlite") }).max() else { return nil }
         func query(_ sql: String) -> String {
             // `-init /dev/null`: the sqlite3 shell otherwise runs ~/.sqliterc first, and its
-            // `.shell` lines would run as a child of this app (found 2026-11-21).
+            // `.shell` lines would run as a child of this app.
             output("/usr/bin/sqlite3", ["-init", "/dev/null", "-readonly", codexDirectory.appendingPathComponent(name).path, sql])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -267,8 +248,7 @@ enum SessionAppResolver {
         return TimeInterval(seconds).map(Date.init(timeIntervalSince1970:))
     }
 
-    /// The client that started last before `date`, within a few seconds. nil when two started
-    /// too close together to tell which one it was.
+    /// nil when two started too close together to tell which one it was.
     private static func lastStarted(_ clients: [pid_t], before date: Date) -> pid_t? {
         let started = clients.compactMap { pid in startDate(pid: pid).map { (pid: pid, date: $0) } }
             .filter { (0...10).contains(date.timeIntervalSince($0.date)) }
@@ -282,7 +262,6 @@ enum SessionAppResolver {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
     }
 
-    /// argv and environment of a process owned by this user (KERN_PROCARGS2).
     private static func processArguments(pid: pid_t) -> (arguments: [String], environment: [String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
@@ -308,12 +287,10 @@ enum SessionAppResolver {
         return (Array(strings[..<count]), Array(strings[count...]))
     }
 
-    /// Whether the process has a controlling terminal; a server or an app's helper has none.
     private static func isInTerminal(_ pid: pid_t) -> Bool {
         processInfo(pid: pid).map { $0.e_tdev != UInt32.max } == true
     }
 
-    /// The process's controlling terminal as a device path; nil without one.
     private static func tty(pid: pid_t) -> String? {
         guard let device = processInfo(pid: pid)?.e_tdev, device != UInt32.max,
               let name = devname(dev_t(bitPattern: device), S_IFCHR) else { return nil }

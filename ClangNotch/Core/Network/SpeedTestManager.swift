@@ -1,4 +1,3 @@
-// SpeedTestManager.swift
 // Ping / download / upload measurement against Cloudflare's public speed endpoints.
 
 import Foundation
@@ -24,13 +23,9 @@ final class SpeedTestManager: ObservableObject {
     @Published private(set) var downloadMbps: Double?
     @Published private(set) var uploadMbps: Double?
     @Published private(set) var errorMessage: String?
-    /// When the numbers on screen were measured — they stay up for `resultLifetime`
-    /// or until the next run.
     @Published private(set) var finishedAt: Date?
 
-    /// Cloudflare's public speed endpoints — no key, no sign-up.
-    /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for
-    /// just under it; the time cap below ends the transfer early on a fast link.
+    /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for just under it.
     private let downloadURL = URL(string: "https://speed.cloudflare.com/__down?bytes=99000000")!
     private let uploadURL = URL(string: "https://speed.cloudflare.com/__up")!
     private let pingURL = URL(string: "https://speed.cloudflare.com/__down?bytes=0")!
@@ -39,7 +34,6 @@ final class SpeedTestManager: ObservableObject {
     /// The download ends at its byte budget or this cap, whichever comes first.
     private let downloadCap: TimeInterval = 8
 
-    /// How long a finished, failed or cancelled run's numbers stay before they're wiped.
     private let resultLifetime: TimeInterval = 5 * 60
 
     private var runTask: Task<Void, Never>?
@@ -124,10 +118,9 @@ final class SpeedTestManager: ObservableObject {
         }
     }
 
-    /// The upload is timed to the server's acknowledgement rather than to the last
-    /// byte handed to the socket: the kernel accepts megabytes before they reach the
-    /// wire, and timing the handoff reports roughly double the real rate. That means
-    /// the payload has to fit the link, so a short probe sizes the real one.
+    /// Timed to the server's acknowledgement, not the last byte handed to the socket: the kernel
+    /// accepts megabytes before they reach the wire, which reports roughly double the real rate.
+    /// So the payload has to fit the link, and a short probe sizes the real one.
     private func measureUpload() async -> Double? {
         guard let probed = await upload(bytes: uploadProbeBytes, cap: 20) else { return nil }
         guard !Task.isCancelled else { return probed }
@@ -156,8 +149,7 @@ final class SpeedTestManager: ObservableObject {
         return await probe.run(request: request, body: body, cap: cap, endsAtCompletion: endsAtCompletion)
     }
 
-    /// Five round trips to a zero-byte endpoint. The fastest is the closest thing to
-    /// the real path latency — the first pays for DNS/TLS, the rest carry queue noise.
+    /// The fastest of five round trips: the first pays for DNS/TLS, the rest carry queue noise.
     private func measureLatency() async -> Double? {
         var request = URLRequest(url: pingURL)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -175,9 +167,8 @@ final class SpeedTestManager: ObservableObject {
     }
 }
 
-/// One timed transfer. URLSession delivers its callbacks on a single-width queue, so
-/// the counters are only ever touched there; the lock guards what `stop()` reaches
-/// from the cancelling side.
+/// One timed transfer. The counters are only touched on URLSession's single-width delegate
+/// queue; the lock guards what `stop()` reaches from the cancelling side.
 private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let onProgress: @Sendable (Double) -> Void
     private let lock = NSLock()
@@ -193,8 +184,7 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     /// (timestamp, cumulative bytes) for the trailing window the live figure uses.
     private var samples: [(at: CFAbsoluteTime, bytes: Int64)] = []
     private let liveWindow: TimeInterval = 2
-    /// Long enough for the kernel's send buffer to fill and for the trailing window to
-    /// slide past the burst that filled it.
+    /// Long enough for the kernel's send buffer to fill and the trailing window to slide past that burst.
     private let liveWarmup: TimeInterval = 2.5
 
     init(onProgress: @escaping @Sendable (Double) -> Void) {
@@ -210,11 +200,8 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     }
 
     /// Mbps for the transfer, or nil if too little moved to mean anything.
-    ///
-    /// `endsAtCompletion` stops the clock when the server acknowledges instead of at
-    /// the last delegate callback — required for uploads, where the callbacks report
-    /// bytes buffered by the kernel rather than bytes on the wire. Such a transfer has
-    /// to finish on its own: hitting `cap` aborts it with no usable measurement.
+    /// `endsAtCompletion` stops the clock when the server acknowledges (uploads). Such a transfer
+    /// has to finish on its own: hitting `cap` aborts it with no usable measurement.
     func run(request: URLRequest, body: Data?, cap: TimeInterval, endsAtCompletion: Bool = false) async -> Double? {
         self.endsAtCompletion = endsAtCompletion
         let task = body.map { session.uploadTask(with: request, from: $0) }
@@ -239,8 +226,6 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         }
     }
 
-    /// Ends the transfer early — the time cap, or the caller going away. The bytes
-    /// already counted still make a valid measurement.
     private func stop() {
         lock.lock()
         let task = self.task
@@ -252,17 +237,14 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         task?.cancel()
     }
 
-    /// Rate over the last couple of seconds rather than the whole transfer. An
-    /// upload's callbacks outrun the wire until the kernel's send buffer fills, and a
-    /// trailing window converges on the real rate once it has; a cumulative average
-    /// would stay stuck at the inflated opening figure.
+    /// A trailing window, not the whole transfer: an upload's callbacks outrun the wire until the
+    /// kernel's send buffer fills, and a cumulative average would stay stuck at that inflated figure.
     private var windowedMbps: Double {
         guard let oldest = samples.first, lastByteAt > oldest.at else { return 0 }
         return Double(bytes - oldest.bytes) * 8 / (lastByteAt - oldest.at) / 1_000_000
     }
 
-    /// Delegate queue only. The clock starts at the first callback so DNS/TLS setup
-    /// isn't charged against the throughput.
+    /// Delegate queue only. The clock starts at the first callback, so DNS/TLS setup isn't counted.
     private func record(_ count: Int64) {
         let now = CFAbsoluteTimeGetCurrent()
         bytes += count
@@ -278,9 +260,7 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         samples.append((now, bytes))
         while samples.count > 1, now - samples[0].at > liveWindow { samples.removeFirst() }
 
-        // An upload opens with the kernel swallowing megabytes in one go — those
-        // callbacks are the socket buffer filling, not the wire, and they read as
-        // several times the real rate. Stay quiet until that burst is behind us.
+        // An upload's first callbacks are the socket buffer filling, several times the real rate.
         guard !endsAtCompletion || now - startedAt >= liveWarmup else { return }
         guard now - lastEmitAt >= 0.1 else { return }
         lastEmitAt = now
@@ -302,14 +282,9 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        // A cancel from the time cap is the normal end of a download — what arrived
-        // still measures fine, provided enough of it did to mean anything.
-        //
-        // An acknowledgement-timed upload is judged the other way round: it either
-        // completed or it isn't a measurement at all, and once it completed even a
-        // fraction of a second is a real figure. Holding it to the download's floor
-        // threw away every probe on a fast link — 2 MB acknowledges in ~0.2 s — and
-        // with the probe gone the upload was never measured.
+        // A cancel from the time cap is a download's normal end. An acknowledgement-timed upload
+        // either completed or isn't a measurement, and gets no 0.3 s floor: on a fast link the
+        // 2 MB probe acknowledges in ~0.2 s.
         let elapsed = (endsAtCompletion ? CFAbsoluteTimeGetCurrent() : lastByteAt) - startedAt
         let usable = startedAt > 0 && bytes > 0
             && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > 0.3)
@@ -325,7 +300,6 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 // MARK: - Demo
 
 extension SpeedTestManager {
-    /// `--demo`: the dial climbs through made-up numbers; nothing goes over the network.
     fileprivate func runDemo() async {
         phase = .ping
         try? await Task.sleep(for: .milliseconds(700))

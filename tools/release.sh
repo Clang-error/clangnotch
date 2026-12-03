@@ -21,7 +21,7 @@ check_energy_helper() {
     codesign --verify --strict -R "=$developer_id and certificate leaf[subject.OU] = \"$2\" and identifier \"com.clangerror.ClangNotch.EnergyHelper\"" "$helper" \
         || { echo "Energy helper: not signed with this team's Developer ID" >&2; return 1; }
     # Read whole first: `| grep -q` stops reading at the match and the writer dies of SIGPIPE,
-    # which pipefail turns into a failed check (exit 141; zsh hid it when this was tried).
+    # which pipefail turns into a failed check (exit 141).
     local details text
     details=$(codesign -dv "$helper" 2>&1)
     [[ $details == *"flags="*"(runtime)"* ]] \
@@ -84,7 +84,7 @@ notarize() {
 }
 
 # Derived data inside the work folder: the archive's intermediates hold a copy of the app that
-# LaunchServices registers, and in the shared DerivedData it outlived the run.
+# LaunchServices registers, and in the shared DerivedData it outlives the run.
 xcodebuild -project "$ROOT/ClangNotch.xcodeproj" -scheme ClangNotch -configuration Release \
     -archivePath "$work/ClangNotch.xcarchive" -derivedDataPath "$work/dd" DEVELOPMENT_TEAM="$team" \
     -allowProvisioningUpdates -quiet archive
@@ -127,7 +127,7 @@ mkdir -p "$(dirname "$OUT")"
 mv -f "$image" "$OUT"
 version=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
 build=$(defaults read "$app/Contents/Info.plist" CFBundleVersion)
-# Kept so a user's crash or hang report can be read back to functions (issue #3 had only offsets).
+# Kept so a user's crash or hang report can be read back to functions.
 symbols="$HOME/Library/Developer/ClangNotch-dSYMs/$version-$build"
 mkdir -p "$symbols" && cp -R "$work/ClangNotch.xcarchive/dSYMs/." "$symbols/"
 echo "Symbols: $symbols"

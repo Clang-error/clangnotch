@@ -1,24 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// The glow border's drawing, in Core Animation. The band's travel and its colour change run
-/// in the render server at the display's rate, so the app draws nothing per frame. The
-/// SwiftUI version redrew from a TimelineView at 15 fps on battery, and on a light wallpaper
-/// the band visibly jumped about 10pt a frame (2026-11-09).
+/// The glow border's drawing, in Core Animation: the band's travel and its colour change run
+/// in the render server at the display's rate, so the app draws nothing per frame.
 struct NotchGlowLayers: NSViewRepresentable, Animatable {
     var topCornerRadius: CGFloat
     var bottomCornerRadius: CGFloat
-    /// The colours the glow goes through in each sweep, in order: one per agent at work, and
-    /// Gemini's four (`GlowTone`). One tone holds still.
     let tones: [GlowTone]
     let tracesOutline: Bool
-    /// Holds the band still where the clock puts it (Reduce Motion, hidden notch).
     let paused: Bool
     /// 0 lets the display decide; battery saver caps it at 30.
     let maxFrameRate: Float
-    /// A closed wing stepping aside fades the glow on its side with it.
     let wingFade: WingFade?
-    /// 열리는 곳 표시: how far its tab is out, 0…1. The outline goes round it (`NotchShape`).
+    /// How far the 열리는 곳 표시 tab is out, 0…1.
     var tabProgress: CGFloat = 0
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
@@ -61,16 +55,12 @@ final class NotchGlowLayerView: NSView {
     private static let bandWidth: CGFloat = 0.45
     /// Seconds for the open notch's highlight to travel its whole outline once.
     private static let outlinePeriod: Double = 5.0
-    /// Nested segments, as (fraction of the outline, colour opacity, bright colour?),
-    /// widest first. Many evenly stepped translucent layers stack into a smooth fade
-    /// toward both ends; a few coarse ones read as grainy. The bright core is stepped
-    /// the same way — a single opaque core segment showed hard, separate ends. Each
-    /// layer's end is one visible step, so steps are kept faint: 12 body layers at
-    /// 0.28 and 6 core layers at 0.3 still showed seams.
+    /// Nested segments, widest first; `length` is a fraction of the outline. Each layer's end is one
+    /// visible step, so steps are kept faint: 12 body layers at 0.28 and 6 core at 0.3 showed seams.
     private static let outlineLayers: [(length: CGFloat, opacity: CGFloat, isBright: Bool)] =
         (0..<32).map { (0.34 - CGFloat($0) * 0.01, 0.1, false) }
         + (0..<16).map { (0.16 - CGFloat($0) * 0.009, 0.11, true) }
-    /// The three stacked halos, innermost first, as (blur radius, colour opacity).
+    /// Innermost first.
     private static let halos: [(radius: CGFloat, opacity: CGFloat)] = [(8, 0.7), (16, 0.4), (24, 0.2)]
     static let lineWidth: CGFloat = 2.5
 
@@ -226,7 +216,6 @@ final class NotchGlowLayerView: NSView {
         let stops = (fade ?? WingFade(notchWidth: 0)).stops(width: frame.width)
         let locations = stops.map { NSNumber(value: Double($0.location)) }
         if fadeContainer.mask == nil {
-            // Put it on solid, so stepping aside animates from there.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             wingMask.frame = frame
@@ -243,7 +232,6 @@ final class NotchGlowLayerView: NSView {
             CATransaction.setDisableActions(true)
         }
         if solid {
-            // Back to solid: take the mask off once the fade back has finished.
             CATransaction.setCompletionBlock { [weak self] in
                 guard let self, self.config?.wingFade?.isSolid ?? true else { return }
                 self.fadeContainer.mask = nil
@@ -259,8 +247,8 @@ final class NotchGlowLayerView: NSView {
 
     private var period: Double { config?.tracesOutline == true ? Self.outlinePeriod : Self.sweepPeriod }
 
-    /// Started from the wall clock, like the SwiftUI version: a glow swapped for a new one when
-    /// the notch changes state carries on from the same spot.
+    /// Started from the wall clock: a glow swapped for a new one when the notch changes state
+    /// carries on from the same spot.
     private func startAnimations(_ config: Config) {
         let period = self.period
         let phase = Date().timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
@@ -318,16 +306,15 @@ final class NotchGlowLayerView: NSView {
             add(travel, to: band, key: "travel")
         }
 
-        // Each tone holds for its share of the sweep and cross-fades into the next instead of
-        // flipping (`GlowTone.keyTimes`; two tones: the first until 0.3, the second from 0.7).
+        // Each tone holds for its share of the sweep and cross-fades into the next (`GlowTone.keyTimes`).
         // The flip back at the wrap happens while the band is off the notch, so it stays invisible.
         guard config.glows.count > 1 else { return }
         func colourKeyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
             let animation = CAKeyframeAnimation(keyPath: keyPath)
             animation.values = values.flatMap { [$0, $0] }
             animation.keyTimes = times.map { NSNumber(value: $0) }
-            // Holds linear, the fades eased in-out, close to the old smoothstep; within a blending
-            // run (Gemini's spectrum) linear too, so the colour moves at one pace.
+            // Holds linear, the fades eased in-out; within a blending run (Gemini's spectrum)
+            // linear too, so the colour moves at one pace.
             animation.timingFunctions = (0..<(times.count - 1)).map { segment in
                 let tone = segment / 2
                 let even = segment % 2 == 0 || config.blends[tone] && config.blends[tone + 1]
@@ -351,16 +338,14 @@ final class NotchGlowLayerView: NSView {
         }
     }
 
-    /// The closed band is on the notch only while its centre is: the tones are laid over that
-    /// part of the sweep, or Gemini's first colour would pass while the band is still off the
-    /// edge. The traced outline is lit all round.
+    /// The closed band is on the notch only while its centre is: the tones are laid over that part
+    /// of the sweep, or Gemini's first colour would pass while the band is still off the edge.
     private func toneKeyTimes(_ config: Config) -> [Double] {
         let band = Double(Self.bandWidth)
         let visible = config.tracesOutline ? 0...1 : (band / 2) / (1 + band)...(1 + band / 2) / (1 + band)
         return GlowTone.keyTimes(config.weights, blends: config.blends, visible: visible)
     }
 
-    /// The colour at a phase, by the key times.
     private static func tone(_ colours: [NSColor], times: [Double], at phase: Double) -> NSColor {
         guard colours.count > 1 else { return colours[0] }
         for index in 0..<(colours.count - 1) {
@@ -373,7 +358,6 @@ final class NotchGlowLayerView: NSView {
         return colours[colours.count - 1]
     }
 
-    /// The closed band slides from fully off the leading edge to fully off the trailing edge.
     private static func bandX(_ phase: Double, width: CGFloat) -> CGFloat {
         (CGFloat(phase) * (1 + bandWidth) - bandWidth) * width
     }
@@ -413,17 +397,13 @@ final class NotchGlowLayerView: NSView {
         return animation
     }
 
-    /// One segment on the island's loop, which the trace layers draw twice over: its centre goes
-    /// once round, starting half way (the bottom's middle), so it never reaches either end of
-    /// the doubled path. The segment the notch uses enters and leaves at the outline's ends,
-    /// which on the island is the top's middle: the line shrank into that point, vanished and
-    /// came back (user, 2026-11-23: "그냥 한 선이 계속 뺑 돌게").
+    /// One segment on the island's loop, drawn twice over: its centre goes once round from half way,
+    /// so it never reaches an end of the doubled path, where the line would shrink and come back.
     private static func loopSegment(_ length: CGFloat, at phase: CGFloat) -> (CGFloat, CGFloat) {
         let centre = phase + 0.5
         return ((centre - length / 2) / 2, (centre + length / 2) / 2)
     }
 
-    /// `loopSegment`'s start or end over one period: a straight run, ending where it began.
     private static func loopTravel(_ keyPath: String, length: CGFloat, end: Bool) -> CABasicAnimation {
         let value: (CGFloat) -> CGFloat = { t in
             let (from, to) = loopSegment(length, at: t)

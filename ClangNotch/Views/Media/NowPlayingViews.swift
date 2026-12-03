@@ -4,11 +4,8 @@ import CoreAudio
 import IOBluetooth
 import SwiftUI
 
-/// 음파 막대: bars that follow the sound of what plays (`NowPlayingLevels`), in the artwork's
-/// colour, lighter toward the top. Core Animation draws them, so the closed notch costs no SwiftUI redraws while they
-/// move (a SwiftUI `repeatForever` redrew at display rate: the 2026-10-04 usage-card CPU fix).
-/// With no levels (audio capture not allowed, or Bluetooth output with the mic in use) they
-/// bounce by themselves.
+/// 음파 막대. Core Animation draws them, so the closed notch costs no SwiftUI redraws while they
+/// move (a SwiftUI `repeatForever` redrew at display rate). With no levels they bounce by themselves.
 struct MediaWaveform: NSViewRepresentable {
     struct Style: Equatable {
         let bars: Int
@@ -18,21 +15,15 @@ struct MediaWaveform: NSViewRepresentable {
 
         var width: CGFloat { CGFloat(bars) * barWidth + CGFloat(bars - 1) * spacing }
 
-        /// The right wing next to the artwork, as in the Dynamic Island: six bars set close, the
-        /// gaps narrower than the bars (the user's close-up of it, 2026-11-15; five bars 2.2 pt
-        /// apart read as loose).
         static let wing = Style(bars: 6, barWidth: 1.8, spacing: 1.1, height: 15)
-        /// At the right wing's edge while the agents or tethering hold the wings.
         static let mini = Style(bars: 3, barWidth: 1.4, spacing: 0.9, height: 10)
         static let card = Style(bars: 6, barWidth: 2.4, spacing: 1.5, height: 22)
-        /// Over the 노치 띠's artwork, in white on a darkened bottom (the user picked it from
-        /// renders, 2026-11-12).
         static let onArtwork = Style(bars: 4, barWidth: 1.7, spacing: 1.3, height: 9)
     }
 
     let style: Style
     var playing = true
-    /// The artwork's colour; nil is the notch's own text colour.
+    /// nil is the notch's own text colour.
     var color: NSColor? = nil
     @Environment(\.colorScheme) private var scheme
 
@@ -46,12 +37,9 @@ struct MediaWaveform: NSViewRepresentable {
 
     final class WaveformView: NSView {
         private var bars: [CALayer] = []
-        /// The bars' colour runs from light at the top to the artwork's colour at the bottom
-        /// across the whole waveform, so a short bar sits in the middle tone and only a tall one
-        /// reaches the light end (the user's photo of the Dynamic Island, 2026-11-15): one
-        /// gradient, and the bars are the shapes it shows through. Measured against flat bars on
-        /// the built-in display, four rounds of the music demo each way: WindowServer 40.2% vs
-        /// 41.4% of a core and GPU 36.2% vs 36.5%, inside the spread between like runs.
+        /// One gradient across the whole waveform with the bars as its mask, so a short bar sits
+        /// in the middle tone. Measured against flat bars: WindowServer 40.2% vs 41.4% of a core
+        /// and GPU 36.2% vs 36.5%, inside the spread between like runs.
         private let gradient = CAGradientLayer()
         private let shapes = CALayer()
         private var current: (style: Style, color: NSColor, light: NSColor, playing: Bool)?
@@ -100,17 +88,13 @@ struct MediaWaveform: NSViewRepresentable {
             needsLayout = true
         }
 
-        /// How low a bar goes, as a share of the full height: down to a dot as wide as the bar,
-        /// so a beat has room to jump.
+        /// How low a bar goes, as a share of the full height.
         private func rest(_ style: Style) -> CGFloat { max(style.barWidth / style.height, 0.12) }
 
-        /// A bar at `share` of the full height. Its height is what changes, not a scale, so its
-        /// round ends stay round: scaled, a low bar's ends were pressed flat and it read as a
-        /// pinched block (user's close-up, 2026-11-15).
+        /// Its height is what changes, not a scale: scaled, a low bar's round ends were pressed flat.
         private func height(_ share: CGFloat, _ style: Style) -> CGFloat { max(style.barWidth, style.height * share) }
 
-        /// A bar's level: bars spread evenly from the lowest band to the highest, between two
-        /// bands when they don't line up (five or three bars over six bands).
+        /// Bars spread evenly over the bands, between two bands when they don't line up.
         private func level(for index: Int, of count: Int, in levels: [Float]) -> CGFloat {
             guard levels.count > 1, count > 1 else { return CGFloat(levels.first ?? 0) }
             let position = Float(index) * Float(levels.count - 1) / Float(count - 1)
@@ -129,8 +113,7 @@ struct MediaWaveform: NSViewRepresentable {
             }
             if !wasMetered { bars.forEach { $0.removeAnimation(forKey: "bounce") } }
             CATransaction.begin()
-            // About the 50 ms between levels, eased out: a beat snaps up, then the next level
-            // takes over before it settles.
+            // About the 50 ms between levels.
             CATransaction.setAnimationDuration(0.08)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
             let floor = rest(current.style)
@@ -159,7 +142,6 @@ struct MediaWaveform: NSViewRepresentable {
                     bar.bounds.size.height = height(floor, style)
                     continue
                 }
-                // Levels move the bars directly; without them they bounce on their own.
                 guard levels == nil else { continue }
                 bar.bounds.size.height = height(floor, style)
                 let middle = CGFloat(style.bars - 1) / 2
@@ -181,9 +163,7 @@ struct MediaWaveform: NSViewRepresentable {
 }
 
 /// The track's artwork, or the playing app's icon when it has none. With `keepsShape` a wide
-/// picture (a video thumbnail) sits whole in a fixed box, 1.6 times as wide as tall, with room
-/// above and below, instead of the box growing with its width (user, 2026-11-12); square album
-/// covers fill a square as before.
+/// picture (a video thumbnail) sits whole in a fixed box, 1.6 times as wide as tall.
 struct MediaArtwork: View {
     let playing: NowPlaying
     let size: CGFloat
@@ -216,14 +196,10 @@ struct MediaArtwork: View {
     }
 }
 
-/// The 미디어 드롭다운's content, after the Dynamic Island's player (the user's design,
-/// 2026-11-12): artwork in its own shape, title and artist with the bars in the artwork's colour,
-/// a thick time line, and large white buttons with the output picker in grey.
 struct MediaDropdownCardContent: View {
     let playing: NowPlaying
     let visible: Bool
-    /// Inside the notch (설정 -> 기능 -> 지금 재생 -> 미디어 드롭다운 -> 노치에 붙음): no 핀 and
-    /// no X, it folds like the other dropdowns.
+    /// Inside the notch: no 핀 and no X, it folds like the other dropdowns.
     var attached = false
 
     var body: some View {
@@ -257,9 +233,8 @@ struct MediaDropdownCardContent: View {
                 }
             }
         }
-        // Laid out like the card inside the notch too (user, 2026-11-18): 20 from the visible
-        // edge. The notch insets its content 35 from the window, whose first 19 are the top
-        // corners' curve, so 16 from the body's edge already. Starts right under the notch.
+        // 20 from the visible edge. The notch insets its content 35 from the window, whose first
+        // 19 are the top corners' curve, so 16 from the body's edge already.
         .padding(.horizontal, attached ? 20 - (expandedNotchInset - cornerRadiusInsets.opened.top) : 20)
         .padding(.top, attached ? 0 : 18)
         .padding(.bottom, 12)
@@ -281,7 +256,6 @@ struct MediaDropdownCardContent: View {
     }
 }
 
-/// The card's 핀: pinned, it stays and can be dragged anywhere; unpinned, back under the notch.
 private struct PinButton: View {
     @ObservedObject private var dropdown = AirPodsDropdown.media
 
@@ -302,9 +276,7 @@ private struct PinButton: View {
 }
 
 /// One line. Text longer than the room keeps flowing left with a copy of itself following
-/// after a gap, so its start comes round again behind its end (user, 2026-11-12: jumping back
-/// to the start looked like being dragged back). Edges fade while it moves; it moves only
-/// while the card is up.
+/// after a gap. It moves only while the card is up.
 struct FadingLine: View {
     let text: String
     let font: Font
@@ -334,7 +306,7 @@ struct FadingLine: View {
         .onPreferenceChange(WidthKey.self) { textWidth = $0 }
         .offset(x: -shift)
         // minWidth 0: without it the frame took the whole title's width, and a long title
-        // pushed the card's content out past both its edges (user's screenshot, 2026-11-12).
+        // pushed the card's content out past both its edges.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .background(GeometryReader { geometry in
             Color.clear.onAppear { room = geometry.size.width }
@@ -349,9 +321,8 @@ struct FadingLine: View {
         .task(id: "\(text)|\(overflows)|\(Int(textWidth))") { await flow() }
     }
 
-    /// A moment to read the start, then one copy's length at a time, each starting where the
-    /// last left the text (the copy stands exactly where the original began, so the reset is
-    /// not seen).
+    /// One copy's length at a time: the copy stands exactly where the original began, so the
+    /// reset is not seen.
     private func flow() async {
         var still = Transaction()
         still.disablesAnimations = true
@@ -375,7 +346,6 @@ struct FadingLine: View {
     }
 }
 
-/// Elapsed time, the bar, and the time left. Clicking or dragging on the bar moves playback.
 private struct MediaTimeline: View {
     let playing: NowPlaying
     @State private var scrub: Double?
@@ -426,10 +396,8 @@ private struct MediaTimeline: View {
     }
 }
 
-/// The output picker at the card's right: macOS's audio outputs, the current one checked.
-/// Picking one makes it the default output, as the menu bar's sound menu does. A plain button
-/// that opens an `NSMenu`: a SwiftUI `Menu` draws its label at the system's own size and the
-/// icon stayed small whatever font it was given (user, 2026-11-12).
+/// A plain button that opens an `NSMenu`: a SwiftUI `Menu` draws its label at the system's own
+/// size and the icon stayed small whatever font it was given.
 struct AudioOutputMenu: View {
     var size: CGFloat = 19
     @ObservedObject private var output = AudioOutputWatcher.shared
@@ -447,16 +415,10 @@ struct AudioOutputMenu: View {
     }
 }
 
-/// 노치 띠: the open notch's top row, beside the camera housing, where nothing else goes.
-/// While something plays it shows what, where the closed notch's wings had it: the artwork with
-/// the bars over it and the title flowing on the left; the output button and previous ·
-/// play/pause · next on the right.
+/// 노치 띠: the open notch's top row, beside the camera housing.
 struct NotchBandNowPlaying: View {
     @ObservedObject private var monitor = NowPlayingMonitor.shared
-    /// The camera housing's width, kept clear in the middle.
     let housingWidth: CGFloat
-    /// The artwork and title were clicked: the notch closes and the 미디어 드롭다운 comes down
-    /// (user, 2026-11-12; it used to bring the playing app forward).
     let showCard: (NowPlaying) -> Void
 
     var body: some View {
@@ -509,9 +471,8 @@ struct NotchBandNowPlaying: View {
     }
 }
 
-/// The output button's picture follows the output: AirPods (pro, Max, the plain pair) by their
-/// Bluetooth product id, other Bluetooth audio as headphones, anything else the AirPlay mark
-/// (user, 2026-11-12). The id, not the name: a pair is often renamed ("에어팟 프로").
+/// The output button's picture: AirPods by their Bluetooth product id, not the name (a pair is
+/// often renamed), other Bluetooth audio as headphones, anything else the AirPlay mark.
 @MainActor
 final class AudioOutputWatcher: ObservableObject {
     static let shared = AudioOutputWatcher()
@@ -534,8 +495,7 @@ final class AudioOutputWatcher: ObservableObject {
         AudioOutputs.defaultOutput().flatMap(bluetoothSymbol) ?? "airplayaudio"
     }
 
-    /// The picture of a Bluetooth output (AirPods by their product id, else headphones); nil
-    /// for anything else. The 조절창 shows it too.
+    /// nil for anything but a Bluetooth output.
     static func bluetoothSymbol(_ id: AudioObjectID) -> String? {
         let transport = AudioMixerManager.transportType(id)
         guard transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE else {
@@ -621,12 +581,8 @@ enum AudioOutputs {
     }
 }
 
-/// The 미디어 드롭다운's volume row (`MediaVolumeBand`): small speaker, the bar, big speaker, as the
-/// user's picture. The speakers bounce at the ends like the 조절창's; the bar can be dragged.
-/// It hangs under the player, not inside it: the player keeps its fixed height and is never laid
-/// out again, only the dropdown's edge grows below (user, 2026-11-18: inside, the player's
-/// stretching spacers were laid out on every step of the panel growing, and it shook).
-/// `MediaVolumeBand.rowHeight` tall with its gap; `inset` is the player's side margin.
+/// The 미디어 드롭다운's volume row. It hangs under the player, not inside it: inside, the player's
+/// stretching spacers were laid out on every step of the panel growing, and it shook.
 struct MediaVolumeRow: View {
     let reading: SystemControlReading
     let inset: CGFloat
@@ -637,7 +593,7 @@ struct MediaVolumeRow: View {
             .frame(height: MediaVolumeBand.rowHeight - 8)
             .padding(.horizontal, inset)
             .padding(.bottom, 8)
-            // A fade in place: sliding from the top ran it over the buttons (user, 2026-11-18).
+            // A fade in place: sliding from the top ran it over the buttons.
             .transition(.opacity)
     }
 
@@ -651,7 +607,7 @@ struct MediaVolumeRow: View {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.primary.opacity(0.16))
-                    // Empty at 0: the timeline's 6 pt floor left a dot there (user, 2026-11-18).
+                    // Empty at 0: the timeline's 6 pt floor left a dot there.
                     Capsule().fill(.primary.opacity(reading.kind == .mute ? 0.35 : 0.9))
                         .frame(width: reading.fraction > 0 ? max(6, geometry.size.width * reading.fraction) : 0)
                 }

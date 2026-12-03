@@ -39,7 +39,6 @@ struct ClipboardHistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Count on the left, clear on the right (pins stay), like cyclop's clipboard footer.
     private var footer: some View {
         HStack {
             Text(L("\(manager.items.count)개", "\(manager.items.count) items"))
@@ -82,7 +81,6 @@ private struct ClipboardRowView: View {
                         .padding(.top, 2)
                 }
                 if let thumbnail = item.thumbnail {
-                    // An image's thumbnail, or the copied file's icon.
                     Image(nsImage: thumbnail)
                         .resizable()
                         .interpolation(.high)
@@ -115,8 +113,7 @@ private struct ClipboardRowView: View {
             .notchCard(cornerRadius: 8)
         }
         .buttonStyle(NotchHoverButtonStyle(cornerRadius: 8))
-        // Pin and delete appear only under the cursor (cyclop). Laid over the row, not
-        // nested in its button, so their clicks never also copy the item.
+        // Laid over the row, not nested in its button, so pin and delete never also copy the item.
         .overlay(alignment: .topTrailing) {
             if hovering && !copied {
                 HStack(spacing: 2) {

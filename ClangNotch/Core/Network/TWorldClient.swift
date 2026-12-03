@@ -72,7 +72,6 @@ enum TWorldError: LocalizedError {
     }
 }
 
-/// Native HTTP only. No web view, JavaScript, Safari automation or password is needed here.
 final class TWorldClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let balanceURL = URL(string: "https://www.tworld.co.kr/core-balance/v1/balances")!
     static let pageURL = URL(string: "https://www.tworld.co.kr/web/myt-data/balance")!
@@ -85,11 +84,9 @@ final class TWorldClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
         super.init()
     }
 
-    /// `headers` are whatever the T world page itself sent to this endpoint the last time
-    /// a WebView saw it (captured by `TWorldHeaderCapture`): since 2026-09-23 the API rejects
-    /// requests without `T-SvcMgmtNum` and `T-DubScrbInfo`, values only the page knows.
+    /// `headers` are what the T world page itself sent to this endpoint (`TWorldHeaderCapture`): the
+    /// API rejects requests without `T-SvcMgmtNum` and `T-DubScrbInfo`, values only the page knows.
     func fetch(cookies: [HTTPCookie], headers: [String: String] = [:], endpoint: URL? = nil) async throws -> (TWorldBalance, [HTTPCookie]) {
-        // The page's own URL wins when it is on T world; otherwise the known endpoint.
         let url = endpoint.flatMap { $0.host.map(Self.isTWorldHost) == true ? $0 : nil } ?? Self.balanceURL
         let applicable = cookies.filter { Self.applies($0, to: url) }
         guard !applicable.isEmpty else { throw TWorldError.loginRequired }

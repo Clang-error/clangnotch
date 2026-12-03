@@ -1,17 +1,11 @@
 import AppKit
 
-/// Moves the notch panel out of the desktop Spaces into a private SkyLight space, the way the
-/// Dock lives outside them.
-///
-/// Stage Manager treats any window on the desktop Space as part of the current stage: when it
-/// rearranged a large window (clicking an app icon in the strip), it slid the notch along with
-/// that window and then off toward the strip (2026-10-30). A window in no desktop Space is left
-/// alone. `SLSSpaceAddWindowsAndRemoveFromSpaces` with selector 0x7 also removes it from the
-/// desktop Spaces; the older `CGSAddWindowsToSpaces` only added it and left it there.
-///
-/// Absolute level 0 keeps ordinary window levels: the app's own menus and tooltips still draw
-/// above the panel (checked). Membership is read back with mask 0xF, the only one that lists
-/// a private space. Missing symbols leave the panel where it is.
+/// Moves the notch panel out of the desktop Spaces into a private SkyLight space: Stage Manager
+/// slides any window on the desktop Space along with the stage it rearranges.
+/// `SLSSpaceAddWindowsAndRemoveFromSpaces` with selector 0x7 also removes it from the desktop
+/// Spaces; `CGSAddWindowsToSpaces` only adds it and leaves it there.
+/// Absolute level 0 keeps ordinary window levels, so the app's menus and tooltips still draw
+/// above the panel. Membership is read back with mask 0xF, the only one that lists a private space.
 enum NotchOverlaySpace {
     private typealias ConnectionFn = @convention(c) () -> Int32
     private typealias CreateFn = @convention(c) (Int32, Int32, CFDictionary?) -> UInt64
@@ -19,7 +13,7 @@ enum NotchOverlaySpace {
     private typealias ShowFn = @convention(c) (Int32, CFArray) -> Int32
     private typealias MoveWindowsFn = @convention(c) (Int32, UInt64, CFArray, Int32) -> Int32
     /// "Copy": the array comes back retained for us. Typed as `CFArray?`, Swift retained it once
-    /// more and released only that, so every `pin` leaked one (53 seen by `leaks`, 2026-11-17).
+    /// more and released only that, so every `pin` leaked one.
     private typealias CopySpacesFn = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 
     private struct SkyLight {
@@ -51,7 +45,6 @@ enum NotchOverlaySpace {
 
     private static var spaceID: UInt64?
 
-    /// Safe to call repeatedly; does nothing once the window is in the space.
     static func pin(_ window: NSWindow) {
         guard let skyLight, window.windowNumber > 0, let space = space(skyLight) else { return }
         guard !contains(window, space: space, skyLight) else { return }

@@ -1,16 +1,13 @@
 import Foundation
 
-/// Plain signs that a request is dangerous, for people who don't read shell. A request with one
-/// can't be allowed from the 권한 드롭다운, only in the agent's own prompt. The list is short on
-/// purpose: it catches the common tricks, not every one, and an everyday command must never trip it.
+/// A request with one can't be allowed from the 권한 드롭다운, only in the agent's own prompt. The
+/// list is short on purpose: an everyday command must never trip it.
 enum PermissionRisk: CaseIterable, Equatable {
     case runsDownload, runsEncoded, admin, secrets, wipes, loginConfig
-    /// Past `PermissionText.maxCharacters` nothing is scanned (a 32 MB body on the main thread),
-    /// so it counts as flagged. With "allow unread" on and this left out, padding a `curl | sh`
-    /// past the limit got it through the flagged lock too (found 2026-11-21).
+    /// Past `PermissionText.maxCharacters` nothing is scanned, so it counts as flagged: without
+    /// this, padding a `curl | sh` past the limit got it through the flagged lock.
     case tooLongToCheck
 
-    /// What the dropdown says, in words a non-programmer follows.
     var reason: String {
         switch self {
         case .runsDownload: L("인터넷에서 받은 스크립트를 바로 실행합니다", "Runs a script straight from the internet")
@@ -50,7 +47,6 @@ enum PermissionRisk: CaseIterable, Equatable {
         }
     }
 
-    /// The signs in what the dropdown shows: a command, a path, or an MCP tool's input.
     static func found(in text: String, toolName: String) -> [PermissionRisk] {
         guard text.utf8.count <= PermissionText.maxCharacters else { return [.tooLongToCheck] }
         let range = NSRange(text.startIndex..., in: text)

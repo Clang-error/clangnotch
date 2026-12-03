@@ -1,21 +1,17 @@
 import SwiftUI
 
-/// The travelling glow on the notch outline: a horizontal sweep on the closed notch, a trace
-/// along the outline on the open notch and dropdowns. Drawn by `NotchGlowLayers`.
 struct NotchGlowBorder: View {
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
-    /// Gone through in order each sweep (`NotchGlowLayers.tones`).
     let tones: [GlowTone]
     /// Travel along the outline at a constant speed instead of sweeping across it.
     /// The open panel's tall sides would otherwise light all at once and vanish.
     let tracesOutline: Bool
-    /// A closed wing stepping aside fades the glow on its side with it.
     let wingFade: WingFade?
 
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var powerMonitor = PowerStateMonitor.shared
-    /// Hidden for full screen, the panel is only transparent; the glow kept animating.
+    /// Hidden for full screen, the panel is only transparent: the glow has to be paused.
     @ObservedObject private var ui = UICoordinator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,7 +29,6 @@ struct NotchGlowBorder: View {
         self.wingFade = wingFade
     }
 
-    /// 열리는 곳 표시 is out: the glow goes round its tab.
     private var hintShown: Bool {
         guard let wingFade else { return false }
         return wingFade.hintWidth > 0 && !wingFade.isSolid
@@ -45,8 +40,8 @@ struct NotchGlowBorder: View {
             tones: tones,
             tracesOutline: tracesOutline,
             paused: reduceMotion || !ui.isVisible,
-            // Battery saver: at most 30 fps on battery. Measured 2026-11-09 on battery: GPU use
-            // +17–19%p at 60 fps (about 170 mW), +10%p at 30, +14%p for the old 15 fps SwiftUI glow.
+            // Battery saver: at most 30 fps on battery. Measured GPU use: +17–19%p at 60 fps
+            // (about 170 mW), +10%p at 30.
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0,
             wingFade: wingFade,
             tabProgress: hintShown ? 1 : 0
@@ -56,8 +51,6 @@ struct NotchGlowBorder: View {
     }
 }
 
-/// A single expanding outline after the closed panel's jelly entrance settles.
-/// It owns no timeline: insertion starts one animation and removal stops all work.
 struct ClosedNotchJellyRipple: View {
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
@@ -89,14 +82,11 @@ struct ClosedNotchJellyRipple: View {
     }
 }
 
-/// A one-shot highlight along the closed panel outline when the displayed
-/// command changes. The ordinary glow keeps its slower ambient sweep.
+/// A one-shot highlight along the closed panel outline when the displayed command changes.
 struct ClosedNotchToolTransitionWipe: View {
     let trigger: String
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
-    /// Gone through in order across the wipe, each for its weight's share: the agents at work,
-    /// as the glow's tones (their bright colours).
     let tones: [GlowTone]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -176,8 +166,7 @@ struct ClosedNotchToolTransitionWipe: View {
             // to settle keeps expansion and contraction transitions symmetrical.
             try? await Task.sleep(for: .milliseconds(360))
             guard !Task.isCancelled else { return }
-            // The 0.65 s sweep shared by weight, each colour fading into the next with it rather
-            // than flipping (two agents: 0.325 s each, as before).
+            // The 0.65 s sweep, shared by weight.
             let weights = tones.isEmpty ? [1] : tones.map(\.weight)
             let total = weights.reduce(0, +)
             var reached = 0.0
@@ -198,16 +187,13 @@ struct ClosedNotchToolTransitionWipe: View {
     }
 }
 
-/// 날개 알약: the tool name over a thin running line in the agent's colour (picked
-/// 2026-10-29 over upstream's grey capsule). A source-colored highlight still reveals the
-/// next command from leading to trailing.
+/// 날개 알약: the tool name over a thin running line in the agent's colour.
 struct ClosedToolTransitionLabel: View {
     let label: String
     let foregroundOpacity: Double
     let glowColor: Color
-    /// The running line's colours, when not `glowColor` alone: Gemini's four, side by side.
+    /// The running line's colours, when not `glowColor` alone.
     var trackColors: [Color]? = nil
-    /// Waiting on the user: the line holds still.
     var isPaused = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -277,20 +263,14 @@ struct ClosedToolTransitionLabel: View {
     }
 }
 
-/// The line under the 날개 알약, with a segment running along it every 1.4s; still under Reduce Motion.
-/// Paused, the segment stops where the running one was: the phase comes from the clock, so
-/// the paused track (a new view once the wing switches to "Waiting") reads the same spot.
-/// Core Animation since 2026-11-16: as a 25 fps `TimelineView` it had SwiftUI lay out and draw
-/// the whole closed notch on the main thread for every step, the largest share of the app's CPU
-/// while an agent works (measured with the timeline stopped: 7.5% → 2.3% of a core, WindowServer
-/// 33% → 26%). The render server moves the segment now, like the glow.
+/// Paused, the segment stops where the running one was: the phase comes from the clock.
+/// Layers, not a `TimelineView`: at 25 fps that cost 7.5% of a core against 2.3%.
 private struct ClosedToolTrack: NSViewRepresentable {
     let colors: [Color]
     var isPaused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    /// A hidden notch (full-screen app, Mission Control) is only at alpha 0: nothing should run
-    /// with nobody to see it. Also the wing under the cursor, which fades.
+    /// A hidden notch is only at alpha 0: nothing should run with nobody to see it.
     @ObservedObject private var ui = UICoordinator.shared
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var powerMonitor = PowerStateMonitor.shared
@@ -302,23 +282,20 @@ private struct ClosedToolTrack: NSViewRepresentable {
         view.update(ClosedToolTrackView.Config(
             colors: colors.map { NSColor($0) }, rail: ink.withAlphaComponent(0.1),
             held: isPaused, still: reduceMotion || !ui.isVisible,
-            // Battery saver: at most 30 fps on battery, as for the glow.
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0,
             fade: WingFade(notchWidth: getClosedNotchSize().width,
                            left: ui.hoveredWing == .left ? 1 : 0, right: ui.hoveredWing == .right ? 1 : 0)))
     }
 }
 
-/// `ClosedToolTrack`'s layers. It fills the 날개 알약 and draws only its bottom 1.5 pt, so the
-/// pill's capsule cuts the line's ends as SwiftUI's clip did.
+/// It fills the 날개 알약 and draws only its bottom 1.5 pt, so the pill's capsule cuts the
+/// line's ends.
 final class ClosedToolTrackView: NSView {
     struct Config: Equatable {
-        /// Left to right along the segment; one colour fills it.
         var colors: [NSColor]
         var rail: NSColor
-        /// Waiting on the user: the segment holds where it was.
+        /// The segment holds where it was.
         var held: Bool
-        /// Reduce Motion or a hidden notch: nothing moves.
         var still: Bool
         var maxFrameRate: Float
         var fade: WingFade
@@ -355,7 +332,6 @@ final class ClosedToolTrackView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// Clicks belong to the notch, never to the line.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private static func phase() -> Double {
@@ -404,8 +380,8 @@ final class ClosedToolTrackView: NSView {
         applyFade(animated: false)
     }
 
-    /// Started from the wall clock, as the timeline read it: a track made anew when the wing's
-    /// content changes carries on from the same spot.
+    /// Started from the wall clock: a track made anew when the wing's content changes carries
+    /// on from the same spot.
     private func restart() {
         runner.removeAllAnimations()
         guard let config, bounds.width > 0 else { return }
@@ -474,20 +450,14 @@ final class ClosedToolTrackView: NSView {
     }
 }
 
-/// A working session row: the notch's travelling glow, going round the row's outline over a
-/// faint steady rim. Under Reduce Motion only the rim stays. (Here rather than in NotchMotion,
-/// which the layout checks compile without the app's singletons.)
-/// Core Animation since 2026-11-16: as an `AngularGradient` stroke in a 25 fps `TimelineView`,
-/// CoreGraphics shaded the gradient on the main thread for every row and every step, rows
-/// scrolled out of sight included (30% of the main thread with the notch open and eight sessions
-/// working). A conic gradient layer turns under the row's border now, in the render server.
+/// Here rather than in NotchMotion, which the layout checks compile without the app's singletons.
+/// Layers, not a `TimelineView`: that took 30% of the main thread with eight sessions working.
 struct TracingGlowOutline: NSViewRepresentable {
     var cornerRadius: CGFloat
     var color: Color
-    /// When the row's work began: its lap counts from there, so rows don't all go round in step.
+    /// The lap counts from here, so rows don't all go round in step.
     var since: Date? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// A hidden notch is only at alpha 0: nothing turns with nobody to see it.
     @ObservedObject private var ui = UICoordinator.shared
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var powerMonitor = PowerStateMonitor.shared
@@ -498,13 +468,10 @@ struct TracingGlowOutline: NSViewRepresentable {
         view.update(TracingGlowOutlineView.Config(
             cornerRadius: cornerRadius, color: NSColor(color), since: since,
             reduceMotion: reduceMotion, hidden: !ui.isVisible,
-            // Battery saver: at most 30 fps on battery, as for the glow.
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0))
     }
 }
 
-/// `TracingGlowOutline`'s layers: the rim, and a square conic gradient turning about the row's
-/// centre, seen only through the row's border.
 final class TracingGlowOutlineView: NSView {
     struct Config: Equatable {
         var cornerRadius: CGFloat
@@ -520,8 +487,7 @@ final class TracingGlowOutlineView: NSView {
     private static let traceWidth: CGFloat = 2.2
 
     private let rim = CALayer()
-    /// Flipped like SwiftUI's space (y down), so the layer turns clockwise as the
-    /// `AngularGradient` did.
+    /// Flipped (y down), so the layer turns clockwise.
     private let trace = CALayer()
     private let border = CALayer()
     private let spinner = CAGradientLayer()
@@ -540,9 +506,8 @@ final class TracingGlowOutlineView: NSView {
         spinner.type = .conic
         spinner.startPoint = CGPoint(x: 0.5, y: 0.5)
         spinner.endPoint = CGPoint(x: 1, y: 0.5)
-        // The conic layer's stops run against the turn, so they are the gradient's mirrored:
-        // 0 → 0.1 → 0.25 became 1 → 0.9 → 0.75, and the long fade still leads the lap (checked
-        // on frames: unmirrored, it trailed).
+        // The conic layer's stops run against the turn, so they are mirrored: unmirrored, the
+        // long fade trailed the lap.
         spinner.locations = [0, 0.75, 0.9, 1]
         trace.addSublayer(spinner)
         layer?.addSublayer(rim)
@@ -551,7 +516,6 @@ final class TracingGlowOutlineView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// The row under it takes the clicks and the hover.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func update(_ new: Config) {
@@ -587,7 +551,6 @@ final class TracingGlowOutlineView: NSView {
         CATransaction.commit()
     }
 
-    /// The lap's phase comes from the clock and `since`, as the timeline read it.
     private func restart() {
         spinner.removeAllAnimations()
         guard let config else { return }

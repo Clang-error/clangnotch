@@ -1,10 +1,8 @@
 import Foundation
 import IOKit
 
-/// Reads float keys from the System Management Controller (AppleSMC's user client), no rights
-/// needed. Open only while something is on screen that needs it: the Battery tab's open Mac row
-/// (`MacPower`). The battery's own `PowerTelemetryData` changes about every 20 s; these keys
-/// change every second (measured 2026-11-18).
+/// Float keys from the System Management Controller (AppleSMC's user client), no rights needed.
+/// These keys change every second; the battery's own `PowerTelemetryData` about every 20 s.
 final class SMCReader {
     private var connection: io_connect_t = 0
     private var keyInfo: [UInt32: KeyInfo] = [:]

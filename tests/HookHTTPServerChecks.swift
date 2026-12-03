@@ -18,7 +18,6 @@ struct HookHTTPServerChecks {
         if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: local) {
             precondition(route == .permissionHook, "Routed to the permission hook")
         }
-        // Antigravity CLI's events (2026-11-29): routed, and answered at once like the Claude hook.
         if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: head("POST /gemini-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
             precondition(route == .geminiHook, "Routed to the Gemini hook")
         } else {

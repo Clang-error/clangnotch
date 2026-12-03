@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// A collapse that lands on an idle notch has nothing left to show: the closed surface is a
-/// little larger than the camera housing, so it fades out before it lands instead of leaving a
-/// black rim there. The fade follows the surface's height, not the clock, so the notch stays
-/// solid while it folds and only melts over its last few points. Fading by time from the start
-/// had the panel see-through at half its height (reported 2026-11-14: "흐려지면서 들어감").
+/// The closed surface is a little larger than the camera housing, so a collapse onto an idle
+/// notch fades out instead of leaving a black rim. The fade follows the surface's height, not
+/// the clock: fading by time leaves the panel see-through at half its height.
 struct IdleLandingFade: ViewModifier, Animatable {
-    /// The surface's height, animated by the collapse's own curve.
     var height: CGFloat
     let closedHeight: CGFloat
     let isLanding: Bool

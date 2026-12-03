@@ -1,14 +1,12 @@
 import Foundation
 
-/// When a Codex rollout last showed real work (a turn event, a tool call or its output, reasoning,
-/// an assistant reply), as opposed to a write from opening a thread, a setting or an import.
+/// When a Codex rollout last showed real work, as opposed to a write from opening a thread, a
+/// setting or an import.
 ///
-/// The file is walked backwards a chunk at a time, keeping only line boundaries, until a line
-/// that counts is recent; older ones only raise the latest date seen (a replayed record can sit
-/// after newer work). A long line is judged by its start, which holds the timestamp and types.
-/// The walk stops after `scanBudget` bytes with what it has. GitHub issue #3 (2026-11-17): a 2 GB rollout with 46 MB
-/// lines hung the notch for 90 s, because every walk re-split a growing tail and went on to the
-/// first line of the file when nothing was recent.
+/// The file is walked backwards a chunk at a time until a line that counts is recent; older ones
+/// only raise the latest date seen (a replayed record can sit after newer work). Long lines are
+/// judged by their start and the walk stops after `scanBudget` bytes: a 2 GB rollout with 46 MB
+/// lines hung the notch for 90 s (GitHub issue #3).
 enum CodexActivityScan {
     static let chunkSize = 1 << 20
     /// Longer lines are judged by their first `headSize` bytes instead of being parsed whole.
@@ -93,13 +91,8 @@ enum CodexActivityScan {
         return date(timestamp)
     }
 
-    /// A record too long to parse, as a small one with what its start carries: the timestamp,
-    /// types, the call id that ends a running tool, the tool's name and the first characters of
-    /// its output (for "Exit code: N"). A message whose phase isn't in its start is dropped
-    /// rather than read as a final answer.
     /// One rollout line as JSON: whole when it is short, from its first `headSize` bytes when it
-    /// is longer than `fullLineLimit` (a huge tool output only needs its start; parsing 46 MB
-    /// whole stalled the notch in #3). Pure, so it runs off the main thread.
+    /// is longer than `fullLineLimit`. Pure, so it runs off the main thread.
     static func record(line: String) -> [String: Any]? {
         if line.utf8.count > fullLineLimit {
             return compactRecord(head: String(line.prefix(headSize)))
@@ -108,6 +101,8 @@ enum CodexActivityScan {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
+    /// A record too long to parse, as a small one with what its start carries. A message whose
+    /// phase isn't in its start is dropped rather than read as a final answer.
     static func compactRecord(head: String) -> [String: Any]? {
         guard let payloadStart = head.range(of: "\"payload\":{"),
               let type = firstString(after: "\"type\":\"", in: head[..<payloadStart.lowerBound]) else { return nil }

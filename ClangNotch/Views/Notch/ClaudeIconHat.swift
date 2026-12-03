@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// 설정 › 실험 기능 › "Claude 아이콘에 모자 씌우기": a small hat on a closed wing's Claude
-/// icon that says what its session is busy with (아이콘 모자).
+/// 아이콘 모자: a small hat on a Claude icon that says what its session is busy with.
 enum ClaudeIconHat: Equatable {
     case hardhat, wizard, tophat, crown, propeller
 
     /// A turn that has run this long wears the hard hat.
     static let longTurn: TimeInterval = 120
-    /// This many subagents at once is an orchestra: the wizard hat. Fewer wear the top hat.
+    /// This many subagents at once wear the wizard hat; fewer, the top hat.
     static let orchestraSubagents = 3
 
-    /// The hat of a working session, the most telling first. The crown isn't here: it goes
-    /// on the Done icon; nor is the propeller, which each subagent's icon copy wears.
+    /// The crown isn't here: it goes on the Done icon; nor is the propeller, which each
+    /// subagent's icon copy wears.
     static func wearing(_ state: ClaudeCodeState, now: Date) -> ClaudeIconHat? {
         if state.subagents.count >= orchestraSubagents { return .wizard }
         if !state.subagents.isEmpty { return .tophat }
@@ -19,7 +18,7 @@ enum ClaudeIconHat: Equatable {
         return nil
     }
 
-    /// When `state` will put the hard hat on, if that is still ahead.
+    /// nil when the hard hat is already on.
     static func hardhatDue(_ state: ClaudeCodeState, now: Date) -> Date? {
         guard state.subagents.isEmpty, let start = state.turnStartTime else { return nil }
         let due = start.addingTimeInterval(longTurn)
@@ -27,9 +26,7 @@ enum ClaudeIconHat: Equatable {
     }
 }
 
-/// The hat, drawn over a Claude icon of `iconSize`: put it on top of the icon, centred. It
-/// takes the icon's size in layout and draws past it. Smooth shapes, not pixels; a ring in
-/// the notch's own dark/light cuts it out of the icon, like the 아이콘 지그재그 outline.
+/// Put it on top of the icon, centred: it takes the icon's size in layout and draws past it.
 struct ClaudeIconHatView: View {
     let hat: ClaudeIconHat
     var iconSize: CGFloat = 12
@@ -38,8 +35,7 @@ struct ClaudeIconHatView: View {
 
     var body: some View {
         Canvas { context, size in
-            // Shapes are in icon points (a 12pt icon), from the middle of the hat's base. The
-            // base rests on the top rays a little right of centre, tilted.
+            // Shapes are in icon points (a 12pt icon), from the middle of the hat's base.
             let unit = iconSize / 12
             let transform = CGAffineTransform(translationX: size.width / 2 + unit, y: size.height / 2 - 3.5 * unit)
                 .rotated(by: 13 * .pi / 180)

@@ -1,16 +1,11 @@
 import Foundation
 
 /// Adds the `Notification` hook that tells the notch a session is waiting for an approval or
-/// for input (`ClaudeCodeManager.handleNotificationHook`): the "Needs OK" wing and the
-/// NEEDS YOU 카드. Everything else in `~/.claude/settings.json` stays as it was.
-///
-/// Until 2026-11-13 this hook was only ever put there by hand, so a fresh install showed
-/// neither for an approval.
+/// for input. Everything else in `~/.claude/settings.json` stays as it was.
 enum ClaudeNotificationHooks {
     static let marker = "# ClangNotch Notification"
 
-    /// `types` are the notification kinds the notch acts on; they become the matcher, so
-    /// Claude Code runs the hook for those only.
+    /// `types` become the matcher, so Claude Code runs the hook for those only.
     static func install(in file: URL, socket: String, types: [String]) throws {
         let existing = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
         var settings: [String: Any] = [:]
@@ -39,8 +34,7 @@ enum ClaudeNotificationHooks {
                     }
                 } else if current.contains("/claude-hook"), current.contains("--unix-socket") {
                     // A hook set up by hand already posts here: a second one would report
-                    // every prompt twice. It is the user's, so it is left as it is. One that
-                    // posts to the old 127.0.0.1 port reaches nothing since 2026-11-21.
+                    // every prompt twice. One that posts to the old 127.0.0.1 port reaches nothing.
                     installed = true
                 }
             }

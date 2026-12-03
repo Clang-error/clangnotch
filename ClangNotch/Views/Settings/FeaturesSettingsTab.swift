@@ -1,20 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// 기능's pages: the notch's tabs, the 조절창, the 에어팟 드롭다운 and 미디어, each its own page under
-/// 기능 in the sidebar (one long page before, user 2026-11-19). One view for the four, as they
-/// share the permission notes.
+/// 기능's four pages in one view, as they share the permission notes.
 struct FeaturesSettingsTab: View {
     @ObservedObject var settings: AppSettings
-    /// Which of 기능's pages: `.notchTabs`, `.hud`, `.airpods` or `.media`.
     let page: SettingsPage
-    /// Holds the Accessibility answer the three switches below need.
     @ObservedObject private var keyboardLock = KeyboardLockManager.shared
 
     @State private var audioCaptureGranted = AudioCapturePermission.isGranted
 
-    /// A caption says which permission its switch needs only while that permission is missing
-    /// (user, 2026-11-15).
     private var needsAccessibility: String {
         keyboardLock.hasAccessibilityPermission ? "" : L(" 손쉬운 사용 권한 필요.", " Needs Accessibility.")
     }
@@ -22,7 +16,6 @@ struct FeaturesSettingsTab: View {
         audioCaptureGranted ? "" : L(" 오디오 캡처 권한 필요.", " Needs audio-capture permission.")
     }
 
-    /// Turning on a switch that needs Accessibility asks for it straight away.
     private func askForAccessibility(_ on: Bool) { SettingEffects.askForAccessibility(on) }
 
     var body: some View {
@@ -37,7 +30,6 @@ struct FeaturesSettingsTab: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        // Back from System Settings with the permission given: the note goes.
         .onAppear { audioCaptureGranted = AudioCapturePermission.isGranted }
     }
 
@@ -81,7 +73,6 @@ struct FeaturesSettingsTab: View {
         }
     }
 
-    /// 조절창: the volume and brightness HUD and what goes with it.
     private var hud: some View {
         Section {
             if !keyboardLock.hasAccessibilityPermission
@@ -95,7 +86,6 @@ struct FeaturesSettingsTab: View {
                             "A HUD under the menu bar in place of macOS's display. Volume changed on AirPods or AirPods Max (crown, gestures) shows macOS's display too.") + needsAccessibility,
                           isOn: $settings.centerSystemBanners)
                 .onChange(of: settings.centerSystemBanners) { _, on in SettingEffects.systemBannersChanged(on) }
-            // Only means something while the HUD switch takes the keys: shown under it, indented.
             if settings.centerSystemBanners {
                 Picker(L("조절창 위치", "HUD position"), selection: $settings.osdPosition) {
                     Text(L("왼쪽", "Left")).tag("left")
@@ -130,11 +120,8 @@ struct FeaturesSettingsTab: View {
         }
     }
 
-    /// 배터리 알림 (named 에어팟 드롭다운 until 2026-11-19): how and when the AirPods, headset and
-    /// Mac battery cards show (its own section since 2026-11-12, its own page since 2026-11-19).
     private var batteryAlerts: some View {
         Section {
-            // How the connection and low battery cards show, for both switches below.
             VStack(alignment: .leading, spacing: 8) {
                 Text(L("에어팟 드롭다운 표시", "Show the AirPods dropdown"))
                 AirPodsDropdownStylePicker(settings: settings)
@@ -146,7 +133,6 @@ struct FeaturesSettingsTab: View {
                             "Battery levels when AirPods or a Bluetooth headset connect. Only with Battery levels on."),
                           isOn: $settings.enableAirPodsDropdown)
                 .disabled(!settings.enableBattery)
-            // Only means something with the card on: under it, indented.
             if settings.enableAirPodsDropdown {
                 SettingToggle(L("에어팟 연결 알림 자동으로 접기", "Fold the AirPods dropdown by itself"),
                               isOn: $settings.airPodsDropdownAutoHide)
@@ -165,7 +151,6 @@ struct FeaturesSettingsTab: View {
                     .padding(.leading, 20)
                     .disabled(!settings.enableBattery)
             }
-            // Picked from pictures like the 에어팟 드롭다운 표시 above (user, 2026-11-19).
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("맥 배터리 부족 시 드롭다운", "Dropdown when this Mac runs low"))
@@ -230,9 +215,8 @@ struct FeaturesSettingsTab: View {
     }
 }
 
-/// 권한 안내 줄: 키보드 잠금 (노치 탭), 볼륨, 밝기 표시 바꾸기 and 모니터 소리 줄이기 (조절창) do
-/// nothing without Accessibility; `what` names the ones on the page. After a signature change (a development build swapped for a release) the old
-/// entry can still show as on in System Settings without counting, hence the remove-and-add hint.
+/// After a signature change (a development build swapped for a release) the old entry can still
+/// show as on in System Settings without counting, hence the remove-and-add hint.
 private struct AccessibilityMissingRow: View {
     @ObservedObject var permission: KeyboardLockManager
     let what: String
@@ -254,13 +238,11 @@ private struct AccessibilityMissingRow: View {
                 if !permission.hasAccessibilityPermission { permission.openAccessibilitySettings() }
             }
         }
-        // Back from System Settings with the permission given: the row goes away.
         .onAppear { permission.refreshPermissionStatus() }
     }
 }
 
-/// Apps "볼륨 조절 안 되는 모니터 소리 줄이기" leaves alone, so they keep their own sound path
-/// (a screen-share that skips its own audio, say). Stored as bundle IDs.
+/// Apps "볼륨 조절 안 되는 모니터 소리 줄이기" leaves alone, stored as bundle IDs.
 private struct SoftwareVolumeExcludedApps: View {
     @ObservedObject var settings: AppSettings
 
@@ -309,9 +291,6 @@ private struct SoftwareVolumeExcludedApps: View {
     }
 }
 
-/// 설정 -> 기능 -> 미디어 -> 지금 재생 -> 미디어 드롭다운: 끔, 떨어지는 카드 (the default) or 노치에 붙음,
-/// picked from pictures like the 노치 색.
-/// 미디어 드롭다운 표시: off, 분리 (the card) or 붙음 (attached to the notch).
 private struct MediaDropdownStylePicker: View {
     @ObservedObject var settings: AppSettings
 
@@ -328,9 +307,6 @@ private struct MediaDropdownStylePicker: View {
     }
 }
 
-/// 설정 -> 기능 -> 배터리 알림 -> 에어팟 드롭다운 표시: 날개에만 (the levels in the closed
-/// notch's wings) or 분리 (the card that comes off the notch, the default), for the connection and
-/// low battery cards, picked from pictures like the 미디어 드롭다운 표시. Off is each one's switch.
 private struct AirPodsDropdownStylePicker: View {
     @ObservedObject var settings: AppSettings
 
@@ -344,8 +320,6 @@ private struct AirPodsDropdownStylePicker: View {
     }
 }
 
-/// The closed notch on a wallpaper, with the buds and the case in its wings (a ring each) or with
-/// the card under it.
 private struct AirPodsDropdownStyleTile: View {
     let style: AirPodsDropdownStylePicker.Style
 
@@ -400,7 +374,6 @@ private struct AirPodsDropdownStyleTile: View {
     }
 }
 
-/// 맥 배터리 부족 시 드롭다운: the closed notch on a wallpaper, bare or with the Mac's card under it.
 private struct MacLowBatteryTile: View {
     let shown: Bool
 
@@ -426,8 +399,6 @@ private struct MacLowBatteryTile: View {
     }
 }
 
-/// 복사 드롭다운 표시 (off or the side it comes out on) and its 모양, each as pictures. The shape's
-/// pictures come out on the side picked above.
 private struct CopyDropdownPicker: View {
     @ObservedObject var settings: AppSettings
 
@@ -454,8 +425,6 @@ private struct CopyDropdownPicker: View {
     }
 }
 
-/// The closed notch on a wallpaper, and the copy dropdown beside or under it: an orb with the
-/// check, or a pill with the check and a line for 복사됨.
 private struct CopyDropdownTile: View {
     let side: String
     let pill: Bool
@@ -465,7 +434,6 @@ private struct CopyDropdownTile: View {
         ZStack(alignment: .top) {
             LinearGradient(colors: [Color(red: 0.2, green: 0.45, blue: 0.85), Color(red: 0.08, green: 0.2, blue: 0.5)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            // The notch stays in the middle; the dropdown sits under it or beside it.
             UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4).fill(Color.black).frame(width: notchWidth, height: 9)
             let beside = notchWidth / 2 + 2 + dropWidth / 2
             switch side {
@@ -507,7 +475,6 @@ private struct MediaDropdownStyleTile: View {
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             switch style {
             case .off:
-                // The closed notch with only the wings: artwork on the left, bars on the right.
                 HStack(spacing: 0) {
                     RoundedRectangle(cornerRadius: 2).fill(art).frame(width: 7, height: 7).padding(.leading, 4)
                     Spacer()
@@ -557,8 +524,6 @@ private struct MediaDropdownStyleTile: View {
     }
 }
 
-/// Settings -> Features: the energy mode helper, shown once it is installed or waiting for approval,
-/// with the button that removes it. Installing it happens from the Battery tab's Mac row.
 private struct EnergyHelperRow: View {
     @ObservedObject private var battery = BatteryManager.shared
 

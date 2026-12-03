@@ -17,14 +17,10 @@ final class MenuBarController: NSObject {
     /// The still glyph on the button, so a session list refresh doesn't redraw it.
     private var staticIconKey: String?
 
-    // Working-state palettes; each flows left to right while that agent runs.
     private static let claudeColors = [NSColor(srgbRed: 1.0, green: 0.62, blue: 0.18, alpha: 1), NSColor(srgbRed: 1.0, green: 0.31, blue: 0.48, alpha: 1)]
     private static let codexColors = [NSColor(srgbRed: 0.18, green: 0.49, blue: 1.0, alpha: 1), NSColor(srgbRed: 0.15, green: 0.83, blue: 0.90, alpha: 1)]
     private static let bothColors: [NSColor] = [.systemOrange, .systemBlue]
-    /// Gemini's icon has no one colour: its spectrum, blue to red, as the notch's glow has it.
     private static let geminiColors = GlowTone.gemini.map { NSColor($0.glow) }
-    // Idle is the same notch in a mid grey: a thin outline vanished next to the white
-    // template icons around it. Colour alone separates idle from the flowing states.
     private static let idleGray = NSColor(white: 0.75, alpha: 1)
     private static let frameCount = 10
     private static let frameInterval: TimeInterval = 0.2
@@ -37,15 +33,13 @@ final class MenuBarController: NSObject {
                 self?.updateMenuBarVisibility()
             }
 
-        // Tethering at a saved place turns the icon red.
         TetherPlaceMonitor.shared.$activePlaceName
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateIconForCurrentState() }
             .store(in: &cancellables)
 
-        // Force the menu bar icon visible while the keyboard is locked, even if the
-        // user normally keeps it hidden — it's the fallback toggle when the notch
-        // itself isn't reachable (e.g. behind a full-screen app).
+        // The icon shows while the keyboard is locked even when hidden: it is the way to unlock
+        // when the notch can't be reached.
         KeyboardLockManager.shared.$isLocked
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -54,7 +48,6 @@ final class MenuBarController: NSObject {
             }
             .store(in: &cancellables)
 
-        // The icon follows what the agents are doing.
         // objectWillChange fires before the mutation, so settle briefly before reading.
         Publishers.MergeMany(
             ClaudeCodeManager.shared.objectWillChange.eraseToAnyPublisher(),
@@ -69,9 +62,6 @@ final class MenuBarController: NSObject {
     }
 
     private func updateMenuBarVisibility() {
-        // The switch decides; a locked keyboard brings the icon back only while locked, as
-        // the way to unlock when the notch can't be reached. Keeping it up whenever the
-        // feature was merely enabled made the switch do nothing.
         let shouldShow = AppSettings.shared.showMenuBarItem || KeyboardLockManager.shared.isLocked
         if shouldShow {
             if statusItem == nil {
@@ -123,8 +113,6 @@ final class MenuBarController: NSObject {
     private func updateIcon(for activity: MenuBarActivity) {
         guard let button = statusItem?.button else { return }
 
-        // Keyboard-locked takes priority — you want to see this at a glance without
-        // opening the dropdown.
         if KeyboardLockManager.shared.isLocked {
             // Or the working gradient's next frame paints over the lock.
             stopAnimation()
@@ -136,7 +124,6 @@ final class MenuBarController: NSObject {
             return
         }
 
-        // Tethering at a saved place stays red until it ends — easy to miss otherwise.
         if TetherPlaceMonitor.shared.activePlaceName != nil {
             stopAnimation()
             if staticIconKey != "red" {
@@ -146,10 +133,7 @@ final class MenuBarController: NSObject {
             return
         }
 
-        // A grey notch means idle. While an agent works it takes on a gradient
-        // that flows across it — orange→pink for Claude, blue→cyan for Codex, orange↔blue
-        // when both run — and it turns solid red when one is waiting on you. Colours are
-        // baked in: this status button ignores template masking and contentTintColor.
+        // Colours are baked in: this status button ignores template masking and contentTintColor.
         switch activity {
         case .idle:
             stopAnimation()
@@ -178,10 +162,9 @@ final class MenuBarController: NSObject {
         }
     }
 
-    /// Frames are rendered once per palette and only swapped afterwards, but each swap still
-    /// makes the menu bar redraw its copies of the button: at 10 fps that was the app's largest
-    /// CPU cost while an agent worked. 5 fps over the same 2 s loop (2026-10-29). Deliberately
-    /// not paused by battery saver: the user wants the motion to stay.
+    /// Each frame swap makes the menu bar redraw its copies of the button: at 10 fps that was the
+    /// app's largest CPU cost while an agent worked, so 5 fps. Deliberately not paused by
+    /// battery saver.
     private func startAnimation(key: String, colors: [NSColor]) {
         if animationKey == key, animationTimer != nil { return }
         stopAnimation()
@@ -197,8 +180,8 @@ final class MenuBarController: NSObject {
         guard animationFrames.count > 1 else { return }
         let timer = Timer(timeInterval: Self.frameInterval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                // stopAnimation() can empty the frames between the timer firing and this
-                // task running; `% 0` here trapped the whole UI on 2026-09-22.
+                // stopAnimation() can empty the frames between the timer firing and this task
+                // running, and `% 0` traps.
                 guard let self, let button = self.statusItem?.button, !self.animationFrames.isEmpty else { return }
                 self.animationIndex = (self.animationIndex + 1) % self.animationFrames.count
                 button.image = self.animationFrames[self.animationIndex]
@@ -216,9 +199,7 @@ final class MenuBarController: NSObject {
         animationFrames = []
     }
 
-    /// The app's own silhouette: a strip of menu bar with the notch hanging from it,
-    /// rasterised at 1x and 2x. Two colours fill as a left-to-right gradient that repeats;
-    /// `phase` (0..<1) slides it one full period so consecutive frames loop seamlessly.
+    /// `phase` (0..<1) slides the gradient one full period, so consecutive frames loop seamlessly.
     private static func notchGlyph(colors: [NSColor], phase: CGFloat = 0) -> NSImage {
         let side: CGFloat = 18
         let image = NSImage(size: NSSize(width: side, height: side))
@@ -245,8 +226,7 @@ final class MenuBarController: NSObject {
             path.line(to: NSPoint(x: 1.5, y: 7.5))
             path.close()
             colors[0].set()
-            // Each period goes through every colour and back to the first (two colours: 0, 0.25,
-            // 0.5 as before Gemini's four came, 2026-11-29).
+            // Each period goes through every colour and back to the first.
             let stops = (0..<2).flatMap { period in colors.indices.map { (colors[$0], (CGFloat(period) + CGFloat($0) / CGFloat(colors.count)) / 2) } }
                 + [(colors[0], CGFloat(1))]
             if colors.count > 1,

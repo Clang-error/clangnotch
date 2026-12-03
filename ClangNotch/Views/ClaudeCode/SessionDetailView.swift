@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The session a 세션 줄 opened in the 세션 화면.
 struct SessionDetailTarget: Equatable {
     let agent: PermissionRequestItem.Agent
     let sessionId: String
@@ -8,7 +7,6 @@ struct SessionDetailTarget: Equatable {
     var step: String? = nil
 }
 
-/// One tool call as the 세션 화면 lists it, from either agent's history.
 private struct SessionStep: Identifiable, Equatable {
     let id: String
     let name: String
@@ -18,12 +16,9 @@ private struct SessionStep: Identifiable, Equatable {
     let change: ToolChange?
     /// The command whole, where `argument` is cut short.
     var command: String? = nil
-    /// A background shell (셸 줄) rather than a tool call.
     var shell: ClaudeBackgroundShell? = nil
 }
 
-/// 세션 화면: a session's recent steps on the left, and on the right what the picked step
-/// changed (removed/added lines) or ran. Built from what the JSONL watchers already keep.
 struct SessionDetailView: View {
     let target: SessionDetailTarget
     @ObservedObject var manager: ClaudeCodeManager
@@ -82,7 +77,6 @@ struct SessionDetailView: View {
         }
     }
 
-    /// The session's background shells (Gemini's background tasks), listed under the steps.
     private var shellSteps: [SessionStep] {
         let shells: [ClaudeBackgroundShell] = switch target.agent {
         case .claude: AppSettings.shared.showClaudeBackgroundShells ? manager.sessionStates[target.sessionId]?.backgroundShells ?? [] : []
@@ -95,7 +89,6 @@ struct SessionDetailView: View {
         }
     }
 
-    /// Shells the session's finished turn waits on, for the header's badge.
     private var waitingShells: Int {
         switch target.agent {
         case .claude:
@@ -119,7 +112,6 @@ struct SessionDetailView: View {
         }
     }
 
-    /// The picked step, or the newest one that changed a file, or simply the newest.
     private var shownStep: SessionStep? {
         let all = steps
         if let pickedStepID, let step = (all + shellSteps).first(where: { $0.id == pickedStepID }) { return step }
@@ -139,7 +131,6 @@ struct SessionDetailView: View {
                            nearCompaction: ContextCompaction.isNear(target.agent == .claude ? .claude : .codex,
                                                                     used: context.used, limit: context.limit))
             } else if let modelName {
-                // The context bar is off or has nothing yet: the model alone on that line.
                 modelLabel(modelName).padding(.leading, 32)
             }
             HStack(alignment: .top, spacing: 12) {
@@ -217,8 +208,6 @@ struct SessionDetailView: View {
         .popIn()
     }
 
-    /// How full the session's context window is. Claude's size comes from its status line, or
-    /// the size a status line last reported for its model (`ClaudeCodeManager.contextWindow`).
     private var context: (used: Int, limit: Int)? {
         switch target.agent {
         case .claude:
@@ -233,7 +222,6 @@ struct SessionDetailView: View {
         }
     }
 
-    /// The model the session runs, named short ("Opus 5.5", `ModelName`); nil until a reply has named it.
     private var modelName: String? {
         let model: String? = switch target.agent {
         case .claude: manager.sessionStates[target.sessionId]?.model
@@ -251,7 +239,6 @@ struct SessionDetailView: View {
             .fixedSize()
     }
 
-    /// One thin line under the header, the model first (user, 2026-11-19).
     private func contextRow(used: Int, limit: Int, nearCompaction: Bool) -> some View {
         let progress = limit > 0 ? min(1, Double(used) / Double(limit)) : 0
         let color: Color = progress > 0.9 ? .red : progress > 0.7 ? .orange : progress > 0.5 ? .yellow : .green
@@ -433,7 +420,6 @@ struct SessionDetailView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                // A long command wraps and scrolls instead of being cut at the pane's edge.
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("$ \(step.command ?? step.argument ?? "")")

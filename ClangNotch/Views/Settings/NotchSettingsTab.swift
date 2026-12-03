@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// The notch itself: which tabs exist, in what order, and how it opens.
 struct NotchSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @State private var displays = NotchDetector.displays
 
-    /// A dropdown's time: a bordered box to type the seconds in, and − / + beside it. Typed
-    /// values outside 2…60 are brought back into range.
-    /// In a grouped Form a bare HStack with a text field becomes a label column with the field
-    /// dropped below it (user's screenshot, 2026-11-12); LabeledContent keeps one centred row.
+    /// LabeledContent, not a bare HStack: in a grouped Form an HStack with a text field becomes
+    /// a label column with the field dropped below it.
     private func foldRow(_ title: String, _ seconds: Binding<Int>, range: ClosedRange<Int> = 2...60) -> some View {
         SecondsRow(title: title, seconds: seconds, range: range)
     }
@@ -82,8 +79,7 @@ struct NotchSettingsTab: View {
                                   isOn: $settings.wingOpenHint)
                         .padding(.leading, 20)
                 }
-                // Only opening on hover taps the trackpad: with 눌러서 열기 the click is the feedback,
-                // so the switch would do nothing and isn't shown (user, 2026-11-19).
+                // With 눌러서 열기 the click is the feedback, so the haptic switch would do nothing.
                 if !settings.notchOpensOnClick {
                     SettingToggle(L("열릴 때 햅틱", "Haptic on open"),
                                   L("노치가 펼쳐지면 트랙패드 햅틱 표시.", "Trackpad haptic when the notch opens."),
@@ -141,7 +137,6 @@ struct NotchSettingsTab: View {
     }
 }
 
-/// 설정 -> 노치 › 노치 색: four picture tiles, each a small notch over a desktop.
 private struct NotchAppearancePicker: View {
     @Binding var selection: String
 
@@ -179,7 +174,6 @@ private struct NotchAppearancePicker: View {
     }
 }
 
-/// 배경 따라's colour: read from the wallpaper, or picked off the screen with the eyedropper.
 private struct WallpaperColorSource: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var appearance = NotchAppearance.shared
@@ -248,7 +242,6 @@ private struct NotchAppearanceTile: View {
         [Color(red: 0.2, green: 0.45, blue: 0.85), Color(red: 0.08, green: 0.2, blue: 0.5)]
     }
 
-    /// A desktop with an open notch hanging from the top edge, two lines of text in it.
     private func scene(desktop: [Color], surface: Color, ink: Color) -> some View {
         ZStack(alignment: .top) {
             LinearGradient(colors: desktop, startPoint: .topLeading, endPoint: .bottomTrailing)

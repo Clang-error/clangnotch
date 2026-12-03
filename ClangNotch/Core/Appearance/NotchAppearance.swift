@@ -1,13 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// 설정 › 노치 › 노치 색. Stored as the raw value in `AppSettings.notchAppearance`.
+/// Stored as the raw value in `AppSettings.notchAppearance`.
 enum NotchAppearanceMode: String, CaseIterable {
     case wallpaper, auto, light, dark
 }
 
-/// What the notch is painted with, closed wings included. `surface == nil` is the original
-/// dark look (black notch, black-to-slate open notch).
+/// `surface == nil` is the original dark look (black notch, black-to-slate open notch).
 struct NotchTheme: Equatable {
     var surface: Color?
     var scheme: ColorScheme
@@ -16,16 +15,14 @@ struct NotchTheme: Equatable {
     static let light = NotchTheme(surface: Color(white: 0.96), scheme: .light)
 }
 
-/// Resolves the 노치 색 setting. "배경 따라" uses the wallpaper's colour just under the notch,
-/// or a colour picked with the eyedropper; "자동" follows the system's light/dark appearance.
 @MainActor
 final class NotchAppearance: ObservableObject {
     static let shared = NotchAppearance()
 
     @Published private(set) var systemIsDark = NotchAppearance.readSystemIsDark()
     @Published private(set) var wallpaperColor: NSColor?
-    /// The wallpaper is a rotating folder (or something without a file), so its colour can't
-    /// be read: macOS records only the folder, not the picture on screen.
+    /// A rotating folder (or something without a file): macOS records only the folder, not
+    /// the picture on screen.
     @Published private(set) var wallpaperUnreadable = false
     private var sampledKey: String?
 
@@ -61,8 +58,6 @@ final class NotchAppearance: ObservableObject {
         }
     }
 
-    /// Reads the wallpaper again if it changed. Runs on launch, on a Space switch, when the
-    /// setting changes and as the notch opens; only does work in "배경 따라 › 바탕화면에서".
     func refreshWallpaper() {
         let settings = AppSettings.shared
         guard settings.notchAppearance == NotchAppearanceMode.wallpaper.rawValue,
@@ -115,7 +110,7 @@ final class NotchAppearance: ObservableObject {
     /// Average colour of the 600×80 pt band under the notch, as the picture sits on a screen
     /// of `screenSize` with "Fill Screen" (scaled to cover, overflow cropped evenly).
     /// The wallpaper window itself can't be captured: on 27.2 it reads back as flat grey,
-    /// with or without Screen Recording permission (checked 2026-11-06).
+    /// with or without Screen Recording permission.
     nonisolated private static func sampleTopCentre(of url: URL, screenSize: CGSize) -> NSColor? {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,

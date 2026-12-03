@@ -1,18 +1,12 @@
 import ActivityKit
 import Foundation
 
-/// The phone's side of the Live Activity (`AgentActivityAttributes`).
-///
-/// The Mac starts, updates and ends it through APNs, so it goes on with this app closed. This
-/// hands the Mac the tokens for that: the push-to-start one, and each activity's own as it
-/// appears (the system wakes the app in the background to give it). While the app is open it
-/// also keeps the activity in step with what it reads, and starts one itself if the Mac's push
-/// hasn't yet.
+/// Hands the Mac the tokens for its APNs pushes: the push-to-start one, and each activity's own
+/// as it appears. While the app is open it also keeps the activity in step with what it reads.
 @MainActor
 final class LiveActivityLink {
     private weak var link: MacLink?
     private var watching = false
-    /// Last token handed over, so the same isn't sent again.
     private var sentPushToStart: String?
     private var sentActivity: String?
 
@@ -20,7 +14,6 @@ final class LiveActivityLink {
         self.link = link
     }
 
-    /// Once paired: follow the tokens and the activities.
     func start() {
         guard !watching else { return }
         watching = true
@@ -41,9 +34,8 @@ final class LiveActivityLink {
         Task { await sendAlwaysOn() }
     }
 
-    /// The app came forward: the Mac gets the tokens there are now, even ones sent before. It
-    /// forgets one APNs turns away, and an activity whose token it lost stayed on "작업 중" until
-    /// the app was opened (2026-12-03).
+    /// The Mac gets the tokens there are now, even ones sent before: it forgets one APNs turns
+    /// away, and an activity whose token it lost stays on "작업 중".
     func resendTokens() async {
         var tokens = MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox, alwaysOn: LiveActivityPrefs.alwaysOn)
         if #available(iOS 17.2, *), let start = Activity<AgentActivityAttributes>.pushToStartToken {
@@ -58,7 +50,6 @@ final class LiveActivityLink {
         }
     }
 
-    /// Tells the Mac whether to keep the activity through the quiet.
     func sendAlwaysOn() async {
         _ = await link?.sendTokens(MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox,
                                                 alwaysOn: LiveActivityPrefs.alwaysOn))
@@ -81,16 +72,14 @@ final class LiveActivityLink {
         }
     }
 
-    /// When each activity was first seen: one kept on (항상 켜 두기) is started anew from the open
-    /// app after `renewAfter`, silently, before the system's 8 hours end it and the Mac's start
-    /// push has to alert.
+    /// One kept on (항상 켜 두기) is started anew from the open app after `renewAfter`, silently,
+    /// before the system's 8 hours end it and the Mac's start push has to alert.
     private lazy var startedAt: [String: Date] = (UserDefaults.standard.dictionary(forKey: Self.startedKey)
         as? [String: Double] ?? [:]).mapValues { Date(timeIntervalSince1970: $0) }
     private static let startedKey = "liveActivityStartedAt"
     private static let renewAfter: TimeInterval = 4 * 3600
 
-    /// What the app just read: the activity's counts, a start when work began and none shows,
-    /// an end when nothing is left. The Mac does the same by push; whichever comes first.
+    /// The Mac does the same by push; whichever comes first.
     func reflect(_ status: MobileStatus) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = Self.state(status)
@@ -113,7 +102,6 @@ final class LiveActivityLink {
         }
     }
 
-    /// Unpaired: nothing left to show.
     func endAll() {
         for activity in Activity<AgentActivityAttributes>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
@@ -122,8 +110,7 @@ final class LiveActivityLink {
         sentActivity = nil
     }
 
-    /// What the Mac's pushes carry, worked out the same way from its status
-    /// (`MobileLiveActivity.state` on the Mac).
+    /// Must match `MobileLiveActivity.state` on the Mac.
     static func state(_ status: MobileStatus) -> AgentActivityAttributes.ContentState {
         let busy = status.sessions.filter { $0.state != .idle }
         func count(_ agent: MobileAgent) -> Int { busy.filter { $0.agent == agent }.count }
@@ -146,7 +133,6 @@ final class LiveActivityLink {
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini))
     }
 
-    /// 설정 -> 라이브 액티비티 changed: the activity drawn again with it.
     func redraw() {
         for activity in Activity<AgentActivityAttributes>.activities {
             Task { await activity.update(activity.content) }

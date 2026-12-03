@@ -7,7 +7,6 @@ private struct UnifiedWorkspaceGroup: Identifiable {
     var gemini: [GeminiSession] = []
 
     var id: String { path }
-    /// One row per session (a folder can hold several).
     var rowID: String {
         claude.first?.id ?? codex.first.map { "codex-\($0.id)" } ?? gemini.first.map { "gemini-\($0.id)" } ?? path
     }
@@ -17,11 +16,9 @@ struct ClaudeSessionListView: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
-    /// A row opens its 세션 화면.
     let onSelect: (SessionDetailTarget) -> Void
-    /// When the rows came on show; nil while they aren't (the Sessions card on another page), so
-    /// rows coming back with the page don't count as new sessions (user, 2026-11-19: every row
-    /// flashed its white outline on turning to the sessions' page).
+    /// nil while the rows aren't on show, so rows coming back with the page don't count as new
+    /// sessions.
     @State private var listAppearedAt: Date?
     /// Row order captured while the cursor is over the list, so a row never moves under it.
     @State private var frozenOrder: [String]?
@@ -29,8 +26,6 @@ struct ClaudeSessionListView: View {
     var body: some View {
         let groups = unifiedGroups
 
-        // The rows are the first of the card's pages; 오늘, 최근 세션 and 시작 follow, and stand
-        // alone with nothing listed (2026-11-19; a line of text before).
         SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups), openSession: { open($0) }) {
             if !groups.isEmpty {
                 let rows = frozen(groups.flatMap { group in
@@ -47,7 +42,6 @@ struct ClaudeSessionListView: View {
                                 geminiManager: geminiManager
                             )
                             if let session = row.gemini.first {
-                                // Gemini's background tasks, as Claude's shells, under their own switch.
                                 SubagentRows(subagents: [],
                                              shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
                                              showsShells: AppSettings.shared.showGeminiBackgroundShells,
@@ -55,7 +49,6 @@ struct ClaudeSessionListView: View {
                                                  onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
                                              })
                             } else if let session = row.codex.first {
-                                // Codex's background terminals (`CodexShells`), under their own switch.
                                 SubagentRows(subagents: [],
                                              shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
                                              showsShells: AppSettings.shared.showCodexBackgroundShells,
@@ -67,16 +60,13 @@ struct ClaudeSessionListView: View {
                                              shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
                                              showsShells: AppSettings.shared.showClaudeBackgroundShells,
                                              openShell: { shell in
-                                                 // Like the 세션 줄: its 세션 화면, on this shell.
                                                  guard let session = row.claude.first else { return }
                                                  manager.selectSession(session)
                                                  onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
                                              })
                             }
                         }
-                        // Rows rise in one after another as the list opens (the first eight;
-                        // past that the wait would be noticeable). A session that shows up
-                        // later, with the list already open, swells once to say it's new.
+                        // Only the first eight are staggered; past that the wait would be noticeable.
                         .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
                         .newHighlight(cornerRadius: 9, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                     }
@@ -98,12 +88,10 @@ struct ClaudeSessionListView: View {
         }
     }
 
-    /// The sessions on the list, as 완료 기록 names them (agent:id).
     private func listedKeys(_ groups: [UnifiedWorkspaceGroup]) -> Set<String> {
         Set(groups.flatMap { $0.claude.map { "claude:\($0.id)" } + $0.codex.map { "codex:\($0.id)" } })
     }
 
-    /// 완료 기록's row for a session still listed: what clicking its row here does.
     private func open(_ target: SessionDetailTarget) {
         switch target.agent {
         case .claude:
@@ -138,11 +126,9 @@ struct ClaudeSessionListView: View {
             }
         }
 
-        // Working folders first, in name order: sorting them by last activity swapped two
-        // busy rows every time either wrote a line. Idle ones keep most recent first, which
-        // holds still because they write nothing. The path breaks ties.
+        // Working folders go in name order: sorting them by last activity swapped two busy rows
+        // every time either wrote a line. Idle ones keep most recent first.
         return grouped.values.sorted { lhs, rhs in
-            // Folders with a session waiting on you come first, then working ones.
             let lhsWaiting = needsYou(lhs), rhsWaiting = needsYou(rhs)
             if lhsWaiting != rhsWaiting { return lhsWaiting }
             let lhsActive = isActive(lhs), rhsActive = isActive(rhs)
@@ -161,7 +147,7 @@ struct ClaudeSessionListView: View {
         return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    /// Keeps the captured order while hovering; rows that appeared since go last.
+    /// Rows that appeared since the order was captured go last.
     private func frozen(_ rows: [UnifiedWorkspaceGroup]) -> [UnifiedWorkspaceGroup] {
         guard let frozenOrder else { return rows }
         let rank = Dictionary(frozenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
@@ -218,15 +204,13 @@ private struct UnifiedWorkspaceSessionRow: View {
     @ObservedObject var geminiManager: GeminiManager
     @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
-    /// Bumped when the session reaches the hard hat (아이콘 모자), to redraw the row.
+    /// Bumped when the session reaches the hard hat, to redraw the row.
     @State private var hatClock = 0
 
     private var claudeActive: Bool {
         group.claude.contains { manager.sessionStates[$0.id]?.isActive == true }
     }
 
-    /// 설정 › 실험 기능 › "Claude 아이콘에 모자 씌우기": the working session's hat, as on its
-    /// icon in the closed wing.
     private var claudeHat: ClaudeIconHat? {
         guard settings.experimentalClaudeIconHats else { return nil }
         _ = hatClock
@@ -262,7 +246,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         group.claude.contains { manager.sessionStates[$0.id]?.isAwaitingInput == true }
     }
 
-    /// Subagents the session is running now; each also has its own 서브에이전트 줄 below.
     private var subagentCount: Int {
         group.claude.reduce(0) { $0 + (manager.sessionStates[$1.id]?.subagents.count ?? 0) }
     }
@@ -273,12 +256,11 @@ private struct UnifiedWorkspaceSessionRow: View {
         if let tool = group.claude.compactMap({ manager.sessionStates[$0.id]?.currentToolName }).first {
             return "Claude: \(tool)"
         }
-        // Nothing of its own running: the session is waiting on the subagents it started.
         if subagentCount > 0 {
             return L("Claude: 서브에이전트 \(subagentCount)개 실행 중",
                      subagentCount == 1 ? "Claude: running 1 subagent" : "Claude: running \(subagentCount) subagents")
         }
-        // ...or its turn is over and waits on its background shells (each has a 셸 줄 below).
+        // The turn is over and waits on its background shells.
         if let shells = group.claude.compactMap({ manager.sessionStates[$0.id] })
             .first(where: { $0.shellWaitSince != nil && $0.turnStartTime == nil })?.backgroundShells.count, shells > 0 {
             return L("Claude: 셸 \(shells)개 기다리는 중",
@@ -304,8 +286,7 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    /// 곧 압축될 수 있음: one of the row's sessions is close to its automatic compaction. The
-    /// 미리보기 줄 then ends with it, in orange (`ContextCompaction`).
+    /// One of the row's sessions is close to its automatic compaction.
     private var compactionNote: (agent: String, text: String)? {
         for session in group.claude {
             if let use = manager.contextUse(for: session.id),
@@ -322,8 +303,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    /// The 미리보기 줄: what runs, or the hint; near a compaction, the note after it (or in
-    /// place of the hint when nothing runs).
     private var subtitle: (text: String, warns: Bool)? {
         if let note = compactionNote {
             if let preview { return ("\(preview) · \(note.text)", true) }
@@ -350,7 +329,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    /// A working session is outlined in its agent's notch glow color.
     private var activeOutline: Color? {
         if claudeActive { return Color(red: 0.9, green: 0.4, blue: 0.1) }
         if codexActive { return Color(red: 0.2, green: 0.5, blue: 1.0) }
@@ -358,8 +336,7 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    /// When the row's work began (its earliest working session's turn), where its outline's
-    /// lap counts from, so working rows don't all go round in step.
+    /// Where the outline's lap counts from, so working rows don't all go round in step.
     private var workStart: Date? {
         let claude = group.claude.compactMap { manager.sessionStates[$0.id] }.filter(\.isActive)
             .compactMap { $0.turnStartTime ?? $0.activeTools.first?.startTime }
@@ -378,8 +355,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         sessionIDs.contains(where: QuietSessions.isQuiet)
     }
 
-    /// 세션 고정: the row stays in the list whatever 쉬는 세션이 목록에 남는 시간 says
-    /// (`SessionRetention`). A row can hold a Claude and a Codex session; both are pinned.
     private var sessionIDs: [String] { group.claude.map(\.id) + group.codex.map(\.id) + group.gemini.map(\.id) }
     private var pinnedIDs: Set<String> { Set(settings.pinnedSessionIDs.split(separator: "\n").map(String.init)) }
     private var isPinned: Bool { sessionIDs.contains(where: pinnedIDs.contains) }
@@ -394,7 +369,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         geminiManager.scanForSessions()
     }
 
-    /// The session whose todos, context and tokens the open notch shows.
     private var isSelected: Bool {
         group.claude.contains { $0.id == manager.selectedSession?.id }
     }
@@ -422,8 +396,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                                 }
                             }
                             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: claudeHat)
-                            // A turn that only thinks changes nothing for minutes: sleep
-                            // once until it reaches the hard hat.
+                            // A turn that only thinks redraws nothing: sleep once until the hard hat.
                             .task(id: claudeHardhatDue) {
                                 guard let due = claudeHardhatDue else { return }
                                 try? await Task.sleep(for: .seconds(due.timeIntervalSinceNow + 0.2))
@@ -441,9 +414,6 @@ private struct UnifiedWorkspaceSessionRow: View {
                             .font(.system(size: sessionTitle == nil ? 13 : 12, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
-                        // The 출처 배지 names the model the session runs ("Opus 5.5"): the icon and
-                        // the colour already say which agent (user, 2026-11-19). The agent's name
-                        // until a reply has named the model.
                         if let session = group.claude.first {
                             SourceBadge(label: manager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Claude",
                                         color: .orange, active: claudeActive)
@@ -457,7 +427,6 @@ private struct UnifiedWorkspaceSessionRow: View {
                                         color: GlowTone.gemini[0].glow, active: geminiActive)
                         }
                         if subagentCount > 0 {
-                            // 서브에이전트 배지: this session started subagents and they are at work.
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.triangle.branch")
                                     .accessibilityHidden(true)
@@ -572,7 +541,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         }
     }
 
-    /// 이 세션 드롭다운 끄기: no 완료 or 셸 실패 드롭다운 for it (`QuietSessions`).
     private func quietButton(_ sessionId: String) -> some View {
         Button(QuietSessions.isQuiet(sessionId) ? L("이 세션 드롭다운 켜기", "Show Dropdowns for This Session")
                                                 : L("이 세션 드롭다운 끄기", "Hide Dropdowns for This Session")) {
@@ -592,7 +560,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         if let session = group.claude.first {
             return SessionAppDestination.claude(entrypoint: manager.sessionStates[session.id]?.entrypoint ?? .unknown, ideName: session.ideName)
         }
-        // Antigravity CLI runs in a terminal, the app's conversations in the Antigravity app.
         if let session = group.gemini.first { return geminiManager.destination(for: session.id) }
         return nil
     }
@@ -602,7 +569,6 @@ private struct UnifiedWorkspaceSessionRow: View {
         return destination?.label ?? group.claude.first?.ideName ?? "app"
     }
 
-    /// The session's name; the folder then moves to a smaller line under it.
     private var sessionTitle: String? {
         if let session = group.claude.first { return manager.sessionStates[session.id]?.title }
         if let session = group.codex.first { return codexManager.threadNames[session.id] }
@@ -624,17 +590,14 @@ private struct UnifiedWorkspaceSessionRow: View {
     }
 }
 
-/// 서브에이전트 줄 and 셸 줄: the subagents and background shells a Claude session is
-/// running, hung under its 세션 줄. They only show; going anywhere is the session's row.
+/// The subagents and background shells a session is running, hung under its row.
 private struct SubagentRows: View {
     let subagents: [ClaudeSubagent]
     var shells: [ClaudeBackgroundShell] = []
-    /// Claude's follow 백그라운드 셸 표시; Gemini's tasks have only Gemini's own switch.
     var showsShells = true
-    /// A press on a 셸 줄: its session's 세션 화면 with the shell picked.
     var openShell: (ClaudeBackgroundShell) -> Void = { _ in }
     @ObservedObject private var settings = AppSettings.shared
-    /// As many as the Current Tasks 카드 lists before "+N개 더", subagents first.
+    /// Rows shown before "+N개 더", subagents first.
     private let limit = 4
     private static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
 
@@ -647,8 +610,6 @@ private struct SubagentRows: View {
         if total > 0 {
             VStack(spacing: 3) {
                 ForEach(subagents.prefix(limit)) { subagent in
-                    // A working 세션 줄 in small: the lit Claude icon, the name over what it is
-                    // doing, and the tracing outline (a row only shows while its subagent works).
                     HStack(spacing: 6) {
                         FolderElbow()
                             .stroke(Color.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
@@ -659,7 +620,6 @@ private struct SubagentRows: View {
                             .foregroundColor(NotchPalette.ink)
                             .frame(width: 10, height: 10)
                             .shadow(color: Color.orange.opacity(0.8), radius: 3)
-                            // 아이콘 모자: a subagent wears the propeller, as its copy in the wing does.
                             .overlay {
                                 if settings.experimentalClaudeIconHats {
                                     ClaudeIconHatView(hat: .propeller, iconSize: 10)
@@ -710,14 +670,10 @@ private struct SubagentRows: View {
                         .padding(.leading, 39)
                 }
             }
-            // Indented under the session's own text.
             .padding(.leading, 18)
         }
     }
 
-    /// A 셸 줄: a 서브에이전트 줄 with a terminal for the icon and blue for orange. Under the
-    /// name, a Monitor's latest line, or how long it has run ("1m 05s", once a second).
-    /// A press opens its session's 세션 화면 on it (`openShell`).
     private func shellRow(_ shell: ClaudeBackgroundShell) -> some View {
         HStack(spacing: 6) {
             FolderElbow()
@@ -763,7 +719,6 @@ private struct SubagentRows: View {
         .overlay { TracingGlowOutline(cornerRadius: 7, color: Self.shellBlue, since: shell.startTime) }
     }
 
-    /// The tool the subagent is running and what on, or that it is thinking.
     private func activity(of subagent: ClaudeSubagent) -> String {
         guard let tool = subagent.tool else { return L("생각 중", "Thinking") }
         return [tool.displayName, tool.description ?? tool.argument].compactMap { $0 }.joined(separator: " · ")
@@ -781,7 +736,6 @@ private struct FolderElbow: Shape {
     }
 }
 
-/// The model the session runs, in its agent's colour. No dot before the name (user, 2026-11-26).
 private struct SourceBadge: View {
     let label: String
     let color: Color

@@ -4,11 +4,7 @@ import Foundation
 struct ClipboardItem: Identifiable, Equatable {
     enum Kind: Equatable {
         case text
-        /// Files copied in Finder (or elsewhere): their locations, not their contents. Copying
-        /// the item again puts the same files back, as Finder's copy does.
         case files([URL])
-        /// An image, kept on disk in the app's cache (`ClipboardManager.imageFolder`), with a
-        /// small thumbnail in memory for the row.
         case image(file: URL, type: NSPasteboard.PasteboardType, thumbnail: NSImage)
     }
 
@@ -17,7 +13,6 @@ struct ClipboardItem: Identifiable, Equatable {
     let text: String
     let copiedAt: Date
     var kind: Kind = .text
-    /// Pinned items sit on top and survive "clear" and the 20-item cap (until quit).
     var isPinned = false
 
     var files: [URL]? { if case .files(let urls) = kind { urls } else { nil } }

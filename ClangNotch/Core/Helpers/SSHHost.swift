@@ -1,15 +1,9 @@
 import AppKit
 import CryptoKit
 
-/// A remote host as typed into 설정 › 에이전트 › 원격 SSH 호스트, and how this app runs
-/// `/usr/bin/ssh` to it (`RemoteClaudeManager`, `RemoteCodexManager`).
-///
 /// A host is `user@address`, `user@address:port`, a bare address, or an alias from
-/// `~/.ssh/config`. Until 2026-11-12 only hosts that already worked from a terminal without a
-/// question did: ssh ran in batch mode, so a host seen for the first time or one that logs in
-/// with a password just failed. Now ssh asks through `SSHAskpass`, this same executable.
+/// `~/.ssh/config`. ssh asks its questions through `SSHAskpass`, this same executable.
 enum SSHHost {
-    /// The settings value: comma-separated, in the order added.
     static func list(_ setting: String) -> [String] {
         var seen = Set<String>()
         return setting.split(separator: ",")
@@ -25,7 +19,6 @@ enum SSHHost {
             && host.filter { $0 == ":" }.count <= 1 && host.filter { $0 == "@" }.count <= 1
     }
 
-    /// ssh's destination arguments: `-p <port>` when the host ends in `:port`.
     static func destination(_ host: String) -> [String] {
         let parts = host.split(separator: ":", omittingEmptySubsequences: false)
         if parts.count == 2, let port = UInt16(parts[1]) { return ["-p", String(port), String(parts[0])] }
@@ -41,25 +34,12 @@ enum SSHHost {
         "-o", "NumberOfPasswordPrompts=1",
     ]
 
-    /// ssh's arguments up to and including the destination; `extra` are more options of the
-    /// caller's (a forward). The remote command goes after.
-    ///
-    /// A host with a saved password or passphrase is reached without `~/.ssh/config`
-    /// (`-F /dev/null`), with what that config says about it (`SSHRoute`) given as options and
-    /// its host key checked against the keys kept with the secret (`SSHLogin.hostKeys`).
-    /// The config can run commands (`ProxyCommand`, `Match exec`, `LocalCommand`,
-    /// `KnownHostsCommand`), and whatever ssh starts looks to `SSHAskpass` exactly like ssh
-    /// asking: any program running as the user could add one that runs this executable and
-    /// takes the saved secret, or point the alias at its own server (found 2026-11-21). Without
-    /// a saved secret there is nothing to take, and the config is used as before.
+    /// A host with a saved secret is reached without `~/.ssh/config` (`-F /dev/null`): the config
+    /// can run commands (`ProxyCommand`, `Match exec`, `LocalCommand`, `KnownHostsCommand`), and
+    /// whatever ssh starts looks to `SSHAskpass` exactly like ssh asking for the saved secret.
     ///
     /// Whether ssh may ask (a window) is in the arguments, not the environment: ssh's children
-    /// inherit its environment, but not its arguments (`SSHAskpass.Caller`). Started by hand it
-    /// is `StrictHostKeyChecking=ask`; in the background a connection through the config leaves
-    /// the user's own setting alone.
-    ///
-    /// A host whose saved secret can't be used this way (behind a proxy, or `ssh -G` gave no
-    /// answer in 3 s) goes through the config, where the secret is never handed over.
+    /// inherit its environment, but not its arguments (`SSHAskpass.Caller`).
     static func arguments(_ host: String, interactive: Bool, extra: [String] = []) -> [String] {
         if SSHLogin.exists(host), let route = SSHRoute.resolve(host) {
             return ["-F", "/dev/null"] + options + ["-o", "StrictHostKeyChecking=" + (interactive ? "ask" : "yes")]
@@ -91,9 +71,8 @@ enum SSHHost {
         let needsUser: Bool
     }
 
-    /// ssh's own complaint (exit status 255), in the user's words. `arguments` are ssh's: a saved
-    /// secret is forgotten for a refused login only if it was handed over, which happens only
-    /// without the config.
+    /// `arguments` are ssh's: a saved secret is forgotten for a refused login only if it was
+    /// handed over, which happens only without the config.
     static func failure(_ stderr: String, host: String, arguments: [String]) -> Failure {
         let text = stderr.lowercased()
         if text.contains("host key verification failed") {
@@ -102,7 +81,6 @@ enum SSHHost {
                                           "The host's key has changed — check its line in ~/.ssh/known_hosts"), needsUser: true)
             }
             if arguments.contains("KnownHostsCommand=\(SSHAskpass.knownHostsCommand)") {
-                // No key kept yet (saved before 1.5.0), or not the kept one: 다시 연결 tells which.
                 return Failure(message: L("호스트 키 확인 필요 — 다시 연결을 눌러 확인", "Host key to confirm — press Reconnect"), needsUser: true)
             }
             return Failure(message: L("처음 연결하는 호스트 — 다시 연결을 눌러 확인", "New host — press Reconnect to confirm it"), needsUser: true)
@@ -125,7 +103,6 @@ enum SSHHost {
         return Failure(message: last ?? L("연결 끊김", "Disconnected"), needsUser: false)
     }
 
-    /// `Host` names in `~/.ssh/config` (no patterns), for the 추가 menu.
     static var configAliases: [String] {
         guard let config = try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8) else { return [] }
         var seen = Set<String>()
@@ -146,14 +123,12 @@ struct SSHRoute {
     let identitiesOnly: Bool
     let hostKeyAlias: String?
     let knownHostsFiles: [String]
-    /// What else of the config is passed along, as `Key=value`: algorithms an older server
-    /// needs, a certificate, an agent such as 1Password's. Nothing that runs a command, loads a
-    /// library or routes the connection elsewhere.
+    /// `Key=value` options passed along. Nothing that runs a command, loads a library or routes
+    /// the connection elsewhere.
     let passed: [String]
 
-    /// `ssh -G` keys handed on, with the `-o` name each goes back as. Not `HostKeyAlgorithms`:
-    /// `-G` prints the default list too, and set by hand it stops ssh putting the kept keys'
-    /// types first (the `NONE NONE` call), so a host kept with only an RSA key would fail.
+    /// Not `HostKeyAlgorithms`: `-G` prints the default list too, and set by hand it stops ssh
+    /// putting the kept keys' types first, so a host kept with only an RSA key would fail.
     static let passedKeys = [
         "kexalgorithms": "KexAlgorithms",
         "pubkeyacceptedalgorithms": "PubkeyAcceptedAlgorithms", "ciphers": "Ciphers", "macs": "MACs",
@@ -161,8 +136,7 @@ struct SSHRoute {
     ]
 
     /// nil when the host goes through a proxy (its command or jump host would have to come from
-    /// the config), or ssh gave no answer. Anything `Match exec` starts here gets no secret
-    /// either way (`SSHAskpass.Caller`).
+    /// the config), or ssh gave no answer.
     static func resolve(_ host: String) -> SSHRoute? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -216,12 +190,11 @@ struct SSHRoute {
         )
     }
 
-    /// A value with a space goes back in double quotes, as ssh's config takes it.
     private static func quoted(_ value: String) -> String {
         value.contains(" ") ? "\"\(value)\"" : value
     }
 
-    /// Everything ssh needs with `-F /dev/null`. `SSHAskpass.Caller.allowedOptions` lists these.
+    /// `SSHAskpass.Caller.allowedOptions` must list every option given here.
     func options(for host: String) -> [String] {
         var options = ["-o", "HostName=\(hostName)", "-o", "Port=\(port)", "-o", "User=\(user)"]
         for file in identityFiles { options += ["-o", "IdentityFile=\(Self.quoted(file))"] }
@@ -235,8 +208,7 @@ struct SSHRoute {
         ]
     }
 
-    /// The keys `~/.ssh/known_hosts` holds for this host, as `type base64` lines: kept with a
-    /// secret typed in a connection that just checked them (`SSHAskpass.save`).
+    /// The keys `~/.ssh/known_hosts` holds for this host, as `type base64` lines.
     func knownKeys() -> [String] {
         let name = hostKeyAlias ?? (port == "22" ? hostName : "[\(hostName)]:\(port)")
         var keys: [String] = []
@@ -267,7 +239,7 @@ struct SSHRoute {
 struct SSHLogin: Codable {
     enum Kind: String, Codable {
         case password, passphrase
-        /// Saved before 2026-11-21, when the kind wasn't kept.
+        /// An older save, from when the kind wasn't kept.
         case either
     }
 
@@ -283,7 +255,7 @@ struct SSHLogin: Codable {
     static func load(_ host: String) -> SSHLogin? {
         guard let text = KeychainHelper.load(key: key(host)) else { return nil }
         if let login = try? JSONDecoder().decode(SSHLogin.self, from: Data(text.utf8)) { return login }
-        // Saved before 2026-11-21: the bare secret, and no key yet (trusted again once).
+        // An older save: the bare secret, and no key yet (trusted again once).
         return SSHLogin(secret: text, kind: .either, hostKeys: [])
     }
 
@@ -311,23 +283,11 @@ struct SSHLogin: Codable {
 }
 
 /// ssh's askpass program: ssh runs `$SSH_ASKPASS "<question>"` and reads the answer from its
-/// stdout. `SSHHost.environment` points that at this executable, which answers and exits before
-/// anything of the app starts (`runIfRequested`). The same executable is the
-/// `KnownHostsCommand` of a connection without the config (`printKnownHost`).
-///
-/// - "Are you sure you want to continue connecting (yes/no/[fingerprint])?" for a host seen for
-///   the first time: a window with ssh's own text (the key's fingerprint is in it) and
-///   신뢰하고 연결 / 취소.
-/// - A password or key passphrase: the keychain's, else a window with a secure field and
-///   "키체인에 저장". `SSHHost.failure` forgets a saved one that was refused.
-/// - Anything else (a one-time code): always asked, never saved.
-/// Windows only open when the connection was started by hand (`Caller.interactive`).
+/// stdout. This executable answers and exits before anything of the app starts.
 ///
 /// It answers nobody but an ssh that this app started, and gives a saved secret only to one
-/// started without the config (`Caller`). The variables alone used to be enough: any program
-/// could run this executable with them and a question naming "password" and be handed the
-/// saved one on stdout, with none of the keychain's own asking (found 2026-11-12, before any
-/// release carried it). Then anything the config made ssh start could (2026-11-21).
+/// started without the config (`Caller`): the variables alone prove nothing, any program could
+/// run this executable with them and be handed the saved secret on stdout.
 enum SSHAskpass {
     static let hostVariable = "CLANGNOTCH_SSH_HOST"
     static let knownHostFlag = "--clangnotch-known-host"
@@ -398,8 +358,7 @@ enum SSHAskpass {
         answer(secret)
     }
 
-    /// ssh's own prompts for a password (its own and the keyboard-interactive one sshd sends)
-    /// and for a key's passphrase. Nothing else gets a saved secret, or offers to save one.
+    /// Only ssh's own password and passphrase prompts get a saved secret, or offer to save one.
     static func promptKind(_ question: String) -> SSHLogin.Kind? {
         let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
         if asked.range(of: #"^[^@\s]+@\S+'s password:$"#, options: .regularExpression) != nil
@@ -412,11 +371,10 @@ enum SSHAskpass {
 
     /// `KnownHostsCommand <alias> <type> <key>`: the offered key back as a known_hosts line if it
     /// is one kept with the host's secret. Asked first with `NONE NONE`, for the order of key
-    /// types (checked with OpenSSH 10.5, 2026-11-21): then every kept key with its type.
+    /// types (OpenSSH 10.5): then every kept key with its type.
     private static func printKnownHost(_ arguments: [String]) {
         guard let alias = arguments.first, let host = host(fromAlias: alias), var login = SSHLogin.load(host) else { return }
-        // Saved before 1.5.0, with no key: the ones known_hosts holds now, as a secret saved
-        // today would get (`runIfRequested`), rather than a trust window for a host used for months.
+        // An older save with no key takes the ones known_hosts holds now.
         if login.kind == .either, login.hostKeys.isEmpty, let keys = SSHRoute.resolve(host)?.knownKeys(), !keys.isEmpty {
             login.hostKeys = keys
             login.save(host)
@@ -433,7 +391,6 @@ enum SSHAskpass {
         if !lines.isEmpty { FileHandle.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8)) }
     }
 
-    /// ssh's `SHA256:` fingerprint of a base64 key.
     static func fingerprint(ofKey base64: String) -> String? {
         guard let data = Data(base64Encoded: base64) else { return nil }
         let digest = Data(SHA256.hash(data: data)).base64EncodedString()
@@ -446,16 +403,15 @@ enum SSHAskpass {
             .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
     }
 
-    /// The ssh that runs this, as it was started.
     struct Caller {
-        /// The host it connects to: from `HostKeyAlias` without the config, else its destination
-        /// (and `-p`). Not the variable, which a program ssh started can set to any host.
+        /// From ssh's arguments, not the variable, which a program ssh started can set to any host.
         let host: String?
         /// Started without the config, with nothing but the options `SSHHost.arguments` gives
         /// it: it may have the saved secret.
         let pinned: Bool
         /// Started by hand: windows may open.
         let interactive: Bool
+
 
         static let allowedOptions: Set<String> = Set([
             "controlmaster", "controlpath", "serveraliveinterval", "serveralivecountmax", "connecttimeout",
@@ -470,11 +426,9 @@ enum SSHAskpass {
 
         /// The caller is `/usr/bin/ssh`, and that ssh was started by this same executable:
         /// directly, or through the `/bin/sh` that watches a Windows host's connection
-        /// (`RemoteSessionFollower.sshWatch`). An ssh somebody else started has another parent,
-        /// and one whose parent has exited belongs to launchd. Its arguments are read from the
-        /// kernel: a program ssh started can set any variable, but not ssh's arguments. An ssh
-        /// started by a child of this app (a program swapped in for `codex`) passes the parent
-        /// check too, so the arguments are read the way ssh reads them.
+        /// (`RemoteSessionFollower.sshWatch`). Its arguments are read from the kernel: a program
+        /// ssh started can set any variable, but not ssh's arguments. An ssh started by a child
+        /// of this app passes the parent check too, so the arguments are read the way ssh reads them.
         static func current() -> Caller? {
             guard let own = Bundle.main.executableURL?.resolvingSymlinksInPath().path else { return nil }
             let ssh = getppid()
@@ -606,7 +560,6 @@ enum SSHAskpass {
     @MainActor private static func confirm(_ question: String, host: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = L("처음 연결하는 호스트입니다: \(host)", "New host: \(host)")
-        // ssh's own words carry the key's fingerprint; said plainly when it can be picked out.
         let lines = question.split(whereSeparator: \.isNewline).map(String.init)
         let shown = fingerprint(in: question)
         let known = lines.contains { $0.contains("known by the following other names") }
@@ -624,7 +577,7 @@ enum SSHAskpass {
         let trust = alert.addButton(withTitle: L("신뢰하고 연결", "Trust and Connect"))
         let cancel = alert.addButton(withTitle: L("취소", "Cancel"))
         // The window takes the keyboard from whatever the user was typing in: Return must not
-        // trust a host by accident (it did once in testing, 2026-11-12). Trusting takes a click.
+        // trust a host by accident. Trusting takes a click.
         trust.keyEquivalent = ""
         cancel.keyEquivalent = "\r"
         return show(alert) == .alertFirstButtonReturn
@@ -635,7 +588,6 @@ enum SSHAskpass {
         alert.messageText = L("SSH 로그인: \(host)", "SSH login: \(host)")
         let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let lowered = asked.lowercased()
-        // ssh's "user@host's password:" and "Enter passphrase for key '…':" in plain words.
         if lowered.hasSuffix("'s password:") {
             alert.informativeText = L("이 컴퓨터는 키로 로그인되지 않습니다. \(asked.dropLast(12))의 비밀번호를 입력하세요.",
                                       "Key login didn't work there. Enter the password of \(asked.dropLast(12)).")

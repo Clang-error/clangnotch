@@ -1,7 +1,6 @@
 import Foundation
 
-// GitHub issue #3: a 2 GB Codex rollout with 46 MB lines hung the notch for 90 s while the scan
-// for its latest activity re-split a growing tail and read on to the first line. These files
+// GitHub issue #3: a 2 GB Codex rollout with 46 MB lines hung the notch for 90 s. These files
 // recreate the shapes; each scan must give the right date and stay well under a second.
 
 @main

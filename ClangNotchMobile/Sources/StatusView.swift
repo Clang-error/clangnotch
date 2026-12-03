@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// The 에이전트 tab: the paired Mac's agents, sessions and usage (`RootView` reads them again
-/// every few seconds while it shows). A plain grouped form, as the system's own settings: text and values, colour only where
-/// it says which agent or that something waits on you. On an iPad's full width, two columns:
-/// the agents and sessions, and beside them the usage, each scrolling on its own.
+/// The 에이전트 tab: the paired Mac's agents, sessions and usage. On an iPad's full width, two columns.
 struct StatusView: View {
     let link: MacLink
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The usage column beside the sessions: this share of the width, at most `usageColumnMax`.
     private static let usageShare: CGFloat = 0.4
     private static let usageColumnMax: CGFloat = 400
 
@@ -23,7 +19,6 @@ struct StatusView: View {
         }
     }
 
-    /// A phone, or an iPad in a narrow window: one list.
     private var list: some View {
         ScrollViewReader { proxy in
             Form {
@@ -43,7 +38,6 @@ struct StatusView: View {
         }
     }
 
-    /// An iPad at full width: the sessions, and the usage in a column beside them.
     private var columns: some View {
         GeometryReader { geo in
         HStack(alignment: .top, spacing: 0) {
@@ -87,7 +81,6 @@ struct StatusView: View {
     }
 }
 
-/// Under a tab's list: how long ago its reading came, or why it didn't.
 struct FetchedLine: View {
     let error: String?
     let fetchedAt: Date?
@@ -110,7 +103,6 @@ struct FetchedLine: View {
 }
 
 extension View {
-    /// The gear at the top right of each tab, opening 설정.
     func settingsButton(link: MacLink) -> some View {
         modifier(SettingsButton(link: link))
     }
@@ -131,7 +123,6 @@ private struct SettingsButton: ViewModifier {
     }
 }
 
-/// How many sessions each agent has at work, and how many wait on you.
 private struct AgentsSection: View {
     let sessions: [MobileSession]
 
@@ -166,7 +157,6 @@ private struct AgentsSection: View {
     }
 }
 
-/// A session and its shells, without a card.
 private struct SessionBlock: View {
     let session: MobileSession
 
@@ -199,7 +189,6 @@ private struct GlowCard<Content: View>: View {
 }
 
 private extension View {
-    /// A row that is only its own card: no list background, separator or side inset.
     func cardRow() -> some View {
         listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
             .listRowBackground(Color.clear)
@@ -207,7 +196,6 @@ private extension View {
     }
 }
 
-/// Working and waiting sessions first, then the ones at rest.
 private struct SessionsSections: View {
     let sessions: [MobileSession]
 
@@ -219,8 +207,6 @@ private struct SessionsSections: View {
                 Text(L("일하는 세션 없음", "Nothing running"))
                     .foregroundStyle(.secondary)
             } else {
-                // Each working session a card of its own, its border turning in its agent's colour
-                // as the notch's 세션 줄 (picked over one card round them all, 2026-12-03).
                 ForEach(busy) { session in
                     GlowCard(colors: session.agent.glowColors, since: session.since) {
                         SessionBlock(session: session)
@@ -265,8 +251,6 @@ private struct SessionRow: View {
         .padding(.vertical, 2)
     }
 
-    /// The agent in its colour, then its model and where it runs ("Opus 5.5 · Terminal", the SSH
-    /// host after "SSH"); the session's name goes on a line of its own under it.
     private var subtitle: Text {
         let environment = [session.environment, session.host].compactMap { $0 }.joined(separator: " ")
         let rest = [session.model, environment.isEmpty ? nil : environment].compactMap { $0 }.joined(separator: " · ")
@@ -297,8 +281,7 @@ private struct SessionRow: View {
     }
 }
 
-/// A background shell or Monitor under its session's row, as the notch's 셸 줄: its name, then
-/// "셸" or "Monitor" in the notch's shell blue and a Monitor's latest event; how long it has run.
+/// A background shell or Monitor under its session's row.
 private struct ShellRow: View {
     let shell: MobileShell
     private static let blue = Color(red: 0.2, green: 0.6, blue: 1.0)
@@ -331,7 +314,6 @@ private struct ShellRow: View {
     }
 }
 
-/// One agent's plan and limit windows.
 private struct UsageSection: View {
     let usage: MobileUsage
 
@@ -353,8 +335,8 @@ private struct UsageSection: View {
     }
 }
 
-/// A limit window as the notch's 사용량 카드 draws it: the bar, a grey tick where usage lands at
-/// reset, and the 사용량 추정 line under it, all worked out on the Mac.
+/// A limit window: the bar, a grey tick where usage lands at reset, and the 사용량 추정 line,
+/// all worked out on the Mac.
 private struct WindowRow: View {
     let window: MobileUsage.Window
     let color: Color
@@ -371,8 +353,7 @@ private struct WindowRow: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    // Nothing while it reads 0%: a floor of a few points read as some use
-                    // (2026-12-03). The label rounds, so 0.4% is "0%" and no bar.
+                    // No bar while the label reads 0%: the 4 pt floor would read as some use.
                     if window.usedPercent.rounded() > 0 {
                         Capsule()
                             .fill(window.usedPercent >= 90 ? Color.red : color)
@@ -395,8 +376,7 @@ private struct WindowRow: View {
                 }
                 Spacer(minLength: 8)
                 if let resets = window.resetsAt {
-                    // As the notch's card writes it, "5일 14시간": the system's relative format
-                    // rounded that up to "6일 후" (2026-12-03). Ticks by the minute.
+                    // Not the system's relative format: it rounds "5일 14시간" up to "6일 후".
                     TimelineView(.everyMinute) { context in
                         let left = resets.timeIntervalSince(context.date)
                         if left > 0 {
@@ -411,7 +391,6 @@ private struct WindowRow: View {
         .padding(.vertical, 4)
     }
 
-    /// "여유 · 리셋 때 약 45%": the word in its colour, the rest grey, orange when the limit comes first.
     private func paceLine(_ pace: MobileUsage.Pace) -> Text {
         let word: Text
         switch pace.tier {
@@ -429,12 +408,12 @@ private struct WindowRow: View {
         return detail.map { word + $0 } ?? word
     }
 
-    /// The notch's yellow; darker on a light screen, where plain yellow can't be read.
+    /// Darker on a light screen, where plain yellow can't be read.
     private static let amber = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? .systemYellow : UIColor(red: 0.78, green: 0.56, blue: 0, alpha: 1)
     })
 
-    /// As the notch writes it: "40분", "2시간 5분", "3일 4시간".
+    /// "40분", "2시간 5분", "3일 4시간".
     private static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int(seconds / 60))
         if minutes < 60 { return L("\(minutes)분", "\(minutes)m") }
@@ -454,7 +433,6 @@ private struct WindowRow: View {
     }
 }
 
-/// The Mac this phone is paired with, unpairing, and the app's version.
 private struct SettingsSheet: View {
     let link: MacLink
     @Environment(\.dismiss) private var dismiss
@@ -549,7 +527,6 @@ extension MobileAgent {
         }
     }
 
-    /// The notch's glow: one colour, or Gemini's blue, green, yellow and red in turn.
     var glowColors: [Color] {
         switch self {
         case .claude, .codex: [color]
@@ -558,7 +535,6 @@ extension MobileAgent {
         }
     }
 
-    /// The notch's wing colours; Gemini's is the green of its icon, apart from Codex's blue.
     var color: Color {
         switch self {
         case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)

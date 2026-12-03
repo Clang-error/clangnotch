@@ -4,24 +4,16 @@ import Foundation
 /// on them may be announced. No state of its own, so `tests/BackgroundShellChecks.swift`
 /// runs it on real line shapes.
 ///
-/// Measured 2026-11-26 (Claude Code 2.1.332):
-/// - A Bash call's result carries `toolUseResult.backgroundTaskId` when the shell runs on in
-///   the background: asked for (`run_in_background`) or moved there on its timeout. A Monitor's
-///   carries `taskId` and `timeoutMs`. The result text names a Bash shell's output file.
-/// - The end is a `<task-notification>` with that `<task-id>` and a `<status>` (completed,
-///   failed, killed, stopped). The same block comes as a `queue-operation` enqueue, a
-///   `queued_command` attachment while a turn runs, and a user line that starts a turn. A
-///   Monitor's output lines come as blocks with an `<event>` and no status. The tag also
-///   carries Stop-hook feedback and other notices, which name no tracked task.
-/// - A Monitor whose `timeoutMs` runs out before its source ends gets no status either: its
-///   end is one more event, "[Monitor expired after 30m with 6 events delivered. Re-arm it…]"
-///   (2026-12-01: four in one session stayed listed as running for hours).
-/// - A Bash shell Claude stops with TaskStop gets no notification (2026-11-28, ten stops in
-///   eight transcripts; only subagents got a `killed` one): the TaskStop result is its end.
-/// - While only shells run, the session's registry record says `status: shell`; each Monitor
-///   event starts a turn (`busy`) and it goes back to `shell` after.
+/// Line shapes (Claude Code 2.1.332):
+/// - Start: a Bash result's `toolUseResult.backgroundTaskId`, or a Monitor's `taskId` and
+///   `timeoutMs`. The result text names a Bash shell's output file.
+/// - End: a `<task-notification>` with that `<task-id>` and a `<status>`. A Monitor's output
+///   lines are blocks with an `<event>` and no status. The tag also carries other notices,
+///   which name no tracked task.
+/// - A Monitor whose `timeoutMs` runs out gets no status: its end is one more event,
+///   "[Monitor expired after 30m with 6 events delivered. Re-arm it…]".
+/// - A Bash shell Claude stops with TaskStop gets no notification: the TaskStop result is its end.
 enum ClaudeBackgroundShells {
-    /// A notification block about one task.
     struct Notice: Equatable {
         let taskId: String
         /// nil for a Monitor's output line.
@@ -29,31 +21,26 @@ enum ClaudeBackgroundShells {
         let exitCode: Int?
         /// A Monitor event's last non-empty line.
         let event: String?
-        /// All of a Monitor event's non-empty lines, for the 세션 화면.
         var eventLines: [String] = []
 
-        /// A real failure: exit codes 143 and 144 are a signal ending the shell (the session
-        /// closing it, a timeout), which reads as stopped, not as the command failing.
+        /// Exit codes 143 and 144 are a signal ending the shell (the session closing it, a
+        /// timeout): stopped, not the command failing.
         var isFailure: Bool { status == "failed" && exitCode != 143 && exitCode != 144 }
     }
 
-    /// When a turn waiting on its shells is announced anyway (설정 › 에이전트 › Claude Code ›
-    /// "셸 기다리는 시간", `ShellWaitTime`): once they have printed nothing for `quiet`, or it has
-    /// waited `total` in all, whatever they print (a dev server's log). nil: never.
+    /// When a turn waiting on its shells is announced anyway: once they have printed nothing
+    /// for `quiet`, or it has waited `total` in all. nil: never.
     struct WaitLimits: Equatable {
         var quiet: TimeInterval?
         var total: TimeInterval?
     }
-    /// 기본: ten quiet minutes, thirty in all.
     static let standardLimits = WaitLimits(quiet: 600, total: 1800)
-    /// Output lines the 세션 화면 shows for a shell, and Monitor event lines a shell keeps.
     static let keptEvents = 20
     static let tailLines = 20
-    /// How much of a Bash shell's output file is read for its last lines.
     static let tailBytes = 16 * 1024
 
-    /// The shell a tool result line started, if it started one. `tool` is the call it
-    /// answers, for the name; `resultText` the result's text, for the output file.
+    /// `tool` is the call the result answers, for the name; `resultText` the result's text,
+    /// for the output file.
     static func started(by toolUseResult: [String: Any], tool: ClaudeToolExecution?,
                         resultText: String?, at date: Date) -> ClaudeBackgroundShell? {
         let isMonitor: Bool
@@ -79,14 +66,13 @@ enum ClaudeBackgroundShells {
                                      outputFile: isMonitor ? nil : outputFile, command: tool?.command ?? tool?.argument)
     }
 
-    /// The task a TaskStop result line stopped, if it is one: `toolUseResult` carries
-    /// `task_id` and a message "Successfully stopped task: <id> (<command>)".
+    /// A TaskStop result carries `task_id` and a message "Successfully stopped task: <id> (<command>)".
     static func stopped(by toolUseResult: [String: Any]) -> String? {
         guard let message = toolUseResult["message"] as? String, message.hasPrefix("Successfully stopped task") else { return nil }
         return toolUseResult["task_id"] as? String
     }
 
-    /// The text a line carries notifications in, whichever of its shapes it is.
+    /// The same block comes as a `queue-operation` enqueue, a `queued_command` attachment and a user line.
     static func notificationText(in json: [String: Any]) -> String? {
         let text: String?
         switch json["type"] as? String {
@@ -101,8 +87,7 @@ enum ClaudeBackgroundShells {
 
     private static let expiryEvent = "[Monitor expired after "
 
-    /// Every task notification block in `text`; a Monitor's expiry counts as its end (status
-    /// "expired").
+    /// A Monitor's expiry counts as its end (status "expired").
     static func notices(in text: String) -> [Notice] {
         var notices: [Notice] = []
         var rest = text[...]
@@ -126,9 +111,8 @@ enum ClaudeBackgroundShells {
         return notices
     }
 
-    /// Whether these transcript lines start a background shell (a Bash `backgroundTaskId`, a
-    /// Monitor's `taskId` with its `timeoutMs`) that no later notification or TaskStop ends. For a scan to
-    /// find a quiet session still waiting on one, after a relaunch. A cut first line is skipped.
+    /// Whether these transcript lines start a background shell that no later notification or
+    /// TaskStop ends. A cut first line is skipped.
     static func leavesShellRunning(_ data: Data) -> Bool {
         var running = Set<String>()
         for line in data.split(separator: 0x0A) {
@@ -162,9 +146,6 @@ enum ClaudeBackgroundShells {
             .filter { !$0.isEmpty }
     }
 
-    /// Whether a turn that has waited since `since` on `holding` (the shells still holding
-    /// it) may be announced now: none is left, or they have been quiet for `limits.quiet`, or
-    /// it has waited `limits.total` in all.
     static func releasesWait(since: Date, holding: [ClaudeBackgroundShell], now: Date,
                              limits: WaitLimits = standardLimits) -> Bool {
         guard !holding.isEmpty else { return true }
@@ -174,9 +155,8 @@ enum ClaudeBackgroundShells {
         return false
     }
 
-    /// The last `count` lines of a shell's output as a terminal would leave them: escape
-    /// sequences dropped, a line rewritten with \r kept as its last version, blank lines out.
-    /// `data` is the end of the file, so its first line may be cut and is skipped unless it is all.
+    /// The last `count` lines as a terminal would leave them. `data` is the end of the file,
+    /// so its first line may be cut and is skipped unless `fromStart`.
     static func tail(of data: Data, count: Int = tailLines, fromStart: Bool) -> [String] {
         let text = String(decoding: data, as: UTF8.self)
             .replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[ -/]*[@-~]", with: "", options: .regularExpression)

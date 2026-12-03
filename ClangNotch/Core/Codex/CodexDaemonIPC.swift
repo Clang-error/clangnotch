@@ -1,13 +1,11 @@
 import Foundation
 
-/// The shared `codex app-server` daemon's control socket: terminal Codex clients attach to it,
-/// and a second client that joins a thread gets its pending requests again and may answer them
-/// (tried live on 2026-11-11, CLI 0.167 on daemon 0.163). JSON-RPC in WebSocket text frames
-/// over the Unix socket, no auth. Codex marks this API experimental. The Codex app's own
-/// threads are not here; those go through `CodexAppIPC`.
+/// The shared `codex app-server` daemon's control socket: a second client that joins a thread
+/// gets its pending requests again and may answer them (tried live, CLI 0.167 on daemon 0.163).
+/// JSON-RPC in WebSocket text frames over the Unix socket, no auth; experimental API. The Codex
+/// app's own threads are not here; those go through `CodexAppIPC`.
 enum CodexDaemonIPC {
-    /// Answers a terminal thread's pending `request_user_input`. `labels` are the picked option
-    /// labels in question order. Blocks; call off the main thread.
+    /// `labels` are the picked option labels in question order. Blocks; call off the main thread.
     static func answerQuestion(threadId: String, callId: String, labels: [String],
                                socketPath: String = NSHomeDirectory() + "/.codex/app-server-control/app-server-control.sock") -> CodexAppIPC.Outcome {
         let fd = CodexAppIPC.connect(to: socketPath, timeout: 5)
@@ -46,7 +44,6 @@ enum CodexDaemonIPC {
 
     private struct Socket {
         let fd: Int32
-        /// Messages read while waiting for something else.
         private var inbox: [[String: Any]] = []
         private var nextId = 0
 
@@ -81,7 +78,6 @@ enum CodexDaemonIPC {
             return CodexAppIPC.write(frame, to: fd)
         }
 
-        /// Sends a request and returns its result; an error response or a dead socket is nil.
         mutating func call(_ method: String, _ params: [String: Any]) -> [String: Any]? {
             nextId += 1
             let id = nextId
@@ -101,7 +97,6 @@ enum CodexDaemonIPC {
             return false
         }
 
-        /// The first message that matches, from the ones already read or the next to arrive.
         mutating func next(where matches: ([String: Any]) -> Bool) -> [String: Any]? {
             if let index = inbox.firstIndex(where: matches) { return inbox.remove(at: index) }
             // A thread in the middle of a turn streams deltas; bound the wait by count too.

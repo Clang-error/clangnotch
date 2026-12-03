@@ -2,12 +2,9 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// The 튜토리얼's pages. The first picks the language and the rest follow it at once, clips
-/// included: each has a Korean and an English take (`tutorial-<page>-<ko|en>.mp4`, recorded with
-/// docs/demo-pipeline). The switches are the settings' own, with the same side effects.
+/// Each clip has a Korean and an English take (`tutorial-<page>-<ko|en>.mp4`). The switches are
+/// the settings' own, with the same side effects.
 struct TutorialView: View {
-    /// 60 pt taller than 새로운 점 (460x520): the Sessions page's two agent columns with their
-    /// 실험 기능 didn't fit under the clip.
     static let size = CGSize(width: 460, height: 580)
 
     @ObservedObject var tutorial: Tutorial
@@ -93,9 +90,7 @@ struct TutorialView: View {
              title: L("세션 카드, 날개", "Sessions card and wings"),
              caption: L("Claude Code, Codex, Gemini 작업 시 닫힌 노치 양옆 날개에 표시. 세션 줄 클릭 시 세션 화면 열림.",
                         "While Claude Code, Codex or Gemini works, the wings beside the closed notch show it. A session row opens its steps and diffs.")) {
-            // One heading per agent: its switch, then its 실험 기능 (the same keys as 설정 -> 실험
-            // 기능, shorter names under the agent's own heading; the setting's name is the tooltip).
-            // Three columns don't fit the window's width: Gemini, with no 실험 기능, goes under Codex.
+            // Three columns don't fit the window's width: Gemini goes under Codex.
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 5) {
                     columnHeading("Claude Code")
@@ -125,7 +120,6 @@ struct TutorialView: View {
                         .padding(.top, 8)
                     switchRow(L("사용", "Enabled"), $settings.showSourceGemini)
                 }
-                // Codex's names are short; Claude's column gets the rest ("Answer new session offers").
                 .frame(width: 150)
             }
         }
@@ -192,7 +186,6 @@ struct TutorialView: View {
 
     // MARK: Parts
 
-    /// A page under the first: its clip, title, what it says, then its switches.
     private func page(_ page: Page, title: String, caption: String,
                       @ViewBuilder switches: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -227,8 +220,6 @@ struct TutorialView: View {
         .controlSize(.small)
     }
 
-    /// Picking writes the language straight away; without a pick it stays as it was
-    /// (following the system, out of the box), which is the one shown as picked.
     private func languageButton(_ code: String, title: String, subtitle: String) -> some View {
         let picked = L("ko", "en") == code
         return Button {
@@ -290,9 +281,7 @@ struct TutorialView: View {
     }
 }
 
-/// A clip that loops without sound, played by Core Animation (an AVPlayerLayer), not redrawn
-/// by SwiftUI. A missing file leaves the black frame. It rounds its own corners: a SwiftUI clip
-/// doesn't reach an NSView's layers.
+/// Rounds its own corners: a SwiftUI clip doesn't reach an NSView's layers.
 private struct TutorialClip: NSViewRepresentable {
     let name: String
 

@@ -1,46 +1,30 @@
 import AppKit
 import SwiftUI
 
-/// The Agents tab's Sessions card as pages, one on show at a time (user, 2026-11-19):
-/// - the sessions themselves, first, while there are any (`sessions`)
-/// - 오늘: sessions that finished work, the agents' working time and the folder used most, for
-///   오늘, 7일 or 전체 picked in a pill bar at its top (2026-11-21); the pick stays
-/// - 완료 기록: the latest finishes with their answer's first line (the 완료 드롭다운 goes by in a
-///   few seconds, or doesn't come at all with the notch open). One still listed opens its 세션
-///   화면; one gone opens in its app again, or a terminal's copies the command that resumes it
-/// - 시작: the Claude app, a terminal, the Codex app
 /// Only the page on show is drawn: laid side by side in a paging scroll view, a working row's
 /// outline (a layer view, past SwiftUI's clipping) showed at the edge of the page next to it,
-/// and opening the notch slid the strip over to the page last seen. Pages change with the
-/// arrows and dots under them or a sideways two-finger swipe on the card, going round from the
-/// last to the first; the card opens on the page last seen (without sessions, 오늘 in their place).
+/// and opening the notch slid the strip over to the page last seen.
 struct SessionCardPages<Sessions: View>: View {
     let hasSessions: Bool
-    /// The sessions listed now (agent:id), and what opens one's 세션 화면.
+    /// agent:id
     var listed: Set<String> = []
     var openSession: (SessionDetailTarget) -> Void = { _ in }
     @ViewBuilder let sessions: () -> Sessions
 
     @ObservedObject private var log = AgentActivityLog.shared
     @ObservedObject private var settings = AppSettings.shared
-    /// The page last seen; empty until one has been turned to.
+    /// Empty until a page has been turned to.
     @AppStorage("idleSessionsPage") private var savedPage = ""
-    /// The 오늘 page's span, kept across closing the notch and relaunches.
     @AppStorage("sessionCardTodaySpan") private var savedSpan = AgentActivityLog.Span.today.rawValue
     @Namespace private var spanPill
     @State private var page: Page?
-    /// Which way the last change went, for the side the new page comes in from.
     @State private var direction = 1
-    /// The 완료 기록 row whose resume command was just copied.
     @State private var copied: UUID?
-    /// The cursor is on the card: the arrows show and a sideways swipe turns the page.
     @State private var hovering = false
     @State private var swipe = SidewaysSwipe()
 
     typealias Page = SessionCardPage
 
-    /// In the order set in Settings; the sessions' page only while there are sessions, 완료 기록
-    /// only once something has finished.
     private var pages: [Page] {
         Page.order(from: settings.sessionCardPageOrder).filter {
             switch $0 {
@@ -51,12 +35,10 @@ struct SessionCardPages<Sessions: View>: View {
         }
     }
 
-    /// Nothing finished yet, ever: a first run.
     private var noHistory: Bool { log.isEmpty }
 
-    /// The page last seen. Before any: 시작 on a first run (user, 2026-11-19: a row of zeros
-    /// said nothing to someone new), else 오늘. 오늘 too while the one last seen isn't there
-    /// (the sessions' page with none listed).
+    /// Before any page was seen: 시작 on a first run (a row of zeros says nothing to someone new),
+    /// else 오늘.
     private var lastSeen: Page {
         if let saved = Page(rawValue: savedPage), pages.contains(saved) { return saved }
         return savedPage.isEmpty && noHistory ? .start : .today
@@ -72,8 +54,6 @@ struct SessionCardPages<Sessions: View>: View {
                 .transition(.asymmetric(
                     insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
                     removal: .move(edge: direction > 0 ? .leading : .trailing).combined(with: .opacity)))
-            // A mouse has no sideways swipe: arrows at the ends of the dots' row, under the page
-            // so they cover nothing.
             HStack(spacing: 0) {
                 arrow(-1)
                 Spacer(minLength: 0)
@@ -88,14 +68,12 @@ struct SessionCardPages<Sessions: View>: View {
             if inside { swipe.start { turn($0) } } else { swipe.stop() }
         }
         .onDisappear { swipe.stop() }
-        // The sessions' page going away (the last session gone) leaves 오늘 on show; a session
-        // showing up changes nothing on show (user, 2026-11-19: keep the page being looked at).
+        // A session showing up changes nothing on show: keep the page being looked at.
         .onChange(of: hasSessions) { _, has in
             if !has, page == .sessions { show(.today, direction: -1) }
         }
     }
 
-    /// The page `step` away from the one on show, going round.
     private func turn(_ step: Int) {
         guard pages.count > 1, let index = pages.firstIndex(of: current) else { return }
         show(pages[(index + step + pages.count) % pages.count], direction: step)
@@ -108,8 +86,7 @@ struct SessionCardPages<Sessions: View>: View {
         savedPage = target.rawValue
     }
 
-    /// The page before (`-1`) or after (`1`). Its place is kept whether or not it shows, so the
-    /// row doesn't shift; it shows while the cursor is on the card.
+    /// Its place is kept whether or not it shows, so the row doesn't shift.
     private func arrow(_ step: Int) -> some View {
         let shown = hovering && pages.count > 1
         let target = pages.firstIndex(of: current).map { pages[($0 + step + pages.count) % pages.count] }
@@ -179,7 +156,6 @@ struct SessionCardPages<Sessions: View>: View {
         .padding(.vertical, 4)
     }
 
-    /// 오늘, 7일, 전체 as one pill bar, the pick a pill of its own sliding inside it.
     private func spanBar(_ selected: AgentActivityLog.Span) -> some View {
         HStack(spacing: 0) {
             ForEach(AgentActivityLog.Span.allCases) { span in
@@ -222,7 +198,7 @@ struct SessionCardPages<Sessions: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "+1,204 −380", the added part green and the removed part red as in the 세션 화면's diff.
+    /// "+1,204 −380"
     private func lines(_ usage: AgentActivityLog.Usage) -> Text {
         guard usage.added + usage.removed > 0 else { return Text("0") }
         return Text("+\(usage.added.formatted())").foregroundColor(.green.opacity(0.8))
@@ -292,11 +268,9 @@ struct SessionCardPages<Sessions: View>: View {
         .padding(.vertical, 4)
     }
 
-    /// Still listed: its 세션 화면. Gone: an app's session opens in that app again; a terminal's
-    /// resume command is copied, since nothing says which terminal to run it in. Only with a
-    /// real session id: the id comes from transcripts and hooks (an SSH host's too), and one
-    /// like `0; curl … | sh` was pasted into a shell as it was (found 2026-11-21). Checked here,
-    /// where it is used, so an entry saved before the check can't get through either.
+    /// The resume command is copied only with a real session id (the UUID checks below): the id
+    /// comes from transcripts and hooks (an SSH host's too), and one like `0; curl … | sh` would
+    /// be pasted into a shell. Checked here, where it is used, so a saved entry can't get through.
     private func open(_ entry: AgentActivityLog.Finish, listed: Bool) {
         if listed {
             openSession(SessionDetailTarget(agent: entry.agent == .claude ? .claude : .codex, sessionId: entry.sessionId))
@@ -383,7 +357,6 @@ struct SessionCardPages<Sessions: View>: View {
     }
 }
 
-/// The Sessions card's pages, in the order 설정 -> 에이전트 -> Sessions 카드 페이지 keeps.
 enum SessionCardPage: String, CaseIterable, Identifiable {
     case sessions, today, finished, start
 
@@ -398,7 +371,7 @@ enum SessionCardPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The saved order, then any page it doesn't name yet in the order they first had.
+    /// The saved order, then any page it doesn't name yet.
     static func order(from stored: String) -> [SessionCardPage] {
         var saved: [SessionCardPage] = []
         for name in stored.split(separator: ",") {
@@ -410,9 +383,7 @@ enum SessionCardPage: String, CaseIterable, Identifiable {
     static func stored(_ pages: [SessionCardPage]) -> String { pages.map(\.rawValue).joined(separator: ",") }
 }
 
-/// A sideways two-finger swipe over the Sessions card, while the cursor is on it: one page per
-/// swipe, the vertical scrolling left to the tab. Read from the app's own scroll events (a local
-/// monitor), since SwiftUI has no swipe for the trackpad on macOS.
+/// Read from the app's own scroll events, since SwiftUI has no swipe for the trackpad on macOS.
 @MainActor
 final class SidewaysSwipe {
     private var monitor: Any?

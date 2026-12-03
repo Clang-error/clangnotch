@@ -1,22 +1,12 @@
-//
-//  MissionControlDetector.swift
-//  ClangNotch
-//
-//  Detects whether Mission Control / App Exposé / Launchpad is on screen. Those put a
-//  Spaces strip along the top of the display — exactly where the notch panel lives — so
-//  reaching for a Space would hover the notch open and let it swallow those clicks.
-//
+//  Mission Control puts a Spaces strip along the top of the display, where the notch panel
+//  lives, so reaching for a Space would hover the notch open and let it swallow those clicks.
 
 import AppKit
 import CoreGraphics
 
 enum MissionControlDetector {
-    /// `frontmostApplication` does NOT change when Mission Control opens (measured: the
-    /// previous app stays frontmost), so that common check is useless here.
-    ///
-    /// The Dock's own window is no help either: Mission Control and the auto-hidden Dock
-    /// revealed by hovering both show the same Dock window (layer 20, full screen), so
-    /// keying on it hid the notch whenever the cursor touched the Dock.
+    /// `frontmostApplication` does NOT change when Mission Control opens, and the Dock's window
+    /// (layer 20, full screen) is the same one an auto-hidden Dock shows on hover.
     ///
     /// What only Mission Control adds: full-width `WindowManager` windows on positive
     /// layers (19 = the overlay, 14 = the Spaces strip, measured on macOS 27.0). Stage

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The 네트워크 tab: the Mac's 앱별 사용량 as its Speed tab keeps it, Wi-Fi and tethering apart.
-/// The record and 오늘, 7일 or 30일 picked at the top (both picks kept), the period's total, then
-/// the apps that used the most, each against the first.
 struct NetworkView: View {
     let link: MacLink
     @AppStorage("networkKind") private var kind = MobileNetwork.Kind.wifi
@@ -101,8 +98,6 @@ struct NetworkView: View {
     }
 }
 
-/// An app's name and bytes, its bar against the app that used the most. What the interface moved
-/// past the apps reads grey, in the phone's language.
 private struct AppRow: View {
     let app: MobileNetwork.App
     let share: Double

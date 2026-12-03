@@ -1,9 +1,7 @@
 import AppKit
 
-/// One ClangNotch at a time: a beta opened next to the installed release ran both, two notches and
-/// two hook receivers (a user's report, 2026-11-14). The newer version stays: a newer copy asks the
-/// one already running to quit; an older or the same one brings the running one forward and quits.
-/// Release builds only, so the development copies other work runs side by side are left alone.
+/// The newer version stays: a newer copy asks the running one to quit; an older or the same one
+/// brings it forward and quits. Release builds only, so development copies can run side by side.
 enum SingleInstance {
     /// At launch, before anything starts. True when this copy should quit.
     @MainActor

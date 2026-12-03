@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The 튜토리얼 window: how to use the notch, in five pages, the first of which picks the app's
-/// language (user, 2026-11-26). When it comes is `TutorialLaunch`'s call; 설정 -> 일반 opens it
-/// again any time.
 @MainActor
 final class Tutorial: ObservableObject {
     static let shared = Tutorial()
@@ -11,15 +8,12 @@ final class Tutorial: ObservableObject {
     private static let seenKey = "tutorialSeen"
     static var seen: Bool { UserDefaults.standard.bool(forKey: seenKey) }
 
-    /// The release's notes for the last page's "새로운 점 보기", once they have come (from the
-    /// update check, or GitHub). nil hides the link: offline, the link would lead nowhere.
+    /// nil hides the last page's link: offline, it would lead nowhere.
     @Published private(set) var whatsNewNotes: String?
     private var window: NSWindow?
 
     private init() {}
 
-    /// `linksWhatsNew`: the update that brought the 튜토리얼 shows it in 새로운 점's place, so its
-    /// last page offers the notes.
     func show(linksWhatsNew: Bool) {
         // Counted as seen once it is up, closed early or not: it is offered once.
         UserDefaults.standard.set(true, forKey: Self.seenKey)
@@ -43,7 +37,6 @@ final class Tutorial: ObservableObject {
         window.setContentSize(NSSize(width: TutorialView.size.width, height: TutorialView.size.height))
         window.center()
         self.window = window
-        // Once closed, drop the window and its view tree (and the playing clip) for good.
         var closeObserver: NSObjectProtocol?
         closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: window, queue: .main
@@ -56,7 +49,6 @@ final class Tutorial: ObservableObject {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// The last page's link: this window gives way to 새로운 점.
     func openWhatsNew() {
         guard let notes = whatsNewNotes else { return }
         window?.close()

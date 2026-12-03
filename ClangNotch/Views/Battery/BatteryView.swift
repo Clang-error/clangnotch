@@ -3,7 +3,6 @@ import SwiftUI
 struct BatteryView: View {
     @ObservedObject var manager: BatteryManager
     @ObservedObject private var settings = AppSettings.shared
-    /// The Mac's row clicked open: the energy mode switch and the power coming in under it.
     @State private var macOpen = false
 
     var body: some View {
@@ -62,8 +61,6 @@ struct BatteryView: View {
         .onDisappear { macOpen = false; manager.stop() }
     }
 
-    /// 순위 기기가 부족할 때만 기기마다 나온다. 끄면 그 기기가 20%를 넘을 때까지 닫힌 노치에서 숨기고,
-    /// 다음 순위 기기가 부족하면 그게 대신 뜬다.
     private func lowBatteryBadgeRow(_ device: BatteryDevice) -> some View {
         let snoozed = manager.snoozedIDs.contains(device.id)
         return HStack(spacing: 8) {
@@ -96,8 +93,6 @@ struct BatteryView: View {
         .padding(.horizontal, 6)
     }
 
-    /// Under an iPhone or iPad that only shows over USB: what to turn on in Finder so it shows
-    /// without the cable (a user read the feature as "only while plugged in", 2026-11-17).
     private func usbOnlyHint(_ device: BatteryDevice) -> some View {
         let model = device.symbol == "ipad" ? "iPad" : "iPhone"
         return HStack(alignment: .top, spacing: 8) {
@@ -124,12 +119,12 @@ struct BatteryView: View {
         settings.headerBatteryDeviceIDs.split(separator: "\n").map(String.init)
     }
 
-    /// One header device: showing another takes the place of the one there (2026-11-19).
+    /// One header device: showing another takes the place of the one there.
     private func toggleHeader(_ id: String) {
         settings.headerBatteryDeviceIDs = headerIDs.contains(id) ? "" : id
     }
 
-    /// 닫힌 노치 경고 순위, 앞이 1순위.
+    /// 앞이 1순위.
     private var closedIDs: [String] {
         settings.closedBatteryPriorityIDs.split(separator: "\n").map(String.init)
     }
@@ -138,7 +133,6 @@ struct BatteryView: View {
         settings.closedBatteryPriorityIDs = ids.joined(separator: "\n")
     }
 
-    /// 바로 위나 아래 순위와 자리를 바꾼다.
     private func moveClosed(_ id: String, by offset: Int) {
         var ids = closedIDs
         guard let index = ids.firstIndex(of: id), ids.indices.contains(index + offset) else { return }
@@ -146,9 +140,6 @@ struct BatteryView: View {
         setClosedIDs(ids)
     }
 
-    /// 다시 찾기 (user, 2026-11-18): asks every device now instead of at the next pass (5 minutes,
-    /// 1 while this tab shows), for one nearby that hasn't been asked yet. One pass at a time: it
-    /// starts several helper processes.
     private var refreshRow: some View {
         HStack {
             Spacer()
@@ -191,11 +182,11 @@ struct BatteryView: View {
 private struct BatteryRow: View {
     let device: BatteryDevice
     let pinned: Bool
-    /// 닫힌 노치 경고 순위(0 = 1순위). 지정 안 했으면 nil.
+    /// 0 = 1순위.
     let closedRank: Int?
-    /// The Mac's row only: 자동, 저전력 or 고성능 after its name.
+    /// The Mac's row only.
     var energyMode: MacEnergyMode? = nil
-    /// The Mac's row only: whether it is clicked open. The chevron at its end says it opens at all.
+    /// The Mac's row only.
     var opened: Bool? = nil
 
     private let good = Color(red: 0.3, green: 0.85, blue: 0.55)
@@ -208,12 +199,9 @@ private struct BatteryRow: View {
         return good
     }
 
-    /// 캐시값은 실시간인 척하면 안 되므로 흐리게 깐다. 다만 너무 흐리면
-    /// 기기가 목록에서 빠진 걸로 오해하므로 존재감은 남긴다.
+    /// 캐시값은 흐리게. 너무 흐리면 기기가 목록에서 빠진 걸로 오해한다.
     private var dim: Double { device.live ? 1.0 : 0.68 }
 
-    /// 응답이 끊긴 기기는 언제 값인지 밝힌다. 절전에 들어간 폰은 몇 시간씩
-    /// 조용할 수 있어 분 단위로만 보여주면 숫자가 의미 없이 커진다.
     private var staleLabel: String {
         let seconds = Int(Date().timeIntervalSince(device.seenAt))
         switch seconds {
@@ -224,7 +212,6 @@ private struct BatteryRow: View {
         }
     }
 
-    /// 남은 시간과 L/R·케이스 잔량을 한 줄로.
     private var detail: String? {
         var items: [String] = []
         if let minutes = device.minutesLeft {
@@ -238,8 +225,6 @@ private struct BatteryRow: View {
         return items.isEmpty ? nil : items.joined(separator: " · ")
     }
 
-    // Volume 탭의 볼륨 알약과 같은 모양: 카드 왼쪽에 아이콘, 오른쪽에 이름과 %가 든 알약.
-    // 알약은 잔량만큼 채워지고, 채워진 부분의 글자는 검정이다. 누르거나 끌 수는 없다.
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: device.symbol)
@@ -338,11 +323,7 @@ private struct BatteryRow: View {
     }
 }
 
-/// 저배터리 배지: the low priority device's level written inside a small battery, as in the
-/// iPhone's status bar. Orange from 20%, red from 10%. A charging device is not low
-/// (`lowPriorityDevices`), so there is no charging look.
-/// Alone on the wings the device's icon sits on the left wing and this is the battery only;
-/// beside an agent's wing content it is smaller and carries the icon itself.
+/// 저배터리 배지. A charging device is not low (`lowPriorityDevices`), so there is no charging look.
 struct ClosedLowBatteryBadge: View {
     let device: BatteryDevice
     var showsIcon = true
@@ -400,10 +381,6 @@ extension MacEnergyMode {
     }
 }
 
-/// Under the Mac's row once it is clicked open: what the charger gives now (입력 전력) or, on
-/// battery, what the Mac uses (소비 전력), then the
-/// energy mode for both power sources, one row of two or three filling it (no high power mode on
-/// this Mac, two). Without the helper the row is dimmed and a button under it installs it.
 private struct MacEnergyPanel: View {
     @ObservedObject var manager: BatteryManager
 
@@ -413,8 +390,6 @@ private struct MacEnergyPanel: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            // First and always there, "-" until a reading comes. On the charger what comes in, out
-            // of what the adapter can give (as macOS's own power readout); on battery what the Mac uses.
             let onCharger = manager.macPower?.onCharger ?? (manager.macAdapterWatts != nil)
             HStack {
                 Text(onCharger ? L("입력 전력", "Power in") : L("소비 전력", "Power use"))
@@ -454,7 +429,6 @@ private struct MacEnergyPanel: View {
                 .disabled(manager.energyHelper != .installed)
                 .opacity(manager.energyHelper == .installed ? 1 : 0.45)
                 if manager.energyHelper != .installed {
-                    // Changing the mode needs root: the optional helper, installed from here.
                     Button { manager.installEnergyHelper() } label: {
                         Text(manager.energyHelper == .needsApproval
                              ? L("시스템 설정 -> 로그인 항목에서 ClangNotch 허용", "Allow ClangNotch in System Settings -> Login Items")

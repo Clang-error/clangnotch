@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Key Test card's keyboard: a MacBook (ANSI) layout whose keys light up while held.
+/// A MacBook (ANSI) layout whose keys light up while held.
 struct KeyTestKeyboard: View {
     @ObservedObject var tester: KeyTester
 
@@ -76,7 +76,6 @@ struct KeyTestKeyboard: View {
         }
     }
 
-    /// Modifiers, space, then the inverted-T arrows with ▲ over ▼ in one column.
     private func bottom(width: CGFloat) -> some View {
         let unit = unit(Self.bottomRow, extraUnits: 3, extraKeys: 3, width: width)
         let half = (Self.height - 2) / 2
@@ -93,7 +92,6 @@ struct KeyTestKeyboard: View {
 
     private func cap(_ key: Key, width: CGFloat, height: CGFloat) -> some View {
         let lit = key.codes.contains { tester.pressed.contains($0) }
-        // Released keys keep a fainter glow for 2 seconds, then fade out.
         let glow = !lit && key.codes.contains { tester.afterglow.contains($0) }
         return Text(key.label)
             .font(.system(size: key.label.count > 1 ? 8 : 10, weight: .medium))
@@ -103,7 +101,6 @@ struct KeyTestKeyboard: View {
                         in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(NotchPalette.ink.opacity(lit || glow ? 0 : 0.08), lineWidth: 1))
-            // On at once; down to the afterglow quickly, out of it slowly.
             .animation(lit ? nil : .easeOut(duration: glow ? 0.15 : 0.5), value: lit ? 2 : glow ? 1 : 0)
     }
 }

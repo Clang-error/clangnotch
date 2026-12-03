@@ -3,26 +3,15 @@ import CryptoKit
 import Foundation
 import os
 
-/// The Mac's side of ClangNotch Mobile's Live Activity (2026-12-03): APNs pushes that start,
-/// update and end it on each paired phone, so it goes on with the app closed.
+/// APNs pushes that start, update and end ClangNotch Mobile's Live Activity on each paired phone.
 ///
-/// - The APNs key is the `.p8` the developer account made, kept as
-///   `~/Library/Application Support/ClangNotch/apns/AuthKey_<Key ID>.p8` (0600); its name gives the
-///   Key ID. Without one nothing is sent and the phone's own app still keeps its activity while open.
-/// - What goes through Apple: the agents' working counts, how many wait on you, when the work
-///   began, the shells and subagents running, and each agent's usage percents and 사용량 추정
-///   (`AgentActivityAttributes` on the phone, whose 설정 picks what shows). No folder or session
-///   names.
-/// - Sent only on a change. A change in the counts (agents at work, 답 대기, shells, subagents)
-///   goes at priority 10, a new 답 대기 with an alert: at 5 a sleeping phone, Always-On display
-///   and all, held it until its screen woke (2026-12-03). Usage moving alone goes at 5, outside
-///   the hourly budget. Every 10 minutes the same state again moves the stale date on, at 5, so a
-///   Mac that went to sleep leaves an activity marked stale rather than a confident count.
-/// - Work starting with no activity: push-to-start. All quiet for a minute: end. Past 7.5 of the
-///   8 hours an activity may run: end and start again.
-/// - A phone set to 항상 켜 두기 (`Device.alwaysOn`) keeps its activity through the quiet too, for
-///   its usage lines: no end, so no start alert each time work begins; quiet, the refresh comes
-///   every 30 minutes and the stale mark after 45. Only the 8-hour restart alerts, silently.
+/// - The APNs key is `~/Library/Application Support/ClangNotch/apns/AuthKey_<Key ID>.p8`; its
+///   name gives the Key ID. Without one nothing is sent.
+/// - Only counts and usage percents go through Apple. No folder or session names.
+/// - A change in the counts goes at priority 10: at 5 a sleeping phone held it until its screen
+///   woke. Usage moving alone goes at 5. The same state is sent again now and then to move the
+///   stale date on, so a Mac that went to sleep leaves an activity marked stale.
+/// - A phone set to 항상 켜 두기 (`Device.alwaysOn`) keeps its activity through the quiet too.
 @MainActor
 final class MobileLiveActivity {
     static let shared = MobileLiveActivity()
@@ -42,13 +31,12 @@ final class MobileLiveActivity {
         var geminiUsage: Usage?
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
-        /// What the Lock Screen counts, without the usage.
         var counts: [Int] { [claude, codex, gemini, asking, shells, subagents] }
 
         static let quiet = State(claude: 0, codex: 0, gemini: 0, asking: 0, since: nil, shells: 0, subagents: 0)
     }
 
-    /// An agent's windows: percent used and the 사용량 추정 tier (0 여유, 1 약간 빠름, 2 빠름).
+    /// Percent used and the 사용량 추정 tier (0 여유, 1 약간 빠름, 2 빠름).
     struct Usage: Codable, Equatable {
         var five: Int?
         var fiveTier: Int?
@@ -56,7 +44,6 @@ final class MobileLiveActivity {
         var weekTier: Int?
     }
 
-    /// Per phone: what was last pushed, and when.
     private struct Sent {
         var state: State?
         var at = Date.distantPast
@@ -68,23 +55,20 @@ final class MobileLiveActivity {
     private static let topic = "com.clangerror.ClangNotchMobile.push-type.liveactivity"
     private static let staleAfter: TimeInterval = 15 * 60
     private static let refreshEvery: TimeInterval = 10 * 60
-    /// The same while nothing works, for a phone that keeps its activity then.
     private static let quietStaleAfter: TimeInterval = 45 * 60
     private static let quietRefreshEvery: TimeInterval = 30 * 60
     private static let endAfterQuiet: TimeInterval = 60
     /// An activity's start asked by push and not yet reported: don't ask again for this long.
     private static let startWait: TimeInterval = 90
+    /// An activity may run 8 hours.
     private static let restartAfter: TimeInterval = 7.5 * 3600
 
     private var sent: [UUID: Sent] = [:]
-    /// Each push and its answer, kept in the unified log: an activity left saying "작업 중" was
-    /// only explained once these were readable (2026-12-03).
     private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
     private var watch: AnyCancellable?
     private var tick: Timer?
     private var signer: Signer?
 
-    /// Following the agents while the phone link is on.
     func start() {
         guard watch == nil, !DemoMode.isActive else { return }
         signer = Signer.load()
@@ -113,13 +97,11 @@ final class MobileLiveActivity {
         sent = [:]
     }
 
-    /// A phone going: its activity ends first.
     func forget(_ device: MobileLink.Device) {
         end(device)
         sent[device.id] = nil
     }
 
-    /// Pushes what changed to each phone with tokens.
     func check() {
         guard signer != nil else { return }
         let state = Self.state(MobileLink.shared.status())
@@ -136,7 +118,7 @@ final class MobileLiveActivity {
                     record.state = nil
                 } else if record.state?.isQuiet == false {
                     // The work just ended: say so now, not only at the end a minute on, or the
-                    // Lock Screen goes on saying "작업 중" (2026-12-03).
+                    // Lock Screen goes on saying "작업 중".
                     push(update: state, alerting: false, urgent: true, to: token, device: device)
                     record.state = state
                     record.at = now
@@ -146,7 +128,6 @@ final class MobileLiveActivity {
             record.quietSince = nil
 
             guard let token = device.activityToken else {
-                // No activity: start one, once per wait.
                 if let startToken = device.pushToStartToken,
                    now.timeIntervalSince(record.startAsked ?? .distantPast) > Self.startWait {
                     record.startAsked = now
@@ -158,7 +139,7 @@ final class MobileLiveActivity {
             }
             record.startAsked = nil
             if let began = device.activityStartedAt, now.timeIntervalSince(began) > Self.restartAfter {
-                // Near the 8-hour limit: end it; the next check starts a new one.
+                // The next check starts a new one.
                 end(device)
                 record.state = nil
                 continue
@@ -175,7 +156,7 @@ final class MobileLiveActivity {
         }
     }
 
-    /// From the same status the phone reads, as its `LiveActivityLink.state`, so both say the same.
+    /// Must match `LiveActivityLink.state` on the phone.
     static func state(_ status: MobileStatus) -> State {
         let busy = status.sessions.filter { $0.state != .idle }
         func count(_ agent: MobileAgent) -> Int { busy.filter { $0.agent == agent }.count }
@@ -234,7 +215,6 @@ final class MobileLiveActivity {
     }
 
     private static func aps(_ state: State, event: String) -> [String: Any] {
-        // Plain JSON numbers, keys as the phone's `ContentState`; a missing value is left out.
         let content = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(state))) ?? [:]
         return ["timestamp": Int(Date().timeIntervalSince1970), "event": event, "content-state": content]
     }
@@ -279,8 +259,8 @@ final class MobileLiveActivity {
         }.resume()
     }
 
-    /// The provider token: ES256 over the key, renewed every 50 minutes (APNs turns away one
-    /// older than an hour, and one signed anew too often).
+    /// The provider token is renewed every 50 minutes: APNs turns away one older than an hour,
+    /// and one signed anew too often.
     private final class Signer {
         let key: P256.Signing.PrivateKey
         let keyID: String

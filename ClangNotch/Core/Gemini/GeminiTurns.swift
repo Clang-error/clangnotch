@@ -1,22 +1,19 @@
 import Foundation
 
-/// What Antigravity CLI's hooks say about its conversations' turns. Pure: no files, no clock,
-/// so `tests/GeminiChecks.swift` replays hook orders captured from real runs.
+/// Pure: no files, no clock, so `tests/GeminiChecks.swift` replays hook orders from real runs.
 ///
-/// Measured 2026-11-29 on agy 1.5.19, with `-p` and interactively:
-/// - `SessionStart` comes with the first prompt (not when the TUI opens), with `lastUserInput`;
-///   a subagent's comes without it.
+/// Measured on agy 1.5.19:
+/// - `SessionStart` comes with the first prompt, with `lastUserInput`; a subagent's without it.
 /// - `PreInvocation` before each model call; `invocationNum` 0 starts a prompt.
 /// - `PostToolUse` after each tool. Nothing says a tool started.
 /// - `Stop` when the loop ends. With a subagent still at work it says `fullyIdle: false`, and no
-///   later `Stop` of the parent's says otherwise: the parent's last `Stop` came 5 s before its
-///   subagent's. So a non-idle `Stop` is held until the subagents have stopped.
+///   later `Stop` of the parent's follows, so it is held until the subagents have stopped.
 /// - Esc in the TUI sends nothing at all (`GeminiCancelWatch` reads agy's own log).
 struct GeminiTurns {
     private(set) var states: [String: GeminiState] = [:]
     private(set) var subagents: Set<String> = []
     private(set) var workingSubagents: Set<String> = []
-    /// Subagent → the conversation that started it, once its transcript names it (`sender=`).
+    /// Subagent → the conversation that started it.
     private(set) var parents: [String: String] = [:]
     /// The last `lastUserInput` each conversation's hooks carried (the transcript's prompt is trimmed).
     private var hookPrompts: [String: String] = [:]
@@ -29,16 +26,13 @@ struct GeminiTurns {
         let normal: Bool
     }
 
-    /// A turn that ended normally: a Done.
     struct Finish: Equatable {
         let id: String
         let elapsed: TimeInterval?
     }
 
-    /// `parentOf` reads a conversation's transcript: the parent it was started by, or nil for a
-    /// conversation of its own. It is asked for a conversation not seen before (the app came up
-    /// mid-run) and for a subagent whose parent isn't known yet (its transcript may not exist at
-    /// its `SessionStart`).
+    /// `parentOf` reads a conversation's transcript: the parent it was started by, or nil. A
+    /// subagent's transcript may not exist yet at its `SessionStart`, so it is asked again.
     mutating func receive(_ json: [String: Any], at now: Date, parentOf: (String) -> String?) -> [Finish] {
         guard let id = json["conversationId"] as? String, !id.isEmpty,
               let event = json["hookEventName"] as? String else { return [] }
@@ -102,8 +96,7 @@ struct GeminiTurns {
         return finishes
     }
 
-    /// Cancelled (Esc), or its process is gone: the turn ends without a Done, and its subagents
-    /// with it (their `Stop` will never come: a killed run sends none).
+    /// The turn ends without a Done, and its subagents with it: a killed run sends no `Stop`.
     mutating func endTurn(_ id: String) {
         held[id] = nil
         if var state = states[id], state.isTurnInProgress {
@@ -118,14 +111,11 @@ struct GeminiTurns {
         workingSubagents.contains { parents[$0] == nil || parents[$0] == id }
     }
 
-    /// A subagent only works inside its parent's turn: once that is over, or no turn runs at all,
-    /// any still counted as working is left over.
     private mutating func dropStrandedSubagents(of id: String) {
         workingSubagents = workingSubagents.filter { parents[$0] != id }
         if !states.values.contains(where: \.isTurnInProgress) { workingSubagents = [] }
     }
 
-    /// A conversation the scan found, with what its transcript says.
     mutating func add(_ id: String, _ state: GeminiState) {
         guard states[id] == nil, !subagents.contains(id) else { return }
         states[id] = state
@@ -158,7 +148,6 @@ struct GeminiTurns {
         state.activeTool = nil
     }
 
-    /// Held turns whose subagents have all stopped end now.
     private mutating func releaseHeld(at now: Date) -> [Finish] {
         var finishes: [Finish] = []
         for (id, hold) in held.sorted(by: { $0.key < $1.key }) where !waitsOnSubagents(id) {
@@ -181,12 +170,9 @@ struct GeminiTurns {
     }
 }
 
-/// Which background tasks still run. Pure, replayed in `tests/GeminiChecks.swift`.
 enum GeminiTasks {
-    /// The ones listed before and the ones started since, minus those that ended; none once the
-    /// conversation's process is gone. One listed before stays when its start step has left the
-    /// transcript's tail (512 KB is about 45 steps of a busy session), or a long task dropped out
-    /// mid-run, let its held Done go early and never reported its failure.
+    /// One listed before stays when its start step has left the transcript's tail, or a long
+    /// task dropped out mid-run, let its held Done go early and never reported its failure.
     static func running(previous: [ClaudeBackgroundShell], started: [GeminiTranscript.BackgroundTask],
                         ends: [String: GeminiTranscript.TaskEnd], processAlive: Bool,
                         shell: (GeminiTranscript.BackgroundTask) -> ClaudeBackgroundShell) -> [ClaudeBackgroundShell] {
@@ -198,8 +184,7 @@ enum GeminiTasks {
         return running
     }
 
-    /// Tasks that left the list with an error: an exit code other than 0 or a signal's 143/144
-    /// (as Claude's `isFailure`). A cancel, or the process taking them along, is none.
+    /// 143/144 are a signal's exit codes, not a failure.
     static func failed(previous: [ClaudeBackgroundShell], running: [ClaudeBackgroundShell],
                        ends: [String: GeminiTranscript.TaskEnd]) -> [(ClaudeBackgroundShell, Int)] {
         previous.compactMap { shell in

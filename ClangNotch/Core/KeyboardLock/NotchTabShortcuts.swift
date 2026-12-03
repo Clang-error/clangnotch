@@ -4,8 +4,7 @@ import Carbon.HIToolbox
 extension Notification.Name {
     /// userInfo["index"]: Int — position in the visible tab strip.
     static let notchSelectTab = Notification.Name("notchSelectTab")
-    /// userInfo["held"]: Bool — ⌘ alone went down or came up while the notch is open; the 탭
-    /// 막대 shows each tab's ⌘ number meanwhile.
+    /// userInfo["held"]: Bool — ⌘ alone went down or came up while the notch is open.
     static let notchCommandHeld = Notification.Name("notchCommandHeld")
 }
 
@@ -23,7 +22,6 @@ final class NotchTabShortcuts {
 
     private init() {}
 
-    /// Called by the notch view as its state changes.
     func setActive(_ active: Bool) {
         if active {
             guard eventTap == nil, AXIsProcessTrusted() else { return }

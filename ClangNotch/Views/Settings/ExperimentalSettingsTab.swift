@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 설정 › 실험 기능: things that lean on another app's internals and may stop working after
-/// that app updates, and try-outs like the 아이콘 모자. Each is off until turned on.
 struct ExperimentalSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var typingSounds = TypingSounds.shared
@@ -51,7 +49,6 @@ struct ExperimentalSettingsTab: View {
                               L("외부 모니터에 띄운 노치를 OLED 맥북 프로의 다이내믹 아일랜드 모양과 크기로 표시.",
                                 "On an external display, the notch takes the OLED MacBook Pro's Dynamic Island shape and size."),
                               isOn: $settings.experimentalExternalIsland)
-                    // The closed size, the window's hover box and the outline all follow.
                     .onChange(of: settings.experimentalExternalIsland) { _, _ in NotchDetector.displayChoiceChanged() }
                 if settings.experimentalExternalIsland {
                     SettingToggle(L("쉴 때도 표시", "Show while idle"),
@@ -122,7 +119,6 @@ struct ExperimentalSettingsTab: View {
         .scrollContentBackground(.hidden)
     }
 
-    /// A volume row: 0 to 200%, and the sound once at the new level when the slider is let go.
     private func typingVolume(_ title: String, _ value: Binding<Double>, _ kind: TypingSoundKind) -> some View {
         HStack(spacing: 8) {
             Text(title)
@@ -140,8 +136,6 @@ struct ExperimentalSettingsTab: View {
     }
 }
 
-/// 입력 효과음's "켜고 끄는 단축키": the button shows the shortcut and, pressed, takes the next
-/// key held with ⌃, ⌥ or ⌘ as the new one. Esc leaves it as it was; the x removes it.
 private struct TypingSoundShortcutRow: View {
     @ObservedObject var settings: AppSettings
     @State private var recording = false
@@ -193,7 +187,6 @@ private struct TypingSoundShortcutRow: View {
         }
     }
 
-    /// Ends the recording, the key monitor with it, and takes the saved shortcut again.
     private func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
@@ -210,7 +203,6 @@ private struct TypingSoundShortcutRow: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false
-        // A shortcut macOS won't give isn't shown as set.
         if !TypingSounds.shared.syncShortcut() {
             NSSound.beep()
             (settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers,

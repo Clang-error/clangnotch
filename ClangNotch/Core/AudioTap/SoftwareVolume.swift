@@ -2,17 +2,10 @@ import AppKit
 import AudioToolbox
 import CoreAudio
 
-/// Volume for outputs macOS can't turn down — HDMI/DisplayPort audio to a monitor's speaker
-/// jack. Their driver has no volume or mute control at all (read off `DCPAVAudioDriver`,
-/// 2026-10-14) and the V28UE ignores DDC/CI, so the only way is to turn the sound down before
-/// it leaves: one global process tap mutes everything at the source and plays a scaled copy.
-///
-/// While the sound goes to such a device, ClangNotch takes the volume and mute keys itself
-/// (an HID-level event tap, ahead of macOS and other apps) and shows the 조절창; for any
-/// other output, and for brightness, the same tap hands the keys to `SystemControlOSD` while
-/// 볼륨, 밝기 표시 바꾸기 is on, and lets them through to macOS while it is off. At 100% there is no audio tap at all. Below that the tap stays up even through silence: starting it when sound
-/// begins would let the first buffers out at full volume. If ClangNotch dies, macOS drops the
-/// tap and the sound comes back at 100%.
+/// Volume for outputs macOS can't turn down (HDMI/DisplayPort audio: the driver has no volume
+/// or mute control). A process tap mutes everything at the source and plays a scaled copy.
+/// At 100% there is no audio tap. Below that the tap stays up even through silence: starting
+/// it when sound begins would let the first buffers out at full volume.
 @MainActor
 final class SoftwareVolume {
     static let shared = SoftwareVolume()
@@ -30,7 +23,7 @@ final class SoftwareVolume {
     /// What `session` was built for; a change means a new tap.
     private var sessionKey: String?
     private var building = false
-    /// A tap that couldn't be made isn't retried for the same setup (no permission, say).
+    /// A tap that couldn't be made isn't retried for the same setup.
     private var failedKey: String?
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var keyTap: CFMachPort?
@@ -41,8 +34,8 @@ final class SoftwareVolume {
 
     private init() {}
 
-    /// Gain on the samples: the level squared, close to how macOS's own volume falls off
-    /// (linear amplitude makes 50% only −6 dB). 1 while there is nothing to turn down.
+    /// The level squared, close to how macOS's own volume falls off (linear amplitude makes 50%
+    /// only −6 dB).
     var multiplier: Float {
         guard running, AppSettings.shared.enableSoftwareVolume, let uid = Self.uncontrollableOutputUID() else { return 1 }
         if muted { return 0 }
@@ -67,7 +60,7 @@ final class SoftwareVolume {
     }
 
     /// The key tap serves two switches, 볼륨, 밝기 표시 바꾸기 and 모니터 소리 줄이기; either one
-    /// keeps it up. Also brings back a tap that couldn't be made before Accessibility was allowed.
+    /// keeps it up.
     func syncWithSettings() {
         let settings = AppSettings.shared
         guard settings.centerSystemBanners || settings.enableSoftwareVolume else {
@@ -98,7 +91,6 @@ final class SoftwareVolume {
     private static let soundUp = 0, soundDown = 1, mute = 7  // NX_KEYTYPE_*
     private static let step = 1.0 / 16
 
-    /// A volume or mute key went down (or repeated) while the sound goes to `uid`.
     private func pressed(_ key: Int, for uid: String) {
         var level = levels[uid] ?? 1
         switch key {
@@ -114,14 +106,13 @@ final class SoftwareVolume {
         SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted)
     }
 
-    /// The level and mute of an output macOS can't turn down; nil while this output has its own volume.
+    /// nil while this output has its own volume.
     var current: (level: Double, muted: Bool)? {
         guard running, let uid = Self.uncontrollableOutputUID() else { return nil }
         return (levels[uid] ?? 1, muted)
     }
 
-    /// The 미디어 드롭다운's volume bar dragged on an output macOS can't turn down: the level for
-    /// it, unmuted. Nil while this output has its own volume.
+    /// nil while this output has its own volume.
     func setLevel(_ level: Double) -> Double? {
         guard running, let uid = Self.uncontrollableOutputUID() else { return nil }
         levels[uid] = level
@@ -157,8 +148,7 @@ final class SoftwareVolume {
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
-    /// Accessibility was taken away (`KeyboardLockManager.accessibilityLost`): the key tap goes
-    /// at once. `syncWithSettings` brings it back once it is allowed again.
+    /// Accessibility was taken away; `syncWithSettings` brings the tap back once it is allowed.
     func dropKeyTap() { stopKeyTap() }
 
     private func stopKeyTap() {
@@ -180,11 +170,9 @@ final class SoftwareVolume {
         let key = (ns.data1 & 0xFFFF_0000) >> 16
         let isDown = (ns.data1 & 0xFF00) >> 8 == 0xA
         let isRepeat = ns.data1 & 0x1 != 0
-        // A running Key Test takes every key, these too: lit, not applied.
         if KeyTester.shared.mediaKey(key, isDown: isDown) { return nil }
         guard let uid = keyTarget, [Self.soundUp, Self.soundDown, Self.mute].contains(key) else {
-            // Outputs and displays macOS can set itself: with 볼륨, 밝기 표시 바꾸기 on the 조절창
-            // sets them, so no system banner; off, the key goes to macOS as usual.
+            // Outputs and displays macOS can set itself.
             guard AppSettings.shared.centerSystemBanners else { return Unmanaged.passUnretained(event) }
             let fine = ns.modifierFlags.isSuperset(of: [.option, .shift])
             return SystemControlOSD.shared.handleKey(key, isDown: isDown, isRepeat: isRepeat, fine: fine)
@@ -194,9 +182,7 @@ final class SoftwareVolume {
         return nil
     }
 
-    /// Brings the tap in line with the output device, the level and the per-app sessions.
     func apply() {
-        // Switched off, these outputs' keys go the normal way (macOS shows it can't change them).
         keyTarget = running && AppSettings.shared.enableSoftwareVolume ? Self.uncontrollableOutputUID() : nil
         AudioMixerManager.shared.mainVolumeChanged()
         let gain = multiplier
@@ -226,7 +212,7 @@ final class SoftwareVolume {
         building = true
         Task.detached(priority: .userInitiated) {
             // Only audio headed for this device: a global tap would also mute what apps send to
-            // other outputs, e.g. Echoless writing the cleaned mic into BlackHole for Discord.
+            // other outputs.
             let description = CATapDescription(excludingProcesses: excluded, deviceUID: uid, stream: 0)
             description.name = "ClangNotchSoftwareVolume"
             let fresh = TapSession(description: description, gain: gain, outputUID: uid)
@@ -258,9 +244,8 @@ final class SoftwareVolume {
         mSelector: kAudioHardwarePropertyProcessObjectList,
         mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
 
-    /// Processes of the apps excluded in Settings stay out of the tap. A replayed copy comes
-    /// from ClangNotch, so e.g. Discord's Go Live (system audio minus Discord's own) streamed
-    /// friends' voices (2026-11-09). Those apps are then turned with their own volume.
+    /// A replayed copy comes from ClangNotch, so an app that streams system audio minus its own
+    /// (Discord's Go Live) would stream its own sound back unless it stays out of the tap.
     private static func excludedAppProcessObjects() -> [AudioObjectID] {
         let prefixes = AppSettings.shared.softwareVolumeExcludedApps.split(separator: "\n").map(String.init)
         guard !prefixes.isEmpty else { return [] }
@@ -276,7 +261,6 @@ final class SoftwareVolume {
         }
     }
 
-    /// UID of the default output when it has no volume control of its own.
     private static func uncontrollableOutputUID() -> String? {
         guard let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return nil }
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
@@ -289,8 +273,7 @@ final class SoftwareVolume {
         return AudioMixerManager.strProp(device, kAudioDevicePropertyDeviceUID)
     }
 
-    /// ClangNotch's own audio process. Its replayed copies are output too, so the global tap
-    /// must leave it out or it would tap itself.
+    /// ClangNotch's replayed copies are output too, so the tap must leave it out or tap itself.
     private static func ownProcessObject() -> AudioObjectID? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
                                                  mScope: kAudioObjectPropertyScopeGlobal,

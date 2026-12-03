@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 
-/// What is playing now, as macOS's Now Playing knows it.
 struct NowPlaying: Equatable {
     var title: String
     var artist: String?
@@ -10,7 +9,6 @@ struct NowPlaying: Equatable {
     var appName: String?
     var isPlaying: Bool
     var artwork: NSImage?
-    /// The colour the 음파 막대 take: the artwork's most vivid one.
     var accent: NSColor?
     /// The process that makes the sound (Safari's WebKit.GPU), for reading its levels.
     var pid: pid_t?
@@ -20,7 +18,6 @@ struct NowPlaying: Equatable {
     var elapsedAt: Date?
     var rate: Double = 0
 
-    /// Where playback is now.
     func position(at now: Date) -> TimeInterval? {
         guard let elapsed else { return nil }
         let moved = isPlaying ? now.timeIntervalSince(elapsedAt ?? now) * (rate > 0 ? rate : 1) : 0
@@ -31,8 +28,7 @@ struct NowPlaying: Equatable {
     var key: String { [bundleID ?? "", title, artist ?? ""].joined(separator: "\u{1F}") }
 
     /// The artwork comes a notification after the title, and only when it changes for this track:
-    /// a reading without one keeps the picture `old` had for the same track, a new track starts
-    /// without one until its own arrives.
+    /// a reading without one keeps the picture `old` had for the same track.
     func keepingArtwork(of old: NowPlaying?) -> NowPlaying {
         guard artwork == nil, let old, old.key == key else { return self }
         var copy = self
@@ -41,7 +37,6 @@ struct NowPlaying: Equatable {
         return copy
     }
 
-    /// The artwork, or else the app's icon.
     var picture: NSImage? {
         if let artwork { return artwork }
         guard let bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
@@ -50,8 +45,7 @@ struct NowPlaying: Equatable {
 }
 
 extension NowPlaying {
-    /// The artwork's colour as the design has it: its vivid pixels averaged, then made a soft
-    /// light tint (a purple cover gives pale lavender bars). Nil for a grey picture.
+    /// The artwork's vivid pixels averaged, then made a soft light tint. Nil for a grey picture.
     static func accent(of image: NSImage) -> NSColor? {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let side = 24
@@ -74,7 +68,6 @@ extension NowPlaying {
             vivid.b += Double(color.blueComponent) * weight
             vivid.weight += weight
         }
-        // Mostly grey, black or white artwork: the bars stay the notch's own colour.
         guard vivid.weight > Double(side * side) * 0.04 else { return nil }
         let mixed = NSColor(srgbRed: vivid.r / vivid.weight, green: vivid.g / vivid.weight, blue: vivid.b / vivid.weight, alpha: 1)
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -83,17 +76,13 @@ extension NowPlaying {
     }
 }
 
-/// The artwork of the tracks that played lately. A track that takes Now Playing back from
-/// another one can be read with its title and no artwork at all, and none follows while it
-/// plays: it showed Safari's icon (user, 2026-11-14; read that day from a Safari tab, 7 s of
-/// playing without one, the picture back only with the next track change).
+/// A track that takes Now Playing back from another one can be read with its title and no
+/// artwork at all, and none follows while it plays.
 struct NowPlayingArtworkStore {
     static let limit = 20
     /// Newest first.
     private var kept: [(key: String, artwork: NSImage, accent: NSColor?)] = []
 
-    /// Remembers the picture `playing` has; without one, `playing` with the picture this track
-    /// had last time (the same image: a reading that only repeats is no change).
     mutating func filling(_ playing: NowPlaying) -> NowPlaying {
         let key = playing.key
         if let artwork = playing.artwork {
@@ -112,20 +101,16 @@ struct NowPlayingArtworkStore {
     }
 }
 
-/// When the 미디어 드롭다운 comes down. The first try at showing what plays was dropped because
-/// its card kept coming down: with sound from several places the Now Playing app keeps changing
-/// hands, and every change dropped a card. So when what plays moves to another app, the card
-/// drops only for a track not shown in the last 10 minutes and not within 20 s of the last card.
-/// Within the app of the last card every new track drops one, the previous track too (skipping
-/// with the keyboard missed cards under the 20 s rule, user 2026-11-12); the same track playing
-/// again after a pause doesn't. Never while the app that plays is in front, nor for whatever was
-/// already playing when reading started (a launch, a reinstall, the bridge restarting).
+/// With sound from several places the Now Playing app keeps changing hands, and a card on every
+/// change was too many. So when what plays moves to another app, the card drops only for a track
+/// not shown in the last 10 minutes and not within 20 s of the last card. Within the app of the
+/// last card every new track drops one. Never while the app that plays is in front, nor for
+/// whatever was already playing when reading started.
 struct NowPlayingCardPolicy {
     enum Change: Equatable {
         case nothing
-        /// Playback started, or another track plays: a card may drop once it has held a moment.
         case started(key: String)
-        /// The same track: new artwork, or paused.
+        /// New artwork, or paused.
         case sameTrack
     }
 
@@ -150,14 +135,12 @@ struct NowPlayingCardPolicy {
         return old?.key == new.key ? .sameTrack : .nothing
     }
 
-    /// After the change has held: whether the card drops now. Records it when it does.
     mutating func allowsCard(for playing: NowPlaying, key: String, frontmostBundleID: String?, now: Date) -> Bool {
         shownTracks = shownTracks.filter { now.timeIntervalSince($0.value) < Self.repeatWindow }
         return wouldAllowCard(for: playing, key: key, frontmostBundleID: frontmostBundleID, now: now)
     }
 
-    /// The same answer without changing anything: asked the moment a track changes, so the
-    /// wings can step aside before the card drops instead of showing the new track first.
+    /// The same answer without changing anything.
     func wouldAllowCard(for playing: NowPlaying, key: String, frontmostBundleID: String?, now: Date) -> Bool {
         guard playing.isPlaying, playing.key == key else { return false }
         if let bundleID = playing.bundleID, frontmostBundleID == bundleID { return false }

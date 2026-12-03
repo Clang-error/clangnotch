@@ -5,11 +5,7 @@ struct AboutSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var copied = false
-    /// 베타 받기 and 정식으로 되돌리기: the release found (its sheet is up), a look under way, or
-    /// what the last look said.
     @State private var offer: UpdateChecker.Offer?
-    /// A beta newer than this copy, looked up when the page opens. Without one the 베타 버전 row
-    /// doesn't show: on the latest beta there's nothing to get (user, 2026-11-14).
     @State private var newerBeta: UpdateChecker.Offer?
     @State private var findingStable = false
     @State private var stableMessage: String?
@@ -28,12 +24,10 @@ struct AboutSettingsTab: View {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .frame(width: 96, height: 96)
-                        // The icon file is a full square (macOS 26 masks it itself); give it
-                        // the same continuous rounded corners here.
+                        // The icon file is a full square (macOS 26 masks it itself).
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Text("ClangNotch")
                         .font(.title2.weight(.semibold))
-                    // Click to copy, for bug reports.
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(version, forType: .string)
@@ -52,7 +46,6 @@ struct AboutSettingsTab: View {
                     Text(L("개발자 Clang_error", "Developer: Clang_error"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    // The project's page: the code, the releases, where to report a problem.
                     Link(destination: URL(string: "https://github.com/Clang-error/clangnotch")!) {
                         Text("GitHub")
                             .font(.caption.weight(.medium))
@@ -100,7 +93,6 @@ struct AboutSettingsTab: View {
                         Button(L("받기", "Download")) { NSWorkspace.shared.open(updates.releaseURL) }
                     }
                 }
-                // What the newer version brings, folded until opened.
                 if updates.availableVersion != nil || updates.readyVersion != nil, let notes = updates.availableNotes {
                     DisclosureGroup(L("변경 사항", "What's new")) {
                         ReleaseNotesText(notes: notes)
@@ -119,8 +111,6 @@ struct AboutSettingsTab: View {
                             .disabled(updates.isChecking)
                     }
                 }
-                // 베타 받기: only when a newer beta is out; what it brings, then whether to install it
-                // (a user's suggestion, 2026-11-14). A release comes later as a normal update.
                 // Not when the update above is that same beta (a beta copy gets the next beta as
                 // an update): one row for it is enough.
                 if let beta = newerBeta, updates.availableVersion != beta.version, updates.readyVersion != beta.version {
@@ -139,7 +129,6 @@ struct AboutSettingsTab: View {
                         .disabled(findingStable || updates.isDownloading || updates.isInstalling)
                     }
                 }
-                // 정식으로 되돌리기: only while a beta runs; back to the latest release.
                 if UpdateChecker.runningBeta {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -183,13 +172,10 @@ struct AboutSettingsTab: View {
     }
 }
 
-/// 베타 받기's and 정식으로 되돌리기's question: the version, what it means, the beta's notes, and
-/// go ahead or not.
 private struct OfferSheet: View {
     let offer: UpdateChecker.Offer
     let close: () -> Void
     @ObservedObject private var updates = UpdateChecker.shared
-    /// This copy can put an update in place itself; otherwise the release page is the way.
     private let installsHere: Bool
 
     init(offer: UpdateChecker.Offer, close: @escaping () -> Void) {

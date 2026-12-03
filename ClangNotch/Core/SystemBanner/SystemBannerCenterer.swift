@@ -1,19 +1,9 @@
 import AppKit
 import ApplicationServices
 
-/// "볼륨, 밝기 표시 바꾸기": takes over macOS system banners the moment they appear.
-/// Volume and brightness banners go off screen and ClangNotch's own 조절창
-/// (`SystemControlOSD`) shows instead; every other banner (AirPods, …) moves from the
-/// top-right corner to the horizontal center of its screen, just below the menu bar.
-///
-/// On macOS 27 these banners are windows of MenuBarAgent. Volume changes that skip
-/// the keyboard (an AirPods Max crown) can't be caught with a key tap, so the window
-/// itself is moved through Accessibility the moment it is created. Needs
-/// Accessibility permission.
-///
-/// Since macOS 27.2 the move is ignored (the banner window can't be moved from outside); what
-/// still works there is noticing the window, which is how a change made without a key shows
-/// the 조절창. The keys themselves are handled by `SystemControlOSD`, so no banner appears.
+/// Takes over macOS system banners (windows of MenuBarAgent) through Accessibility the moment
+/// they appear. Since macOS 27.2 the move is ignored; noticing the window still works there,
+/// which is how a volume change made without a key shows the 조절창.
 @MainActor
 final class SystemBannerCenterer {
     static let shared = SystemBannerCenterer()
@@ -91,7 +81,7 @@ final class SystemBannerCenterer {
     private static func takeOver(_ window: AXUIElement) {
         // MenuBarAgent's menu bar windows are dialogs; banners are not. Banners carry an
         // AXIdentifier; the icon being ⌘-dragged in the menu bar is an unnamed window, and
-        // centering it broke rearranging menu bar icons (2026-11-03).
+        // centering it breaks rearranging menu bar icons.
         guard (attribute(window, kAXSubroleAttribute) as? String) != kAXDialogSubrole as String,
               let identifier = attribute(window, "AXIdentifier") as? String, !identifier.isEmpty,
               let frame = frame(of: window)

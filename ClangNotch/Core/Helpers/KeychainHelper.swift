@@ -1,7 +1,6 @@
 import Foundation
 import Security
 
-/// Strings in the login keychain under this app's bundle id, one account per key.
 enum KeychainHelper {
     private static let service = Bundle.main.bundleIdentifier ?? "com.clangerror.ClangNotch"
 

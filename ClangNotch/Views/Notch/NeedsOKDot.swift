@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// The orange dot before "Needs OK" in the right wing, breathing while a tool waits for approval.
 struct NeedsOKDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// A hidden notch (full-screen app, Mission Control) is only at alpha 0, and a repeating
-    /// animation keeps drawing there: it rests until the notch is back.
+    /// A hidden notch is only at alpha 0, and a repeating animation keeps drawing there: it
+    /// rests until the notch is back.
     @ObservedObject private var ui = UICoordinator.shared
     @State private var bright = false
 

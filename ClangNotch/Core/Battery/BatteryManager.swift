@@ -18,19 +18,14 @@ struct BatteryDevice: Identifiable, Equatable, Codable {
     let symbol: String          // SF Symbol (애플 네이티브 기기 아이콘)
     let percent: Int
     let charging: Bool
-    /// false면 실시간 값이 아니다 — 기기가 응답을 멈춰 마지막 값을 보여주는 중.
     let live: Bool
-    /// 마지막으로 실제 값을 받은 시각. live일 땐 방금.
     var seenAt: Date
-    /// 에어팟처럼 좌/우/케이스가 따로 잡히는 경우의 내역
     let parts: [BatteryPart]
     /// 맥 본체만: 충전 중이면 완충까지, 아니면 바닥날 때까지 남은 분. 계산 중이면 nil.
     var minutesLeft: Int? = nil
-    /// iPhone·iPad seen over USB but not over Wi-Fi: Finder's "show when on Wi-Fi" is off, so
-    /// it disappears with the cable. Optional so values saved before it still decode.
+    /// iPhone·iPad seen over USB but not over Wi-Fi. Optional so values saved before it still decode.
     var onlyOverUSB: Bool? = nil
-    /// An iPhone's or iPad's ProductType ("iPhone18,2"), so ClangNotch Mobile on that very
-    /// device can leave itself out of its list (2026-12-03).
+    /// ProductType ("iPhone18,2").
     var model: String? = nil
 }
 
@@ -39,14 +34,10 @@ final class BatteryManager: ObservableObject {
     static let shared = BatteryManager()
 
     @Published private(set) var devices: [BatteryDevice] = []
-    /// The Mac's energy mode, for its 기기 줄. Read only while the Battery tab shows: when it opens,
-    /// and on a power change after that (a new process each time, so not on every tick).
+    /// Read only while the Battery tab shows and on a power change: a new process each time.
     @Published private(set) var macEnergyMode: MacEnergyMode?
-    /// The connected power adapter's watts, for the open Mac row's "의 100W"; nil on battery. Read
-    /// with the energy mode: when the tab shows and on a power change.
+    /// nil on battery.
     @Published private(set) var macAdapterWatts: Int?
-    /// While the Mac's row is open: what this Mac can switch, the power coming in (every second),
-    /// whether the energy mode helper is installed, and a switch waiting on the helper.
     @Published private(set) var macEnergyCapabilities: MacEnergyMode.Capabilities?
     @Published private(set) var macPower: MacPower?
     @Published private(set) var macEnergyChanging: MacEnergyMode?
@@ -55,33 +46,26 @@ final class BatteryManager: ObservableObject {
     private var smc: SMCReader?
     private var powerStateObserver: NSObjectProtocol?
     private var lastUpdated: Date?
-    /// A full pass is under way (the Battery tab's 다시 찾기 button turns into a spinner).
     @Published private(set) var isRefreshing = false
-    /// Displays seen at the last screen change, to tell a newly connected one.
     private var knownDisplays: Set<CGDirectDisplayID> = []
     private var displayObserver: NSObjectProtocol?
 
     /// 무선 아이폰·아이패드는 절전에 들어가면 탐색 목록에서 통째로 사라진다
-    /// (실측: 15초 간격에서 45%만 응답, 값은 항상 일관). 사라졌다고 목록에서 빼면
-    /// 화면이 깜빡이므로 마지막 값을 계속 들고 있고, 대신 언제 값인지 밝힌다.
-    /// 만료 시한은 두지 않는다 — 안 쓰는 기기는 앱 재시작 때 자연히 정리된다.
+    /// (실측: 15초 간격에서 45%만 응답). 화면이 깜빡이지 않게 마지막 값을 계속 들고 있는다.
     private var lastSeen: [String: BatteryDevice] = [:]
 
-    /// 배터리 부족 알림은 기기당 한 번만 울리고, 충분히 충전된 뒤에 재장전한다.
     /// 재장전을 21%처럼 임계값 바로 위로 잡으면 20↔21을 오가며 알림이 폭주한다.
     private let alertThreshold = 20
     private let rearmThreshold = 30
     private var armed: [String: Bool] = [:]
 
-    /// 알림을 받으려면 탭을 안 보고 있어도 계속 돌아야 한다. 대신 평소엔 성기게.
     private let idleInterval: TimeInterval = 300
     private let activeInterval: TimeInterval = 60
 
     private var timer: Timer?
     private var interval: TimeInterval = 0
 
-    /// 맥 본체와 연결된 블루투스 기기는 외부 프로세스 없이 읽혀서 싸다. 헤더에 띄우는
-    /// 에어팟 같은 값이 5분씩 늦지 않게 이것만 따로 자주 돈다(2026-09-27).
+    /// 맥 본체와 연결된 블루투스 기기는 외부 프로세스 없이 읽혀서 싸다: 이것만 따로 자주 돈다.
     private let fastInterval: TimeInterval = 60
     private var fastTimer: Timer?
     private var isFastRefreshing = false
@@ -91,18 +75,14 @@ final class BatteryManager: ObservableObject {
     private init() {
         lastSeen = Self.loadCache()
         // 첫 수집은 몇 초 걸리고, 그때 폰이 절전이면 아예 못 잡는다(실측 68초 뒤 등장).
-        // 그동안 빈 화면을 보여주지 않도록 마지막으로 알던 값을 먼저 깔아둔다.
         if !lastSeen.isEmpty { merge([]) }
     }
 
-    /// 설정 › 기능 › 배터리 잔량이 켜져 있는 동안만 참. 꺼지면 수집도 표시도 멈춘다.
     private var isMonitoring = false
 
-    /// 앱 기동 시, 그리고 설정에서 켤 때 호출 — 탭을 열지 않아도 알림 감시는 계속된다.
     func startMonitoring() {
         guard !DemoMode.isActive else { return }
         isMonitoring = true
-        // 껐다 켠 직후: 첫 수집이 끝날 때까지 마지막으로 알던 값을 깔아 둔다(기동 때와 같다).
         if devices.isEmpty, !lastSeen.isEmpty { merge([]) }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
             Task { @MainActor in
@@ -115,8 +95,6 @@ final class BatteryManager: ObservableObject {
         watchDisplays(true)
     }
 
-    /// iPhones and iPads come and go by notification (`IOSDeviceReader`); one that arrives is
-    /// read soon rather than at the next round, five minutes off, unless a round just ran.
     private func watchIOSDevices() {
         let reader = IOSDeviceReader.shared
         reader.onArrival = {
@@ -136,8 +114,6 @@ final class BatteryManager: ObservableObject {
     private var arrivalRefresh: DispatchWorkItem?
     private static let arrivalGap: TimeInterval = 30
 
-    /// 설정에서 끌 때 호출 — 재실행을 기다리지 않고 타이머와 전원 알림을 푼다. 헤더 배터리 줄과
-    /// 저배터리 배지가 묵은 값으로 남지 않게 목록도 비운다(캐시는 남아 다시 켜면 돌아온다).
     /// 블루투스 연결 알림은 그대로 둔다: 폴링이 아니고, 받는 쪽이 설정을 스스로 확인한다.
     func stopMonitoring() {
         isMonitoring = false
@@ -155,10 +131,8 @@ final class BatteryManager: ObservableObject {
         devices = []
     }
 
-    /// A display that connects gets the devices asked at once instead of at the next pass, up to
-    /// 5 minutes later: an iPad joining over Sidecar answered in 0.3 s but showed up minutes after
-    /// (user, 2026-11-18). Any newly added display counts; a monitor plugged in costs one extra
-    /// pass, less trouble than telling Sidecar apart by a localized name.
+    /// A newly connected display (an iPad joining over Sidecar) starts a pass at once. Any display
+    /// counts: one extra pass is less trouble than telling Sidecar apart by a localized name.
     private func watchDisplays(_ on: Bool) {
         guard on else {
             if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
@@ -189,7 +163,6 @@ final class BatteryManager: ObservableObject {
         Set(NSScreen.screens.compactMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID })
     }
 
-    /// 60초 타이머 + 전원 변경 알림(충전기·잔량 변화)으로 싼 값만 갱신한다.
     private func startFastPath() {
         guard fastTimer == nil else { return }
         fastTimer = Timer.scheduledTimer(withTimeInterval: fastInterval, repeats: true) { [weak self] _ in
@@ -203,7 +176,6 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 맥 + 연결된 블루투스만 읽는다. system_profiler와 iOS 조회는 느린 주기 몫이다.
     func refreshFast() {
         guard isMonitoring, !isFastRefreshing, !DemoMode.isActive else { return }
         isFastRefreshing = true
@@ -211,7 +183,6 @@ final class BatteryManager: ObservableObject {
             let bluetooth = Collector.bluetooth(connectedOnly: true)
             let found = bluetooth + Collector.accessories(skipping: bluetooth) + Collector.mac()
             await MainActor.run {
-                // 수집하는 사이 꺼졌으면 버린다.
                 if self.isMonitoring { self.mergeFast(found) }
                 self.isFastRefreshing = false
                 // The charger going in or out switches to that source's own mode.
@@ -235,7 +206,6 @@ final class BatteryManager: ObservableObject {
                         AirPodsDropdown.shared.headsetConnected(address: device.address, name: device.name ?? device.address)
                     }
                 case .disconnection:
-                    // Lid closed on the buds: fold their card now.
                     AirPodsDropdown.shared.caseClosed(address: device.address)
                     AirPodsLidWatcher.shared.forget(address: device.address)
                 case .knownConnection:
@@ -252,18 +222,15 @@ final class BatteryManager: ObservableObject {
     }
 
     private var tabVisible = false
-    /// ClangNotch Mobile's Battery tab is showing: collected as often as for the Mac's own tab,
-    /// until a while after its last ask (it asks every 15 s).
+    /// ClangNotch Mobile's Battery tab is showing (it asks every 15 s).
     private var phoneWatching = false
     private var phoneWatchEnd: DispatchWorkItem?
     private static let phoneWatchGrace: TimeInterval = 40
 
-    /// Battery 탭이 보일 때 — 촘촘히 갱신.
     func start() {
         tabVisible = true
         updatePolling()
         refreshEnergyMode()
-        // Low Power Mode switched on or off elsewhere while the tab is up.
         if powerStateObserver == nil {
             powerStateObserver = NotificationCenter.default.addObserver(
                 forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
@@ -284,7 +251,6 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// The phone's Battery tab asked (`MobileLink`).
     func phoneLooked() {
         phoneWatchEnd?.cancel()
         let end = DispatchWorkItem { [weak self] in
@@ -298,11 +264,10 @@ final class BatteryManager: ObservableObject {
         updatePolling()
     }
 
-    /// 탭이 닫혀도 감시는 멈추지 않고 주기만 늘린다.
     func stop() { tabVisible = false; updatePolling(); watchMacPower(false) }
 
-    /// The Mac's row opened or closed: the SMC is opened and read every second only while it is
-    /// open (two key reads, microseconds, so on the main thread), and closed with it.
+    /// The SMC is read every second only while the Mac's row is open (two key reads,
+    /// microseconds, so on the main thread).
     func watchMacPower(_ on: Bool) {
         powerInTimer?.invalidate()
         powerInTimer = nil
@@ -314,7 +279,6 @@ final class BatteryManager: ObservableObject {
             guard let self, let smc = self.smc else { return }
             let power = MacPower.read(smc)
             if self.macPower != power { self.macPower = power }
-            // Allowed in System Settings while the row is open: the switch comes alive.
             if self.energyHelper == .needsApproval { self.energyHelper = EnergyHelper.state }
         }
         powerInTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
@@ -329,12 +293,10 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// The button under the switch: installs the helper (or opens Login Items to allow it).
     func installEnergyHelper() {
         energyHelper = energyHelper == .needsApproval ? { EnergyHelper.openApproval(); return .needsApproval }() : EnergyHelper.install()
     }
 
-    /// Settings -> Features: removes the helper.
     func uninstallEnergyHelper() async {
         await EnergyHelper.uninstall()
         energyHelper = EnergyHelper.state
@@ -342,7 +304,6 @@ final class BatteryManager: ObservableObject {
 
     func refreshEnergyHelper() { energyHelper = EnergyHelper.state }
 
-    /// The switch under the Mac's row: the helper sets it, then the mode is read back.
     func setMacEnergyMode(_ mode: MacEnergyMode) {
         guard energyHelper == .installed, macEnergyChanging == nil, mode != macEnergyMode,
               let capabilities = macEnergyCapabilities else { return }
@@ -357,9 +318,8 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 닫힌 노치에 아이폰·아이패드 부족 표시가 떠 있는 동안도 촘촘히 돈다. 5분 주기에
-    /// 잠든 폰이 응답을 거르면 충전을 시작해도 15분 넘게 표시가 남았다(2026-11-02 실측).
-    /// 충전이 잡히면 표시가 빠지면서 다시 성기게 돌아간다.
+    /// 닫힌 노치에 아이폰·아이패드 부족 표시가 떠 있는 동안도 촘촘히 돈다: 5분 주기에
+    /// 잠든 폰이 응답을 거르면 충전을 시작해도 15분 넘게 표시가 남았다(실측).
     private func updatePolling() {
         guard isMonitoring, !DemoMode.isActive else { return }
         let lowIOS = closedNotchLowBattery?.kindKey == "ios"
@@ -375,7 +335,6 @@ final class BatteryManager: ObservableObject {
         }
         // 노치가 열리고 닫힐 때마다 주기가 오가는데, 그때마다 재수집하면
         // 수집당 외부 프로세스를 5~6개씩 띄우며 초 단위로 폭주한다(실측).
-        // 들고 있는 값이 새 주기보다 오래됐을 때만 다시 긁는다.
         let age = lastUpdated.map { Date().timeIntervalSince($0) }
         if age.map({ $0 > seconds }) ?? true { refresh() }
     }
@@ -384,9 +343,8 @@ final class BatteryManager: ObservableObject {
         guard isMonitoring, !isRefreshing else { return }
         isRefreshing = true
 
-        // ⚠️ 전부 메인 밖에서 돌려야 한다. 외부 프로세스 호출이 노치를 멈추는 것도 있지만,
-        // 더 중요한 건 IOBluetooth다 — 첫 호출이 코디네이터를 초기화하는데 그게 메인 큐로
-        // 보낸 블록을 세마포어로 기다려서, 메인에서 부르면 그대로 데드락이 난다(실측).
+        // ⚠️ 전부 메인 밖에서 돌려야 한다. IOBluetooth의 첫 호출이 코디네이터를 초기화하는데 그게
+        // 메인 큐로 보낸 블록을 세마포어로 기다려서, 메인에서 부르면 그대로 데드락이 난다(실측).
         Task.detached(priority: .utility) {
             let bluetooth = Collector.bluetooth()
             let found = bluetooth + Collector.accessories(skipping: bluetooth) + Collector.macAndIOS()
@@ -400,11 +358,9 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 이번에 응답한 기기는 갱신하고, 빠진 기기는 창 안이면 마지막 값으로 되살린다.
     private func merge(_ fresh: [BatteryDevice]) {
-        // 연결이 끊긴 기기는 값이 안 변해도 매번 "방금 확인"으로 찍혀서, 며칠 묵은
-        // 값이 화면엔 방금 값처럼 보였다. 값이 실제로 움직였을 때만 시각을 새로 찍는다.
-        // live인 기기는 화면에 나이를 안 띄우므로 그냥 지금으로 둔다.
+        // 연결이 끊긴 기기는 값이 실제로 움직였을 때만 시각을 새로 찍는다: 며칠 묵은 값이
+        // 방금 값처럼 보이지 않게.
         let stamped = keepingCaseLevel(fresh).map { device -> BatteryDevice in
             guard !device.live, let previous = lastSeen[device.id],
                   previous.percent == device.percent, previous.parts == device.parts
@@ -426,8 +382,6 @@ final class BatteryManager: ObservableObject {
             ))
         }
 
-        // 마지막 값이 두 시간을 넘긴 비연결 기기는 목록에서 뺀다. 캐시에는 남겨 두므로
-        // 다시 잡히면 바로 돌아오고, 밤새 자는 폰도 아침에 깨면 복귀한다.
         let cutoff = Date().addingTimeInterval(-Self.hideAfter)
         result.removeAll { !$0.live && $0.seenAt < cutoff }
 
@@ -441,7 +395,7 @@ final class BatteryManager: ObservableObject {
         if interval != 0 { updatePolling() }
     }
 
-    /// 빠른 수집분만 갈아 끼운다. 빠른 수집에 안 잡힌 블루투스 기기는 방금 끊긴 것이다.
+    /// 빠른 수집에 안 잡힌 블루투스 기기는 방금 끊긴 것이다.
     private func mergeFast(_ fresh: [BatteryDevice]) {
         let fresh = keepingCaseLevel(fresh)
         for device in fresh { lastSeen[device.id] = device }
@@ -462,24 +416,20 @@ final class BatteryManager: ObservableObject {
 
     // MARK: - 닫힌 노치 배터리 부족 표시
 
-    /// 닫힌 노치 경고 순위, 앞이 높은 순위. 헤더 목록과는 따로 지정한다.
+    /// 앞이 높은 순위.
     var closedPriorityIDs: [String] {
         if DemoMode.isActive { return demoPriorityIDs }
         return AppSettings.shared.closedBatteryPriorityIDs.split(separator: "\n").map(String.init)
     }
 
-    /// `--demo`: the 닫힌 노치 순위 in place of the saved one (which names this Mac's devices).
     @Published var demoPriorityIDs: [String] = []
 
-    /// 순위 기기 중 지금 부족한 것, 순위 순. 충전 중이면 곧 회복되므로 제외한다(알림과 같은 기준).
     var lowPriorityDevices: [BatteryDevice] {
         closedPriorityIDs.compactMap { id in
             devices.first { $0.id == id && $0.isConnected && $0.displayLevel <= alertThreshold && !$0.charging }
         }
     }
 
-    /// 닫힌 노치에 띄울 기기 — 부족한 순위 기기 중 끄지 않은 첫 번째.
-    /// 윗순위가 괜찮거나(20% 초과) 꺼져 있으면 다음 순위가 대신 뜬다.
     var closedNotchLowBattery: BatteryDevice? {
         let snoozed = snoozedIDs
         return lowPriorityDevices.first { !snoozed.contains($0.id) }
@@ -496,8 +446,7 @@ final class BatteryManager: ObservableObject {
         AppSettings.shared.lowBatteryNotchSnoozedIDs = ids.sorted().joined(separator: "\n")
     }
 
-    /// 끈 기기는 부족 기준을 넘어서면 다시 켠다. 순위에서 빠진 기기의 기록도 지운다.
-    /// 연결이 끊긴 기기는 잔량을 모르니 그대로 둔다.
+    /// 끈 기기는 부족 기준을 넘어서면 다시 켠다. 연결이 끊긴 기기는 잔량을 모르니 그대로 둔다.
     private func rearmLowBatteryBadge() {
         let ids = snoozedIDs
         guard !ids.isEmpty else { return }
@@ -512,9 +461,8 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 에어팟은 케이스가 닫히면 케이스 잔량 보고를 멈춘다. macOS 메뉴처럼 마지막 값을 이어 보여준다.
-    /// 좌우가 따로 잡히는 이어버드만이다. 에어팟 맥스는 케이스 배터리가 없는데, 어쩌다 한 번 들어온
-    /// 케이스 값이 이걸로 영영 남았다(2026-10-14: IOBluetooth는 케이스 0인데 59%가 계속 보임).
+    /// 에어팟은 케이스가 닫히면 케이스 잔량 보고를 멈춘다: 마지막 값을 이어 보여준다. 좌우가 따로
+    /// 잡히는 이어버드만이다: 케이스 배터리가 없는 에어팟 맥스에 어쩌다 들어온 케이스 값이 영영 남았다.
     private func keepingCaseLevel(_ fresh: [BatteryDevice]) -> [BatteryDevice] {
         fresh.map { device in
             guard device.parts.contains(where: { $0.label == "L" || $0.label == "R" }),
@@ -529,7 +477,6 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 맥 → iOS → 나머지 순으로 고정해 순서가 튀지 않게 한다.
     private static func ordered(_ devices: [BatteryDevice]) -> [BatteryDevice] {
         let rank = ["mac": 0, "ios": 1]
         return devices.sorted {
@@ -542,11 +489,9 @@ final class BatteryManager: ObservableObject {
 
     private static let cacheKey = "batteryLastSeen"
 
-    /// 안 쓰게 된 기기가 영영 남지 않도록 이 정도만 지나면 버린다.
-    /// 밤새 자는 폰(수 시간)은 넉넉히 살아남는 폭.
     private static let cacheLifetime: TimeInterval = 7 * 24 * 60 * 60
 
-    /// 화면에는 이보다 오래 값이 없는 비연결 기기를 보이지 않는다 (2026-09-22 사용자 요청).
+    /// 화면에는 이보다 오래 값이 없는 비연결 기기를 보이지 않는다.
     private static let hideAfter: TimeInterval = 2 * 60 * 60
 
     private func saveCache() {
@@ -571,7 +516,6 @@ final class BatteryManager: ObservableObject {
             // 캐시값으로 울리면 오작동이다. 실시간으로 확인된 것만.
             guard device.live else { continue }
 
-            // 헤더와 같은 기준: 에어팟은 케이스를 뺀다. 케이스가 낮을 때마다 꺼낼 때 울렸다(2026-10-24).
             // 다시 장전하는 건 충전 중인 유닛까지 넣은 잔량으로 본다: 부족한 유닛을 케이스에 잠깐
             // 넣었다 꺼내면 또 울렸을 것이다.
             if device.displayLevel >= rearmThreshold {
@@ -579,14 +523,12 @@ final class BatteryManager: ObservableObject {
                 lowCardStage[device.id] = nil
                 continue
             }
-            // 충전 중인 유닛·맥스는 곧 회복되므로 뺀다. 전부 충전 중이면 아무것도 하지 않는다.
             guard let level = alertLevel(device) else { continue }
             dropLowBatteryCard(device, level: level)
             guard level <= alertThreshold, !device.charging,
                   armed[device.id] ?? true else { continue }
 
             armed[device.id] = false
-            // 에어팟·헤드셋은 설정에 따라 드롭다운만 띄우고 시스템 알림은 건너뛴다.
             let settings = AppSettings.shared
             if device.isHeadphones, settings.airPodsLowBatteryDropdown,
                !settings.airPodsLowBatteryNotification { continue }
@@ -594,9 +536,7 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 에어팟·맥스·헤드셋·이 맥의 배터리 부족 드롭다운: 20% 이하에서 한 번, 10% 이하에서 한 번.
-    /// 30% 이상 충전되면 다시 장전한다(알림과 같은 기준; 20·21%를 오가면 또 떴다). 충전 중엔 띄우지 않는다.
-    /// `level`은 충전 중인 유닛을 뺀 잔량이다(`alertLevel`).
+    /// 20% 이하에서 한 번, 10% 이하에서 한 번. `level`은 충전 중인 유닛을 뺀 잔량이다(`alertLevel`).
     private func dropLowBatteryCard(_ device: BatteryDevice, level: Int) {
         let isMac = device.id == "mac"
         guard device.isHeadphones || isMac else { return }
@@ -619,10 +559,8 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    /// 알림·드롭다운 기준 잔량. 케이스에서 충전 중인 유닛은 빼고, 전부 충전 중이면(케이블 꽂은
-    /// 맥스 포함) nil이다. 블루투스 잔량엔 충전 여부가 없어 에어팟의 BLE 광고에서 듣는다.
-    /// 최근에 들은 게 없으면 모르는 것이므로 전처럼 낮은 쪽 그대로다. 케이스에 꽂아 둔 15%짜리
-    /// 유닛 때문에 연결하자마자 부족 카드가 떴다(2026-11-12).
+    /// 케이스에서 충전 중인 유닛은 빼고, 전부 충전 중이면 nil이다. 블루투스 잔량엔 충전 여부가
+    /// 없어 에어팟의 BLE 광고에서 듣는다. 최근에 들은 게 없으면 낮은 쪽 그대로다.
     private func alertLevel(_ device: BatteryDevice) -> Int? {
         guard device.isHeadphones, let charging = AirPodsLidWatcher.shared.charging(device.id) else {
             return device.displayLevel
@@ -632,8 +570,7 @@ final class BatteryManager: ObservableObject {
         return sides.filter { $0.label == "L" ? !charging.left : !charging.right }.map(\.percent).min()
     }
 
-    /// 기기별로 이미 띄운 단계: 1 = 20%, 2 = 10%. 재시작해도 남긴다: 앱이 다시 켜질 때마다
-    /// 이미 띄운 20% 카드를 또 띄웠다(2026-11-12).
+    /// 기기별로 이미 띄운 단계: 1 = 20%, 2 = 10%. 재시작해도 남겨야 같은 카드를 또 띄우지 않는다.
     private var lowCardStage: [String: Int] = UserDefaults.standard.dictionary(forKey: BatteryManager.lowCardStageKey)
         as? [String: Int] ?? [:] {
         didSet {
@@ -656,8 +593,6 @@ final class BatteryManager: ObservableObject {
 
     // MARK: - 진단
 
-    /// 아이폰이 목록에서 사라진다는 제보를 추적하기 위한 임시 기록.
-    /// 회차마다 어떤 기기가 실시간이고 어떤 게 캐시인지 남긴다.
     private func trace(fresh: Set<String>) {
         #if DEBUG
         let line = devices.map { d in
@@ -667,12 +602,10 @@ final class BatteryManager: ObservableObject {
         #endif
     }
 
-    /// 개발용 빌드에서만 남긴다: 배포본이 개발 맥의 경로에 쓰려고 할 이유가 없다.
     private func log(_ message: String) {
         #if DEBUG
         let path = NSHomeDirectory() + "/04.SideProjects/battery-hub/notch.log"
         let entry = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
-        // 계속 도는 폴링이라 두면 무한히 자란다. 커지면 새로 시작.
         let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int ?? 0
         if size > 512 * 1024 { try? FileManager.default.removeItem(atPath: path) }
         if let handle = FileHandle(forWritingAtPath: path) {
@@ -687,12 +620,10 @@ final class BatteryManager: ObservableObject {
 }
 
 extension BatteryDevice {
-    /// 헤더·닫힌 노치 기준 잔량. 좌우가 따로 잡히는 이어버드는 케이스를 빼고 더 낮은 쪽이다.
     var displayLevel: Int {
         parts.filter { $0.label == "L" || $0.label == "R" }.map(\.percent).min() ?? percent
     }
 
-    /// 헤더·닫힌 노치용 아이콘. 이어버드가 한쪽만 잡히면 그쪽 한 알만 그린다.
     var compactSymbol: String {
         let sides = parts.filter { $0.label == "L" || $0.label == "R" }
         guard sides.count == 1 else { return symbol }
@@ -705,10 +636,8 @@ extension BatteryDevice {
         }
     }
 
-    /// 에어팟·에어팟 맥스·블루투스 헤드셋. 배터리 부족 드롭다운의 대상.
     var isHeadphones: Bool { symbol.hasPrefix("airpod") || symbol == "headphones" }
 
-    /// 지금 연결돼 있다고 볼 수 있는지. 블루투스는 끊기면 곧장 live가 꺼지지만,
     /// 무선 아이폰은 절전 중 응답을 자주 거르므로 최근에 잡혔으면 연결로 친다.
     var isConnected: Bool {
         live || (kindKey == "ios" && Date().timeIntervalSince(seenAt) < 15 * 60)
@@ -716,8 +645,7 @@ extension BatteryDevice {
 }
 
 extension BatteryDevice {
-    /// 정렬용 대분류. id 규칙에서 끌어낸다(mac 고정, iOS는 UDID, 블루투스는 MAC 주소).
-    /// ClangNotch Mobile's battery list reads it too.
+    /// id 규칙에서 끌어낸다(mac 고정, iOS는 UDID, 블루투스는 MAC 주소).
     var kindKey: String {
         if id == "mac" { return "mac" }
         if id.hasPrefix("acc:") { return "bt" }
@@ -733,8 +661,7 @@ private enum Collector {
 
     // MARK: 맥 본체
 
-    /// pmset과 같은 IOKit 전원 정보를 프로세스 없이 직접 읽는다. IsCharging은 "전원만
-    /// 물리고 충전 안 함"일 때 false라, pmset 상태 문구로 가리던 것과 같은 의미다.
+    /// IsCharging은 "전원만 물리고 충전 안 함"일 때 false다.
     static func mac() -> [BatteryDevice] {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
@@ -777,12 +704,9 @@ private enum Collector {
 
     // MARK: 블루투스 액세서리 (IOPS)
 
-    /// Third-party headsets and keyboards (B&W Px8, NuPhy Kick75) report their level only as an
-    /// IOPS "Accessory Source" that bluetoothd publishes from the device's own reports. The
-    /// Batteries widget and `pmset -g accps` read the same list; IOBluetooth and system_profiler
-    /// don't carry it. Its changes arrive through the IOPS notification the fast path listens to.
-    /// Apple's are skipped (IOBluetooth has them by address, which the AirPods card keys on), and
-    /// so is any device IOBluetooth already returned under the same name.
+    /// Third-party headsets and keyboards report their level only as an IOPS "Accessory Source";
+    /// IOBluetooth and system_profiler don't carry it. Apple's are skipped (IOBluetooth has them
+    /// by address, which the AirPods card keys on), and so is any device IOBluetooth returned.
     static func accessories(skipping bluetooth: [BatteryDevice]) -> [BatteryDevice] {
         // 4 lists accessories too; IOPSCopyPowerSourcesInfo gives only the Mac's own battery.
         guard let info = IOPSCopyPowerSourcesByType(4)?.takeRetainedValue(),
@@ -818,19 +742,15 @@ private enum Collector {
 
     // MARK: 블루투스 기기 (IOBluetooth)
 
-    /// 두 소스가 정확히 상보적이라 섞어 써야 한다.
-    /// - IOBluetooth: 연결된 기기만 실시간으로 갱신된다. 안 붙은 기기의 값은 이 프로세스가
-    ///   처음 목록을 읽은 시점에 박제되어 영영 안 변한다(실측: 아이폰에 붙어 있던 에어팟
-    ///   프로가 20시간 890회 내내 36% 고정, 같은 시각 실제값은 케이스 68·좌우 97).
-    ///   대신 연결된 에어팟 맥스는 여기서만 나온다.
-    /// - system_profiler: 호출마다 새 프로세스라 bluetoothd의 최신값을 그대로 준다.
-    ///   대신 연결된 에어팟 맥스는 배터리 항목 자체를 안 싣는다.
+    /// 두 소스가 상보적이라 섞어 써야 한다.
+    /// - IOBluetooth: 연결된 기기만 실시간이다. 안 붙은 기기의 값은 이 프로세스가 처음 읽은
+    ///   시점에 박제된다(실측: 20시간 내내 36% 고정). 연결된 에어팟 맥스는 여기서만 나온다.
+    /// - system_profiler: 호출마다 새 프로세스라 bluetoothd의 최신값을 준다.
     /// ⚠️ Info.plist에 `NSBluetoothAlwaysUsageDescription`이 없으면 TCC가 앱을 죽인다.
     static func bluetooth(connectedOnly: Bool = false) -> [BatteryDevice] {
         guard var paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return [] }
         if connectedOnly { paired = paired.filter { $0.isConnected() } }
 
-        // 전부 연결돼 있고 이름도 다 알면 IOBluetooth 값이 다 실시간이라 외부 프로세스를 띄울 이유가 없다.
         let known = namesLock.withLock { names }
         let needsProfiler = paired.contains { device in
             !device.isConnected() || device.addressString.map { known[normalizedAddress($0)] == nil } ?? false
@@ -852,10 +772,8 @@ private enum Collector {
                 levels.caseLevel = cached
             }
 
-            // 0은 "값 없음"이다. 배터리를 보고하지 않는 기기(서드파티 BLE 키보드,
-            // 애플워치, 페어링만 된 아이폰 등)를 걸러낸다.
-            // 케이스는 좌우 이어버드가 있을 때만 있다. 에어팟 맥스는 케이스 배터리가 없는데
-            // 케이스 59%가 들어온 적이 있다(bluetoothd 로그엔 7일 내내 본체뿐, 2026-10-14).
+            // 0은 "값 없음"이다: 배터리를 보고하지 않는 기기를 걸러낸다.
+            // 케이스는 좌우 이어버드가 있을 때만 있다: 케이스 배터리가 없는 에어팟 맥스에 케이스 59%가 들어온 적이 있다.
             if levels.left == 0 && levels.right == 0 { levels.caseLevel = 0 }
             let parts = [("L", levels.left), ("R", levels.right), ("케이스", levels.caseLevel)]
                 .filter { $0.1 > 0 }
@@ -877,8 +795,6 @@ private enum Collector {
     }
 
     /// 이름은 시스템 언어에 따라 "AirPods Max"/"에어팟 맥스"로 갈리므로 productID를 먼저 본다.
-    /// 에어팟 카드와 같은 표를 쓴다. 따로 들고 있던 표엔 에어팟 프로 2 라이트닝(0x2014)이 빠져
-    /// 헤드폰 아이콘으로 떴다.
     private static func symbol(for device: IOBluetoothDevice, b: BTBatteryDevice) -> String {
         if AirPodsArt.kind(for: b.productID) != nil { return AirPodsArt.deviceSymbol(for: b.productID) }
         switch device.deviceClassMajor {
@@ -890,15 +806,11 @@ private enum Collector {
 
     private typealias Levels = (single: Int, left: Int, right: Int, caseLevel: Int)
 
-    /// 주소별 기기 이름. IOBluetooth의 name은 기기가 스스로 알리는 영어 제품명("AirPods Max")이라
-    /// 맥 블루투스 설정에 보이는 이름("에어팟 맥스")은 system_profiler에서만 나온다(2026-10-11).
-    /// 빠른 수집은 system_profiler를 띄우지 않으므로 알아낸 이름을 들고 있는다.
+    /// 주소별 기기 이름. 맥 블루투스 설정에 보이는 이름("에어팟 맥스")은 system_profiler에서만 나온다.
     /// 느린 수집과 빠른 수집이 서로 다른 스레드에서 겹칠 수 있어 잠근다.
     private static var names: [String: String] = [:]
     private static let namesLock = NSLock()
 
-    /// 주소로 찾은 `system_profiler`의 이름과 배터리 값. 하나도 못 읽으면 둘 다 빈 딕셔너리 —
-    /// 호출부가 IOBluetooth 값을 그대로 쓴다.
     private static func profilerInfo() -> (names: [String: String], levels: [String: Levels]) {
         let out = shell("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
         guard let data = out.data(using: .utf8),
@@ -915,7 +827,6 @@ private enum Collector {
                 for (name, value) in entry {
                     guard let info = value as? [String: Any],
                           let address = info["device_address"] as? String else { continue }
-                    // 연결된 에어팟 맥스처럼 배터리 항목이 없는 기기도 이름은 있다.
                     names[normalizedAddress(address)] = name
                     // 값은 "68%" 형태의 문자열이다.
                     let level = { (key: String) -> Int in
@@ -938,7 +849,6 @@ private enum Collector {
 
     // MARK: 도구
 
-    /// system_profiler, with a watchdog: a stuck run doesn't hold the collection.
     private static func shell(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> String {
         let process = Process()
         DisclaimedLaunch.configure(process, executable: path, arguments: args)
@@ -959,8 +869,7 @@ private enum Collector {
     }
 }
 
-/// IOBluetoothDevice의 비공개 배터리 프로퍼티. 공개 헤더에 없어 프로토콜로 브리징한다
-/// (앱이 SidecarCore·CGS·MediaRemote에 쓰는 방식과 동일).
+/// IOBluetoothDevice의 비공개 배터리 프로퍼티. 공개 헤더에 없어 프로토콜로 브리징한다.
 @objc protocol BTBatteryDevice {
     @objc(batteryPercentSingle) var batteryPercentSingle: Int { get }
     @objc(batteryPercentLeft) var batteryPercentLeft: Int { get }
@@ -969,14 +878,10 @@ private enum Collector {
     @objc(productID) var productID: UInt16 { get }
 }
 
-/// IOBluetooth 연결·해제 알림을 받는 NSObject 어댑터. 알림은 메인 런루프로도, IOBluetooth의
-/// 코디네이터 큐(`com.apple.bluetooth.iobluetooth.coordinatorQueue`)로도 온다: 거기서 에어팟
-/// 드롭다운 창을 만들다 앱이 죽었다(2026-11-27, 11-30 크래시 보고). 기기 값은 알림이 온 스레드에서
-/// 읽고(메인에서 IOBluetooth를 부르지 않게), 연결 목록과 `onChange`는 메인에서 다룬다.
+/// 알림은 메인 런루프로도, IOBluetooth의 코디네이터 큐로도 온다(거기서 창을 만들다 앱이 죽었다).
+/// 기기 값은 알림이 온 스레드에서 읽고, 연결 목록과 `onChange`는 메인에서 다룬다.
 private final class BluetoothEvents: NSObject {
-    /// 새 연결은 앱이 감시를 시작한 뒤 새로 붙은 것(에어팟 드롭다운용). 등록 때 이미 붙어 있던 기기는 known.
     enum Event { case newConnection, knownConnection, disconnection }
-    /// What the handler needs of a device, read on the thread the notification came on.
     struct Device {
         let address: String
         let productID: UInt16
@@ -994,7 +899,6 @@ private final class BluetoothEvents: NSObject {
     }
     private let onChange: @MainActor (Device?, Event) -> Void
     private var connectNotification: IOBluetoothUserNotification?
-    /// 지금 연결된 기기 주소, 메인에서만 다룬다. 등록 때 이미 붙어 있던 기기는 미리 넣어 두어 새 연결로 치지 않는다.
     private var connectedAddresses: Set<String>
 
     /// On the main thread, after IOBluetooth was first called off it (`BatteryManager.refresh`).
@@ -1037,7 +941,6 @@ private func IOPSCopyPowerSourcesByType(_ type: Int32) -> Unmanaged<CFTypeRef>?
 // MARK: - Demo
 
 extension BatteryManager {
-    /// `--demo`: made-up devices in place of this Mac's own (and its cached ones).
     func demoApply(_ devices: [BatteryDevice]) {
         self.devices = devices
         lastUpdated = Date()

@@ -1,19 +1,13 @@
 import Foundation
 import Network
 
-/// Plain HTTP for ClangNotch Mobile (`MobileWire`), listening on the Mac's Tailscale address
-/// only (`MobileLink`): WireGuard keeps it private on the way, the pairing token keeps the
-/// tailnet's other devices out. One small request per connection.
-///
-/// Apart from `HookHTTPServer`, which answers the agents' hooks on a socket file and must never
-/// be reachable over the network.
+/// Plain HTTP for ClangNotch Mobile, listening on the Mac's Tailscale address only: WireGuard
+/// keeps it private on the way, the pairing token keeps the tailnet's other devices out.
 final class MobileServer {
     struct Request: Sendable {
         let method: String
         let path: String
-        /// The `Authorization: Bearer` token, if sent.
         let bearer: String?
-        /// `If-None-Match`: the tag of the reply the phone already has.
         let ifNoneMatch: String?
         let body: Data
     }
@@ -32,7 +26,7 @@ final class MobileServer {
     /// A connection still short of a whole request after this is dropped.
     static let idleLimit: TimeInterval = 10
 
-    /// Answers a request, on the main actor. Set before `start`.
+    /// Set before `start`.
     var onRequest: (@MainActor (Request) -> Response)?
     var onError: ((String) -> Void)?
 
@@ -70,7 +64,7 @@ final class MobileServer {
         listener = nil
     }
 
-    /// A request's header: its method, path, token and body length; nil to refuse it.
+    /// nil to refuse the request.
     static func parseHeader(_ header: String) -> (method: String, path: String, bearer: String?, ifNoneMatch: String?, length: Int)? {
         let lines = header.split(separator: "\r\n", omittingEmptySubsequences: false)
         guard let requestLine = lines.first else { return nil }

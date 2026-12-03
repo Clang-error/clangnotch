@@ -1,9 +1,7 @@
 import Foundation
 
-/// The model a session runs, named short for the 세션 줄's badge and the 세션 화면 (2026-11-19):
-/// "claude-opus-5-5" → "Opus 5.5", "claude-3-5-sonnet-20241022" → "Sonnet 3.5",
-/// "gpt-6.1-sol" → "GPT-6.1 Sol", "gpt-5-codex" → "GPT-5 Codex", "gemini-4-neon-high" → "Gemini 4 Neon". The family and its number
-/// only: no context size or date. Anything else is shown as it comes.
+/// "claude-3-5-sonnet-20241022" → "Sonnet 3.5", "gpt-5-codex" → "GPT-5 Codex": the family and its
+/// number only, no context size or date. Anything else is shown as it comes.
 enum ModelName {
     static func short(_ id: String) -> String? {
         var id = id.lowercased()

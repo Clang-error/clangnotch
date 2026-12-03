@@ -3,21 +3,10 @@ import CoreWLAN
 import Darwin
 import Network
 
-/// 설정 › 네트워크 › 앱별 사용량 › "테더링 앱별 사용량": while the Mac is on one of the hotspots in
-/// `tworldHotspotSSID`, how much data each app sent and received, kept per day for 오늘, 7일 and
-/// 30일 in the Speed tab under the SKT card. "Wi-Fi 앱별 사용량" (2026-12-03) does the same on
-/// any other Wi-Fi, kept apart: one counter runs at a time, for the network the Mac is on.
-///
-/// The counts come from macOS's private NetworkStatistics framework, which `nettop` is built
-/// on: every TCP and UDP flow with its bytes, and a flow's last bytes as it closes, so short
-/// requests count too. `nettop` itself was no use: its one-shot listing has only the flows
-/// still open (a request that ended is gone), and its logging mode spins at about 135% CPU
-/// (measured 2026-12-03, macOS 27.2). Here the framework is asked every 10 s and costs about
-/// 0.1% of a core. It runs only while tethering, with the switch on.
-///
-/// Each reading adds what is new since the counter's last one to today's record, saved in
-/// UserDefaults, so a relaunch or a dropped hotspot loses only the bytes while nothing counted.
-/// Wired bytes taken while on the Wi-Fi count too: the framework is read by flow, not interface.
+/// Per-app data use on a hotspot and on other Wi-Fi, kept per day. The counts come from the
+/// private NetworkStatistics framework, asked every 10 s (about 0.1% of a core). `nettop` alone
+/// does not work: its one-shot listing has only the flows still open, and its logging mode
+/// spins at about 135% CPU.
 @MainActor
 final class TetherAppUsage: ObservableObject {
     static let shared = TetherAppUsage()
@@ -52,11 +41,9 @@ final class TetherAppUsage: ObservableObject {
         }
     }
 
-    /// Which record a counter adds to.
     enum Network: String, CaseIterable {
         /// A hotspot in `tworldHotspotSSID`.
         case tether
-        /// Any other Wi-Fi.
         case wifi
 
         fileprivate var savedKey: String {
@@ -71,17 +58,13 @@ final class TetherAppUsage: ObservableObject {
 
     /// Per network, per local day ("2026-12-03"), each app's bytes.
     @Published private(set) var days: [Network: [String: [String: App]]] = [:]
-    /// Per network, per local day, the interface's bytes while counting: the whole, apps or not.
-    /// Days from before 2026-12-03 have none.
+    /// Per network, per local day, the interface's bytes while counting. Older days have none.
     @Published private(set) var interfaceDays: [Network: [String: Int64]] = [:]
-    /// The framework or one of its functions is missing on this macOS.
     @Published private(set) var unavailable = false
 
     private var counter: FlowCounter?
-    /// The network `counter` adds to; nil off both.
     private(set) var counting: Network?
     private var pathMonitor: NWPathMonitor?
-    /// The longest period shown; older days are dropped.
     private static let keptDays = Period.month.days
 
     private init() {
@@ -96,9 +79,8 @@ final class TetherAppUsage: ObservableObject {
         }
     }
 
-    /// Most bytes first, over the period's days up to today. Where the interface moved more than
-    /// the apps add up to (packet headers, flows no one could see), the rest is one more row,
-    /// `App.unattributedID`, so the rows add up to the network's whole.
+    /// Most bytes first. Where the interface moved more than the apps add up to, the rest is one
+    /// more row, `App.unattributedID`.
     func apps(on network: Network, in period: Period) -> [App] {
         var merged: [String: App] = [:]
         var unattributed: Int64 = 0
@@ -117,13 +99,11 @@ final class TetherAppUsage: ObservableObject {
         return merged.values.sorted { $0.bytes > $1.bytes }
     }
 
-    /// At launch and when the switch changes.
     func syncWithSettings() {
         guard !DemoMode.isActive else { return }
         let settings = AppSettings.shared
         if settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage {
             if pathMonitor == nil {
-                // Hotspot <-> Wi-Fi arrives here when it happens; the OS wakes us, idle costs nothing.
                 let monitor = NWPathMonitor()
                 monitor.pathUpdateHandler = { _ in
                     Task { @MainActor in TetherAppUsage.shared.check() }
@@ -138,8 +118,8 @@ final class TetherAppUsage: ObservableObject {
         check()
     }
 
-    /// The record the Mac's Wi-Fi counts into now, if its switch is on. nil off Wi-Fi, and while
-    /// the SSID can't be read (no location access), when hotspot and Wi-Fi can't be told apart.
+    /// nil off Wi-Fi, and while the SSID can't be read (no location access): hotspot and Wi-Fi
+    /// can't be told apart then.
     static func network(ssid: String?) -> Network? {
         guard let ssid, !ssid.isEmpty else { return nil }
         let settings = AppSettings.shared
@@ -147,13 +127,10 @@ final class TetherAppUsage: ObservableObject {
         return settings.experimentalWifiAppUsage ? .wifi : nil
     }
 
-    /// Counts for the network the Mac is on, starting over on a change. Also called by the Speed
-    /// tab while it shows, which notices a hotspot added to the list.
     func check() {
         let wanted = Self.network(ssid: CWWiFiClient.shared().interface()?.ssid())
         guard wanted != counting else { return }
         if let running = counter {
-            // Its last reading still goes to the network it counted for.
             counter = nil
             running.stop()
         }
@@ -199,7 +176,7 @@ final class TetherAppUsage: ObservableObject {
         }
     }
 
-    /// Today first, then the days before it, as local dates.
+    /// Today first, as local dates.
     private static func dayKeys(back count: Int) -> [String] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
@@ -212,34 +189,24 @@ final class TetherAppUsage: ObservableObject {
     }
 }
 
-/// The NetworkStatistics side, on its own queue: each flow's bytes over Wi-Fi, wired and
-/// cellular (loopback left out), grouped by the app it belongs to.
-///
-/// The framework hands an app without Apple's private entitlement only the kernel's sockets.
-/// A flow over a userspace TCP stack is missing: nsurlsessiond's downloads (2026-12-03, an iOS
-/// simulator runtime at 11 MB/s counted nowhere). `nettop` has the entitlement, so its one-shot
-/// listing (Wi-Fi and wired only, half the cost of all) adds the open flows the framework left out; what such a flow moved in its last
-/// seconds before closing is not seen. A listing costs about 0.15 s of CPU (measured
-/// 2026-12-03), 1.5% of a core every 10 s, so it is taken once at the start and then only while
-/// the interface moves clearly more than the framework's flows. A long-lived flow it found (an
-/// SMB share, a paired device) is then left as last listed until a later listing.
-/// The interface's own byte counters make the card's total the network's whole either way.
+/// The NetworkStatistics side, on its own queue. Without Apple's private entitlement the
+/// framework hands over only the kernel's sockets: flows over a userspace TCP stack
+/// (nsurlsessiond's downloads) are missing. `nettop` has the entitlement, so its one-shot
+/// listing adds the open flows left out. A listing costs about 0.15 s of CPU, so it is taken
+/// once at the start and then only while the interface moves clearly more than the flows.
 final class FlowCounter {
     struct AppKey: Hashable {
         let id: String
         let name: String
         let bundlePath: String?
-        /// A network extension (a VPN's tunnel provider): its traffic on the Wi-Fi is the
-        /// tunnel's flows over again, wrapped.
+        /// A VPN's tunnel provider: its traffic on the Wi-Fi is the tunnel's flows over again.
         var carriesTunnels = false
     }
 
     private struct Flow {
-        /// Open before counting began: its bytes until then are not this tethering's.
         let preexisting: Bool
         var app: AppKey?
-        /// Over a VPN's tunnel (utun, ipsec, ppp): counted for its app, and taken off the
-        /// tunnel provider's bytes so the Wi-Fi's bytes count once.
+        /// Over a VPN's tunnel: counted for its app, and taken off the tunnel provider's bytes.
         var tunnel = false
         var base: Int64?
         var bytes: Int64 = 0
@@ -247,7 +214,6 @@ final class FlowCounter {
         var ports: String?
     }
 
-    /// An open flow only nettop listed.
     private struct UnseenFlow {
         let app: AppKey
         /// Its bytes when first listed, if it was open before counting began.
@@ -263,27 +229,21 @@ final class FlowCounter {
     private var manager: OpaquePointer?
     private var timer: DispatchSourceTimer?
     private var flows: [OpaquePointer: Flow] = [:]
-    /// Bytes of flows already closed.
     private var closed: [AppKey: Int64] = [:]
-    /// Of those, the ones that went through a tunnel.
     private var closedTunnel: Int64 = 0
     /// Set once the flows open at the start have reported: any flow after counts from zero.
     private var settled = false
     private var appByPID: [Int32: AppKey] = [:]
     /// nettop's flows the framework didn't hand over, by "<pid>:<ports>".
     private var unseen: [String: UnseenFlow] = [:]
-    /// The interface the network is on ("en0"), its byte counter at the last reading and the
-    /// bytes since the last publish.
     private let interfaceName: String?
     private var interfaceLast: UInt64?
     private var interfaceNew: Int64 = 0
-    /// The framework's flows' bytes at the last reading, closed ones included.
     private var frameworkLast: Int64 = 0
     private var closedByFramework: Int64 = 0
-    /// Below this much unexplained in a reading, nettop isn't asked.
+    /// Below this many bytes unexplained in a reading, nettop isn't asked.
     private static let missingFloor: Int64 = 2_000_000
 
-    /// `onNew` gets each app's new bytes and the interface's.
     init?(interface: String?, onNew: @escaping @MainActor ([AppKey: Int64], Int64) -> Void) {
         guard let api = NetworkStatisticsAPI.shared else { return nil }
         self.api = api
@@ -297,7 +257,6 @@ final class FlowCounter {
             self.timer?.cancel()
             self.timer = nil
             guard let manager = self.manager else { return }
-            // The last bytes before the hotspot went, then let go.
             let done: NetworkStatisticsAPI.VoidBlock = {
                 self.read()
                 self.publish()
@@ -383,8 +342,7 @@ final class FlowCounter {
             totals[flow.app, default: 0] += flow.bytes
         }
         // The tunnel's flows went over the Wi-Fi once, as the providers' traffic: taken off them,
-        // shared by their bytes when there are several (2026-12-03: an scp over Tailscale counted
-        // as ssh and again as Tailscale).
+        // shared by their bytes when there are several.
         let carriers = totals.filter { $0.key.carriesTunnels }
         let carried = carriers.values.reduce(0, +)
         if tunnelled > 0, carried > 0 {
@@ -405,8 +363,6 @@ final class FlowCounter {
         Task { @MainActor in onNew(new, interface) }
     }
 
-    /// The interface's bytes since the last reading, and nettop when they're clearly more than
-    /// the framework's flows moved: a flow only nettop sees keeps that so while it moves.
     private func read() {
         var moved: Int64 = 0
         if let name = interfaceName, let now = Self.interfaceBytes(name) {
@@ -423,8 +379,7 @@ final class FlowCounter {
         }
     }
 
-    /// nettop's open flows on an en interface that the framework didn't hand over. With
-    /// `baseline`, the ones open now count only what they move from here on.
+    /// With `baseline`, the flows open now count only what they move from here on.
     private func readNettop(baseline: Bool) {
         guard let listing = Self.nettopListing() else { return }
         let known = Set(flows.values.compactMap(\.ports))
@@ -489,7 +444,6 @@ final class FlowCounter {
         return "\(proto):\(local):\(remote)"
     }
 
-    /// Bytes in and out of an interface since it came up, from its 64-bit counters.
     static func interfaceBytes(_ name: String) -> UInt64? {
         let index = if_nametoindex(name)
         guard index > 0 else { return nil }
@@ -513,9 +467,8 @@ final class FlowCounter {
         }
     }
 
-    /// The app a flow belongs to: the process it is made for (`EPID`, so a download that
-    /// nsurlsessiond makes for an app counts for the app), its outermost .app, so helpers
-    /// count for their app.
+    /// By `EPID`, so a download nsurlsessiond makes for an app counts for the app, and by the
+    /// outermost .app, so helpers count for their app.
     private func app(for description: NSDictionary) -> AppKey {
         let effective = api.int(description, api.keyEPID)
         let pid = Int32(effective > 0 ? effective : api.int(description, api.keyPID))
@@ -526,8 +479,7 @@ final class FlowCounter {
         return key
     }
 
-    /// An app extension or a system extension: where a VPN's tunnel provider runs (Tailscale's
-    /// IPNExtension.appex).
+    /// An app extension or a system extension: where a VPN's tunnel provider runs.
     private static func isNetworkExtension(_ path: String) -> Bool {
         path.contains(".appex/") || path.contains(".systemextension/")
     }
@@ -556,8 +508,8 @@ final class FlowCounter {
     }
 }
 
-/// NetworkStatistics.framework's functions and keys, found at run time (a private framework:
-/// nothing is linked, and a macOS without one of them gets `nil`).
+/// NetworkStatistics.framework's functions and keys, found at run time: nothing is linked, and
+/// a macOS without one of them gets `nil`.
 final class NetworkStatisticsAPI {
     typealias SourceBlock = @convention(block) (OpaquePointer?, UnsafeMutableRawPointer?) -> Void
     typealias DictBlock = @convention(block) (CFDictionary?) -> Void
@@ -626,8 +578,6 @@ final class NetworkStatisticsAPI {
         (dictionary[key] as? NSNumber)?.intValue ?? -1
     }
 
-    /// The flow's interface (an index) is a tunnel: utun (Tailscale, WireGuard and other
-    /// network-extension VPNs), ipsec, ppp.
     func isTunnel(_ dictionary: NSDictionary) -> Bool {
         let index = int(dictionary, keyInterface)
         guard index > 0 else { return false }
@@ -637,7 +587,6 @@ final class NetworkStatisticsAPI {
         return ["utun", "ipsec", "ppp"].contains { interface.hasPrefix($0) }
     }
 
-    /// "tcp:<local port>:<remote port>" from the flow's addresses, as `FlowCounter.nettopPorts`.
     func ports(_ dictionary: NSDictionary) -> String? {
         func port(_ key: String) -> Int? {
             guard let data = dictionary[key] as? Data, data.count >= 4 else { return nil }

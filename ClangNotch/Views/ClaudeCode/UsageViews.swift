@@ -1,25 +1,12 @@
-// Usage bars and pace lines shared by the Claude and Codex 사용량 카드, the Claude 사용량 카드
-// itself, and the Claude usage settings.
-
 import SwiftUI
 
-/// Where usage is heading at the current rate, as CodeIsland's usage cards show it:
-/// either when the window runs out before its reset, or roughly where it ends up.
-///
-/// The rate blends the window's average with its recent readings (the last 15% of the
-/// window: 45 minutes of 5 hours, about a day of a week): a burst early in the window no
-/// longer reads as "fast" for hours, and one starting now shows up before the average
-/// catches it. Until there are 10 minutes of readings it is the plain average.
-/// In a window of a day or less, a percentage that hasn't moved for 10 minutes means nothing
-/// is using it now, so it stays where it is: the average alone turned 4% in a 5-hour window's
-/// first 26 minutes into "about 49% at reset" with the agent idle. A weekly window doesn't
-/// get that rule: it moves a point an hour or so even in steady use, and the rule flipped its
-/// forecast between ~100% and the current value. Readings are kept across launches.
+/// The rate blends the window's average with its recent readings (the last 15% of the window).
+/// In a window of a day or less, a percentage that hasn't moved for 10 minutes means nothing is
+/// using it; a weekly window moves a point an hour even in steady use, so it doesn't get that rule.
 @MainActor
 enum UsagePace {
     private static let recentShare = 0.15
     private static let minimumSpan: TimeInterval = 10 * 60
-    /// The recent rate's weight once a full span has been seen; the rest stays on the average.
     private static let recentWeight = 0.7
     private static let storageKey = "usagePaceHistory"
 
@@ -34,15 +21,10 @@ enum UsagePace {
         guard !DemoMode.isActive, let data = UserDefaults.standard.data(forKey: storageKey) else { return [:] }
         return (try? JSONDecoder().decode([String: [Reading]].self, from: data)) ?? [:]
     }()
-    /// Windows kept at most. Past it the one read longest ago goes, after those already reset.
     private static let historyLimit = 16
 
-    /// Drops windows that have reset, then the ones read longest ago down to `historyLimit`.
-    /// It used to drop "any other" window once there were more than eight: with Claude's and
-    /// Codex's windows on screen that was often one still showing, which lost its readings (its
-    /// forecast fell back to the plain average), was added again on the next redraw and pushed
-    /// out the next one, each round encoding and saving the whole history (2026-11-16: three
-    /// weekly windows held one reading each next to a window that reset 18 hours earlier).
+    /// Drops windows that have reset, then the ones read longest ago down to `historyLimit`:
+    /// dropping one still on screen loses its readings and it is added again on the next redraw.
     private static func prune(keeping key: String, now: Date) {
         for other in history.keys where other != key {
             // "<window>-<reset / 300>": gone once the reset is behind by a bucket.
@@ -60,8 +42,7 @@ enum UsagePace {
     private static func rate(percent: Double, resetsAt: Date, window: TimeInterval, elapsed: TimeInterval) -> Double {
         let average = percent / elapsed
         // Resets drift by a few seconds between readings; five minutes still tells windows apart.
-        // Rounded, not truncated: Claude's weekly reset reads 23:59:59.5 one time and 00:00:00
-        // the next, which truncation split across two keys at the boundary.
+        // Rounded, not truncated: Claude's weekly reset reads 23:59:59.5 one time, 00:00:00 the next.
         let key = "\(Int(window))-\(Int((resetsAt.timeIntervalSince1970 / 300).rounded()))"
         let now = Date()
         var readings = history[key] ?? []
@@ -79,16 +60,13 @@ enum UsagePace {
         if window <= 86_400, let last = readings.last, now.timeIntervalSince(last.at) >= minimumSpan { return 0 }
         let recentSpan = window * recentShare
         let span = min(recentSpan, now.timeIntervalSince(first.at))
-        // The percentage as of `span` ago: the last reading at or before then.
         let then = readings.last { $0.at <= now.addingTimeInterval(-span) }?.percent ?? first.percent
         let recent = max(0, percent - then) / span
         let weight = recentWeight * span / recentSpan
         return weight * recent + (1 - weight) * average
     }
 
-    /// 0–1 spot on the bar where usage lands at reset at the current rate (the end when it
-    /// runs out first), for the tick. Only once there is a prediction: a fresh window or an
-    /// unused cap shows a plain bar.
+    /// 0–1 spot on the bar where usage lands at reset; nil until there is a prediction.
     static func projectedFraction(percent: Double, resetsAt: Date?, window: TimeInterval) -> Double? {
         guard let resetsAt, summary(percent: percent, resetsAt: resetsAt, window: window) != nil else { return nil }
         let remaining = resetsAt.timeIntervalSinceNow
@@ -96,7 +74,6 @@ enum UsagePace {
         return min(percent + rate * remaining, 100) / 100
     }
 
-    /// 여유 under 80% at reset, 약간 빠름 from 80%, 빠름 when it hits the limit before reset.
     enum Tier {
         case easy, brisk, fast
 
@@ -117,7 +94,6 @@ enum UsagePace {
         }
     }
 
-    /// Where the window is heading: the limit this long from now, or about this percent at reset.
     enum Forecast {
         case limitIn(TimeInterval)
         case atReset(Int)
@@ -149,8 +125,7 @@ enum UsagePace {
         guard remaining > 0, elapsed > window * 0.05 else { return nil }
         let rate = rate(percent: percent, resetsAt: resetsAt, window: window, elapsed: elapsed)
         // Hitting the cap only just before the reset is "about 100% at reset", not a warning:
-        // "limit in 5d 9h" next to a reset in 5d 9h said nothing. It has to come at least 5%
-        // of the window (15 minutes of 5 hours, 8 hours of a week) early.
+        // it has to come at least 5% of the window early.
         if rate > 0, (100 - percent) / rate < remaining - window * 0.05 {
             return .limitIn((100 - percent) / rate)
         }
@@ -165,7 +140,6 @@ enum UsagePace {
     }
 }
 
-/// The 10pt usage bar. A small grey tick marks where usage is predicted to land at reset.
 struct UsageBar: View {
     let percent: Double
     let color: Color
@@ -195,7 +169,6 @@ struct UsageBar: View {
     }
 }
 
-/// The pace line under a usage bar; orange when the window runs out before it resets.
 struct UsagePaceLine: View {
     let percent: Double
     let resetsAt: Date?
@@ -203,7 +176,6 @@ struct UsagePaceLine: View {
 
     var body: some View {
         if let pace = UsagePace.summary(percent: percent, resetsAt: resetsAt, window: window) {
-            // The tier word takes its colour; the rest keeps orange (limit) or grey.
             (Text(pace.tier.label).foregroundColor(pace.tier.color)
                 + Text(" · \(pace.detail)").foregroundColor(pace.tier == .fast ? .orange : NotchPalette.ink.opacity(0.4)))
                 .font(.system(size: 10, weight: pace.tier == .fast ? .semibold : .regular))
@@ -211,8 +183,6 @@ struct UsagePaceLine: View {
     }
 }
 
-/// One limit window of the Codex and Gemini 사용량 카드: its length, used share, reset, the bar
-/// and the pace line. (Claude's rows are `UsageBarRow`, from its own usage data.)
 struct UsageWindowRow: View {
     let minutes: Int
     /// 0…100.
@@ -275,12 +245,10 @@ struct UsageWindowRow: View {
     }
 }
 
-/// Single usage bar row
 struct UsageBarRow: View {
     let label: String
     let data: ClaudeUsageData.LimitData
     let icon: String
-    /// Length of this window: 5 hours, or 7 days for the weekly and per-model caps.
     var window: TimeInterval = 7 * 86_400
     @AppStorage("usagePaceEnabled") private var paceEnabled = true
 
@@ -328,10 +296,6 @@ struct UsageBarRow: View {
     }
 }
 
-/// Always-visible usage panel for the open-notch AI tab and the menu bar popover. Shows 5-hour and 7-day
-/// subscription usage as clear bars when data is available, and an explicit
-/// loading / login-needed / retrying state otherwise — so the user always sees
-/// *something*, even before the first successful fetch.
 struct ClaudeUsageNotchSection: View {
     @ObservedObject var usageManager = ClaudeUsageManager.shared
     @AppStorage("showClaudePlan") private var showPlan = true
@@ -351,7 +315,6 @@ struct ClaudeUsageNotchSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Header: title on the left, next-poll countdown on the right.
             HStack(spacing: 4) {
                 Text("Claude")
                     .font(.system(size: 10, weight: .semibold))
@@ -371,9 +334,8 @@ struct ClaudeUsageNotchSection: View {
                 Spacer(minLength: 0)
                 nextPollCountdown
                 Button(action: refreshNow) {
-                    // Keep one symbol name. Swapping it as loading starts hands the symbol's
-                    // replace transition the repeatForever below, and that never ends: the
-                    // menu bar popover kept redrawing it at 120 Hz while closed.
+                    // Keep one symbol name: swapping it as loading starts hands the symbol's replace
+                    // transition the repeatForever below, which then redraws at 120 Hz for good.
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 10))
                         .foregroundColor(NotchPalette.ink.opacity(0.55))
@@ -399,8 +361,6 @@ struct ClaudeUsageNotchSection: View {
             .background(tint.opacity(0.18), in: Capsule())
     }
 
-    /// Live "time until next poll" shown at the header's right edge. The interval is
-    /// variable in smart mode, so this counts down to the manager's scheduled instant.
     @ViewBuilder
     private var nextPollCountdown: some View {
         if needsReauth {
@@ -433,7 +393,6 @@ struct ClaudeUsageNotchSection: View {
         }
     }
 
-    /// Shared with the Codex card, whose pause can also stretch to days.
     static func formatCountdown(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
         // Polling pauses for days once the weekly window is spent; mm:ss reads as nonsense there.
@@ -460,9 +419,8 @@ struct ClaudeUsageNotchSection: View {
                 if let sonnet = usageManager.usageData.sonnet {
                     UsageBarRow(label: "Sonnet", data: sonnet, icon: "wand.and.stars")
                 }
-                // Max-only row. The plan can't be read off the response: a Max 5x account
-                // still gets `seven_day_opus`/`seven_day_sonnet` null, so the credential
-                // blob's `subscriptionType` is the only signal there is.
+                // The plan can't be read off the response (a Max 5x account still gets the per-model
+                // windows null), so the credential blob's `subscriptionType` is the only signal.
                 if usageManager.isMaxPlan, let fable = usageManager.usageData.fable {
                     UsageBarRow(label: "Fable", data: fable, icon: "book.pages")
                 }
@@ -516,14 +474,12 @@ struct ClaudeUsageNotchSection: View {
 
 // MARK: - Settings View
 
-/// Settings view for configuring Claude Usage
 struct ClaudeUsageSettingsView: View {
     @ObservedObject var usageManager = ClaudeUsageManager.shared
     @ObservedObject var settings = AppSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Claude Code account (auto-detected)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(L("Claude Code 계정", "Claude Code Account"))
@@ -532,7 +488,6 @@ struct ClaudeUsageSettingsView: View {
 
                     Spacer()
 
-                    // Status indicator
                     HStack(spacing: 4) {
                         Circle()
                             .fill(usageManager.isConfigured ? Color.green : Color.orange)
@@ -550,7 +505,6 @@ struct ClaudeUsageSettingsView: View {
 
             Divider()
 
-            // Refresh Settings
             VStack(alignment: .leading, spacing: 8) {
                 Picker(L("새로고침 방식", "Refresh Mode"), selection: $settings.claudeUsageRefreshMode) {
                     Text(L("자동", "Smart")).tag("smart")
@@ -576,7 +530,6 @@ struct ClaudeUsageSettingsView: View {
                 }
             }
 
-            // Error display
             if let error = usageManager.lastError {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -604,10 +557,8 @@ struct ClaudeUsageSettingsView: View {
     }
 }
 
-/// The plan beside a 사용량 카드's title ("Max 5x", "Plus"…), from the agent's own login.
 struct PlanBadge: View {
     let text: String
-    /// The agent's colour: Claude orange, Codex blue, as on the wings and session rows.
     let tint: Color
 
     var body: some View {

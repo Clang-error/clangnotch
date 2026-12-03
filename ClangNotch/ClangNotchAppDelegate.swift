@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
-    /// This delegate. `NSApp.delegate` is SwiftUI's own object (it only forwards selectors to
+    /// `NSApp.delegate` is SwiftUI's own object (it only forwards selectors to
     /// this one), so `NSApp.delegate as? ClangNotchAppDelegate` is always nil.
     nonisolated(unsafe) static private(set) weak var shared: ClangNotchAppDelegate?
 
@@ -21,8 +21,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         // ssh started this copy to ask the user something (`SSHHost`): it answers and exits.
         if SSHAskpass.runIfRequested() { return }
 
-        // Recording mode: only the notch and the scripted sessions. No hook receiver
-        // (the real instance owns the hook socket), no update checks.
+        // No hook receiver in the demo: the real instance owns the hook socket.
         if DemoMode.isActive {
             Task { @MainActor in
                 UICoordinator.shared.setupUI()
@@ -32,7 +31,6 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         #if !DEBUG
-        // Another ClangNotch already running: the newer of the two stays (`SingleInstance`).
         if MainActor.assumeIsolated({ SingleInstance.thisCopyShouldQuit() }) {
             NSApp.terminate(nil)
             return
@@ -54,8 +52,6 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             RemoteCodexManager.shared.apply()
         }
 
-        // `--settings agents`: the settings window on that page at launch, to look at a page
-        // without clicking through to it.
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--settings"), index + 1 < arguments.count,
            let page = SettingsPage(rawValue: arguments[index + 1]) {
@@ -70,7 +66,6 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             // Starts following the Accessibility setting, which the key taps above wait on.
             KeyboardLockManager.shared.refreshPermissionStatus()
             UpdateChecker.shared.syncWithSettings()
-            // The first launch after an update: its release notes, once.
             WhatsNew.shared.showIfUpdated()
         }
         #if DEBUG
@@ -111,9 +106,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         settingsNavigator = navigator
 
         let hostingController = NSHostingController(rootView: settingsView)
-        // The window is sized below. Left to size it, the controller added the toolbar's 52pt
-        // to the fixed 600pt view, and the view (drawn up under the toolbar) left that strip
-        // empty at the bottom.
+        // Left to size the window, the controller added the toolbar's 52pt to the 600pt view.
         hostingController.sizingOptions = []
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 450, height: 300),
@@ -121,8 +114,6 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        // The sidebar runs up under the title bar; the unified toolbar makes that bar 52pt
-        // tall so the traffic lights line up with the back/forward control and the title.
         // Set before the content: added after, the window sizes itself 66pt too tall.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -133,10 +124,8 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         window.title = L("ClangNotch 설정", "ClangNotch Settings")
         // New key: the old one restores the tab-style window's 600×560 frame.
         window.setFrameAutosaveName("SettingsWindowSidebar")
-        // The saved frame can be from a build that sized the window wrong, so the size is set
-        // here. The view runs under the toolbar (full-size content) and fills the frame:
-        // setContentSize put the toolbar's 52pt on top and left that strip empty at the bottom
-        // (measured 780×652, 2026-11-11).
+        // setFrame, not setContentSize: the view runs under the toolbar and fills the frame, and
+        // setContentSize put the toolbar's 52pt on top (measured 780×652).
         window.setFrame(NSRect(x: 0, y: 0, width: 780, height: 600), display: false)
         window.center()
         window.isReleasedWhenClosed = false
@@ -162,7 +151,6 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// The settings window, on `page`.
     @MainActor
     func showSettingsWindow(page: SettingsPage) {
         showSettingsWindow()

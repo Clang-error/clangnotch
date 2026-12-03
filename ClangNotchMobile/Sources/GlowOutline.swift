@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The notch's `TracingGlowOutline` on iOS: a faint rim in the agent's colour and a brighter
-/// stretch of it running round the border, one lap in 3 s, its phase counted from when the work
-/// began so rows don't go round in step. Core Animation turns it: no app code runs per frame.
-/// Several colours run one after another along the stretch: Gemini's four, as its notch glow.
+/// The notch's `TracingGlowOutline` on iOS. Its phase is counted from when the work began, so
+/// rows don't go round in step. Core Animation turns it: no app code runs per frame.
 struct GlowOutline: UIViewRepresentable {
     var cornerRadius: CGFloat
     var colors: [Color]
@@ -73,7 +71,6 @@ final class GlowOutlineView: UIView {
             spinner.colors = [clear, clear, bright.first ?? clear, clear]
             spinner.locations = [0, 0.75, 0.9, 1]
         } else {
-            // A longer stretch, the colours in turn from 0.6 to 0.95, then gone.
             let step = 0.35 / Double(bright.count - 1)
             spinner.colors = [clear, clear] + bright + [new.colors.last!.withAlphaComponent(0).cgColor]
             spinner.locations = ([0, 0.55] + (0..<bright.count).map { 0.6 + Double($0) * step } + [1]).map { NSNumber(value: $0) }

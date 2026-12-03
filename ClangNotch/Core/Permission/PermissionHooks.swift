@@ -1,15 +1,12 @@
 import Foundation
 
-/// Adds the `PermissionRequest` hook that sends approvals to the 권한 드롭다운. Claude Code
-/// (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`) share the file shape;
-/// everything else in the file stays as it was.
+/// Claude Code (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`) share the file shape.
 enum PermissionHooks {
     static let marker = "# ClangNotch PermissionRequest"
 
-    /// curl prints the decision on stdout for the agent; with ClangNotch not running it
-    /// fails at once and the agent asks in its own dialog. `maxTime` outlasts the longest
-    /// hold: 35s fits Codex's 30s permission wait; Claude gets 600s because a question can
-    /// sit open for minutes while its own picker shows alongside.
+    /// With ClangNotch not running curl fails at once and the agent asks in its own dialog.
+    /// `maxTime` (seconds) outlasts the longest hold: 35 fits Codex's 30s permission wait;
+    /// Claude gets 600 because a question can sit open for minutes.
     static func command(socket: String, maxTime: Int) -> String {
         "\(HookSocket.curl("/permission-hook", socket: socket, maxTime: maxTime)) 2>/dev/null || true \(marker)"
     }

@@ -7,7 +7,7 @@ import Foundation
     @objc(connectToDevice:completion:) func connect(to device: AnyObject, completion: @escaping (NSError?) -> Void)
     @objc(disconnectFromDevice:completion:) func disconnect(from device: AnyObject, completion: @escaping (NSError?) -> Void)
     /// Tells the display agent which preference keys changed; it applies them to the
-    /// session that is up (measured 2026-11-26, macOS 27.2).
+    /// session that is up (measured on macOS 27.2).
     @objc(preferencesChanged:) optional func preferencesChanged(_ keys: [String])
 }
 
@@ -16,8 +16,7 @@ import Foundation
     @objc(identifier) var identifier: UUID { get }
 }
 
-/// The Sidecar display's options that the Sidecar menu in Control Center switches, by their
-/// key in `com.apple.sidecar.display`.
+/// Raw values are the keys in `com.apple.sidecar.display`.
 enum SidecarDisplayOption: String, CaseIterable, Sendable {
     case sidebar = "sidebarShown"
     case touchBar = "showTouchbar"
@@ -85,7 +84,6 @@ final class SidecarClient: SidecarClientProtocol, @unchecked Sendable {
 
     func fetchShownOptions(completion: @escaping (Set<SidecarDisplayOption>) -> Void) {
         queue.async {
-            // Picks up a change Control Center or System Settings made since the last read.
             CFPreferencesAppSynchronize(Self.domain)
             completion(Set(SidecarDisplayOption.allCases.filter {
                 (CFPreferencesCopyAppValue($0.rawValue as CFString, Self.domain) as? Bool) ?? true
@@ -93,9 +91,8 @@ final class SidecarClient: SidecarClientProtocol, @unchecked Sendable {
         }
     }
 
-    /// As the Sidecar menu in Control Center does it: shown is the key taken out, hidden is
-    /// false, then the agent is told the key changed. The file alone is read only at the
-    /// next connect.
+    /// As Control Center does it: shown is the key taken out, hidden is false, then the agent
+    /// is told the key changed. The file alone is read only at the next connect.
     func setShown(_ shown: Bool, option: SidecarDisplayOption) {
         queue.async { [self] in
             CFPreferencesSetAppValue(option.rawValue as CFString, shown ? nil : kCFBooleanFalse, Self.domain)

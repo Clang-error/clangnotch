@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Before pairing: the QR from the Mac, read here with the camera or by the Camera app (its
-/// link opens this app), or its link pasted.
 struct PairView: View {
     let link: MacLink
     @State private var scanning = false

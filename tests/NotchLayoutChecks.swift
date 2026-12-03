@@ -160,8 +160,7 @@ struct NotchLayoutChecks {
         wings.claudeCodeManager.pendingInputRequests.removeAll()
         wings.claudeCodeManager.state.activeTools.removeAll()
         wings.airPodsWingContent = nil
-        // 셸 표시 (2026-11-29, 시안 A): the shells go to the right wing's inner start, not between the
-        // icons and the label; Claude's left wing keeps its width.
+        // 셸 표시: the shells go to the right wing's inner start; Claude's left wing keeps its width.
         wings.claudeCodeManager.state.isThinking = true
         let noShells = wings.layout()
         wings.claudeWingShells = 2
@@ -176,7 +175,7 @@ struct NotchLayoutChecks {
               && pairedShells.leftWidth == pairedNone.leftWidth, "Beside Codex, the shells lead Claude's right wing")
         wings.codexManager.state.isThinking = false
         wings.claudeCodeManager.state.isThinking = false
-        // Gemini (Antigravity CLI) takes whichever side is free (2026-11-29).
+        // Gemini takes whichever side is free.
         var geminiTurn = GeminiState()
         geminiTurn.isTurnInProgress = true
         geminiTurn.turnStartTime = Date()
@@ -202,7 +201,7 @@ struct NotchLayoutChecks {
               && three.rightWidth == hidden.rightWidth + 16 && three.leftWidth == hidden.leftWidth,
               "All three: Codex left, Claude right, Gemini's small icon (6 + 10 pt) riding Claude's wing")
         wings.settings.showSourceGemini = true
-        // Each agent's shells on its own wing (2026-11-30, 시안 A).
+        // Each agent's shells on its own wing.
         let two = ClosedShellCount.width(for: 2) + 4
         wings.geminiWingShells = 2
         let threeShells = wings.layout()

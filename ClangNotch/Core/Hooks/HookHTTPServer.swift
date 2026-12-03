@@ -20,8 +20,7 @@ final class HookHTTPServer {
         var reply: HookReply? = nil
     }
 
-    /// What a request's header allows. A permission request carries the tool's whole input
-    /// (a Write's file), so the body limit is generous; it only stops a runaway length.
+    /// A permission request carries the tool's whole input, so the body limit only stops a runaway length.
     enum HeaderVerdict: Equatable {
         case accept(route: Route, contentLength: Int)
         case reject
@@ -30,8 +29,7 @@ final class HookHTTPServer {
     static let maxBodyBytes = 32 * 1024 * 1024
 
     /// The hook curls send no Origin and name the loopback in Host. A browser page always sends
-    /// Origin, and a DNS-rebound page names its own host, so both are refused. Kept from when this
-    /// listened on 127.0.0.1, where a page could reach it; a socket file a page can't.
+    /// Origin, and a DNS-rebound page names its own host, so both are refused.
     static func verdict(forHeader header: String) -> HeaderVerdict {
         let lines = header.split(separator: "\r\n", omittingEmptySubsequences: false)
         guard let requestLine = lines.first else { return .reject }
@@ -91,9 +89,8 @@ final class HookHTTPServer {
 
     struct InUse: Error {}
 
-    /// Another copy of this app already answering at `path` keeps it (a Debug run beside the
-    /// installed one); a socket left by one that has quit is replaced. The folder is the user's
-    /// alone: connecting takes write access to it and to the socket.
+    /// Another copy of this app already answering at `path` keeps it; a socket left by one that
+    /// has quit is replaced. The folder is the user's alone: connecting takes write access to it.
     func start(socketPath path: String) throws {
         let folder = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
@@ -237,7 +234,6 @@ private final class HTTPConnectionHandler {
         let body = Data(buffer.prefix(contentLength))
         buffer.removeSubrange(0..<contentLength)
         if [.permissionHook, .nextStepHook, .sessionOfferHook].contains(route) {
-            // Held open: the answer comes from the notch, or nothing after its time limit.
             let reply = HookReply { [weak self] body in self?.sendResponseAndFinish(status: 200, body: body) }
             heldReply = reply
             onRequest(.init(route: route, body: body, reply: reply))

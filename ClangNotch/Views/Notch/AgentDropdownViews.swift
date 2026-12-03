@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The agent's logo at wing size: Claude in its own colours, Codex tinted white.
 private struct AgentIcon: View {
     let agent: PermissionRequestItem.Agent
 
@@ -22,7 +21,6 @@ struct DropdownButton: View {
     let title: String
     let tint: Color
     var filled = false
-    /// The enlarged 질문 드롭다운 draws everything this much bigger.
     var scale: CGFloat = 1
     let action: () -> Void
     @State private var hovering = false
@@ -42,20 +40,16 @@ struct DropdownButton: View {
     }
 }
 
-/// 닫기 알약: a dropdown's X. The first click closes nothing; it opens leftward into a
-/// capsule with two choices. 창만 닫기 lands where the X was, so clicking twice in place
-/// still just folds the dropdown. Moving the cursor off the capsule folds it back into the X.
-/// The X takes the caller's foreground colour.
+/// 닫기 알약: a dropdown's X. The first click opens it into a capsule with two choices;
+/// 창만 닫기 lands where the X was, so clicking twice in place just folds the dropdown.
 struct DismissPill: View {
     @Binding var expanded: Bool
-    /// The enlarged 질문 드롭다운 draws everything this much bigger.
     var scale: CGFloat = 1
     /// 창만 닫기: folds the dropdown, the notice stays.
     let onCollapse: () -> Void
     /// 알림도 지우기: drops the notice as well.
     let onClear: () -> Void
-    /// In the wing header the capsule can't open leftward (the camera is there): it hangs under
-    /// the X instead, 창만 닫기 at its right end (user, 2026-11-18: the capsule, not a menu).
+    /// In the wing header the capsule can't open leftward (the camera is there): it hangs under the X.
     var dropsDown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -81,7 +75,6 @@ struct DismissPill: View {
         xButton
             .overlay(alignment: .topTrailing) {
                 if expanded {
-                    // The capsule as it opens leftward, hung under the X: 창만 닫기 right under it.
                     HStack(spacing: 0) {
                         DismissPillOption(title: L("알림도 지우기", "Clear notice too"), scale: scale, action: onClear)
                         Rectangle()
@@ -94,8 +87,8 @@ struct DismissPill: View {
                     .background(Capsule().fill(NotchPalette.ink.opacity(0.09)).background(Capsule().fill(NotchPalette.inkInverse)))
                     .overlay(Capsule().stroke(NotchPalette.ink.opacity(0.14)))
                     .clipShape(Capsule())
-                    // Laid out under the X, not offset there: an offset left its hover area over
-                    // the X, so moving off the X toward it read as leaving it and folded it.
+                    // Laid out under the X, not offset there: an offset leaves its hover area over
+                    // the X, so moving off the X toward it folds it.
                     .alignmentGuide(.top) { $0[.top] - 26 }
                     .onHover { inside in
                         guard !inside else { return }
@@ -118,7 +111,6 @@ struct DismissPill: View {
                 }
                 .background(NotchPalette.ink.opacity(0.09))
                 .clipShape(Capsule())
-                // Leaving the capsule without choosing puts the X back.
                 .onHover { inside in
                     guard !inside else { return }
                     withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchCloseAnimation) { expanded = false }
@@ -141,8 +133,7 @@ struct DismissPill: View {
     }
 }
 
-/// One half of the open 닫기 알약. At the usual size it is as tall as the X's frame, so
-/// the header keeps its height.
+/// As tall as the X's frame at the usual size, so the header keeps its height.
 private struct DismissPillOption: View {
     let title: String
     let scale: CGFloat
@@ -172,8 +163,7 @@ private struct PermissionEndKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }
 
-/// 권한 드롭다운: one tool approval at a time, oldest first, with the time left before the
-/// request goes back to the agent's own dialog.
+/// 권한 드롭다운: one tool approval at a time, oldest first.
 struct PermissionDropdownView: View {
     let item: PermissionRequestItem
     let position: Int
@@ -181,17 +171,15 @@ struct PermissionDropdownView: View {
     let accent: Color
     /// Where the agent's own prompt shows: its terminal, or a GUI app.
     var inTerminal = true
-    /// 전체 보기 was pressed: the whole text shows, and 허용 works once it is read to the end.
+    /// 전체 보기 was pressed: 허용 works once the whole text is read to the end.
     var expanded = false
     var onExpand: () -> Void = {}
     let onDecide: (PermissionRequestCenter.Decision) -> Void
     @State private var timeLeft: CGFloat = 1
     @State private var seenEnd = false
-    /// When this request was first drawn. A click meant for the one before it (gone by timeout
-    /// or answered in the terminal) can land on 허용 right after it is replaced.
+    /// A click meant for the request before this one can land on 허용 right after it is replaced.
     @State private var shownAt = Date()
     static let clickGuard: TimeInterval = 0.5
-    /// 설정 -> 보안 can let a flagged or unread command through for someone who knows the risk.
     @ObservedObject private var settings = AppSettings.shared
 
     /// Shorter under the risk banner, so the dropdown stays under `maximumPeekHeight`.
@@ -202,10 +190,8 @@ struct PermissionDropdownView: View {
         !blockedByRisk && (text.isWhole || settings.permissionAllowUnread || (expanded && seenEnd && !text.isTooLong))
     }
     static let warning = Color(red: 1, green: 0.42, blue: 0.36)
-    /// 허용's blue (the user's pick, Claude draft 1), whichever agent asks.
     static let allowBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
-    /// Who asks, which of how many and the time left are in the wing header (`PermissionPeekHeader`).
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -244,8 +230,6 @@ struct PermissionDropdownView: View {
         .padding(.top, 6)
     }
 
-    /// 허용, filled for the time left (it drains to empty when the request goes back to the
-    /// agent's prompt), or locked with the reason in two or three words.
     private var allowButton: some View {
         Button { if canAllow, Date().timeIntervalSince(shownAt) >= Self.clickGuard { onDecide(.allow) } } label: {
             ZStack(alignment: .leading) {
@@ -289,14 +273,12 @@ struct PermissionDropdownView: View {
         }
     }
 
-    /// Why 허용 is off, as short as the button allows; the tooltip says it in full.
     private var lockReason: String {
         if blockedByRisk { return L("터미널에서 확인", "Check in terminal") }
         if text.isTooLong { return L("너무 길어 불가", "Too long") }
         return L("끝까지 보면 허용", "Read it all first")
     }
 
-    /// Why this one is risky, one red chip per sign.
     private var riskBanner: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(item.risks, id: \.self) { risk in
@@ -316,7 +298,7 @@ struct PermissionDropdownView: View {
         let font = Font.system(size: 11.5, design: .monospaced)
         let ink = NotchPalette.ink.opacity(0.9)
         if text.isWhole {
-            // No line limit: wrapping grows the box instead of hiding anything.
+            // No line limit: nothing of the command may be hidden.
             Text(text.full)
                 .font(font)
                 .foregroundColor(ink)
@@ -386,24 +368,20 @@ struct PermissionDropdownView: View {
     }
 }
 
-/// 다음 단계 드롭다운: the Claude desktop app's next-step box, drawn like the 권한 드롭다운.
-/// Its buttons send a prepared message in the app, so here they only show what each would
-/// say and the way to answer is the app itself, unless `onPick` is set.
+/// 다음 단계 드롭다운: the Claude desktop app's next-step box. Its buttons are labels
+/// unless `onPick` is set.
 struct WrapUpDropdownView: View {
     let request: ClaudeInputRequest
     let projectName: String
     let accent: Color
     let openTitle: String
     let onOpen: () -> Void
-    /// The 닫기 알약: whether it is open, its 창만 닫기 and its 알림도 지우기.
     @Binding var dismissOpen: Bool
     let onDismiss: () -> Void
     let onClear: () -> Void
-    /// Set while the session's next-step hook waits on the notch (설정 › 실험 기능): the
-    /// buttons can be pressed, and the pick goes to Claude.
+    /// Set while the session's next-step hook waits on the notch: the pick goes to Claude.
     var onPick: ((AgentInputOption) -> Void)? = nil
 
-    /// The agent, "다음 단계" and the 닫기 알약 are in the wing header (`AskPeekHeader`).
     var body: some View {
         let question = request.questions.first
         VStack(alignment: .leading, spacing: 8) {
@@ -424,8 +402,6 @@ struct WrapUpDropdownView: View {
             .popIn(delay: 0.035)
 
             HStack(spacing: 6) {
-                // The app's buttons: hovering shows the message each one sends. They are
-                // labels until the notch can answer, then buttons in the agent's colour.
                 ForEach(Array((question?.options ?? []).enumerated()), id: \.offset) { _, option in
                     PeekBarButton(title: option.label, style: onPick == nil ? .locked : .tint(accent)) { onPick?(option) }
                         .disabled(onPick == nil)
@@ -448,17 +424,12 @@ struct DoneDropdownView: View {
     let turn: CompletedTurn
     let accent: Color
     var openTitle = L("터미널 열기", "Open terminal")
-    /// 셸 실패 드롭다운: a background shell that failed rides this dropdown, drawn with a red
-    /// mark, the shell's name and its exit code instead of the answer.
+    /// 셸 실패 드롭다운: a failed background shell rides this dropdown.
     var failure: ShellFailure? = nil
     let onOpen: () -> Void
 
 
-    /// The agent, 완료 and the time it took are in the wing header (`DonePeekHeader`). The body is
-    /// laid out like the others: the drawn Done mark, where and what, and the way back; no card
-    /// around it (user, 2026-11-18).
     var body: some View {
-        // Room under the header and above the button (user, 2026-11-18: it was all packed tight).
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
                 if failure != nil {
@@ -467,7 +438,6 @@ struct DoneDropdownView: View {
                         .foregroundColor(accent)
                         .frame(width: 34, height: 34)
                 } else {
-                    // The wing's Done mark, drawn large: ring, tick, one pop.
                     DoneCheckmarkView(color: accent, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -487,8 +457,6 @@ struct DoneDropdownView: View {
                 Spacer(minLength: 0)
             }
             .popIn()
-            // On its own line, as wide as the dropdown, like the others' bottom bar: Done is read
-            // at a glance and the way back should be easy to hit (user, 2026-11-18).
             PeekBarButton(title: openTitle, icon: "terminal", action: onOpen)
                 .newHighlight(cornerRadius: 10, delay: 0.25)
                 .popIn(delay: 0.07)
@@ -501,8 +469,8 @@ struct DoneDropdownView: View {
 
 // MARK: - Wing header layout (2026-11-18, the user's pick: Claude draft 1, Done from Gemini draft 3)
 
-/// A dropdown's first row, beside the camera: `left` in the space left of the physical notch,
-/// `right` in the space right of it, each `side` wide. Nothing goes over the housing.
+/// A dropdown's first row: `left` and `right` sit either side of the physical notch, each
+/// `side` wide. Nothing goes over the housing.
 struct WingHeader<Left: View, Right: View>: View {
     let side: CGFloat
     @ViewBuilder let left: Left
@@ -520,18 +488,15 @@ struct WingHeader<Left: View, Right: View>: View {
     }
 }
 
-/// 새 세션 드롭다운 (2026-11-24, 설정 › 실험 기능): a Claude app session asks whether to start a
-/// new session for a task, the card the app would draw (`SessionOffer`). Its three answers
-/// are the permission queue's decisions: 여기서 하기 `.deny`, 새 세션 `.allow`, 앱에서 고르기
-/// `.terminal`, which allows the tool so the app draws its own card (worktree, model and mode are
-/// picked there).
+/// 새 세션 드롭다운: a Claude app session's offer to start a new session (`SessionOffer`).
+/// Its answers are the permission queue's decisions: 여기서 하기 `.deny`, 새 세션 `.allow`,
+/// 앱에서 고르기 `.terminal`, which allows the tool so the app draws its own card.
 struct SessionOfferDropdownView: View {
     let title: String
     let sessionLabel: String
     let accent: Color
     let onDecide: (PermissionRequestCenter.Decision) -> Void
 
-    /// The agent and 새 세션 제안 are in the wing header (`PermissionPeekHeader`).
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
@@ -561,8 +526,6 @@ struct SessionOfferDropdownView: View {
     }
 }
 
-/// The 권한 드롭다운's wing header: the agent, 권한 and which of how many on the left; "위험한 명령"
-/// when it is, and an X, on the right. The time left is on 허용 itself (user, 2026-11-18: not twice).
 struct PermissionPeekHeader: View {
     let item: PermissionRequestItem
     let position: Int
@@ -585,7 +548,6 @@ struct PermissionPeekHeader: View {
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
         } right: {
-            // On the right: the left side has no room for it beside 권한 (user, 2026-11-18).
             if !item.risks.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -610,7 +572,7 @@ struct PermissionPeekHeader: View {
     }
 }
 
-/// The question and next-step dropdowns' wing header: the agent and what it is, and the 닫기 알약.
+/// The question and next-step dropdowns' wing header.
 struct AskPeekHeader: View {
     let agent: PermissionRequestItem.Agent
     let title: String
@@ -635,14 +597,11 @@ struct AskPeekHeader: View {
     }
 }
 
-/// The 완료 드롭다운's wing header, as the others: the agent and 완료 on the left, the time it took
-/// and an X on the right.
 struct DonePeekHeader: View {
     let agent: PermissionRequestItem.Agent
     let elapsed: TimeInterval?
     let accent: Color
     let side: CGFloat
-    /// "셸 실패" for the 셸 실패 드롭다운.
     var label = L("완료", "Done")
     let onClose: () -> Void
 
@@ -675,7 +634,6 @@ struct DonePeekHeader: View {
     }
 }
 
-/// A button in a dropdown's bottom bar: as tall as the bar, filling its share of the width.
 struct PeekBarButton: View {
     enum Style { case ghost, grey, tint(Color), locked }
     let title: String
@@ -692,7 +650,6 @@ struct PeekBarButton: View {
                 Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             }
             .foregroundColor(foreground)
-            // Room either side, so a button sized to its words (터미널 열기) isn't tight.
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
             .frame(height: height)

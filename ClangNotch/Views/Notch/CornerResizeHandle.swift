@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// iPadOS's window resize grip: a short thick arc hugging the inside of a rounded bottom-right
-/// corner. Here it is a toggle, not a drag: the 질문 드롭다운 grows to one larger size and back.
+/// A toggle, not a drag: the 질문 드롭다운 grows to one larger size and back.
 struct CornerResizeHandle: View {
     let cornerRadius: CGFloat
     let action: () -> Void
@@ -24,14 +23,12 @@ struct CornerResizeHandle: View {
     }
 }
 
-/// The corner's own curve (as `NotchShape` draws it), pulled in a few points and trimmed at
-/// both ends so it reads as a grip rather than an outline.
 private struct CornerArc: Shape {
     private let inset: CGFloat = 7
 
     func path(in rect: CGRect) -> Path {
         // Trimmed along the curve itself: moving the ends in with the control point left where it
-        // was bent the grip tighter than the corner (user, 2026-11-18).
+        // is bends the grip tighter than the corner.
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.maxY - inset))
         path.addQuadCurve(to: CGPoint(x: rect.maxX - inset, y: rect.minY),

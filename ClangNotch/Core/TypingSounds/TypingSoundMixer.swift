@@ -1,7 +1,5 @@
 import Foundation
 
-/// The five sounds. Each is read from the file of its name (`letter.wav` …) in the user's
-/// sound pack folder.
 enum TypingSoundKind: Int, CaseIterable {
     case letter, punctuation, space, special, mouse
 
@@ -81,8 +79,8 @@ final class TypingSoundMixer {
         lock.deallocate()
     }
 
-    /// The sound of `kind`, at the output's sample rate; empty channels leave it silent. Sounds
-    /// of this kind that are still playing stop.
+    /// At the output's sample rate; empty channels leave it silent. Sounds of this kind that
+    /// are still playing stop.
     func set(_ kind: TypingSoundKind, left: [Float], right: [Float]) {
         let frames = min(left.count, right.count)
         var sample = Sample()
@@ -104,7 +102,6 @@ final class TypingSoundMixer {
         old.right?.deallocate()
     }
 
-    /// How loud `kind` plays from now on, sounds of it already playing included.
     func setLevel(_ level: Float, for kind: TypingSoundKind) {
         os_unfair_lock_lock(lock)
         levels[kind.rawValue] = level
@@ -125,14 +122,13 @@ final class TypingSoundMixer {
         }
     }
 
-    /// Whether a sound is still to be heard.
     var isPlaying: Bool {
         os_unfair_lock_lock(lock)
         defer { os_unfair_lock_unlock(lock) }
         return (0..<Self.voiceCount).contains { voices[$0].kind >= 0 }
     }
 
-    /// Starts the sound of `kind` beside those already playing; the oldest of 32 gives way.
+    /// The oldest of 32 gives way.
     func trigger(_ kind: TypingSoundKind, at time: UInt64 = mach_absolute_time()) {
         os_unfair_lock_lock(lock)
         if samples[kind.rawValue].frames > 0 {
@@ -147,7 +143,7 @@ final class TypingSoundMixer {
         voice.kind >= 0 && voice.position == 0 && now > voice.born && now - voice.born > staleAfter
     }
 
-    /// Fills `frames` frames of both channels. The audio thread's call.
+    /// The audio thread's call.
     func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
                 now: UInt64 = mach_absolute_time()) {
         left.update(repeating: 0, count: frames)

@@ -1,27 +1,12 @@
-//
-//  RemoteCodexManager.swift
-//  ClangNotch
-//
-//  Mirrors Codex sessions running on SSH hosts into the notch.
-//
-
 import Foundation
 
-/// For each host in `AppSettings.remoteCodexHosts` (while `remoteCodexEnabled` is on) a
-/// `RemoteSessionFollower` sends what the host's Codex appends to its session files
-/// (`~/.codex/sessions/**/rollout-*.jsonl`) and writes that into a file of the same name under
-/// `CodexSession.remoteMirrorRoot/<host>/`. `CodexManager` scans that folder next to this Mac's
-/// own sessions, so a remote session works like a local one: wings, questions, Done, the 세션 화면.
-///
-/// Nothing is installed or changed on the host. Codex writes everything the notch shows into
-/// its session files, which hooks would only repeat, and Codex hooks need trusting on each host.
-/// What the files don't carry stays local-only: approval requests (a hook) and answering
-/// questions from the notch (Codex's own sockets).
+/// Mirrors each SSH host's Codex session files into `CodexSession.remoteMirrorRoot/<host>/`,
+/// which `CodexManager` scans next to this Mac's own. Nothing is installed on the host; what
+/// the files don't carry stays local-only: approval requests and answering from the notch.
 @MainActor
 final class RemoteCodexManager: ObservableObject {
     static let shared = RemoteCodexManager()
 
-    /// Human-readable connection state per host, for Settings.
     @Published private(set) var statuses: [String: String] = [:]
 
     private var hosts: [String] = []
@@ -30,20 +15,15 @@ final class RemoteCodexManager: ObservableObject {
 
     private init() {}
 
-    /// Whether some Codex process runs on the host, by its follower's last word. A session left
-    /// working by a Codex that is gone is cleared on this (`CodexManager.clearEndedSessions`).
     func codexRunning(on host: String) -> Bool { hostsWithCodex.contains(host) }
 
-    /// Launch, or the agent switched on or off: every host from scratch, without asking anything.
     func apply() {
         stopAll()
         try? FileManager.default.removeItem(at: CodexSession.remoteMirrorRoot)
         sync()
     }
 
-    /// Follows the switch and the host list in settings: hosts that left are dropped, new ones
-    /// connected. `asking` is the host the user just added: its questions (trust it? password?)
-    /// may open a window.
+    /// `asking` is the host the user just added: its questions (trust it? password?) may open a window.
     func sync(asking: String? = nil) {
         let settings = AppSettings.shared
         let wanted = settings.showSourceCodex && settings.remoteCodexEnabled && !DemoMode.isActive
@@ -58,7 +38,6 @@ final class RemoteCodexManager: ObservableObject {
         for host in wanted where !SSHHost.isValid(host) { statuses[host] = L("잘못된 주소", "Invalid address") }
     }
 
-    /// 다시 연결: this host again, and this time it may ask.
     func reconnect(_ host: String) {
         guard hosts.contains(host), SSHHost.isValid(host) else { return }
         stop(host)
@@ -101,8 +80,7 @@ final class RemoteCodexManager: ObservableObject {
         case .stateFile:
             break
         case .dropped:
-            // No more lines can arrive; don't leave rows reading as working. The folder stays
-            // for the next attempt.
+            // No more lines can arrive; don't leave rows reading as working.
             emptyMirror(host, keepFolder: true)
         }
     }

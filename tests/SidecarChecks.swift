@@ -81,7 +81,6 @@ struct SidecarChecks {
         precondition(manager.busyDeviceID == nil && manager.devices == [device])
         print("PASS: independent timeout, stale completion ignored, stopped manager ignores results")
 
-        // 사이드바·Touch Bar 칩
         let optionClient = FakeSidecarClient()
         let options = SidecarManager(client: optionClient)
         options.start()

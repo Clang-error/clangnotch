@@ -1,12 +1,10 @@
 import Foundation
 
-/// The Codex app's own IPC socket (`~/.codex/ipc/ipc.sock`): the channel its windows use to act
-/// on a thread another window owns. Undocumented; read from the app's `app.asar` and tried live
-/// on 2026-11-11. Frames are a 4-byte length (host order) and a JSON object. Each method carries
+/// The Codex app's own IPC socket (`~/.codex/ipc/ipc.sock`). Undocumented; read from the app's
+/// `app.asar`. Frames are a 4-byte length (host order) and a JSON object. Each method carries
 /// a version the app checks, so an app update that bumps it ends in `.refused`.
 enum CodexAppIPC {
     enum Outcome {
-        /// The app took the request.
         case accepted
         /// Nothing was started: the app isn't running, doesn't hold the thread, or said no.
         case refused
@@ -14,7 +12,6 @@ enum CodexAppIPC {
         case unknown
     }
 
-    /// The message the app itself sends for answered `request_user_input_async` questions.
     /// `questionItemId` is the app's `JSON.stringify(["request_user_input_async", callId, index])`.
     static func questionReply(callId: String, answers: [(index: Int, question: String, answer: String)]) -> String? {
         let items: [[String: String]] = answers.compactMap { answer in
@@ -25,15 +22,9 @@ enum CodexAppIPC {
         return "<send_user_message_question_reply>\n\(body)\n</send_user_message_question_reply>"
     }
 
-    /// Sends `text` as the user's message in a thread the app holds: into the turn that is
-    /// running, or as a new turn when none is. Blocks; call off the main thread.
-    ///
-    /// The running turn is tried first. Codex can ask and keep working, and a message sent as a
-    /// new turn while it works is folded into that turn by the app-server, but the app's window
-    /// has already drawn a turn of its own for it, which then never ends: the answer shows a
-    /// second time under Codex's reply with "생각 중" below it and the composer stuck on Stop
-    /// (GitHub issue #1; reproduced 2026-11-15 on the app 26.1106). The window answers a steer
-    /// for a thread whose turn has ended with an error at once, sending nothing.
+    /// Blocks; call off the main thread. The running turn is tried first: a message sent as a new
+    /// turn while Codex works is folded into that turn, but the app's window has already drawn a
+    /// turn of its own for it, which then never ends (GitHub issue #1).
     static func sendMessage(threadId: String, text: String,
                             socketPath: String = NSHomeDirectory() + "/.codex/ipc/ipc.sock") -> Outcome {
         let fd = connect(to: socketPath)
@@ -68,7 +59,6 @@ enum CodexAppIPC {
         // No window holds the thread: a new turn would be refused the same way, 10s later.
         if (steered["error"] as? String)?.contains("no-client-found") == true { return .refused }
 
-        // No turn is running (or the app no longer takes this steer): a turn of its own.
         let start = request("thread-follower-start-turn", version: 2, [
             "conversationId": threadId,
             "turnStart": ["request": ["threadId": threadId, "input": input, "clientUserMessageId": messageId],
@@ -94,9 +84,8 @@ enum CodexAppIPC {
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return -1 }
-        // The default is for the app's socket: it answers for a thread it holds in well under a
-        // second, but its router waits 10s before saying that no window holds the thread
-        // ("no-client-found").
+        // The default is for the app's socket: its router waits 10s before saying that no window
+        // holds the thread ("no-client-found").
         var timeout = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -130,10 +119,9 @@ enum CodexAppIPC {
         }
     }
 
-    /// Reads frames until the response to `requestId`. The app's router also asks every client
-    /// whether it can handle other clients' requests; this one never can.
+    /// The app's router also asks every client whether it can handle other clients' requests;
+    /// this one never can.
     private static func response(to requestId: String, from fd: Int32) -> [String: Any]? {
-        // Broadcasts for other clients pass by here; a few are enough to tell a busy socket from a dead one.
         for _ in 0..<64 {
             guard let header = read(4, from: fd) else { return nil }
             let length = header.withUnsafeBytes { Int($0.loadUnaligned(as: UInt32.self)) }

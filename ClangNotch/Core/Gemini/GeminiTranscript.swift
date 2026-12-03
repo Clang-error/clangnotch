@@ -1,12 +1,7 @@
 import Foundation
 
-/// Reads an `agy` transcript (`brain/<id>/.system_generated/logs/transcript_full.jsonl`). Pure: no
-/// state, file reads only.
-///
-/// One JSON object per step: `step_index`, `source` (`USER_EXPLICIT`, `MODEL`, `SYSTEM`), `type`,
-/// `status` (`RUNNING`, `DONE`, `ERROR`), `created_at`, `content`. A `PLANNER_RESPONSE` carries the
-/// model, its token counts and `tool_calls` (`name`, `args` whose values are JSON-encoded strings);
-/// the steps after it run those calls in order, typed by the tool (`RUN_COMMAND`, `VIEW_FILE`).
+/// Reads an `agy` transcript (`brain/<id>/.system_generated/logs/transcript_full.jsonl`).
+/// A `PLANNER_RESPONSE` carries `tool_calls`; the steps after it run those calls in order.
 /// `agy` rewrites the whole file at step boundaries rather than appending, so it is re-read from
 /// the tail, never followed by offset.
 enum GeminiTranscript {
@@ -21,23 +16,18 @@ enum GeminiTranscript {
         /// The last planner response that called no tool: the turn's answer.
         var lastAnswer: String?
         var lastUserPrompt: String?
-        /// `run_command`s that went to the background, oldest first.
+        /// Oldest first.
         var backgroundTasks: [BackgroundTask] = []
-        /// Tasks the transcript says have ended (a system message once it is delivered).
         var endedTasks: [String: TaskEnd] = [:]
-        /// The last `update_steps`: the agent's plan, as Claude's TodoWrite list.
         var steps: [Step]?
     }
 
     /// A `run_command` still running after its `WaitMsBeforeAsync` goes to the background: its
-    /// step says "Tool is running as a background task with task id: <conversation>/task-<n>"
-    /// (`n` is that step's index) and its output goes to `tasks/task-<n>.log`. Its end comes as
-    /// a message to the conversation (`messages/<uuid>.json`, written at once; the transcript's
-    /// system message only once delivered): "Task id \"…\" finished with result: Command exited
-    /// with code N." or "… was canceled with result: …" (measured 2026-11-30, app 2.35.1, agy 1.5.19).
+    /// step says "Tool is running as a background task with task id: <conversation>/task-<n>".
+    /// Its end comes as a message to the conversation (`messages/<uuid>.json`, written at once;
+    /// the transcript's system message only once delivered).
     struct BackgroundTask: Equatable {
         let id: String
-        /// The call's own summary, else the command's first line.
         let title: String
         let command: String?
         let startTime: Date
@@ -51,9 +41,9 @@ enum GeminiTranscript {
         case ended
     }
 
-    /// One `update_steps` entry: `title` and `status` (`pending`, `in_progress`, `done`).
     struct Step: Equatable {
         let title: String
+        /// `pending`, `in_progress` or `done`.
         let status: String
     }
 
@@ -75,7 +65,6 @@ enum GeminiTranscript {
 
     static func summarize(_ data: Data) -> Summary {
         var summary = Summary()
-        // Calls of the latest planner response not yet matched to a step that ran them.
         var pendingCalls: [(name: String, argument: String?, command: String?, at: Date)] = []
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let step = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -110,7 +99,7 @@ enum GeminiTranscript {
                 guard step["source"] as? String == "MODEL" else { continue }
                 let call = pendingCalls.isEmpty ? nil : pendingCalls.removeFirst()
                 // `schedule`'s timers run as background tasks too, but are no shell, and one with a
-                // TimerCondition gets no end when its condition's task ends first (7 of 23, 2026-11-30).
+                // TimerCondition gets no end when its condition's task ends first.
                 if let content, let id = backgroundTaskId(in: content),
                    call.map({ $0.name == "run_command" })
                     ?? !(field("Task Description: ", in: content)?.hasPrefix("Timer: ") ?? false) {
@@ -133,7 +122,7 @@ enum GeminiTranscript {
                 }
             }
         }
-        // A planner response whose next call has no step yet: that call is running.
+        // A call with no step yet is the running one.
         if summary.runningTool == nil, let call = pendingCalls.first {
             summary.runningTool = GeminiToolExecution(id: "pending-\(call.name)-\(call.at.timeIntervalSince1970)",
                                                       name: call.name, argument: call.argument, startTime: call.at)
@@ -142,8 +131,7 @@ enum GeminiTranscript {
         return summary
     }
 
-    /// A subagent's conversation opens with its parent's message (`sender=<parent id>`), not a
-    /// user's: the parent's id, or nil.
+    /// A subagent's conversation opens with its parent's message (`sender=<parent id>`).
     static func parent(_ url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -171,7 +159,6 @@ enum GeminiTranscript {
         return id.contains("/task-") ? String(id) : nil
     }
 
-    /// The task a "Task id \"…\" finished / was canceled" message is about, and how it ended.
     static func taskEnd(in content: String) -> (String, TaskEnd)? {
         guard let open = content.range(of: "Task id \""),
               let close = content[open.upperBound...].firstIndex(of: "\"") else { return nil }
@@ -182,13 +169,12 @@ enum GeminiTranscript {
             let digits = rest[code.upperBound...].prefix { $0.isNumber || $0 == "-" }
             if let value = Int(digits) { return (id, .exited(value)) }
         }
-        // Older agy (before 2026-11): "The command completed successfully."
+        // Older agy: "The command completed successfully."
         if rest.contains("completed successfully") { return (id, .exited(0)) }
         return (id, .ended)
     }
 
-    /// The ends in a conversation's `messages/` folder: one small JSON per message, its
-    /// `sender` the task. `read.json` and the `undelivered/` folder are agy's bookkeeping.
+    /// One small JSON per message, its `sender` the task. `read.json` is agy's bookkeeping.
     static func taskEnds(inMessages folder: URL) -> [String: TaskEnd] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         var ends: [String: TaskEnd] = [:]
@@ -203,7 +189,7 @@ enum GeminiTranscript {
         return ends
     }
 
-    /// `update_steps`' `steps`: an array, or the same JSON-encoded as the other arguments.
+    /// An array, or the same JSON-encoded as the other arguments.
     private static func steps(in value: Any?) -> [Step]? {
         var list = value as? [[String: Any]]
         if list == nil, let raw = value as? String, let data = decoded(raw)?.data(using: .utf8) {
@@ -215,7 +201,6 @@ enum GeminiTranscript {
         }
     }
 
-    /// A "Label: value" line of a tool step's content.
     private static func field(_ label: String, in content: String) -> String? {
         guard let range = content.range(of: label) else { return nil }
         let value = content[range.upperBound...].prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
@@ -235,7 +220,7 @@ enum GeminiTranscript {
         return date(String(rest.prefix { !$0.isNewline }))
     }
 
-    /// What the user typed: the text inside `<USER_REQUEST>`, without the metadata after it.
+    /// The text inside `<USER_REQUEST>`, without the metadata after it.
     private static func userRequest(_ content: String) -> String {
         guard let open = content.range(of: "<USER_REQUEST>") else {
             return content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -245,7 +230,6 @@ enum GeminiTranscript {
         return body[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The call's own summary when it gave one, else its command or file.
     private static func argument(of args: [String: Any]) -> String? {
         for key in ["toolSummary", "CommandLine", "AbsolutePath", "Path", "TargetFile", "Query", "SearchPath", "DirectoryPath"] {
             if let raw = args[key] as? String, let value = decoded(raw), !value.isEmpty {
@@ -264,20 +248,16 @@ enum GeminiTranscript {
     }
 }
 
-/// Esc in agy's TUI or in the Antigravity app sends no hook and only drops the running step from
-/// the transcript; their own logs (`GeminiHost.logs`) say "Cancel requested for cascade
-/// <conversation id>". A turn that gives up on an error sends no `Stop` either (2026-11-30: the
-/// app, a 429 "AI credits balance is too low" after its tasks woke it; its error step reached the
-/// conversation's database but not the transcript): the log says "agent executor error:", with no
-/// id, so it is the running turn that file named last, or the one running for that host. Read
-/// from where the last look stopped, so only what was written since counts. Undocumented: a change
-/// there only leaves the turn to `GeminiManager`'s process check.
+/// Esc in agy's TUI or in the Antigravity app sends no hook; their own logs (`GeminiHost.logs`)
+/// say "Cancel requested for cascade <conversation id>". A turn that gives up on an error sends
+/// no `Stop` either: the log says "agent executor error:", with no id, so it is the running turn
+/// that file named last, or the one running for that host. Undocumented log lines.
 struct GeminiCancelWatch {
     private var offsets: [String: UInt64] = [:]
     /// The running conversation each file named last.
     private var named: [String: String] = [:]
 
-    /// From now on: what the logs hold already is passed over.
+    /// What the logs hold already is passed over.
     mutating func begin(logs: [URL]) {
         offsets = [:]
         named = [:]
@@ -286,8 +266,8 @@ struct GeminiCancelWatch {
         }
     }
 
-    /// Conversations whose turn ended with no `Stop` since the last look: cancelled, or given up on
-    /// an error. `running`: each logs folder's running turns.
+    /// Conversations whose turn ended with no `Stop` since the last look. `running`: each logs
+    /// folder's running turns.
     mutating func newEnds(logs: [URL], running: [URL: Set<String>] = [:]) -> Set<String> {
         var ended: Set<String> = []
         for folder in logs {

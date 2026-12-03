@@ -2,7 +2,7 @@ import CoreAudio
 import AppKit
 import Combine
 
-/// Thread-safe gain holder read by the realtime IOProc.
+/// Read by the realtime IOProc.
 final class GainBox: @unchecked Sendable {
     private var _v: Float
     private let lock = NSLock()
@@ -31,8 +31,8 @@ extension AudioApp: Equatable {
     }
 }
 
-/// One active per-app volume session: taps a process (muting it at the source) and plays
-/// a gain-adjusted copy to the default output. Only alive while gain < 1.0.
+/// Taps a process (muting it at the source) and plays a gain-adjusted copy to the default
+/// output. Only alive while gain < 1.0.
 final class TapSession {
     let gainBox: GainBox
     /// The output the copy plays to; it doesn't follow a switch to another device.
@@ -110,20 +110,16 @@ final class AudioMixerManager: ObservableObject {
     static let shared = AudioMixerManager()
 
     @Published private(set) var apps: [AudioApp] = []
-    /// Name of an app currently capturing the mic *while output is Bluetooth* — that's when
-    /// tapping the BT output can stutter the call. We only warn (never lock); the user decides.
+    /// The app capturing the mic while output is Bluetooth, when a tap can stutter the call.
     /// nil when output isn't Bluetooth or nothing holds the mic.
     @Published private(set) var micHolder: String?
 
     private var sessions: [pid_t: TapSession] = [:]
-    /// pids with a TapSession creation in flight on a background thread (see `applyGain`).
     private var pendingCreations: Set<pid_t> = []
     private var timer: Timer?
 
     private static let gainsKey = "audioMixerGains"
-    /// Per-app volume keyed by bundleID, persisted so it survives app restarts.
-    /// (pid changes every relaunch — of ClangNotch *and* the target app — so it can't be
-    /// the key.) 100% isn't stored; it's the default and absence means full volume.
+    /// Keyed by bundleID (a pid changes every relaunch). 100% isn't stored: absence means full volume.
     private var savedGains: [String: Float] {
         get { (UserDefaults.standard.dictionary(forKey: Self.gainsKey) as? [String: Float]) ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: Self.gainsKey) }
@@ -131,7 +127,6 @@ final class AudioMixerManager: ObservableObject {
 
     private init() {}
 
-    /// The Volume tab is on screen (set by the notch view).
     private var tabVisible = false
     private var running = false
 
@@ -152,7 +147,6 @@ final class AudioMixerManager: ObservableObject {
 
     /// Every 2 s while the Volume tab shows; every 10 s while a saved volume below 100% may
     /// need a new tap (an app starting to play) or taps are running; not at all otherwise.
-    /// It looked up every audio process every 2 s for good, tab or not (2026-11-12).
     private func scheduleRefresh() {
         timer?.invalidate()
         timer = nil
@@ -175,8 +169,8 @@ final class AudioMixerManager: ObservableObject {
         SoftwareVolume.shared.apply()
     }
 
-    /// Processes with their own session. A second tap still hears a process another tap
-    /// muted (measured 2026-10-14), so `SoftwareVolume`'s global tap must leave these out.
+    /// A second tap still hears a process another tap muted, so `SoftwareVolume`'s global tap
+    /// must leave these out.
     var tappedProcessObjects: [AudioObjectID] {
         apps.filter { sessions[$0.pid] != nil }.map(\.processObjectID)
     }
@@ -186,8 +180,6 @@ final class AudioMixerManager: ObservableObject {
         for app in apps { sessions[app.pid]?.gainBox.value = app.gain * SoftwareVolume.shared.multiplier }
     }
 
-    /// Warn (don't lock) when an app holds the mic while output is Bluetooth — that's when a
-    /// tap can stutter the call. Speakers/wired output → no warning (tap can't touch the mic).
     private func updateMicWarning() {
         let outBT = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
             .map { Self.transportType($0) == kAudioDeviceTransportTypeBluetooth } ?? false
@@ -211,11 +203,8 @@ final class AudioMixerManager: ObservableObject {
         if let i = apps.firstIndex(where: { $0.pid == app.pid }) { apps[i].gain = gain }
     }
 
-    /// `TapSession` creation/teardown calls blocking CoreAudio HAL APIs (process tap +
-    /// aggregate device creation, which can also wait on the audio-capture TCC prompt on
-    /// first use). Running that on the main thread froze the whole app whenever a volume
-    /// slider was touched, so both paths are dispatched to a background task; only the
-    /// `sessions`/`pendingCreations` bookkeeping happens back on the main actor.
+    /// `TapSession` creation and teardown call blocking CoreAudio HAL APIs (and can wait on the
+    /// audio-capture TCC prompt), so both run off the main thread; only the bookkeeping is here.
     private func applyGain(_ gain: Float, pid: pid_t, processObjectID: AudioObjectID) {
         if let s = sessions[pid] {
             if gain >= 0.99 {
@@ -272,12 +261,10 @@ final class AudioMixerManager: ObservableObject {
             let gain = saved[bundleID] ?? 1.0
             list.append(AudioApp(pid: pid, processObjectID: obj, bundleID: bundleID,
                                  name: name, icon: icon, gain: gain))
-            // Restore a saved <100% gain once the app starts outputting again.
             if gain < 0.99 && sessions[pid] == nil {
                 applyGain(gain, pid: pid, processObjectID: obj)
             }
         }
-        // Tear down sessions for apps that stopped outputting / quit (keep the saved gain).
         for (pid, s) in sessions where !livePids.contains(pid) {
             s.stop(); sessions[pid] = nil
             SoftwareVolume.shared.apply()
@@ -290,9 +277,8 @@ final class AudioMixerManager: ObservableObject {
         bundleID.split(separator: ".").last.map(String.init) ?? bundleID
     }
 
-    /// Audio comes from helper processes (e.g. com.hnc.Discord.helper.Renderer,
-    /// com.apple.WebKit.GPU). Resolve the parent/main app so we can show its real name
-    /// and icon instead of the bare helper.
+    /// Audio comes from helper processes (com.hnc.Discord.helper.Renderer, com.apple.WebKit.GPU):
+    /// resolves the main app for its name and icon.
     private static func appInfo(bundleID: String, helper: NSRunningApplication?) -> (String, NSImage?) {
         var mainID = bundleID
         for marker in [".helper", ".Helper"] {
@@ -349,8 +335,6 @@ final class AudioMixerManager: ObservableObject {
         return cf.takeRetainedValue() as String
     }
 
-    /// Name of the first app capturing mic input (excluding ourselves). Resolves helper
-    /// processes to their parent app (e.g. Discord renderer → "Discord").
     static func micCapturingAppName() -> String? {
         let sys = AudioObjectID(kAudioObjectSystemObject)
         let selfPID = ProcessInfo.processInfo.processIdentifier
@@ -400,7 +384,6 @@ final class AudioMixerManager: ObservableObject {
 // MARK: - Demo
 
 extension AudioMixerManager {
-    /// `--demo`: made-up apps with no audio taps behind them.
     func demoApply(_ apps: [AudioApp]) {
         self.apps = apps
     }

@@ -1,8 +1,7 @@
 import WebKit
 
 /// Records the request headers T world's own page sends to the balance endpoint, so the
-/// native client can repeat them. The header set is the site's to change; reading it off a
-/// real request tracks those changes without another reverse-engineering round.
+/// native client can repeat them as the site changes them.
 @MainActor
 enum TWorldHeaderCapture {
     static let userScript = WKUserScript(source: """
@@ -41,7 +40,6 @@ enum TWorldHeaderCapture {
         let headers: [String: String]
     }
 
-    /// Polls for up to `timeout` seconds; the page fires its balance request shortly after load.
     static func read(from webView: WKWebView, timeout: TimeInterval = 8) async -> Capture {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -59,7 +57,7 @@ enum TWorldHeaderCapture {
 }
 
 /// Recovers an expired T world session without showing a window. T world hides T ID's
-/// "로그인 정보 유지" option, so the only way back in is typing the saved T ID credentials into
+/// "로그인 정보 유지" option, so the only way back in is typing the saved credentials into
 /// T ID's own form; its page script handles password encryption and the reCAPTCHA token.
 @MainActor
 final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
@@ -85,8 +83,6 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
     }
 
-    /// T world cookies and the page's balance-request headers once a page outside the sign-in
-    /// flow has loaded, or `loginRequired` when T ID still shows its form after 45 seconds.
     static func recover(credentials: TWorldCredentials?) async throws -> Recovered {
         try await TWorldSilentLogin(credentials: credentials).run()
     }
@@ -124,8 +120,8 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
         // An expired session first lands on /web/login/login-popup, which hands off to T ID.
         guard url.host == TWorldClient.pageURL.host, !url.path.hasPrefix("/web/login") else { return }
         // A signed-in session whose server-side line context lapsed renders the balance page
-        // as a 500 error page (2026-09-23). Only the T ID hand-off rebuilds that context, and
-        // T world doesn't redirect there on its own, so take that route once ourselves.
+        // as a 500 error page. Only the T ID hand-off rebuilds that context, and T world
+        // doesn't redirect there on its own, so take that route once ourselves.
         if mainFrameStatus != 200 {
             guard !forcedSignIn else { finish(.failure(TWorldError.serviceUnavailable)); return }
             forcedSignIn = true
@@ -134,7 +130,6 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
         }
         let store = webView.configuration.websiteDataStore.httpCookieStore
         Task { [weak self] in
-            // The page's own balance request carries the headers the API currently demands.
             let capture = await TWorldHeaderCapture.read(from: webView)
             let cookies: [HTTPCookie] = await withCheckedContinuation { continuation in
                 store.getAllCookies { continuation.resume(returning: $0) }
@@ -143,8 +138,7 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
         }
     }
 
-    /// Waits for T ID's Vue form, sets both fields through the native setter so v-model sees the
-    /// input events, then presses the login button.
+    /// Sets both fields through the native setter so T ID's Vue form (v-model) sees the input events.
     private static func fillScript(_ credentials: TWorldCredentials) -> String {
         let literal = { (value: String) -> String in
             let data = try! JSONSerialization.data(withJSONObject: [value])

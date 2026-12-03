@@ -5,10 +5,9 @@ enum DropdownNotice: Equatable {
     case permission, claudeQuestion, codexQuestion, speed, tether, done, pendingDone, media
 }
 
-/// How a notice leaves the dropdown (`DropdownNotices.exit`).
 enum DropdownExit: Equatable {
-    /// Nothing else wants the dropdown: fold it with the notice still in it and clear the notice
-    /// once it is tucked away (clearing first left it empty for the whole fold).
+    /// Nothing else wants the dropdown: fold it with the notice still in it, then clear
+    /// (clearing first leaves it empty for the whole fold).
     case foldThenClear
     /// The panel is open: just clear it.
     case clear
@@ -17,15 +16,11 @@ enum DropdownExit: Equatable {
     case clearThenRestore
 }
 
-/// Which notices want the notch dropdown right now, and the rules over them that the dropdown
-/// handlers in `ClangNotchContentView` go by: which one comes down next, whether any is left
-/// once one goes, and which ones a Done, tethering or the cursor give way to.
-/// `tests/NotchDropdownModelChecks.swift` compiles this file, so the model it explores runs
-/// these rules, not a copy of them.
+/// The rules the dropdown handlers in `ClangNotchContentView` go by.
+/// `tests/NotchDropdownModelChecks.swift` compiles this file and explores these rules.
 struct DropdownNotices {
     /// A request waits in the queue, shown or not: one that came while the panel was open was never shown.
     var permissionWaiting = false
-    /// The 권한 드롭다운 is showing.
     var permissionShown = false
     /// The 질문 드롭다운 is showing (or folded away, to come back).
     var questionShown = false
@@ -51,8 +46,7 @@ struct DropdownNotices {
         return nil
     }
 
-    /// An agent waits on an answer from the notch: its dropdown glows though the session sits
-    /// idle, and stays down until answered or dismissed.
+    /// Its dropdown stays down until answered or dismissed.
     var waitsOnAnswer: Bool { permissionShown || questionShown }
 
     /// A Done that comes now waits behind these (`pendingDone`) instead of dropping over them.
@@ -66,13 +60,11 @@ struct DropdownNotices {
     /// down when it leaves: it is being read. Speed and tethering open into the panel.
     var holdsAgainstHover: Bool { waitsOnAnswer || done || media }
 
-    /// How `leaving` (`.permission`, `.done` or `.media`) goes, with the notch peeking or open.
     func exit(_ leaving: DropdownNotice, peeking: Bool, open: Bool) -> DropdownExit {
         if peeking, !hasNotice(besides: leaving) { return .foldThenClear }
         return open ? .clear : .clearThenRestore
     }
 
-    /// Whether anything still wants the dropdown once `leaving` is gone (nil: anything at all).
     /// Only `.permission`, `.done` and `.media` leave this way; a question or tethering goes
     /// through its own dismiss.
     func hasNotice(besides leaving: DropdownNotice? = nil) -> Bool {

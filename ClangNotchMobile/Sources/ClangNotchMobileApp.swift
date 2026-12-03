@@ -20,8 +20,7 @@ struct ClangNotchMobileApp: App {
             }
             #if DEBUG
             .task {
-                // `-pair <link>`: the same pairing as opening the link, without the system's
-                // "open in ClangNotch?" prompt, for the simulator.
+                // `-pair <link>`: pairing without the system's open prompt, for the simulator.
                 let arguments = CommandLine.arguments
                 guard let index = arguments.firstIndex(of: "-pair"), index + 1 < arguments.count,
                       let url = URL(string: arguments[index + 1]) else { return }
@@ -32,7 +31,6 @@ struct ClangNotchMobileApp: App {
     }
 }
 
-/// 설정 -> 화면: the phone's own (자동), or always light or dark.
 enum Appearance: String, CaseIterable, Identifiable {
     case auto, light, dark
 

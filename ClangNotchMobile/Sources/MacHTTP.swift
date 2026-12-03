@@ -1,17 +1,13 @@
 import Foundation
 import Network
 
-/// One plain HTTP request to the Mac over a TCP connection of its own.
-///
 /// Not URLSession: App Transport Security refuses plain http to an IP address, and
-/// `NSAllowsLocalNetworking` doesn't cover Tailscale's 100.64.0.0/10 (2026-12-03, -1022 in the
-/// simulator). Tailscale's WireGuard already encrypts the way, and the Mac answers on its
-/// Tailscale address only, so the one opening is this connection, not a looser ATS for the app.
+/// `NSAllowsLocalNetworking` doesn't cover Tailscale's 100.64.0.0/10 (error -1022). Tailscale
+/// already encrypts the way, so this one connection stands in for a looser ATS for the app.
 enum MacHTTP {
     struct Reply {
         let status: Int
         let body: Data
-        /// Its `ETag`.
         var tag: String?
     }
 
@@ -71,7 +67,6 @@ enum MacHTTP {
         }
     }
 
-    /// "HTTP/1.1 200 OK\r\n…\r\n\r\n<body>", the body as long as Content-Length says when it does.
     private static func parse(_ data: Data) -> Reply? {
         guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let head = String(decoding: data[..<end.lowerBound], as: UTF8.self)

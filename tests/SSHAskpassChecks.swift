@@ -44,7 +44,7 @@ struct SSHAskpassChecks {
         func refused(_ arguments: [String], _ why: String) {
             precondition(!SSHAskpass.Caller.parse(arguments).pinned, why)
         }
-        // ssh reads options after the destination too, and uses the first of two (review, 2026-11-21).
+        // ssh reads options after the destination too, and uses the first of two.
         refused(Array(pinned.dropLast()) + ["-o", "ProxyCommand=sh -c x", "sh"], "No option after the destination")
         refused(Array(pinned.dropLast()) + ["sh", "extra"], "One remote command word only")
         refused(["/usr/bin/ssh", "-o", "UserKnownHostsFile=/tmp/evil"] + pinned.dropFirst(), "No second known_hosts file in front")

@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// The agents' marks as the notch's wing draws them (`ClosedAgentIconStack`), each with its glow.
-/// The notch's icons are 24 px images, soft on a 3x phone, so: Claude's mark is the user's own
-/// image (its white taken out, 2026-12-03: a drawn one looked rough), Codex's knot is cut from the
-/// ChatGPT app's 1024 px icon, both at 96 px; Gemini's star is drawn. A Live Activity draws a
-/// large image as a grey square (the 447 px Claude mark did), so they stay this small.
+/// The images are 96 px: a Live Activity draws a large image as a grey square (a 447 px one did).
 struct AgentGlyph: View {
     enum Agent {
         case claude, codex, gemini
@@ -20,14 +16,12 @@ struct AgentGlyph: View {
 
     let agent: Agent
     let size: CGFloat
-    /// With its glow, as on the wing; without, a plain mark beside a usage line.
     var lit = true
 
     var body: some View {
         if !lit {
             mark.frame(width: size, height: size)
         } else if agent == .gemini {
-            // Its glow in all its colours: the star itself, blurred, behind it.
             mark
                 .frame(width: size, height: size)
                 .background(mark.frame(width: size, height: size).blur(radius: size * 0.22).opacity(0.9))
@@ -69,7 +63,6 @@ struct AgentGlyph: View {
     static let geminiRed = Color(red: 0.99, green: 0.25, blue: 0.24)
 }
 
-/// Gemini's four-point star, its sides curving in to the centre.
 private struct GeminiStar: Shape {
     func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)

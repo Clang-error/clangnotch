@@ -1,22 +1,11 @@
 import Darwin
 import Foundation
 
-/// Codex's background terminals, for the 셸 줄 (2026-12-03): commands still running past the call
-/// that started them, which Codex lists in its own window as "Background terminal".
-///
-/// Nothing on disk says one is running. A rollout records a command only once it has ended (a
-/// `CommandExecution` item), and in the code-mode `exec` tool its start is a string inside the
-/// JavaScript the model wrote. The commands carry `CODEX_THREAD_ID` in their environment, but
-/// macOS hides a sandboxed process's environment from other processes. The app-server's
-/// `thread/backgroundTerminals/list` is out of reach for the Codex app's own threads, whose
-/// server lives inside the app. So the processes are read instead: a shell (`zsh -c <command>`)
-/// whose parent is a Codex process (`codex`, `codex app-server`), with its start time. A command
-/// counts as backgrounded once it has run `backgroundAfter`, Codex's default yield for
-/// `exec_command`, after which the call returns and the command runs on.
-///
-/// A Codex process can serve several threads (the app, the shared app-server), so a shell is
-/// given to the session whose rollout holds its command: the call's input names it, escaped
-/// as the JSON of the line (and as a JavaScript string inside it, for `exec`).
+/// Codex's background terminals, read from the process table: a rollout records a command only
+/// once it has ended, macOS hides a sandboxed process's `CODEX_THREAD_ID`, and the app-server's
+/// `thread/backgroundTerminals/list` can't reach the Codex app's own threads.
+/// A Codex process can serve several threads, so a shell goes to the session whose rollout
+/// holds its command.
 enum CodexShells {
     struct Shell: Equatable {
         let pid: pid_t
@@ -33,8 +22,7 @@ enum CodexShells {
     private static let shellNames: Set<String> = ["zsh", "bash", "sh", "dash", "ksh", "fish"]
     private static let commandFlags: Set<String> = ["-c", "-lc", "-ic", "-lic", "-ilc"]
 
-    /// The shells Codex processes of this user run now. A process table read (about 2 ms for
-    /// 1,300 processes) and the arguments of the few children of Codex.
+    /// A process table read: about 2 ms for 1,300 processes.
     static func running() -> [Shell] {
         let table = processTable()
         let codex = Set(table.filter { $0.comm.hasPrefix("codex") }.map(\.pid))
@@ -47,8 +35,7 @@ enum CodexShells {
         }
     }
 
-    /// The command of `zsh -c <command>` (or `-lc`, bash, sh…); nil for anything else Codex
-    /// starts (MCP servers, its own helpers).
+    /// nil for anything else Codex starts (MCP servers, its own helpers).
     static func command(fromArguments arguments: [String]) -> String? {
         guard arguments.count >= 3,
               let name = arguments[0].split(separator: "/").last.map(String.init),
@@ -57,10 +44,8 @@ enum CodexShells {
         return command.isEmpty ? nil : command
     }
 
-    /// Whether a rollout's text holds the call that ran `command`: its whole text as a JSON
-    /// string inside the line (a `function_call`'s arguments, or `exec`'s double-quoted literal),
-    /// as a single-quoted or template literal, or, for a command the script put together, its
-    /// first line.
+    /// The command as a JSON string inside the line (a `function_call`'s arguments, or `exec`'s
+    /// double-quoted literal), as a single-quoted or template literal, or its first line.
     static func mentions(_ rollout: String, command: String) -> Bool {
         needles(for: command).contains { rollout.contains($0) }
     }

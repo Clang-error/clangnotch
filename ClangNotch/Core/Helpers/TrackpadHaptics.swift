@@ -1,10 +1,8 @@
 import AppKit
 import IOKit
 
-/// Trackpad taps that land while ClangNotch is in the background. `NSHapticFeedbackManager`
-/// only plays for the frontmost app, and the notch never is, so this drives the trackpad's
-/// actuator through the private MultitouchSupport framework (as HapticKey does), falling
-/// back to the public API if that framework can't be loaded.
+/// `NSHapticFeedbackManager` only plays for the frontmost app, and the notch never is, so this drives
+/// the actuator through the private MultitouchSupport framework, falling back to the public API.
 @MainActor
 enum TrackpadHaptics {
     private typealias CreateFn = @convention(c) (UInt64) -> UnsafeMutableRawPointer?
@@ -19,9 +17,8 @@ enum TrackpadHaptics {
     private static let close = symbol("MTActuatorClose", as: CloseFn.self)
     private static var actuators: [(pointer: UnsafeMutableRawPointer, builtIn: Bool)] = []
 
-    /// `strength` 1 (lightest) … 8 (firmest). 1–6 are the actuator's own waveform IDs; 6 is
-    /// as hard as it hits, so 7 and 8 repeat it 2 and 3 times 40ms apart to feel heavier.
-    /// (IDs 15 and 16 also exist but can't be felt on the built-in trackpad.)
+    /// `strength` 1…8. 1–6 are the actuator's own waveform IDs; 6 is as hard as it hits, so 7 and 8
+    /// repeat it 2 and 3 times 40ms apart. (IDs 15 and 16 can't be felt on the built-in trackpad.)
     static func tap(strength: Int) {
         let level = min(max(strength, 1), 8)
         pulse(id: Int32(min(level, 6)))
@@ -36,7 +33,7 @@ enum TrackpadHaptics {
     private static func pulse(id: Int32) {
         if actuators.isEmpty { actuators = openActuators() }
         // Lid shut (clamshell): the built-in trackpad is under it, so it stays still; a Magic
-        // Trackpad still gets the tap (user, 2026-11-11). The public fallback can't tell them apart.
+        // Trackpad still gets the tap. The public fallback can't tell them apart.
         let lidClosed = Self.lidClosed
         guard let actuate, !actuators.isEmpty else {
             if !lidClosed { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
@@ -51,7 +48,6 @@ enum TrackpadHaptics {
         }
     }
 
-    /// IOPMrootDomain's AppleClamshellState: the MacBook's lid is shut.
     private static var lidClosed: Bool {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return false }
@@ -60,7 +56,6 @@ enum TrackpadHaptics {
             .takeRetainedValue() as? Bool ?? false
     }
 
-    /// Every multitouch device's actuator: the built-in trackpad ("MT Built-In") and any Magic Trackpad.
     private static func openActuators() -> [(pointer: UnsafeMutableRawPointer, builtIn: Bool)] {
         guard let create, let open else { return [] }
         var iterator: io_iterator_t = 0

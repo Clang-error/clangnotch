@@ -28,10 +28,8 @@ public final class UICoordinator: ObservableObject {
     /// part opens the notch; the wings beyond it step aside for the menu bar underneath.
     private var wingsBeyond: CGFloat?
 
-    /// The notch window covers a large transparent area. A window only lets clicks fall
-    /// through to apps below when `ignoresMouseEvents == true` (returning nil from
-    /// hitTest is NOT enough). So we track the cursor and only capture events while it's
-    /// over the interactive notch region.
+    /// The window is much larger than the notch, and clicks only fall through it while
+    /// `ignoresMouseEvents == true` (returning nil from hitTest is NOT enough), so the cursor is tracked.
     private func observeMouse() {
         let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
             self?.updateCursorState()
@@ -47,8 +45,8 @@ public final class UICoordinator: ObservableObject {
         }
     }
 
-    /// Re-evaluates click pass-through right away. The 0.2 s poll doesn't fire while a
-    /// modal alert runs its own run loop, so callers that open one release the mouse first.
+    /// The 0.2 s poll doesn't fire while a modal alert runs its own run loop, so callers that
+    /// open one release the mouse first.
     func refreshClickThrough() {
         updateCursorState()
     }
@@ -59,19 +57,13 @@ public final class UICoordinator: ObservableObject {
         let f = panel.frame
         let w = panel.notchInteractiveSize.width
         let h = panel.notchInteractiveSize.height
-        // The island floats this far under the top edge (`NotchIsland`); the gap above it counts
-        // as the notch, like the space above the screen does.
+        // The gap above the island counts as the notch.
         let inset = islandInset
-        // Interactive region: top-centered within the panel (screen coords, bottom-left).
-        // Extend above the screen top (+20) so a cursor flicked to the very top edge still
-        // counts — contains() treats maxY as exclusive and the cursor clamps to screen top.
+        // +20 above the screen top: contains() treats maxY as exclusive and the cursor clamps
+        // to the screen top.
         let region = CGRect(x: f.midX - w / 2, y: f.maxY - inset - h, width: w, height: h + inset + 20)
-        // The 1s visibility poll can lag Mission Control appearing by up to a second, and
-        // that's exactly when the cursor is racing to the top. `&&` short-circuits, so the
-        // window-list check only runs while the cursor is actually over the notch.
         let mouse = NSEvent.mouseLocation
-        // Every mouse move anywhere on screen comes here: outside the notch's box, done
-        // without building its shape (that path was most of this function's cost).
+        // Every mouse move on screen comes here: outside the notch's box, skip building its shape.
         var over = false
         var wing: NotchWing?
         if region.contains(mouse) {
@@ -97,8 +89,6 @@ public final class UICoordinator: ObservableObject {
 
     // MARK: - Display changes
 
-    /// Reposition the notch onto the built-in notched display when monitors are
-    /// connected/disconnected (otherwise it ends up off-screen or misaligned).
     private func observeScreenChanges() {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -109,7 +99,6 @@ public final class UICoordinator: ObservableObject {
                 self?.handleScreenChange()
             }
         }
-        // Another display picked in 설정: the same move, at once.
         NotificationCenter.default.addObserver(forName: .notchDisplayChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.handleScreenChange()
@@ -125,7 +114,6 @@ public final class UICoordinator: ObservableObject {
         } else {
             repositionNotchPanel()
         }
-        // Re-assert visibility unless a full-screen app or Mission Control is active.
         if !shouldHideNotch { show() }
     }
 
@@ -137,18 +125,16 @@ public final class UICoordinator: ObservableObject {
 
     private var hiddenForMissionControl = false
 
-    /// Reading the window list for Mission Control every second was the steadiest cost of an
-    /// idle notch (2026-11-12). It matters when the cursor is near the top, reaching for the
-    /// Spaces strip the notch would cover, or to bring the notch back after Mission Control.
+    /// Reading the window list every second is the steadiest cost of an idle notch, so it is
+    /// read only with the cursor near the top, or to bring the notch back after Mission Control.
     private var missionControlMatters: Bool {
         guard !hiddenForMissionControl else { return true }
         guard let screen = NotchDetector.notchScreen else { return true }
         return NSEvent.mouseLocation.y > screen.frame.maxY - 220
     }
 
-    /// The notch takes the keyboard while a question's 직접 입력 is typed into, and gives it back
-    /// after. The panel is non-activating, so the app in front stays the active app, as with
-    /// Spotlight.
+    /// The panel is non-activating, so the app in front stays the active app while the notch
+    /// takes the keyboard.
     func notchTyping(_ on: Bool) {
         guard let panel = notchPanel else { return }
         panel.acceptsTyping = on
@@ -159,9 +145,8 @@ public final class UICoordinator: ObservableObject {
         }
     }
 
-    /// How far the 다이내믹 아일랜드 floats under the top edge (`NotchIsland`), 0 without it. Kept
-    /// here for the cursor check, which runs on every mouse move; set where the panel is placed,
-    /// which a display change and the setting both go through.
+    /// How far the island floats under the top edge, 0 without it. Cached for the cursor check,
+    /// which runs on every mouse move; set where the panel is placed.
     private var islandInset: CGFloat = 0
 
     private func repositionNotchPanel() {
@@ -184,8 +169,7 @@ public final class UICoordinator: ObservableObject {
     private var fullScreenPollTimer: Timer?
     private var lastFullScreen: Bool?
 
-    /// Poll the active-Space type (cheap CGS call) and hide the notch in full-screen.
-    /// Space-change notifications are unreliable on recent macOS, so polling is primary.
+    /// Polled: Space-change notifications are unreliable on recent macOS.
     private func observeFullScreen() {
         fullScreenPollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.applyFullScreenVisibility() }
@@ -193,9 +177,8 @@ public final class UICoordinator: ObservableObject {
     }
 
     private func applyFullScreenVisibility() {
-        // Mission Control puts its Spaces strip right where the notch lives, so hide there
-        // too — otherwise reaching for a Space opens the notch and it eats the clicks.
-        // The setting is read on each poll, so turning it on or off applies within a second.
+        // Mission Control puts its Spaces strip where the notch lives: hidden there too, or
+        // reaching for a Space opens the notch and it eats the clicks.
         let fullScreen = FullScreenDetector.isFullScreenActive() && !AppSettings.shared.keepNotchInFullScreen
         let shouldHide = fullScreen || (missionControlMatters && MissionControlDetector.isActive())
         // Only a full-screen app: Mission Control comes and goes in a second or two, and making
@@ -211,7 +194,6 @@ public final class UICoordinator: ObservableObject {
         // Macs without a notch get the same bar at the top centre of the screen.
         setupNotchPanel()
 
-        // Always setup menu bar as fallback/additional control
         setupMenuBar()
     }
 
@@ -221,7 +203,6 @@ public final class UICoordinator: ObservableObject {
 
         let screenFrame = screen.frame
 
-        // Window is fixed size, positioned at top center
         let windowX = screenFrame.origin.x + (screenFrame.width - windowSize.width) / 2
         let windowY = screenFrame.origin.y + screenFrame.height - windowSize.height
 
@@ -237,7 +218,6 @@ public final class UICoordinator: ObservableObject {
             ClangNotchContentView()
         }
 
-        // Show the panel
         panel.orderFrontRegardless()
         NotchOverlaySpace.pin(panel)
 
@@ -249,8 +229,6 @@ public final class UICoordinator: ObservableObject {
         menuBarController?.setup()
     }
 
-    /// Update the click-through region: only the visible notch accepts clicks,
-    /// the rest of the (large, transparent) window passes through.
     /// `wingsBeyond`: the physical notch's width when the closed notch shows wings.
     func setInteractiveSize(_ size: CGSize, shape: NotchShape? = nil, wingsBeyond: CGFloat? = nil) {
         notchPanel?.notchInteractiveSize = size

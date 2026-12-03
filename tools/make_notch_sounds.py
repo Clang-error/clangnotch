@@ -37,22 +37,22 @@ def write(name, track, peak):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes(b''.join(struct.pack('<h', int(v/m*peak*32767)) for v in track))
 
-# 완료음 A: two soft rising plucks, a fifth apart (C6 -> G6), slides down onto each note
+# C6 -> G6
 t=[]; mix(t, pluck(1046.5, glide=-1.5), 0.0, 0.8); mix(t, pluck(1568.0, glide=-1.5, decay=10), 0.085)
 write('done_A.wav', reverb(t), 0.5)
-# 완료음 B: quick three-step sparkle (G5 B5 D6 -> high G6 shimmer), very short
+# G5 B5 D6 -> G6
 t=[]
 for k,f in enumerate((783.99, 987.77, 1174.66)): mix(t, pluck(f, dur=0.3, glide=1.0, decay=18, h2=0.05), k*0.055, 0.7)
 mix(t, pluck(1567.98, dur=0.6, glide=0, decay=7, h2=0.0), 0.165, 0.45)
 write('done_B.wav', reverb(t, 0.22), 0.5)
 
-# 대기음 A: "bubble" pair rising (E5 -> B5), each sliding up onto the note, then a softer echo
+# E5 -> B5, then a softer echo
 t=[]
 for start,g in ((0.0,1.0),(0.32,0.45)):
     mix(t, pluck(659.25, dur=0.4, glide=-3, glide_t=0.04, decay=9, h2=0.18), start, g)
     mix(t, pluck(987.77, dur=0.5, glide=-3, glide_t=0.04, decay=7, h2=0.18), start+0.11, g)
 write('attention_A.wav', reverb(t), 0.62)
-# 대기음 B: three quick taps on one note, then a higher note (A5 A5 A5 E6) — "look here"
+# A5 A5 A5 E6
 t=[]
 for k in range(3): mix(t, pluck(880.0, dur=0.18, glide=0.5, decay=26, h2=0.2), k*0.09, 0.75)
 mix(t, pluck(1318.5, dur=0.6, glide=-2, glide_t=0.03, decay=6.5, h2=0.15), 0.3, 0.9)

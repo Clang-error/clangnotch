@@ -1,8 +1,6 @@
 import Foundation
 import IOKit.ps
 
-/// Whether the Mac runs on the adapter, for battery saver. IOKit calls back on every
-/// power source change, so nothing polls.
 @MainActor
 public final class PowerStateMonitor: ObservableObject {
     public static let shared = PowerStateMonitor()

@@ -1,27 +1,9 @@
 import CoreBluetooth
 import IOBluetooth
 
-/// Drops the 에어팟 드롭다운 the moment an AirPods case opens, as an iPhone does, and folds it
-/// when the case closes. A case broadcasts a BLE "proximity" advertisement (Apple type 0x07)
-/// while it is open; its plain part carries the model, battery tenths and a lid byte.
-///
-/// Whose case it is shows in the frame's last 16 bytes. They are encrypted with a key the
-/// AirPods give their owner's devices, and the Mac hands our own pairs' frames over already
-/// decrypted, a stranger's as sent (2026-11-14: 482 frames of our Pro and Max all read, none of
-/// 2,652 from other people's; none of the MobileBluetooth keychain keys decrypted them on
-/// 2026-11-09, which was tried on bytes that may have been plain already). A frame whose tail
-/// reads is ours (`claim`), and from then on only such frames count for that pair.
-///
-/// A pair whose tail has never read here (another model, another macOS, AirPods of another
-/// account) is told the old way, by fingerprint: the model of one of our paired AirPods, its
-/// left/right/case tenths matching what BatteryManager last saw for it, and close range.
-/// Other people's AirPods pass that too, so each peripheral keeps its own lid and ear state, and
-/// once the Mac has connected to a pair right after a peripheral showed an opening, only that
-/// peripheral counts as the pair (`owners`).
-///
-/// Scanning runs 1 s in every 3 (nonstop measured about 4.5% of a core; 2 s in 10 missed
-/// openings) while one of our AirPods is paired but not connected or not fully worn, and 1 s
-/// in 10 once every pair is connected and fully worn. Closing is read from the lid byte, and from the disconnection.
+/// Reads the BLE "proximity" advertisement (Apple type 0x07) of an open AirPods case. The Mac
+/// hands our own pairs' frames over with their last 16 bytes decrypted, a stranger's as sent.
+/// Scanning nonstop measured about 4.5% of a core, so it runs in windows (`cycle`).
 @MainActor
 final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     static let shared = AirPodsLidWatcher()
@@ -30,8 +12,6 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         super.init()
         // A pair proven before this launch is taken to be around until an hour shows otherwise.
         heard = owners.mapValues { _ in Date() }
-        // 설정 › 기능 › 에어팟 연결 알림 (or 배터리 잔량) switched: start or stop scanning now,
-        // not at the next Bluetooth change.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 let settings = AppSettings.shared
@@ -53,13 +33,10 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     private var cycleWork: DispatchWorkItem?
     private static let scanSeconds: TimeInterval = 1
     private static let pauseSeconds: TimeInterval = 2
-    /// Advertisements arrive here and only AirPods frames in range go on to the main thread.
     private let queue = DispatchQueue(label: "AirPodsLidWatcher", qos: .utility)
 
-    /// What one peripheral last said. Kept per peripheral, not per pair: where many people carry
-    /// AirPods, another pair of our model passes the fingerprint, and its frames mixed into ours
-    /// turned a lid we had just shut back into an open one, dropping the card again (2026-11-10:
-    /// 40 other pairs heard in half an hour, several nearer than `nearRSSI`).
+    /// Kept per peripheral, not per pair: another pair of our model passes the fingerprint, and
+    /// its frames mixed into ours turned a lid we had just shut back into an open one.
     private struct Sighting {
         let address: String
         var at: Date
@@ -68,19 +45,16 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         var inEar: Int
         /// Buds out of the case.
         var out = 0
-        /// Which buds sit in the case, where they charge.
         var leftIn = false
         var rightIn = false
-        /// The last frame that said the lid is open.
         var openSeenAt: Date?
         /// Most buds in the ears since the lid last moved or a bud left or went back into the case.
         var wornPeak = 0
     }
     private var sightings: [UUID: Sighting] = [:]
 
-    /// The peripheral proven to be each pair, by address. Our AirPods come under the identifier
-    /// the Mac keeps for the paired device (the Pro's proof is the one bluetoothd logs with its
-    /// serial numbers, 2026-11-10). A stranger's identifier changes with its address.
+    /// The peripheral proven to be each pair, by address. A stranger's identifier changes with
+    /// its address.
     private var owners: [String: UUID] = (UserDefaults.standard.dictionary(forKey: AirPodsLidWatcher.ownersKey)
         as? [String: String] ?? [:]).compactMapValues(UUID.init)
     private static let ownersKey = "airPodsPeripheralIDs"
@@ -93,25 +67,19 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     /// A pair that hasn't read for this long is told by fingerprint again: should the Mac stop
     /// decrypting its frames, the card would otherwise never drop for it.
     private static let readLapse: TimeInterval = 7 * 86400
-    /// When each proven pair last gave a sign of being here: a frame from its peripheral, or
-    /// the Mac losing it after a spell of not listening.
     private var heard: [String: Date] = [:]
-    /// When a peripheral last showed an opening (lid open, bud in, Max on), and when the Mac last
-    /// connected to each pair. An opening with the connection right behind it proves the peripheral.
+    /// An opening with the connection right behind it proves the peripheral.
     private var openings: [UUID: (address: String, at: Date)] = [:]
     private var connections: [String: Date] = [:]
     /// Max last known off the head, for a frame from a peripheral with no sighting of its own.
     private var takenOff: Set<String> = []
 
-    /// Ours read -51…-78 at the desk, often -67…-75 for the first frames after opening; another
-    /// Pro 2 in the room read -92…-104 (2026-11-09).
+    /// Ours read -51…-78 at the desk; another Pro 2 in the room read -92…-104.
     private static let nearRSSI = -82
 
-    /// Every pair connected and fully worn: nothing to drop for, so the scan only checks in.
     private var slow = false
     private static let slowPauseSeconds: TimeInterval = 9
 
-    /// Called once IOBluetooth is up, and on every connect / disconnect.
     func reevaluate() {
         let settings = AppSettings.shared
         let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).compactMap { device -> Paired? in
@@ -121,25 +89,22 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         }
         let enabled = settings.enableAirPodsDropdown && settings.enableBattery && !DemoMode.isActive
         candidates = enabled ? paired : []
-        // Keep listening until every one of our AirPods is connected and fully worn: both buds in
-        // (the second bud and a case reopened while still connected show up only here), or the Max on.
-        // Only a proven peripheral's word counts: a stranger's worn pair would stop the scan for ours.
+        // Keep listening until every one of our AirPods is connected and fully worn. Only a proven
+        // peripheral's word counts: a stranger's worn pair would stop the scan for ours.
         let connected = Set((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? [])
             .filter { $0.isConnected() }.compactMap(\.addressString))
         let needsScan = enabled && paired.contains { p in
             guard connected.contains(p.address) else { return true }
             guard AirPodsArt.kind(for: p.productID) == .headphones else { return said(p.address)?.inEar != 2 }
-            // A Max coming off folds its card, and only the scan sees that. It matters while the
-            // card stays up (자동으로 접기 off); otherwise the card is long gone by then.
+            // Only the scan sees a Max coming off, which matters while its card stays up.
             return said(p.address)?.inEar != 1 || !settings.airPodsDropdownAutoHide
         }
         if candidates.isEmpty {
             stop()
             return
         }
-        // Fully worn the scan used to stop, and a bud going back into the case went unseen: the
-        // pair stayed "both worn", nothing scanned, and the next opening dropped no card
-        // (2026-11-12). It goes on at 1 s in 10 instead.
+        // Fully worn, the scan slows but never stops: stopped, a bud going back into the case went
+        // unseen and the next opening dropped no card.
         let wasSlow = slow
         slow = !needsScan
         if wasSlow, !slow, !scanning {
@@ -160,9 +125,8 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         scanning = false
     }
 
-    /// While a case of ours stands open (up to a minute from its opening), and for 15 s after one
-    /// of ours connects, the scan runs nonstop, so the lid shutting or a Max going on shows
-    /// within a frame instead of the next 1 s window.
+    /// Nonstop while a case of ours stands open and just after one connects, so the lid shutting
+    /// or a Max going on shows within a frame instead of the next 1 s window.
     private var listensNonstop: Bool {
         if Self.traceAll { return true }
         if let at = lastConnection, Date().timeIntervalSince(at) < 15 { return true }
@@ -171,8 +135,8 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     }
     private var lastOpening: Date?
 
-    /// 1 s on, 2 s off. An opening case sends frames fast for several seconds, so a 2 s gap
-    /// still catches it (2 s on / 8 s off missed openings, 2026-11-09).
+    /// An opening case sends frames fast for several seconds, so a 2 s gap still catches it
+    /// (2 s on / 8 s off missed openings).
     private func cycle() {
         guard let central, central.state == .poweredOn, !candidates.isEmpty, cycleWork == nil else { return }
         // Without duplicates a scan reports our pair once (both buds share one peripheral), so
@@ -226,8 +190,7 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         }
         let left = Int(b[8] >> 4), right = Int(b[8] & 0x0F), caseTenths = Int(b[9] & 0x0F)
         // The proven peripheral needs no fingerprint: its levels may have moved since
-        // BatteryManager last read them (used with the iPhone for an afternoon). Anyone else
-        // passes by fingerprint, for a pair still unproven before one that has its peripheral.
+        // BatteryManager last read them.
         let fits: (Paired) -> Bool = { $0.productID == model && self.matches($0.address, left, right, caseTenths) }
         let (read, guessed) = claim(b, model: model, from: id)
         guard let ours = read
@@ -236,23 +199,16 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
                 ?? guessed.first(where: fits)
         else { return }
 
-        // Lid byte bit 3 is set while the lid is shut (32/33 open → 3B/3C shut → 34 open, measured
-        // 2026-11-09). Status bit 1 is set while a bud is in an ear (51 → 53). Both buds advertise
-        // in turn with their own counters, but these bits agree.
+        // b[10] bit 3: lid shut (32/33 open → 3B/3C shut). b[7] 0x02: some bud is in an ear.
         let address = ours.address
-        // Each bud says whether it (0x02) and the other bud (0x08) are in an ear. Frames with 0x20
-        // clear come from the left bud, whose level is the high battery nibble (right bud in
-        // alone showed as left with the opposite reading, 2026-11-09).
+        // b[7] 0x20 clear: the left bud speaks, and its level is the high nibble of b[8].
         let leftSpeaking = b[7] & 0x20 == 0
-        // Status 0x02 means some bud is in an ear (both buds set it with one in: 53 and 33). Which
-        // buds are out of the case comes from the charging flags in the case byte's high nibble,
-        // from the sender's side: 0x2 it is charging, 0x1 the other is (B = both in the case,
-        // 9 / A = one out; 2026-11-09). A bud out of the case while some bud is in counts as in.
+        // Which buds are out of the case comes from the charging flags in b[9]'s high nibble, from
+        // the sender's side: 0x2 it is charging, 0x1 the other is. A bud out of the case while
+        // some bud is in an ear counts as in.
         // With a bud out and the lid shut, the case is out of the buds' reach: the case level
-        // nibble reads 0xF and the charging flags say nothing (8F). The lid bit stays clear then,
-        // so this is how a lid shut on a bud in an ear shows (traced 2026-11-12: 98 / A8 with the
-        // lid open, 8F once shut, with one bud or both in the ears). Each bud's own ear bits are
-        // still right then: 0x02 it is in an ear, 0x08 the other is.
+        // nibble reads 0xF, the charging flags say nothing (8F) and the lid bit stays clear. Each
+        // bud's own ear bits are still right then: 0x02 it is in an ear, 0x08 the other is.
         let caseOutOfReach = b[9] & 0x0F == 0x0F
         let anyInEar = b[7] & 0x02 != 0
         let flags = b[9] >> 4
@@ -263,10 +219,8 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         let leftTenths = leftSpeaking ? Int(b[8] >> 4) : Int(b[8] & 0x0F)
         let rightTenths = leftSpeaking ? Int(b[8] & 0x0F) : Int(b[8] >> 4)
         // With the case out of reach a bud left in it can't be heard: its level reads F. 0x20 still
-        // orders the levels then, but doesn't say which bud sends: the worn left bud sent 22 F8
-        // with the right bud in the shut case, its 8 matching the left's 82 % (2026-11-14; the
-        // 2026-11-12 trace read the same way), and the card showed the right bud with no level.
-        // So a lone F names the bud in the case.
+        // orders the levels then, but doesn't say which bud sends, so a lone F names the bud in
+        // the case.
         let unheard = caseOutOfReach && (leftTenths == 0xF) != (rightTenths == 0xF)
         let leftOut = unheard ? leftTenths != 0xF : leftSpeaking ? thisOut : otherOut
         let rightOut = unheard ? rightTenths != 0xF : leftSpeaking ? otherOut : thisOut
@@ -276,13 +230,10 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         let silent = before.map { now.timeIntervalSince($0.at) > 10 } ?? true
         let wasShut = silent ? true : before?.lidShut ?? true
         let outNow = (leftOut ? 1 : 0) + (rightOut ? 1 : 0)
-        // The lid bit (32/33 open, 3A/3B shut). With a bud out, only frames whose lid byte reads
-        // 3x/5x carry it: the bud in the case sends 1x, with no lid in it, and keeps sending for a
-        // few seconds after the lid shuts. The worn bud's frame turns 31 → 39 as the lid shuts, 4 s
-        // before the case drops out of its reach (8F); nonstop trace 2026-11-12, opened, a bud
-        // put in and shut 3 s apart. 8F also lingers 1–2 s after an opening (the card dropped,
-        // folded and dropped again), so it only means shut 3 s past the last open frame. With
-        // both buds out no bud is in the case to reach it: 8F with the lid open (2026-11-12), so
+        // With a bud out, only frames whose lid byte reads 3x/5x carry the lid: the bud in the case
+        // sends 1x, with no lid in it, and keeps sending for a few seconds after the lid shuts.
+        // 8F also lingers 1–2 s after an opening, so it only means shut 3 s past the last open
+        // frame. With both buds out no bud is in the case to reach it: 8F with the lid open, so
         // the lid stays as last known.
         let carriesLid = outNow == 0 || b[10] & 0x60 != 0
         let openSeenAt = carriesLid && b[10] & 0x08 == 0 ? now : silent ? nil : before?.openSeenAt
@@ -292,20 +243,17 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         } else if caseOutOfReach && outNow < 2 {
             lidShut = openSeenAt.map { now.timeIntervalSince($0) >= 3 } ?? true || wasShut
         } else {
-            // No word on the lid: as it was, and after a silence taken as shut, so the next frame
-            // that carries the lid open counts as an opening.
+            // No word on the lid: as it was, and after a silence taken as shut.
             lidShut = wasShut
         }
         let inEarCount = caseOutOfReach ? (b[7] & 0x02 != 0 ? 1 : 0) + (b[7] & 0x08 != 0 ? 1 : 0)
             : anyInEar ? outNow : 0
-        // The first frame after a silence (app launch, scan resumed while worn) only tells us how
-        // they're worn now; only later frames can show a bud going in.
+        // The first frame after a silence only tells how they're worn now.
         let wasInEar = silent ? inEarCount : before?.inEar ?? 0
         let moved = !silent && before?.out != outNow
         // Only more buds in the ears than at any time since the lid last moved, or since a bud left
-        // or went back into the case, count as one going in. A bud taken out of an ear and put back
-        // is the bud that was worn: with the lid shut it dropped the card each time (user,
-        // 2026-11-14). Out of the case and into an ear with the lid shut still drops it (acbf41c).
+        // or went back into the case, count as one going in: a bud taken out of an ear and put
+        // back must not drop the card again.
         let wornBefore = silent || moved || lidShut != wasShut ? wasInEar : before?.wornPeak ?? wasInEar
         remember(id, Sighting(address: address, at: now, lidShut: lidShut, inEar: inEarCount, out: outNow,
                               leftIn: !leftOut, rightIn: !rightOut, openSeenAt: openSeenAt,
@@ -313,10 +261,7 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
 
         trace(b, id: id, leftSpeaking: leftSpeaking, out: outNow, inEar: inEarCount, lidShut: lidShut)
         let closing = lidShut && !wasShut
-        // The lid opening (worn or not: shut on a bud in an ear and opened again, the card comes
-        // back until the lid shuts, user 2026-11-12), one bud in, the second bud in. After a
-        // silence only a frame that carries the lid says it is open: worn, the scan had stopped,
-        // and a lid opened minutes later on one bud in an ear dropped nothing (2026-11-12).
+        // After a silence only a frame that carries the lid says it is open.
         let lidOpened = !lidShut && wasShut && (inEarCount == 0 || !silent || carriesLid)
         let signal = !closing && (inEarCount > wornBefore || lidOpened)
         if signal { opened(id, address, at: now) }
@@ -334,21 +279,14 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
             AirPodsDropdown.shared.caseClosed(address: address)
             return
         }
-        // A bud back in the case, or the last one out of an ear, or a worn bud put back: the card
-        // that's up follows, and nothing drops for it.
         let earsChanged = !silent && inEarCount != wasInEar
-        // A bud leaving or going back into the case changes what's charging: the card follows.
-        // A card the connection alone dropped (worn with the iPhone and walked up to the Mac: no
-        // opening to see) was drawn as the pair; this frame says how it is worn (user,
-        // 2026-11-14: one bud in an ear, and the card showed the pair turning).
+        // A card the connection alone dropped was drawn as the pair; this frame says how it is worn.
         let awaited = AirPodsDropdown.shared.awaitsFrame(address: address)
         guard opening || earsChanged || moved || awaited else { return }
         if awaited { traceNote("→ the connection's card follows") }
-        // One bud in shows that bud; both, or neither, the pair.
         let side = inEarCount == 1 ? (leftOut ? "L" : "R") : nil
         let level = side == nil ? min(left, right) : side == "L" ? leftTenths : rightTenths
-        // A bud in the case is charging (its flag above). The case's own charging is flag 0x4:
-        // B7 off the charger, F7 on it (2026-11-11).
+        // The case's own charging is flag 0x4: B7 off the charger, F7 on it.
         let caseCharging = flags & 0x4 != 0
         AirPodsDropdown.shared.caseOpened(address: address, productID: model, level: tenths(level),
                                           caseLevel: tenths(caseTenths), side: side,
@@ -360,10 +298,9 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
 
     /// `defaults write com.clangerror.ClangNotch airPodsFrameTrace -bool true`: each new frame of
     /// our pair, and how it was read, to ~/Library/Logs/ClangNotch/airpods-frames.log. Only the
-    /// installed app hears the advertisements, so this is how a case is studied. Off by default.
+    /// installed app hears the advertisements.
     private var lastTraced: [Bool: [UInt8]] = [:]
-    /// `airPodsFrameTraceAll` as well: every frame, with the peripheral, and the scan runs
-    /// nonstop with duplicates so the log shows how often each bud speaks. For a study only.
+    /// `airPodsFrameTraceAll` as well: every frame, with the peripheral, and the scan runs nonstop.
     private static var traceAll: Bool { UserDefaults.standard.bool(forKey: "airPodsFrameTraceAll") }
 
     private func trace(_ b: [UInt8], id: UUID, leftSpeaking: Bool, out: Int, inEar: Int, lidShut: Bool) {
@@ -380,7 +317,6 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         appendTrace("\(peripheral)\(leftSpeaking ? "L" : "R") b7=\(String(format: "%02X", b[7])) b8=\(String(format: "%02X", b[8])) b9=\(String(format: "%02X", b[9])) b10=\(String(format: "%02X", b[10])) \(read) | \(hex)")
     }
 
-    /// What the card was told, between the frames.
     private func traceNote(_ text: String) {
         guard UserDefaults.standard.bool(forKey: "airPodsFrameTrace") else { return }
         appendTrace(text)
@@ -404,15 +340,14 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
 
     // MARK: - Whose frames
 
-    /// Whose frame this is: `read`, our pair, when its tail reads; otherwise `guessed`, the pairs
-    /// of its model still told by fingerprint, which are those whose tail hasn't read lately.
+    /// `read`: our pair, when its tail reads. Otherwise `guessed`: the pairs of its model whose
+    /// tail hasn't read lately, still told by fingerprint.
     private func claim(_ b: [UInt8], model: UInt16, from id: UUID) -> (read: Paired?, guessed: [Paired]) {
         let now = Date()
         let mine = candidates.filter { $0.productID == model }
         if Self.levelsRead(b) {
-            // Bytes 20…22 are the end of the pair's Bluetooth address (mostly in frames that
-            // carry the lid) or zeros. Zeros don't say which of two pairs of one model it is:
-            // then the pair this peripheral was already bound to.
+            // Bytes 20…22 are the end of the pair's Bluetooth address, or zeros. Zeros don't say
+            // which of two pairs of one model it is: then the pair this peripheral was bound to.
             let ending = Array(b[20...22])
             let ours = mine.first { Self.ending(of: $0.address) == ending }
                 ?? (ending == [0, 0, 0] ? (mine.count == 1 ? mine.first : mine.first { owners[$0.address] == id }) : nil)
@@ -440,7 +375,6 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         address.split(whereSeparator: { $0 == "-" || $0 == ":" }).suffix(3).compactMap { UInt8($0, radix: 16) }
     }
 
-    /// A frame of the pair read: its peripheral is the pair's, with no connection to wait for.
     private func tailRead(_ address: String, from id: UUID, at now: Date) {
         // Written when a pair first reads, and hourly after: frames come several a second.
         let first = readAt[address] == nil
@@ -457,7 +391,6 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
 
     private func remember(_ id: UUID, _ sighting: Sighting) {
         if sightings[id] == nil {
-            // New peripherals pass by all day; one gone ten minutes has nothing left to say.
             let proven = Set(owners.values)
             sightings = sightings.filter { proven.contains($0.key) || sighting.at.timeIntervalSince($0.value.at) < 600 }
         }
@@ -465,15 +398,14 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         if owners[sighting.address] == id { heard[sighting.address] = sighting.at }
     }
 
-    /// The pair's proven peripheral, while the pair has given a sign within the hour (a shut case
-    /// by the Mac speaks every few minutes). Longer than that and the pair is elsewhere, or the
-    /// proof was a stranger's after all and went with its address: the fingerprint decides again.
+    /// Only while the pair has given a sign within the hour (a shut case by the Mac speaks every
+    /// few minutes). Longer than that and the pair is elsewhere, or the proof was a stranger's
+    /// after all: the fingerprint decides again.
     private func proven(_ address: String) -> UUID? {
         guard let id = owners[address], let at = heard[address], Date().timeIntervalSince(at) < 3600 else { return nil }
         return id
     }
 
-    /// What a pair's proven peripheral last said. Nobody else's word is taken for the pair itself.
     private func said(_ address: String) -> Sighting? {
         proven(address).flatMap { sightings[$0] }
     }
@@ -490,12 +422,11 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         prove(address)
     }
 
-    /// The Mac connected to one of our AirPods, which an opening brings about within seconds.
     func connected(address: String) {
         connections[address] = Date()
         prove(address)
-        // A Max put on connects at once, and its "on" frame was then up to a scan window late
-        // (user, 2026-11-12): listen nonstop for a while, starting now.
+        // A Max put on connects at once, and its "on" frame was then up to a scan window late:
+        // listen nonstop for a while, starting now.
         lastConnection = Date()
         traceNote("connected")
         if !scanning {
@@ -524,31 +455,28 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         UserDefaults.standard.set(owners.mapValues(\.uuidString), forKey: Self.ownersKey)
     }
 
-    /// Whether the pair just said its lid is shut with both buds inside.
     func caseShut(_ address: String) -> Bool {
         guard let last = said(address), Date().timeIntervalSince(last.at) <= 10 else { return false }
         return last.lidShut && last.out == 0
     }
 
-    /// Buds out of a case last known shut, as when they lay on the desk and went into the ears:
-    /// nothing will close the lid on the card, so it folds by itself (`AirPodsDropdown`).
+    /// Buds out of a case last known shut: nothing will close the lid on the card, so it folds
+    /// by itself (`AirPodsDropdown`).
     func wornWithLidShut(_ address: String) -> Bool {
         guard let last = said(address), Date().timeIntervalSince(last.at) <= 30 else { return false }
         return last.lidShut && last.out > 0
     }
 
-    /// What is charging, by the pair's own peripheral's last word: a bud in the case, a Max on
-    /// its cable (both sides alike). Bluetooth's battery levels don't tell. nil without a word in
-    /// the last 30 s, so silence is never taken for "not charging" or "charging": a worn Max
-    /// stops the scan, and its cable going in or out after that goes unheard.
+    /// A bud in the case, or a Max on its cable (both sides alike). nil without a word in the
+    /// last 30 s, so silence is never taken for "not charging" or "charging".
     func charging(_ address: String) -> (left: Bool, right: Bool)? {
         guard let last = said(address), Date().timeIntervalSince(last.at) <= 30 else { return nil }
         if let cable = maxCharging[address] { return (cable, cable) }
         return (last.leftIn, last.rightIn)
     }
 
-    /// The buds disconnected (lid closed on them): the next opening counts again. Only a lid
-    /// just seen shut on both buds is kept, so a connection that comes straight back drops nothing.
+    /// The buds disconnected: the next opening counts again. Only a lid just seen shut on both
+    /// buds is kept, so a connection that comes straight back drops nothing.
     func forget(address: String) {
         let now = Date()
         sightings = sightings.filter {
@@ -564,13 +492,10 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     }
 
     /// AirPods Max have no lid but advertise whenever they're out of the Smart Case. Status bit
-    /// 0x02 is on while they're on the head, as for buds in an ear: 0x20 → 0x23 / 0x2B on, 0x29 /
-    /// 0x21 off, 0x20 put down (2026-11-10). The low bit, read as worn before, stays on for
-    /// seconds after they come off (0x29), so the card didn't fold and putting them back on in
-    /// that time dropped nothing. A 0 → 1 edge of 0x02 drops the card. Byte 11 is the colour code.
+    /// 0x02 is on while they're on the head: 0x20 → 0x23 / 0x2B on, 0x29 / 0x21 off, 0x20 put
+    /// down. Not the low bit: it stays on for seconds after they come off (0x29). Byte 11 is the
+    /// colour code.
     private func handleHeadphones(_ b: [UInt8], model: UInt16, from id: UUID) {
-        // A Max whose tail has never read: one of a model is ours, and a second one nearby is
-        // told apart only by range, until the Mac has connected to ours.
         let (read, guessed) = claim(b, model: model, from: id)
         guard b.count > 11, let ours = read ?? guessed.first else { return }
         let address = ours.address
@@ -590,11 +515,10 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
 
         AirPodsDropdown.shared.knownColors[address] = b[11]
         if was != worn { reevaluate() }
-        // Taken off. Out of the Smart Case a Max stays awake and connected, so no disconnection
-        // comes to fold the card.
+        // Out of the Smart Case a Max stays connected, so no disconnection comes to fold the card.
         if was == true, !worn { AirPodsDropdown.shared.caseClosed(address: address) }
-        // On the cable the case byte's high nibble drops its 0x8 (8F → 0F, back to 8F unplugged;
-        // 2026-11-11). A card that's up follows the cable; plugging in drops nothing by itself.
+        // On the cable the case byte's high nibble drops its 0x8 (8F → 0F, back to 8F unplugged).
+        // A card that's up follows the cable; plugging in drops nothing by itself.
         let charging = (b[9] >> 4) & 0x8 == 0
         let chargingChanged = maxCharging[address].map { $0 != charging } ?? false
         maxCharging[address] = charging

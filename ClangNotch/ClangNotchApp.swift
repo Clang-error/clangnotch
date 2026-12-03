@@ -9,8 +9,7 @@ struct ClangNotchApp: App {
         DisclaimedLaunch.execIfRequested()
     }
 
-    // Everything lives in the notch panel and the menu bar item; the settings window is
-    // `ClangNotchAppDelegate.showSettingsWindow`. An accessory app has no ⌘, to open this.
+    // A placeholder scene: the settings window is `ClangNotchAppDelegate.showSettingsWindow`.
     var body: some Scene {
         Settings { EmptyView() }
     }

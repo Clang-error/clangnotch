@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Wi-Fi name, data by app (from 실험 기능, 2026-12-03), the SKT shared-data balance and
-/// tethering places.
 struct NetworkSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var network = NetworkInfoManager.shared

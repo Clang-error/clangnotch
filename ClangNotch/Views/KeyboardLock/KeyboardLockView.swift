@@ -17,9 +17,8 @@ struct KeyboardLockView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { manager.refreshPermissionStatus() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            // Accessibility approval can change in System Settings while this
-            // accessory app remains alive and inactive. The timer runs while this tab is
-            // shown; it only asks again while the permission is still missing.
+            // Accessibility approval can change in System Settings while this accessory app
+            // stays inactive, so it is asked again while still missing.
             if !manager.hasAccessibilityPermission {
                 manager.refreshPermissionStatus()
             }
@@ -82,8 +81,7 @@ struct KeyboardLockView: View {
         }
     }
 
-    /// Key Test 카드: keys light up while held, and only during a test, which keeps every key
-    /// from other apps. Leaving the tab or closing the notch ends it.
+    /// A test keeps every key from other apps; leaving the tab or closing the notch ends it.
     private var keyTestCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {

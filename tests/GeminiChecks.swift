@@ -1,7 +1,5 @@
 import Foundation
 
-/// Antigravity CLI and app (Gemini): the hooks entry in `~/.gemini/config/hooks.json`, what its command
-/// does with the app gone, and the transcript reading.
 @main
 struct GeminiChecks {
     static func main() throws {
@@ -28,7 +26,6 @@ struct GeminiChecks {
         let file = directory.appendingPathComponent("config/hooks.json")
         let socket = "/Users/me/Library/Application Support/ClangNotch/hook.sock"
 
-        // A fresh install makes the file with our entry only.
         try GeminiHooks.install(in: file, socket: socket)
         var json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
         let entry = json[GeminiHooks.key] as! [String: Any]
@@ -42,7 +39,6 @@ struct GeminiChecks {
         precondition(!FileManager.default.fileExists(atPath: file.appendingPathExtension("clangnotch-bak").path),
                      "Nothing to back up for a file that didn't exist")
 
-        // Someone else's entry stays; installing again changes nothing.
         try FileManager.default.removeItem(at: file)
         let original = Data(#"{"lint":{"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}"#.utf8)
         try original.write(to: file)
@@ -55,13 +51,11 @@ struct GeminiChecks {
         let again = try Data(contentsOf: file)
         precondition(again == installed, "A second install must not rewrite the file")
 
-        // A moved socket updates the command.
         try GeminiHooks.install(in: file, socket: "/tmp/other.sock")
         json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
         let moved = (((json[GeminiHooks.key] as! [String: Any])["Stop"] as! [[String: Any]])[0]["command"] as! String)
         precondition(moved.contains("'/tmp/other.sock'"))
 
-        // Removal leaves the other entry; with ours the only one, the file goes.
         try GeminiHooks.remove(from: file)
         json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
         precondition(Set(json.keys) == ["lint"])
@@ -95,7 +89,7 @@ struct GeminiChecks {
         precondition(Date().timeIntervalSince(start) < 1.5, "A closed socket must not hold agy up")
     }
 
-    /// Hook orders captured from agy 1.5.19 on 2026-11-29 (times in seconds from the first).
+    /// Hook orders captured from agy 1.5.19 (times in seconds from the first).
     static func turns() {
         let base = Date(timeIntervalSince1970: 1_795_000_000)
         func replay(_ events: [(Double, [String: Any])], parentOf: @escaping (String) -> String? = { _ in nil })
@@ -210,7 +204,7 @@ struct GeminiChecks {
         ])
         precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 4)])
 
-        // `-p` leaving a background task (measured 2026-11-30): the turn's Stop says it is not idle
+        // `-p` leaving a background task (measured): the turn's Stop says it is not idle
         // and ends it; the task's end comes as a PostToolUse that starts the next turn, whose
         // PreInvocation 0 carries the same prompt; that turn's Stop is the last.
         let task: [String: Any] = ["lastUserInput": "Run sleep 25 and reply started"]
@@ -240,7 +234,6 @@ struct GeminiChecks {
             try handle.write(contentsOf: Data((line + "\n").utf8))
             try handle.close()
         }
-        // A cancel already in the log when watching starts is an earlier turn's.
         try "I1129 02:20:00.0 1 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)\n"
             .write(to: file, atomically: true, encoding: .utf8)
         var watch = GeminiCancelWatch()
@@ -266,13 +259,10 @@ struct GeminiChecks {
         try handle.close()
         try append("I1129 02:33:01.0 1 cascade_manager.go:2684] Cancel requested for cascade \(id) (kill_background_tasks=false)")
         precondition(watch.newEnds(logs: [logs]) == [id], "The cancel after a split character is found")
-        // Another agy process's log, started after watching began, is read from its start.
         try "I1129 02:40:00.0 2 x.go:1] Cancel requested for cascade abc-123\n"
             .write(to: logs.appendingPathComponent("cli-20261129_024000.log"), atomically: true, encoding: .utf8)
         precondition(watch.newEnds(logs: [logs]) == ["abc-123"])
 
-        // The app's folder beside the CLI's: its log is read too, and a file of the same name in
-        // each folder keeps its own place.
         let appLogs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: appLogs, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: appLogs) }
@@ -287,11 +277,10 @@ struct GeminiChecks {
         try appHandle.write(contentsOf: Data("ERROR: logging before google.Init: I1130 04:24:01.3 9134 cascade_manager.go:2678] Cancel requested for cascade \(appId) (kill_background_tasks=true)\n".utf8))
         try appHandle.close()
         precondition(watch.newEnds(logs: [logs, appLogs]) == [appId], "The app's cancel line is found")
-        // A relaunch starts the app's log over.
         try "Cancel requested for cascade abc-456\n".write(to: appLog, atomically: true, encoding: .utf8)
         precondition(watch.newEnds(logs: [logs, appLogs]) == ["abc-456"], "A log started over is read from its start")
 
-        // A turn given up on an error (measured 2026-11-30, app 2.35.1): no Stop, no id on the
+        // A turn given up on an error (measured, app 2.35.1): no Stop, no id on the
         // line; the running turn the log named last.
         func appAppend(_ line: String) throws {
             let handle = try FileHandle(forWritingTo: appLog)
@@ -334,7 +323,6 @@ struct GeminiChecks {
         let socket = "/Users/me/Library/Application Support/ClangNotch/hook.sock"
         func read() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any] }
 
-        // No status line of the user's: ours alone, printing nothing, agy's own line kept.
         let original = Data(#"{"model":"Gemini 3.5 Flash (High)","toolPermission":"always-proceed"}"#.utf8)
         try original.write(to: file)
         try GeminiStatusLine.install(in: file, socket: socket)
@@ -353,7 +341,6 @@ struct GeminiChecks {
         json = try read()
         precondition(json["statusLine"] == nil && json["model"] as? String == "Gemini 3.5 Flash (High)")
 
-        // The user's own status line keeps running after ours, and comes back as it was.
         try Data(#"{"statusLine":{"type":"command","command":"~/bin/line.sh","stack_with_default":false}}"#.utf8).write(to: file)
         try GeminiStatusLine.install(in: file, socket: socket)
         line = try read()["statusLine"] as! [String: Any]
@@ -367,7 +354,6 @@ struct GeminiChecks {
         line = try read()["statusLine"] as! [String: Any]
         precondition(line["command"] as? String == "~/bin/line.sh")
 
-        // The launch for the limits: its own log, and ours alone for that run, not the user's line.
         let fetch = GeminiStatusLine.fetchArguments(socket: socket, log: "/tmp/c/agy.log")
         precondition(fetch.count == 4 && fetch[0] == "--log-file" && fetch[1] == "/tmp/c/agy.log" && fetch[2] == "--settings")
         let session = try JSONSerialization.jsonObject(with: Data(fetch[3].utf8)) as! [String: Any]
@@ -375,7 +361,6 @@ struct GeminiChecks {
         precondition(session.count == 1 && fetched["type"] as? String == "command"
             && fetched["command"] as? String == GeminiStatusLine.command(socket: socket))
 
-        // Ours alone, with nothing listening: prints nothing (agy's line stays as it was) and is quick.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", GeminiStatusLine.command(socket: directory.appendingPathComponent("absent.sock").path)]
@@ -390,7 +375,7 @@ struct GeminiChecks {
         precondition(output.fileHandleForReading.readDataToEndOfFile().isEmpty && Date().timeIntervalSince(start) < 1.5)
     }
 
-    /// The status line JSON captured from agy 1.5.19 (2026-11-29), its email left out.
+    /// The status line JSON captured from agy 1.5.19.
     static func usage() {
         let json: [String: Any] = [
             "session_id": "d25347ba-0288-45bf-b1c9-c98a67c3c507", "product": "antigravity", "plan_tier": "Google AI Pro",
@@ -429,7 +414,6 @@ struct GeminiChecks {
             let times = GlowTone.keyTimes(weights, visible: visible)
             precondition(times.first == 0 && times.last == 1 && zip(times, times.dropFirst()).allSatisfy { $0 <= $1 },
                          "Holds and fades in order: \(times)")
-            // Every tone is held while the band's centre is on the notch.
             for index in weights.indices {
                 let (start, end) = (times[index * 2], times[index * 2 + 1])
                 precondition(end > start && end > visible.lowerBound && start < visible.upperBound, "Tone \(index) shows: \(times)")
@@ -451,8 +435,8 @@ struct GeminiChecks {
         precondition(pair[8] < 0.6 && abs((visible.lowerBound + visible.upperBound) / 2 - 0.5) < 1e-9)
     }
 
-    /// Shapes from a real app conversation (2026-11-30): a `run_command` past its
-    /// `WaitMsBeforeAsync`, its end as a message file and as a system message, `update_steps`.
+    /// Shapes from a real app conversation: a `run_command` past its `WaitMsBeforeAsync`, its end
+    /// as a message file and as a system message, `update_steps`.
     static func backgroundTasks() throws {
         func line(_ object: [String: Any]) -> String {
             String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
@@ -491,13 +475,11 @@ struct GeminiChecks {
         precondition(summary.steps == [GeminiTranscript.Step(title: "구조 파악", status: "done"),
                                        GeminiTranscript.Step(title: "학습 실행", status: "in_progress"),
                                        GeminiTranscript.Step(title: "비교", status: "pending")])
-        // Delivered later as a system message in the transcript.
         lines.append(line(["step_index": 5, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": "2026-11-29T19:18:50Z",
                            "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T19:18:50Z sender=\(task) priority=MESSAGE_PRIORITY_HIGH content=Task id \"\(task)\" finished with result:\nCommand exited with code 128.\n\nCommand output:\nfatal"]))
         summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
         precondition(summary.endedTasks == [task: .exited(128)])
 
-        // The message file, written as the task ends.
         let messages = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: messages.appendingPathComponent("undelivered"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: messages) }
@@ -513,7 +495,6 @@ struct GeminiChecks {
         try message("b1.json", ["sender": "other-conversation", "content": "Task id \"x/task-1\" finished with result:\nCommand exited with code 1."])
         precondition(GeminiTranscript.taskEnds(inMessages: messages) == [task: .exited(0), "\(conversation)/task-61": .canceled])
 
-        // A finished turn waits on a task that still holds it, timed from the first wait.
         var state = GeminiState()
         let start = Date(timeIntervalSince1970: 1000)
         state.backgroundShells = [ClaudeBackgroundShell(id: task, isMonitor: false, title: "t", startTime: start, outputFile: nil)]
@@ -524,7 +505,6 @@ struct GeminiChecks {
         state.backgroundShells[0].holdsDone = false
         precondition(!state.waitOnShells(at: start.addingTimeInterval(70)) && state.shellWaitSince == nil && !state.isActive)
 
-        // Which still run, across transcript reads.
         func shell(_ task: GeminiTranscript.BackgroundTask) -> ClaudeBackgroundShell {
             ClaudeBackgroundShell(id: task.id, isMonitor: false, title: task.title, startTime: task.startTime, outputFile: nil)
         }
@@ -534,14 +514,12 @@ struct GeminiChecks {
         // The start step of task-3 has left the 512 KB tail: it stays.
         running = GeminiTasks.running(previous: running, started: [other], ends: [:], processAlive: true, shell: shell)
         precondition(running.map(\.id) == [task, other.id], "A task whose start left the tail is still listed")
-        // task-3 fails, task-90 is canceled.
         let ends: [String: GeminiTranscript.TaskEnd] = [task: .exited(1), other.id: .canceled]
         let after = GeminiTasks.running(previous: running, started: [other], ends: ends, processAlive: true, shell: shell)
         precondition(after.isEmpty)
         let failed = GeminiTasks.failed(previous: running, running: after, ends: ends)
         precondition(failed.count == 1 && failed[0].0.id == task && failed[0].1 == 1, "A cancel is no failure")
         precondition(GeminiTasks.failed(previous: running, running: after, ends: [task: .exited(143)]).isEmpty, "Nor a signal")
-        // The process gone: nothing runs and nothing failed.
         let gone = GeminiTasks.running(previous: running, started: [started, other], ends: [:], processAlive: false, shell: shell)
         precondition(gone.isEmpty && GeminiTasks.failed(previous: running, running: gone, ends: [:]).isEmpty)
         precondition(GeminiTranscript.taskEnd(in: "Task id \"a/task-1\" finished with result:\n\n\t\tThe command completed successfully.")?.1 == .exited(0),
@@ -559,7 +537,6 @@ struct GeminiChecks {
                   "model": "gemini-4-neon-high", "input_tokens": 2208, "output_tokens": 90, "cache_read_tokens": 0,
                   "tool_calls": [["name": "view_file", "args": ["AbsolutePath": "\"/tmp/a.txt\"", "toolSummary": "\"Reading a.txt\""]]]]),
         ]
-        // The call has no step yet: it is running.
         var summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
         precondition(summary.runningTool?.name == "view_file" && summary.runningTool?.displayName == "Read"
             && summary.runningTool?.argument == "Reading a.txt")

@@ -1,33 +1,16 @@
-//
-//  RemoteClaudeManager.swift
-//  ClangNotch
-//
-//  Mirrors Claude Code sessions running on SSH hosts into the notch.
-//
-
 import Foundation
 
-/// For each host alias in `AppSettings.remoteClaudeHosts` this (1) installs a hook script and
-/// the hook entries that call it into the host's `~/.claude`, then (2) holds an SSH reverse
-/// tunnel so the host's `~/.claude/clangnotch.sock` reaches this app's receiver. The receiver's
-/// `/claude-hook` route hands those events to `ClaudeCodeManager.handleRemoteHook`.
-/// Everything runs through `/usr/bin/ssh` with the user's own `~/.ssh/config` and keys; what ssh
-/// has to ask goes through `SSHAskpass` (`SSHHost`).
-///
-/// A host that can't run the setup (Windows has no POSIX shell; no curl, jq or python3) is read
-/// instead, as Codex hosts are: a `RemoteSessionFollower` sends its transcripts' new lines and
-/// `ClaudeCodeManager.handleRemoteTranscript` turns them into the same events. Nothing is
-/// installed there; approval prompts, which only a hook reports, don't show for it.
+/// For each host in `AppSettings.remoteClaudeHosts`: installs a hook script into the host's
+/// `~/.claude` and holds an SSH reverse tunnel from its `clangnotch.sock` to this app's receiver.
+/// A host that can't run the setup (no POSIX shell, curl, jq or python3) has its transcripts read instead.
 @MainActor
 final class RemoteClaudeManager: ObservableObject {
     static let shared = RemoteClaudeManager()
 
-    /// Human-readable connection state per host, for Settings.
     @Published private(set) var statuses: [String: String] = [:]
 
     private var hosts: [String] = []
     private var tunnels: [String: Process] = [:]
-    /// Followers of the hosts that are read instead of hooked.
     private var readers: [String: RemoteSessionFollower] = [:]
     private var retryTasks: [String: Task<Void, Never>] = [:]
     private var failures: [String: Int] = [:]
@@ -37,19 +20,17 @@ final class RemoteClaudeManager: ObservableObject {
     private nonisolated static let remoteScriptPath = "~/.claude/clangnotch-hook.sh"
     private nonisolated static let hookCommand = "$HOME/.claude/clangnotch-hook.sh"
     private nonisolated static let askCommand = hookCommand + " ask"
-    /// PostToolUseFailure: a tool that was cancelled or denied sends no PostToolUse. Without
-    /// it a question dismissed with Esc stayed in the notch for good (2026-11-12).
+    /// PostToolUseFailure: a tool that was cancelled or denied sends no PostToolUse, so without
+    /// it a question dismissed with Esc stays in the notch.
     private nonisolated static let hookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SessionEnd"]
 
     private init() {}
 
-    /// Launch: every host from scratch, without asking anything.
     func apply() {
         stopAll()
         sync()
     }
 
-    /// Follows the host list in settings: hosts that left it are dropped, new ones connected.
     /// `asking` is the host the user just added: its questions (trust it? password?) may open a window.
     func sync(asking: String? = nil) {
         let settings = AppSettings.shared
@@ -66,7 +47,6 @@ final class RemoteClaudeManager: ObservableObject {
         statuses = statuses.filter { wanted.contains($0.key) }
     }
 
-    /// 다시 연결: this host again, and this time it may ask.
     func reconnect(_ host: String) {
         guard hosts.contains(host), SSHHost.isValid(host) else { return }
         stop(host)
@@ -100,12 +80,10 @@ final class RemoteClaudeManager: ObservableObject {
                 remoteHome = try await Self.install(on: host, interactive: interactive)
             } catch {
                 guard self.generations[host, default: 0] == generation else { return }
-                // The host can't take the hooks: its transcripts are read instead.
                 if (error as? RemoteClaudeError)?.cannotSetUp == true {
                     read(host, interactive: interactive)
                     return
                 }
-                // Waiting on the user (a host to confirm, a password).
                 if (error as? RemoteClaudeError)?.needsUser == true {
                     statuses[host] = error.localizedDescription
                 } else {
@@ -118,7 +96,6 @@ final class RemoteClaudeManager: ObservableObject {
         }
     }
 
-    /// The hookless way in: follow the host's transcripts (`RemoteSessionFollower`).
     private func read(_ host: String, interactive: Bool) {
         let follower = RemoteSessionFollower(host: host, source: .claude, sink: .lines { file, lines, skew, history in
             // In order, on the main thread: the lines are a conversation.
@@ -152,17 +129,13 @@ final class RemoteClaudeManager: ObservableObject {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         process.arguments = SSHHost.arguments(host, interactive: interactive, extra: [
             "-o", "ExitOnForwardFailure=yes",
-            // A per-user socket rather than a TCP port: no clash with anything on the host, and
-            // `install` deletes a stale one first. A TCP bind left by a half-dead session (after
-            // sleep) would block reconnecting until the host's sshd noticed, possibly for hours.
+            // A per-user socket rather than a TCP port: a TCP bind left by a half-dead session
+            // (after sleep) would block reconnecting until the host's sshd noticed.
             "-R", "\(remoteHome)/.claude/clangnotch.sock:\(HookSocket.remotePath)",
         ]) + [
-            // What keeps the tunnel up is a follower of the host's registry records
-            // (`~/.claude/sessions/*.json`), fed in on stdin. The hooks say nothing when a
-            // question or an approval is cancelled with Esc, so the question stayed in the
-            // notch for good; the record going from `waiting` to `idle` does
-            // (`handleRemoteRegistry`). However this app exits (even SIGKILL) the follower's
-            // next heartbeat finds nobody reading and it ends, and the tunnel with it.
+            // What keeps the tunnel up is a follower of the host's registry records, fed in on
+            // stdin: the hooks say nothing when a question is cancelled with Esc, the record does.
+            // However this app exits, the follower's next heartbeat ends it and the tunnel.
             "sh",
         ]
         process.environment = SSHHost.environment(for: host)
@@ -204,7 +177,6 @@ final class RemoteClaudeManager: ObservableObject {
             try? await Task.sleep(for: .seconds(5))
             guard tunnels[host] === process else { return }
             statuses[host] = L("연결됨", "Connected")
-            // Back off from scratch only once the tunnel has proven stable.
             try? await Task.sleep(for: .seconds(55))
             guard tunnels[host] === process else { return }
             failures[host] = 0
@@ -238,9 +210,7 @@ final class RemoteClaudeManager: ObservableObject {
 
     // MARK: - Host setup
 
-    /// Writes the hook script, checks its dependencies, clears a stale tunnel socket, and merges
-    /// the hook entries into the host's `~/.claude/settings.json` (backed up first, written only
-    /// when something is missing). Returns the host's home directory for the socket path.
+    /// Returns the host's home directory, for the socket path.
     private nonisolated static func install(on host: String, interactive: Bool) async throws -> String {
         let script = hookScript.replacingOccurrences(of: "__HOST__", with: host)
         // The first words stop a host without a POSIX shell before anything is written: cmd.exe
@@ -278,9 +248,7 @@ final class RemoteClaudeManager: ObservableObject {
             hooks[event] = groups
             changed = true
         }
-        // The question hook: held (up to 600 s) so the 질문 드롭다운 can answer from here, as
-        // `PermissionHooks` does for this Mac's own sessions. Questions only: approving a
-        // host's commands from the notch is not offered.
+        // Questions only: approving a host's commands from the notch is not offered.
         var askGroups = hooks["PermissionRequest"] as? [[String: Any]] ?? []
         if !askGroups.contains(where: { group in
             (group["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == askCommand } == true
@@ -304,7 +272,6 @@ final class RemoteClaudeManager: ObservableObject {
         return remoteHome
     }
 
-    /// Runs one command on `host`, feeding `input` to its stdin. Returns stdout.
     private nonisolated static func ssh(_ host: String, command: String, input: Data, interactive: Bool) async throws -> String {
         try await Task.detached {
             let process = Process()
@@ -330,10 +297,8 @@ final class RemoteClaudeManager: ObservableObject {
                     let failure = SSHHost.failure(stderr, host: host, arguments: process.arguments ?? [])
                     throw RemoteClaudeError(failure.message, needsUser: failure.needsUser)
                 }
-                // The host ran the command and it failed. Our own complaints (no curl, a cut
-                // upload) come in plain text; a Windows host answers the sh syntax with an
-                // error in its own code page. Neither gets better by trying again: such a host
-                // is read instead (`read`).
+                // The host ran the command and it failed (no curl; a Windows host answers the sh
+                // syntax in its own code page): retrying won't help, so such a host is read instead.
                 let line = lastLine(stderr) ?? ""
                 let readable = !line.isEmpty && !line.unicodeScalars.contains("\u{FFFD}")
                 throw RemoteClaudeError(readable ? line
@@ -348,10 +313,8 @@ final class RemoteClaudeManager: ObservableObject {
         text.split(whereSeparator: \.isNewline).last.map { String($0).trimmingCharacters(in: .whitespaces) }
     }
 
-    /// Installed as `~/.claude/clangnotch-hook.sh`. Trims each event to the few fields the
-    /// notch shows (PostToolUse carries the whole tool output) and posts it in the
-    /// background so Claude never waits on the network. Prints nothing: UserPromptSubmit
-    /// hook output would be added to Claude's context.
+    /// Posts in the background so Claude never waits on the network, and prints nothing:
+    /// UserPromptSubmit hook output would be added to Claude's context.
     private nonisolated static let hookScript = #"""
         #!/bin/sh
         # Installed by ClangNotch: forwards Claude Code hook events to the Mac through the
@@ -398,7 +361,6 @@ struct RemoteClaudeError: LocalizedError {
     let message: String
     /// Retrying by itself is pointless (`SSHHost.Failure`).
     let needsUser: Bool
-    /// The host answered but can't run the hook setup.
     let cannotSetUp: Bool
     init(_ message: String, needsUser: Bool = false, cannotSetUp: Bool = false) {
         self.message = message

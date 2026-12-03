@@ -6,7 +6,6 @@ import Foundation
 struct TypingSoundChecks {
     static let frames = 128
 
-    /// One buffer of the mixer's output.
     static func render(_ mixer: TypingSoundMixer, now: UInt64 = 0) -> (left: [Float], right: [Float]) {
         var left = [Float](repeating: 9, count: frames), right = [Float](repeating: 9, count: frames)
         left.withUnsafeMutableBufferPointer { l in
@@ -18,7 +17,6 @@ struct TypingSoundChecks {
     }
 
     static func main() {
-        // Which sound a key makes.
         for arrow in 123...126 { precondition(TypingSoundKind.forKey(arrow) == .letter, "arrows sound as letters") }
         precondition(TypingSoundKind.forKey(0) == .letter && TypingSoundKind.forKey(49) == .space, "A, space")
         precondition(TypingSoundKind.forKey(43) == .punctuation, "comma")
@@ -27,7 +25,6 @@ struct TypingSoundChecks {
         precondition(TypingSoundKind.allCases.map(\.fileName) == ["letter", "punctuation", "space", "special", "mouse"],
                      "the file names")
 
-        // The shortcut as 설정 writes it, and what may be one.
         precondition(TypingSoundShortcut.label(key: 46, modifiers: [.control, .option], characters: "m") == "⌃⌥M",
                      "modifiers in the menus' order, the key in capitals")
         precondition(TypingSoundShortcut.label(key: 49, modifiers: [.shift, .command], characters: " ") == "⇧⌘Space",
@@ -37,8 +34,6 @@ struct TypingSoundChecks {
         precondition(!TypingSoundShortcut.isUsable([]) && !TypingSoundShortcut.isUsable([.shift])
                      && TypingSoundShortcut.isUsable([.shift, .option]), "a letter alone or with shift is typing")
 
-        // "헤드폰·이어폰일 때만": Bluetooth and the headphone jack play, speakers and a display
-        // don't, and a USB output only once the user has let it in.
         let bluetooth = TypingSoundOutputKind(transport: kAudioDeviceTransportTypeBluetooth, jack: false)
         let jack = TypingSoundOutputKind(transport: kAudioDeviceTransportTypeBuiltIn, jack: true)
         let speakers = TypingSoundOutputKind(transport: kAudioDeviceTransportTypeBuiltIn, jack: false)
@@ -66,7 +61,6 @@ struct TypingSoundChecks {
         mach_timebase_info(&timebase)
         let second = UInt64(1e9) * UInt64(timebase.denom) / UInt64(timebase.numer)
 
-        // Nothing loaded: nothing to play.
         mixer.trigger(.letter, at: 0)
         precondition(!mixer.isPlaying, "a kind without a sound starts nothing")
         precondition(render(mixer).left.allSatisfy { $0 == 0 }, "and the buffer is silence, not what was in it")
@@ -75,7 +69,6 @@ struct TypingSoundChecks {
         mixer.set(.letter, left: [Float](repeating: 0.2, count: 300), right: [Float](repeating: 0.1, count: 300))
         mixer.set(.mouse, left: [Float](repeating: 0.5, count: 10), right: [Float](repeating: 0.5, count: 10))
 
-        // Presses overlap instead of cutting each other off, and the sum is clipped at 1.
         for _ in 0..<13 { mixer.trigger(.letter, at: 0) }
         var out = render(mixer)
         precondition(out.left.allSatisfy { $0 == 1 }, "13 × 0.2 clips at 1")
@@ -86,14 +79,12 @@ struct TypingSoundChecks {
         precondition(out.left[43] == 1 && out.left[44] == 0, "each ends after its 300 frames")
         precondition(!mixer.isPlaying, "and its voice is free again")
 
-        // The gain scales before the clip.
         mixer.gain = 0.5
         mixer.trigger(.letter, at: 0)
         precondition(abs(render(mixer).left[0] - 0.1) < 1e-6, "half the level")
         mixer.gain = 1
         while mixer.isPlaying { _ = render(mixer) }
 
-        // Each kind has a level of its own, and a sound that is playing follows it.
         mixer.setLevel(0.5, for: .letter)
         mixer.trigger(.letter, at: 0)
         mixer.trigger(.mouse, at: 0)
@@ -103,7 +94,6 @@ struct TypingSoundChecks {
         mixer.setLevel(1, for: .letter)
         while mixer.isPlaying { _ = render(mixer) }
 
-        // More than 32 at once: the oldest give way.
         for _ in 0..<40 { mixer.trigger(.mouse, at: 0) }
         precondition(abs(render(mixer).right[0] - 1) < 1e-6 && !mixer.isPlaying, "32 × 0.5 clipped, all ended in one buffer")
 
@@ -114,7 +104,6 @@ struct TypingSoundChecks {
         mixer.trigger(.mouse, at: second / 25)
         mixer.trigger(.mouse, at: second / 5 - second / 20)
         precondition(render(mixer, now: second / 5).left[0] == 1 && !mixer.isPlaying, "the last late one and the one in time: 2 × 0.5")
-        // A lone key after a pause still sounds, late.
         mixer.trigger(.mouse, at: second)
         precondition(render(mixer, now: second + second / 5).left[0] == 0.5, "a lone late sound plays")
         // Lateness counts only before the first frame: a long sound is not cut mid-way.
@@ -122,7 +111,6 @@ struct TypingSoundChecks {
         _ = render(mixer, now: 0)
         precondition(render(mixer, now: second).left[0] == 0.2, "a sound that has started plays on")
 
-        // A new pack stops the sounds of the old one and frees the kind when empty.
         mixer.trigger(.letter, at: 0)
         mixer.set(.letter, left: [], right: [])
         precondition(!mixer.isPlaying, "replacing a sound stops it")

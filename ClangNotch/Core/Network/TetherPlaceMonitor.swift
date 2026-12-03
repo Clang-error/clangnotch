@@ -1,6 +1,5 @@
-// TetherPlaceMonitor.swift
-// Nags from the notch while the Mac is on the iPhone hotspot at a saved place
-// (home, work…) — somewhere real Wi-Fi exists and mobile data is being burned.
+// Warns from the notch while the Mac is on the iPhone hotspot at a saved place, where real
+// Wi-Fi exists and mobile data is being burned.
 
 import AppKit
 import CoreLocation
@@ -29,12 +28,10 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
         didSet { save() }
     }
     @Published private(set) var alert: TetherAlert?
-    /// The saved place the Mac is tethering at right now; stays set until tethering ends,
-    /// so the warning survives a missed notch alert.
+    /// Stays set until tethering ends, so the warning survives a missed notch alert.
     @Published private(set) var activePlaceName: String?
-    /// Whole minutes tethering at the current place, for the closed notch's "집 · 12분". Counted
-    /// from when this app judged the Mac to be there — arriving home already on the hotspot
-    /// starts from 0, not from the start of the connection — and from 0 after an app relaunch.
+    /// Whole minutes, counted from when this app judged the Mac to be at the place, not from
+    /// the start of the connection.
     @Published private(set) var connectedMinutes = 0
     private var placeSince: Date?
 
@@ -50,19 +47,16 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     @Published private(set) var isLocating = false
     @Published private(set) var lastError: String?
 
-    /// The fallback timer's pace (a new connection itself arrives through `pathMonitor`); the
-    /// location fix and the alert repeat on the slower cadence while tethering lasts.
+    /// The fallback timer's pace; a new connection itself arrives through `pathMonitor`.
     private let pollInterval: TimeInterval = 60
     private let alertInterval: TimeInterval = 10 * 60
     /// Leaving a place on the same hotspot changes nothing on the network, so only a location
-    /// check notices it. While warning at a place, check this often; the alert keeps its pace.
+    /// check notices it.
     private let placeRecheckInterval: TimeInterval = 2 * 60
     private var lastAlert: Date?
     private static let storageKey = "tetherPlaces"
 
     private let location = CLLocationManager()
-    /// Network changes (hotspot ↔ Wi-Fi) arrive here the moment they happen; the timer is
-    /// only the fallback. The OS wakes us on a change, so this costs nothing while idle.
     private let pathMonitor = NWPathMonitor()
     private var timer: Timer?
     private var lastCheck: Date?
@@ -79,8 +73,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
         }
     }
 
-    /// Called at launch — the alert has to fire without any tab being open.
-    /// `--demo --demo-scene tether`: tethering at a saved place, with no location or network read.
+    /// `--demo --demo-scene tether`.
     func demoTether(place: String) {
         activePlaceName = place
         connectedMinutes = 12
@@ -88,7 +81,6 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     }
 
     func start() {
-        // The demo reads no location or network; `demoTether` sets what it shows.
         guard timer == nil, !DemoMode.isActive else { return }
         timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -97,8 +89,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             Task { @MainActor in self?.tick() }
         }
         pathMonitor.start(queue: .main)
-        // Sleeping at one place and waking at another can keep the same hotspot connection,
-        // so the last verdict can't stand until the next 10-minute check.
+        // Sleeping at one place and waking at another can keep the same hotspot connection.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -131,7 +122,6 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
         recheck()
     }
 
-    /// The place list changed while tethering — judge it now, not at the next 10-minute check.
     private func recheck() {
         lastCheck = nil
         tick()
@@ -164,8 +154,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     }
 
     /// `requestLocation()` hands back whatever fix locationd has cached, and after a wake that
-    /// is where the Mac last was — home, while it is now somewhere else. Updates run until a
-    /// fresh fix arrives (`handleFix` skips the cached one), or the timeout gives up.
+    /// is where the Mac last was. Updates run until a fresh fix arrives or the timeout gives up.
     private func requestFreshFix() {
         location.startUpdatingLocation()
         fixTimeoutTask?.cancel()
@@ -190,8 +179,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             places.append(TetherPlace(name: name, latitude: coordinate.latitude, longitude: coordinate.longitude))
             pendingPlaceName = nil
             isLocating = false
-            // Adding the place you're tethering at should warn right away. This fix is where
-            // you stand, so judge it now instead of waiting for the next 10-minute check.
+            // Adding the place you're tethering at should warn right away.
             if isOnHotspot {
                 lastCheck = Date()
                 awaitingCheck = true
@@ -206,7 +194,6 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             }) : nil
             let previousPlaceName = activePlaceName
             setActivePlace(place?.name)
-            // A new place alerts at once; staying put repeats it only every `alertInterval`.
             if let place, place.name != previousPlaceName
                 || lastAlert.map({ Date().timeIntervalSince($0) >= alertInterval }) ?? true {
                 lastAlert = Date()
@@ -215,7 +202,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
         }
     }
 
-    /// Only publishes real changes — the menu bar redraws its icon on every emission.
+    /// Only publishes real changes: the menu bar redraws its icon on every emission.
     private func setActivePlace(_ name: String?) {
         guard activePlaceName != name else { return }
         activePlaceName = name

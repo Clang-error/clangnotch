@@ -1,15 +1,9 @@
 import AppKit
 import Foundation
 
-/// 지금 재생 표시: what plays, for the closed notch's wings and the 미디어 드롭다운.
-///
 /// Since macOS 15.4 MediaRemote answers only Apple-signed processes, so ours reads it from inside
-/// `/usr/bin/perl`: perl loads `libClangNotchNowPlaying.dylib` (built from `NowPlayingBridge/`)
-/// and calls its `cn_stream`, which prints a JSON line whenever what plays changes. One process,
-/// woken by MediaRemote's own notifications and, while something plays, by a 5 s timer that
-/// reads again (a stop some apps never announce); it exits by itself when this app is gone.
-/// Checked on macOS 27.2.1 (2026-11-12): a direct call from our own process returns nothing,
-/// the same calls inside perl return the title, artist, app and artwork.
+/// `/usr/bin/perl`: perl loads `libClangNotchNowPlaying.dylib` and calls its `cn_stream`, which
+/// prints a JSON line whenever what plays changes. A direct call from our own process returns nothing.
 @MainActor
 final class NowPlayingMonitor: ObservableObject {
     static let shared = NowPlayingMonitor()
@@ -25,14 +19,12 @@ final class NowPlayingMonitor: ObservableObject {
         }
     }
 
-    /// Paused for 멈춘 곡이 펼친 노치에 남는 시간 (3 minutes by default): the 노치 띠 lets it go too.
-    /// An app such as Music keeps a paused track as "now playing" until it quits, and it stayed
-    /// there all day (user, 2026-11-12).
+    /// Paused past the time set in Settings: an app such as Music keeps a paused track as
+    /// "now playing" until it quits.
     @Published private(set) var pausedLong = false
     private var pausedWork: DispatchWorkItem?
     private static var pausedLimit: TimeInterval { TimeInterval(max(1, AppSettings.shared.nowPlayingBandPausedSeconds)) }
 
-    /// The time was changed in Settings: a track paused now counts it again from now.
     func pausedLimitChanged() { updatePausedLong() }
 
     private func updatePausedLong() {
@@ -44,35 +36,28 @@ final class NowPlayingMonitor: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.pausedLimit, execute: work)
     }
 
-    /// The 미디어 드롭다운 is down. The wings step aside meanwhile, or the same artwork and bars
-    /// would show twice, and spring back as it goes up (user, 2026-11-12).
+    /// The wings step aside while the 미디어 드롭다운 is down, or the same artwork and bars would show twice.
     @Published private(set) var cardIsDown = false
 
     /// A track just changed and its card will drop once the change has held: the wings step
-    /// aside already, or the new track showed in them for that moment first (user, 2026-11-12).
+    /// aside already, or the new track would show in them for that moment first.
     @Published private(set) var cardIsComing = false
 
-    /// Playback just stopped and the wings stay a moment (설정 › 기능 › 멈추면 숨기기 "잠시 뒤"),
-    /// the bars resting. It also covers the instant some apps report "paused" between tracks.
+    /// Playback just stopped and the wings stay a moment. It also covers the instant some apps
+    /// report "paused" between tracks.
     @Published private(set) var lingers = false
     private var lingerWork: DispatchWorkItem?
     private static let lingerTime: TimeInterval = 1.5
 
-    /// The open notch's 노치 띠 shows what plays (`NotchBandNowPlaying`); while it doesn't, the
-    /// header moves up into the band. One test for both, so they never disagree.
     var showsInBand: Bool {
         AppSettings.shared.enableNowPlaying && nowPlaying != nil && !pausedLong
     }
 
-    /// Shown in the closed notch: something plays (or just stopped and lingers), the feature is
-    /// on (it is stopped, and `nowPlaying` nil, when off), and its card is neither down nor
-    /// about to drop.
     var isShowing: Bool {
         guard let nowPlaying else { return false }
         return (nowPlaying.isPlaying || lingers) && !cardIsDown && !cardIsComing
     }
 
-    /// Playing to stopped: linger, or not. Anything else ends a linger.
     private func updateLinger(from old: NowPlaying?, to new: NowPlaying?) {
         lingerWork?.cancel()
         guard old?.isPlaying == true, let new, !new.isPlaying,
@@ -105,7 +90,7 @@ final class NowPlayingMonitor: ObservableObject {
     private var commands: FileHandle?
 
     /// A change has to hold this long before a card drops: switching apps passes through
-    /// in-between states. 1.2 s felt slow from an app in the background (user, 2026-11-12).
+    /// in-between states. 1.2 s felt slow.
     private static let settleDelay: TimeInterval = 0.35
 
     private static let perlScript = """
@@ -118,12 +103,10 @@ final class NowPlayingMonitor: ObservableObject {
 
     private init() {}
 
-    /// `--demo --demo-scene media`: a made-up track for the wings; nothing real is read.
     func demoApply(_ playing: NowPlaying?) {
         nowPlaying = playing
     }
 
-    /// 설정 › 기능 › 지금 재생 표시.
     func sync() {
         if AppSettings.shared.enableNowPlaying { start() } else { stop() }
     }
@@ -142,7 +125,7 @@ final class NowPlayingMonitor: ObservableObject {
         process.executableURL = perl
         process.arguments = ["-e", Self.perlScript, library.path]
         // Not the app's environment: `PERL5OPT` or `PERL5LIB` set for every app
-        // (`launchctl setenv`) would load code into the bridge (found 2026-11-21).
+        // (`launchctl setenv`) would load code into the bridge.
         process.environment = ["PATH": "/usr/bin:/bin"]
         let output = Pipe()
         process.standardOutput = output
@@ -217,7 +200,6 @@ final class NowPlayingMonitor: ObservableObject {
     private func handle(_ json: [String: Any]) {
         let playing = json["playing"] as? Bool ?? false
         guard let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
-            // No title: nothing is playing any more, or an app switch is half done.
             if !playing { nowPlaying = nil }
             policy.readNothing()
             return
@@ -247,10 +229,8 @@ final class NowPlayingMonitor: ObservableObject {
         nowPlaying = new
         switch change {
         case .started(let key):
-            // A card that is up shows the new track at once (its 다음 button, a playlist).
             AirPodsDropdown.media.refreshMedia(new)
             scheduleCard(for: key)
-        // Fresh artwork for a card that is up, or paused.
         case .sameTrack: AirPodsDropdown.media.refreshMedia(new)
         case .nothing: break
         }
@@ -263,7 +243,6 @@ final class NowPlayingMonitor: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
     }
 
-    /// Brings the app that plays to the front.
     static func openApp(of playing: NowPlaying) {
         guard let bundleID = playing.bundleID,
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
@@ -272,8 +251,7 @@ final class NowPlayingMonitor: ObservableObject {
 
     enum Command: String { case toggle, next, prev }
 
-    /// The 미디어 드롭다운's buttons. MediaRemote takes commands only from Apple-signed processes
-    /// too, so they go through the bridge.
+    /// MediaRemote takes commands only from Apple-signed processes too, so they go through the bridge.
     func send(_ command: Command) { write(command.rawValue) }
 
     func seek(to seconds: TimeInterval) { write("seek \(seconds)") }
@@ -285,7 +263,6 @@ final class NowPlayingMonitor: ObservableObject {
     /// Shows the 미디어 드롭다운 attached to the notch (set by the notch view); returns whether it did.
     static var showAttached: ((NowPlaying) -> Bool)?
 
-    /// 재생 시작 시 드롭다운, by `NowPlayingCardPolicy`.
     private func dropCard(for key: String) {
         // Shown or not, the wings go by the card from here: down, or back if it didn't come.
         defer { cardIsComing = false }

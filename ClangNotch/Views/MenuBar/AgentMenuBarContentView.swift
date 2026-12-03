@@ -34,7 +34,6 @@ enum MenuBarActivity: Equatable {
         return "wand.and.stars"
     }
 
-    /// Claude is orange, Codex blue, Gemini its icon's four, several at once a blend; waiting is red.
     var tints: [Color] {
         switch self {
         case .idle: return [.secondary]
@@ -53,8 +52,6 @@ enum MenuBarActivity: Equatable {
     }
 }
 
-/// The menu bar is the one surface that survives full-screen apps hiding the notch, so it
-/// carries what you would otherwise open the notch for: agent state and the usage gauges.
 struct AgentMenuBarContentView: View {
     @ObservedObject private var claudeCodeManager = ClaudeCodeManager.shared
     @ObservedObject private var codexManager = CodexManager.shared
@@ -135,7 +132,6 @@ struct AgentMenuBarContentView: View {
                 }
             }
 
-            // Once a Codex session has reported its limits, as in the notch.
             if settings.showSourceCodex && settings.showCodexUsage, codexManager.rateLimits.hasData {
                 MenuSection {
                     ClangNotchContentView.CodexUsageNotchSection(rateLimits: codexManager.rateLimits)
@@ -148,7 +144,6 @@ struct AgentMenuBarContentView: View {
                 }
             }
 
-            // Same gate as the Speed tab: only while on the configured iPhone hotspot.
             if settings.enableTWorld, settings.isTetherHotspot(network.ssid),
                !tworld.requiresLogin || tworld.balance != nil {
                 TWorldUsageView()
@@ -180,8 +175,8 @@ struct AgentMenuBarContentView: View {
         .padding(12)
         .id(settings.settingsLanguage)
         .frame(width: 300)
-        // Solid, like the notch. NSPopover's own backing is light and its vibrancy fades
-        // further when the popover loses key, which washed out the white-on-dark cards.
+        // Solid: NSPopover's own backing is light and its vibrancy fades further when the
+        // popover loses key, washing out the white-on-dark cards.
         .background(Color(white: 0.11))
         // `requiresLogin` starts true until the Keychain has been read; without this the
         // T world card never appears unless the Speed tab was opened first.

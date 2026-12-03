@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A row of small pictures to pick one from, the picked one ringed in the accent colour, as
-/// 노치 색's tiles. The settings text under a choice is its picture and a word, not a sentence.
 struct PictureChoice<Value: Hashable, Tile: View>: View {
     let options: [(value: Value, title: String)]
     @Binding var selection: Value
@@ -33,13 +31,11 @@ struct PictureChoice<Value: Hashable, Tile: View>: View {
     }
 }
 
-/// A switch with what it does in one line under it, so no setting needs a paragraph.
 struct SettingToggle: View {
     let title: String
     let caption: String
     @Binding var isOn: Bool
 
-    /// No caption where the title says it all.
     init(_ title: String, _ caption: String = "", isOn: Binding<Bool>) {
         self.title = title
         self.caption = caption
@@ -60,8 +56,6 @@ struct SettingToggle: View {
     }
 }
 
-/// A time in seconds: the number, "초" and a stepper, kept inside `range` (설정 -> 노치 -> 드롭다운
-/// 머무는 시간, 설정 -> 기능 -> 미디어 -> 멈춘 곡이 펼친 노치에 남는 시간).
 struct SecondsRow: View {
     let title: String
     @Binding var seconds: Int

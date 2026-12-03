@@ -2,7 +2,6 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Under 설정 › 실험 기능 › "모바일 앱 연결": the pairing QR and the paired devices (`MobileLink`).
 struct MobileLinkSettingsRows: View {
     @ObservedObject private var link = MobileLink.shared
 

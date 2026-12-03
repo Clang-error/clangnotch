@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// Apple Pay's confirmation mark for the closed notch's right wing: the ring draws
-/// round, the tick strokes in, then the mark pops once. Give it a new `id` to replay.
+/// Give it a new `id` to replay.
 struct DoneCheckmarkView: View {
     static let size: CGFloat = 14
 
     let color: Color
-    /// Wing size by default; the 완료 드롭다운 draws it larger. Strokes scale with it.
     var size: CGFloat = Self.size
     private var unit: CGFloat { size / Self.size }
 

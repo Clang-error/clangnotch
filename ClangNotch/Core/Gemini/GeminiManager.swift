@@ -1,14 +1,8 @@
 import Combine
 import Foundation
 
-/// Antigravity CLI (`agy`) and Antigravity app conversations (`GeminiHost`), shown as "Gemini":
-/// turns from their hooks (`GeminiHooks`, read by `GeminiTurns`), the running tool, model and
-/// tokens from the transcript (`GeminiTranscript`). Antigravity IDE writes elsewhere and is left out.
-///
 /// No hook comes for an Esc or a Ctrl+C, for agy or the app quitting or being killed, or during
-/// one long model call or command, so a running turn is checked while it runs: each second whether
-/// the process holding its presence lock (found once) is still there, every few seconds the logs
-/// for a cancel; a turn whose process wasn't found, after a minute without a word, by the lock.
+/// one long model call or command, so a running turn is checked while it runs (`poll`).
 @MainActor
 final class GeminiManager: ObservableObject {
     static let shared = GeminiManager()
@@ -16,34 +10,25 @@ final class GeminiManager: ObservableObject {
     @Published private(set) var availableSessions: [GeminiSession] = []
     @Published private(set) var sessionStates: [String: GeminiState] = [:]
     @Published private(set) var lastCompletedTurn: CompletedTurn?
-    /// Subagent conversations at work, for the wing icon's copies.
     @Published private(set) var workingSubagents: Set<String> = []
-    /// The account's limits from agy's status line, for the Gemini 사용량 카드; the last ones known
-    /// survive a relaunch.
     @Published private(set) var usage: GeminiUsage? = GeminiManager.savedUsage()
-    /// The card's refresh: agy started on its own for the limits (`fetchUsage`), every five
-    /// minutes as Codex's `app-server`, unless a TUI sent them meanwhile.
     @Published private(set) var isRefreshingUsage = false
     @Published private(set) var nextUsageRefreshAt: Date?
     private let usageInterval: TimeInterval = 300
     private let usageFetchLimit: TimeInterval = 20
     private var usageTimer: Timer?
     private var usageProcess: Process?
-    /// The last status line with limits, the same numbers or not.
     private var statusLineAt = Date.distantPast
     /// Fetches in a row that brought no limits (agy signed out, or offline): after
     /// `usageMissLimit` the timer stops starting agy until a status line comes or the card's
-    /// refresh is pressed, rather than run it for 20 s every five minutes.
+    /// refresh is pressed.
     private var usageMisses = 0
     private let usageMissLimit = 3
     /// The started agy's stop, put off while its status line still changes.
     private var usageSettled: DispatchWorkItem?
     private let usageSettleTime: TimeInterval = 1.5
-    /// Where each conversation is: the terminal its `agy` runs in, looked up once when it is first
-    /// heard, or the Antigravity app.
     private(set) var terminals: [String: TerminalLocation] = [:]
-    /// 셸 실패 드롭다운: a background task that exited with an error, as Claude's. More from the
-    /// same session within `shellFailureMergeWindow` add to its count.
+    /// More from the same session within `shellFailureMergeWindow` add to its count.
     @Published private(set) var shellFailure: ShellFailure?
     private let shellFailureMergeWindow: TimeInterval = 60
 
@@ -57,7 +42,6 @@ final class GeminiManager: ObservableObject {
     /// Keeps the wing up between one turn's `Stop` and the next `PreInvocation`.
     private let activityGracePeriod: TimeInterval = 1
     private var lastActivityTime = Date.distantPast
-    /// The process running each conversation, from its presence lock.
     private var pids: [String: pid_t] = [:]
     /// Quiet this long, a running turn whose process isn't known yet is looked for again.
     private let quietBeforeProcessCheck: TimeInterval = 60
@@ -65,14 +49,12 @@ final class GeminiManager: ObservableObject {
     private var terminalLooked: Set<String> = []
 
     private var transcriptDates: [String: Date] = [:]
-    /// The last transcript summary of each conversation: its tasks between transcript changes.
     private var summaries: [String: GeminiTranscript.Summary] = [:]
-    /// Each conversation's `messages/` folder date when its task ends were last read, and those ends.
+    /// `date`: the `messages/` folder's when its task ends were last read.
     private var taskEnds: [String: (date: Date?, ends: [String: GeminiTranscript.TaskEnd])] = [:]
-    /// Finished turns whose Done waits on their background tasks (`GeminiState.shellWaitSince`).
+    /// Finished turns whose Done waits on their background tasks.
     private var heldDone: [String: CompletedTurn] = [:]
     private var shellTails: [String: (at: Date?, lines: [String])] = [:]
-    /// Working folders the hooks named, for sessions found again by the scan.
     private var cwds: [String: String] = [:]
     private var historyReadAt: Date?
     private var historyWorkspaces: [String: String] = [:]
@@ -94,7 +76,6 @@ final class GeminiManager: ObservableObject {
         return Date().timeIntervalSince(lastActivityTime) < activityGracePeriod
     }
 
-    /// Working sessions plus working subagents: one wing icon each.
     var workingIconCount: Int {
         sessionStates.values.filter(\.isActive).count + workingSubagents.count
     }
@@ -138,8 +119,6 @@ final class GeminiManager: ObservableObject {
         UserDefaults.standard.data(forKey: usageKey).flatMap { try? JSONDecoder().decode(GeminiUsage.self, from: $0) }
     }
 
-    /// The status line is ours, and the limits are fetched every five minutes, only while the
-    /// agent and its usage card are both on.
     func syncUsage() {
         guard !DemoMode.isActive else { return }
         let settings = AppSettings.shared
@@ -168,7 +147,6 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    /// The card's refresh button, and the timer when no TUI has sent the limits lately.
     func refreshUsage() {
         nextUsageRefreshAt = Date().addingTimeInterval(usageInterval)
         fetchUsage()
@@ -187,7 +165,6 @@ final class GeminiManager: ObservableObject {
         refreshUsage()
     }
 
-    /// agy as `agy install` puts it on the PATH, else where its installer keeps it.
     static var agyExecutable: URL? {
         let home = URL(fileURLWithPath: NSHomeDirectory())
         return [".local/bin/agy", ".gemini/bin/agy"].map { home.appendingPathComponent($0) }
@@ -197,9 +174,8 @@ final class GeminiManager: ObservableObject {
     private static let usageFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("com.clangerror.ClangNotch/Gemini", isDirectory: true)
 
-    /// agy's TUI on a pseudo-terminal of its own (`GeminiStatusLine.fetchArguments`), stopped as
-    /// its status line brings the limits (`receiveStatusLine`), or after `usageFetchLimit`. Its
-    /// screen is read and dropped, or a full terminal buffer would stop it.
+    /// agy's TUI on a pseudo-terminal of its own, stopped as its status line brings the limits
+    /// (`receiveStatusLine`). Its screen is read and dropped, or a full terminal buffer would stop it.
     private func fetchUsage() {
         guard usageProcess == nil, let agy = Self.agyExecutable else { return }
         try? FileManager.default.createDirectory(at: Self.usageFolder, withIntermediateDirectories: true)
@@ -248,8 +224,7 @@ final class GeminiManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + usageFetchLimit) { Self.stop(process) }
     }
 
-    /// Ctrl+C quits agy in under a second (SIGTERM doesn't: measured 2026-11-30); one still there
-    /// five seconds later is killed.
+    /// SIGINT, because agy ignores SIGTERM; one still there five seconds later is killed.
     private static func stop(_ process: Process) {
         guard process.isRunning else { return }
         process.interrupt()
@@ -258,7 +233,6 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    /// About once a second while agy's TUI is open; published only when a number changes.
     func receiveStatusLine(_ json: [String: Any]) {
         let settings = AppSettings.shared
         guard settings.showSourceGemini, settings.showGeminiUsage,
@@ -266,9 +240,8 @@ final class GeminiManager: ObservableObject {
         statusLineAt = parsed.updatedAt
         usageMisses = 0
         // agy reloads the limits three times as it starts and they change between loads, the plan
-        // coming about a second after the first (measured 2026-11-30): the started agy is
-        // stopped once its status line, sent only on a change, has been still for a while. A
-        // line without the plan keeps the one known.
+        // coming about a second after the first: the started agy is stopped only once its status
+        // line has been still for a while. A line without the plan keeps the one known.
         if let usageProcess {
             usageSettled?.cancel()
             let stop = DispatchWorkItem { Self.stop(usageProcess) }
@@ -309,8 +282,6 @@ final class GeminiManager: ObservableObject {
         updatePolling()
     }
 
-    /// Turns that ended normally: a Done with the transcript's answer, or, while background
-    /// tasks it started still run, once they end or 셸 기다리는 시간 runs out (`releaseHeldDone`).
     private func finish(_ finishes: [GeminiTurns.Finish], at now: Date) {
         guard !finishes.isEmpty else { return }
         lastActivityTime = now
@@ -328,7 +299,6 @@ final class GeminiManager: ObservableObject {
         updatePolling()
     }
 
-    /// Held Dones whose tasks have ended, or have been waited on long enough.
     private func releaseHeldDone(at now: Date) {
         for (id, turn) in heldDone {
             guard let state = turns.states[id], !state.isTurnInProgress else {
@@ -358,15 +328,14 @@ final class GeminiManager: ObservableObject {
 
     // MARK: - Background tasks
 
-    /// The conversation's background tasks that still run: started in its transcript, with no
-    /// end there or in its `messages/` folder, and its process still there (agy and the app take
-    /// their tasks with them). One that ended with an error drops the 셸 실패 드롭다운.
+    /// A task runs while it has no end in the transcript or the `messages/` folder and its
+    /// process is still there (agy and the app take their tasks with them).
     private func updateTasks(_ id: String) {
         guard let session = availableSessions.first(where: { $0.id == id }) else { return }
         let started = (summaries[id]?.backgroundTasks ?? []).filter { $0.id.hasPrefix(id + "/") }
         let previous = turns.states[id]?.backgroundShells ?? []
         guard !started.isEmpty || !previous.isEmpty else { return }
-        // Switched off: none listed, so none holds the turn's Done either (as Claude's switch).
+        // Switched off: none listed, so none holds the turn's Done either.
         guard AppSettings.shared.showGeminiBackgroundShells else {
             if !previous.isEmpty { turns.update(id) { $0.backgroundShells = [] } }
             return
@@ -407,7 +376,6 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    /// A task's latest output lines for the 세션 화면, read again only when its log changed.
     func outputTail(of shell: ClaudeBackgroundShell) -> [String] {
         if let cached = shellTails[shell.id], cached.at == shell.lastOutput { return cached.lines }
         var lines: [String] = []
@@ -446,8 +414,6 @@ final class GeminiManager: ObservableObject {
 
     // MARK: - Terminal or app
 
-    /// Where clicking the session goes: the app's conversations to the Antigravity app, the CLI's
-    /// to their terminal.
     func destination(for sessionId: String) -> SessionAppDestination {
         host(of: sessionId) == .app ? .antigravity : .terminal
     }
@@ -470,8 +436,6 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    /// 터미널 열기 or GUI 열기: the terminal (and tab, where it can be told) the conversation's
-    /// `agy` runs in, or the Antigravity app.
     func focusApp(for sessionId: String) {
         resolveTerminal(sessionId, host: host(of: sessionId), thenOpen: true)
     }
@@ -491,10 +455,8 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    /// Each second whether the turn's process is still there (a Ctrl+C that quits agy, or the app
-    /// quitting, sends nothing) and the transcript (rewritten at each step) when it changed; every
-    /// third, what was added to the logs (`GeminiCancelWatch`), for an Esc, a Ctrl+C that only
-    /// cancels, or a turn given up on an error; with no process known, after a quiet minute, once a minute, the presence lock.
+    /// Each second the turn's process and transcript; every third, the logs for an Esc or a
+    /// cancel (`GeminiCancelWatch`); with no process known, after a quiet minute, the presence lock.
     private func poll() {
         pollTick &+= 1
         let now = Date()
@@ -511,8 +473,8 @@ final class GeminiManager: ObservableObject {
                 // ESRCH: gone. EPERM can't happen for our own user's process, but means it's there.
                 if kill(pid, 0) != 0 && errno == ESRCH {
                     pids[id] = nil
-                    // A finished turn waiting on tasks the process took along is announced, as
-                    // Claude's; a turn still running gets none.
+                    // A finished turn waiting on tasks the process took along is announced; a turn
+                    // still running gets none.
                     let held = heldDone[id]
                     endTurn(id)
                     updateTasks(id)
@@ -576,7 +538,7 @@ final class GeminiManager: ObservableObject {
         if let steps = summary.steps { setSteps(steps, in: &state) }
     }
 
-    /// The plan as Current Tasks lines; replaced only when a line changed, so its ids stay.
+    /// Replaced only when a line changed, so its ids stay.
     private static func setSteps(_ steps: [GeminiTranscript.Step], in state: inout GeminiState) {
         let items = steps.map { step in
             let status: ClaudeTodoItem.TodoStatus = switch step.status {
@@ -591,7 +553,6 @@ final class GeminiManager: ObservableObject {
         if !same { state.steps = items }
     }
 
-    /// The redraw that ends the grace after a turn ends.
     private func scheduleGraceRedraw() {
         graceRedraw?.cancel()
         graceRedraw = Task { @MainActor [weak self] in
@@ -603,12 +564,9 @@ final class GeminiManager: ObservableObject {
 
     // MARK: - Scan
 
-    /// The listed conversations, the CLI's and the app's: those written within the keep time
-    /// (`SessionRetention`) that this run of the app has seen (from a hook or an earlier scan),
-    /// pinned ones, any with a turn running, and of the rest only those a process still holds
-    /// (an `agy`, or the app for the conversation open in it). Without that last check every
-    /// launch brought back the conversations of the last minutes that had already ended: finished
-    /// `-p` runs, closed TUIs (user, 2026-11-29). Subagents are left out.
+    /// Conversations written within the keep time that this run has seen, pinned ones, any with a
+    /// turn running, and of the rest only those a process still holds: without that check every
+    /// launch brought back finished `-p` runs and closed TUIs. Subagents are left out.
     func scanForSessions() {
         guard !scanning else { return }
         let keep = SessionRetention.keepSeconds
@@ -690,7 +648,7 @@ final class GeminiManager: ObservableObject {
     }
 
     /// `agy`'s prompt history names the folder of interactive conversations (not `-p` ones). The
-    /// app keeps none: its conversations have a folder once a hook names it.
+    /// app keeps none.
     private func workspace(for id: String, host: GeminiHost) -> String {
         guard host == .cli else { return "" }
         let file = host.root.appendingPathComponent("history.jsonl")

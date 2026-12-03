@@ -2,9 +2,6 @@
 // Apple-signed processes, and perl is one: inside it these calls see what is playing. Prints one
 // JSON line per change on stdout, and takes commands on stdin ("toggle", "next", "prev",
 // "seek <seconds>"), until the app that started it is gone.
-//
-// Built by the target's "Now Playing bridge" script phase into Contents/Frameworks. It lives
-// outside ClangNotch/ because that folder is compiled into the app as a whole.
 
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
@@ -31,11 +28,9 @@ static NSString *lastTrack;
 /// Times the line for a new track has been held back waiting for its artwork.
 static int artWaits;
 static pid_t parent;
-/// What the last line said: while playing, the state is read again every 5 s.
 static BOOL lastPlaying;
 
-/// The app behind what plays: Safari for its WebKit.GPU process. `MRNowPlayingRequest` is the
-/// newer class; macOS 14 may not have it, and then no app is sent.
+/// macOS 14 may not have `MRNowPlayingRequest`, and then no app is sent.
 static NSDictionary *client(void) {
     Class request = NSClassFromString(@"MRNowPlayingRequest");
     if (!request || ![request respondsToSelector:@selector(localNowPlayingPlayerPath)]) return @{};
@@ -56,10 +51,8 @@ static NSDictionary *client(void) {
     return out;
 }
 
-/// A 160 px PNG of the artwork, only when it differs from the one last sent for this track: a
-/// video thumbnail came as 363 KB of TIFF, and the same artwork repeats with every info change.
-/// A new track always gets it again (the next song of an album has the same artwork, and the
-/// app keeps a picture only within one track).
+/// A 160 px PNG, only when it differs from the one last sent for this track: a video thumbnail
+/// came as 363 KB of TIFF, and the same artwork repeats with every info change.
 static NSString *artwork(NSData *data) {
     if (!data.length || [data isEqualToData:lastArtSource]) return nil;
     lastArtSource = data;
@@ -98,10 +91,8 @@ static void emit(void) {
             NSString *track = [NSString stringWithFormat:@"%@\x1f%@\x1f%@", c[@"parentApplicationBundleIdentifier"] ?: c[@"bundleIdentifier"],
                                info[@"kMRMediaRemoteNowPlayingInfoTitle"], info[@"kMRMediaRemoteNowPlayingInfoArtist"]];
             BOOL newTrack = ![track isEqualToString:lastTrack];
-            // A new track's title comes a notification before its artwork, and the app showed the
-            // playing app's icon in between (user's recording, 2026-11-12). When macOS says there
-            // is artwork, wait for it a little (up to 0.6 s) and send both at once; a notification
-            // in the meantime takes over from this wait.
+            // A new track's title comes a notification before its artwork: when macOS says there is
+            // artwork, wait for it (up to 0.6 s) and send both at once.
             NSData *artData = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
             BOOL artComing = info[@"kMRMediaRemoteNowPlayingInfoArtworkMIMEType"] || info[@"kMRMediaRemoteNowPlayingInfoArtworkIdentifier"];
             if (newTrack && !artData.length && artComing && artWaits < 5) {
@@ -144,7 +135,6 @@ static void schedule(void) {
     });
 }
 
-/// MediaRemote's command numbers.
 enum { CommandTogglePlayPause = 2, CommandNextTrack = 4, CommandPreviousTrack = 5 };
 
 static void command(NSString *line) {
@@ -156,7 +146,7 @@ static void command(NSString *line) {
     else if ([verb isEqualToString:@"seek"] && parts.count > 1 && setElapsed) setElapsed(parts[1].doubleValue);
 }
 
-/// Commands, one per line. The end of stdin is the app gone: exit.
+/// The end of stdin is the app gone: exit.
 static void listen(void) {
     static NSMutableData *pending;
     pending = [NSMutableData data];
@@ -199,10 +189,8 @@ void cn_stream(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:nil
                                                       usingBlock:^(NSNotification *note) { schedule(); }];
     }
-    // The app was killed: nothing would ever write to the closed pipe, so look for it.
-    // While something plays, read it again too: a stop whose notification never came left the
-    // pinned card playing on with its time running (user, 2026-11-12). The same state sends the
-    // same line (artwork goes only when it changes), which the app ignores.
+    // The app was killed: nothing would ever write to the closed pipe, so look for it. While
+    // something plays, read it again too: a stop's notification may never come.
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 5 * NSEC_PER_SEC, NSEC_PER_SEC);
     dispatch_source_set_event_handler(timer, ^{

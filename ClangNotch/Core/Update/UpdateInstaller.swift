@@ -1,12 +1,10 @@
 import Foundation
 import Security
 
-/// Downloads a release and swaps it in for the running app. Nothing is put in place unless
-/// the new app is ClangNotch, the release's version, signed with a Developer ID of the same
-/// team as the running app, and accepted by Gatekeeper as notarized. Anything less leaves
-/// the update to the release page.
+/// Nothing is put in place unless the new app is ClangNotch, the release's version, signed with
+/// a Developer ID of the same team as the running app, and accepted by Gatekeeper as notarized.
 enum UpdateInstaller {
-    /// Something went wrong on the way (network, disk image); a later try may work.
+    /// A later try may work (network, disk image).
     struct Failure: Error, CustomStringConvertible {
         let description: String
     }
@@ -16,19 +14,17 @@ enum UpdateInstaller {
         let description: String
     }
 
-    /// Where a checked update waits for the restart. Spotlight skips a `.noindex` folder.
+    /// Spotlight skips a `.noindex` folder.
     static var stagingFolder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("com.clangerror.ClangNotch/Update.noindex")
     }
 
-    /// The release's disk image, kept as downloaded. A waiting `.app` was picked up by
-    /// LaunchServices as a second, newer ClangNotch (2026-11-10), unregistering it or not;
-    /// an image isn't, and the app is only copied out of it to be put in place.
+    /// Kept as an image: a waiting `.app` was picked up by LaunchServices as a second, newer
+    /// ClangNotch, unregistering it or not.
     static var stagedImage: URL { stagingFolder.appendingPathComponent("ClangNotch.dmg") }
 
-    /// Whether this copy can replace itself: not run from a disk image or by App
-    /// Translocation (both read-only), and in a folder it may write to.
+    /// Not run from a disk image or by App Translocation (both read-only).
     static func canReplaceRunningApp() -> Bool {
         let app = Bundle.main.bundleURL
         guard !app.path.contains("/AppTranslocation/"),
@@ -37,10 +33,8 @@ enum UpdateInstaller {
             && FileManager.default.isWritableFile(atPath: app.path)
     }
 
-    /// The running app's team, when the app is itself signed with a Developer ID. A
-    /// development build (Apple Development, ad hoc) gets nil and never updates itself: it
-    /// would replace itself with a release, and it shares the staging folder with the
-    /// installed app.
+    /// A development build (Apple Development, ad hoc) gets nil and never updates itself: it
+    /// would replace itself with a release, and it shares the staging folder with the installed app.
     static func runningDeveloperIDTeam() -> String? {
         var code: SecCode?
         var staticCode: SecStaticCode?
@@ -54,8 +48,7 @@ enum UpdateInstaller {
         return team
     }
 
-    /// Downloads the release's disk image, checks the app in it and keeps the image as
-    /// `stagedImage`. Blocking work; call it off the main thread.
+    /// Blocking work; call it off the main thread.
     static func prepare(from asset: URL, version: String, team: String, allowOlder: Bool = false) async throws {
         let fm = FileManager.default
         detachLeftovers()
@@ -75,16 +68,13 @@ enum UpdateInstaller {
         }
     }
 
-    /// Whether an update for `version` is waiting and still checks out.
     static func hasStagedUpdate(version: String, team: String) -> Bool {
         FileManager.default.fileExists(atPath: stagedImage.path)
             && (try? withStagedApp { try verify($0, version: version, team: team) }) != nil
     }
 
-    /// Puts the waiting update where the running app is and starts a helper that opens it
-    /// once this process has exited. Throws, with nothing replaced, when it doesn't check
-    /// out. Returns false when the app was replaced but the helper didn't start: the new
-    /// version then runs from the next launch. Blocking work; call it off the main thread.
+    /// Throws with nothing replaced. Returns false when the app was replaced but the relaunch
+    /// helper didn't start. Blocking work; call it off the main thread.
     static func install(version: String, team: String, allowOlder: Bool = false) throws -> Bool {
         let target = Bundle.main.bundleURL
         try putInPlace(at: target, version: version, team: team, allowOlder: allowOlder)
@@ -96,9 +86,8 @@ enum UpdateInstaller {
         return (try? relaunch.run()) != nil
     }
 
-    /// Copies the app out of the waiting image into a fresh folder of our own on `target`'s
-    /// volume (swapping is atomic only within a volume, and nothing can be waiting at a path
-    /// nobody knew in advance), checks that very copy, and swaps it in for `target`.
+    /// Copies into a fresh folder on `target`'s volume (swapping is atomic only within a volume,
+    /// and nothing can be waiting at a path nobody knew in advance) and checks that very copy.
     static func putInPlace(at target: URL, version: String, team: String, allowOlder: Bool = false) throws {
         let fm = FileManager.default
         let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
@@ -112,8 +101,7 @@ enum UpdateInstaller {
 
     // MARK: - Checks
 
-    /// Everything that has to hold before an app may replace this one. `allowOlder` is only for
-    /// "정식으로 되돌리기": the latest release, asked for, may be lower than the running beta.
+    /// `allowOlder` is only for "정식으로 되돌리기": the release may be lower than the running beta.
     static func verify(_ app: URL, version: String, team: String, allowOlder: Bool = false) throws {
         guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) as? [String: Any],
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier else {
@@ -124,7 +112,6 @@ enum UpdateInstaller {
               allowOlder || UpdateChecker.isNewer(found, than: current) else {
             throw Rejected(description: "version \(info["CFBundleShortVersionString"] ?? "?") is not the newer \(version)")
         }
-        // A valid signature, all of it, by a Developer ID of the running app's team.
         var code: SecStaticCode?
         guard let requirement = developerIDRequirement(team: team),
               SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else {
@@ -133,15 +120,13 @@ enum UpdateInstaller {
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
         let status = SecStaticCodeCheckValidity(code, flags, requirement)
         guard status == errSecSuccess else { throw Rejected(description: "signature check failed (\(status))") }
-        // Notarized: Apple has checked this build. Gatekeeper reads the stapled ticket.
         let verdict = try run("/usr/sbin/spctl", ["--assess", "--type", "execute", "-vv", app.path], allowFailure: true)
         guard verdict.status == 0, verdict.output.contains("source=Notarized Developer ID") else {
             throw Rejected(description: "Gatekeeper: \(verdict.output.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
     }
 
-    /// Signed for this bundle identifier by a Developer ID of `team`: the two certificate
-    /// fields mark a Developer ID's intermediate and leaf.
+    /// The two certificate fields mark a Developer ID's intermediate and leaf.
     private static func developerIDRequirement(team: String) -> SecRequirement? {
         guard let identifier = Bundle.main.bundleIdentifier, !team.isEmpty,
               team.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
@@ -153,7 +138,6 @@ enum UpdateInstaller {
 
     // MARK: - Disk images
 
-    /// Runs `body` on the app inside the waiting image, attached for just that long.
     private static func withStagedApp<T>(_ body: (URL) throws -> T) throws -> T {
         let mount = stagingFolder.appendingPathComponent("mount-\(UUID().uuidString)")
         let device = try attach(stagedImage, at: mount)
@@ -161,8 +145,7 @@ enum UpdateInstaller {
         return try body(mount.appendingPathComponent("ClangNotch.app"))
     }
 
-    /// Attaches by a mount point of its own and returns the image's device, which detaches
-    /// it even when the mount point can't.
+    /// Returns the image's device, which detaches it even when the mount point can't.
     private static func attach(_ image: URL, at mount: URL) throws -> String {
         let result = try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen",
                                                   "-mountpoint", mount.path, "-plist"], stdoutOnly: true)

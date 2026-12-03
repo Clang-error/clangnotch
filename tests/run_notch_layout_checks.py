@@ -13,7 +13,6 @@ def block(signature):
     end = view.index("\n    }", start) + len("\n    }")
     return view[start:end]
 
-# Keep the actual views, sizing and timers; agent state and navigation are stubbed.
 questions = '''
 // The 닫기 알약 lives with the other dropdown views; the header only needs its shape here.
 struct DismissPill: View {
@@ -53,7 +52,7 @@ struct DismissPill: View {
 dropdowns = (root / "ClangNotch/Views/Notch/AgentDropdownViews.swift").read_text()
 button_start = dropdowns.index("struct DropdownButton: View {")
 questions = dropdowns[button_start:dropdowns.index("\n}\n", button_start) + 3] + "\n" + questions
-# The question's go button since the 2026-11-18 redesign: the real one too.
+# The question's go button: the real one too.
 if "struct PeekBarButton: View {" in dropdowns:
     bar_start = dropdowns.index("struct PeekBarButton: View {")
     questions = dropdowns[bar_start:dropdowns.index("\n}\n", bar_start) + 3] + "\n" + questions

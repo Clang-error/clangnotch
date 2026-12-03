@@ -1,6 +1,3 @@
-// NotchViewModel.swift
-// View model for notch state and animations
-
 import SwiftUI
 import Combine
 
@@ -36,7 +33,6 @@ final class NotchViewModel: ObservableObject {
         self.closedNotchSize = size
         self.closedPresentationWidth = size.width
 
-        // Recompute the notch shape when displays change (connect/disconnect external).
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main
@@ -46,7 +42,6 @@ final class NotchViewModel: ObservableObject {
                 self?.recomputeNotchSize()
             }
         }
-        // Another display picked in 설정 has its own notch, or none.
         NotificationCenter.default.addObserver(forName: .notchDisplayChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.recomputeNotchSize() }
         }
@@ -116,7 +111,6 @@ final class NotchViewModel: ObservableObject {
 
     /// How the notch is collapsing right now; the view animates its size with the same curve.
     private(set) var closeAnimation = notchCloseAnimation
-    /// How long that collapse takes.
     private(set) var closeDuration = notchCloseDuration
 
     func close() {
@@ -153,14 +147,12 @@ final class NotchViewModel: ObservableObject {
         isSettlingClosed = false
     }
 
-    /// Briefly expand the notch to show a notification, then return to closed state
     func peek(duration: TimeInterval?, additionalHeight: CGFloat = 60, width: CGFloat = questionNotchWidth) {
         guard notchState != .open else { return }
 
         peekTask?.cancel()
         endSettling()
 
-        // Expand to a smaller "peek" size
         let peekSize = CGSize(
             width: width,
             height: min(maximumPeekHeight, closedNotchSize.height + additionalHeight)

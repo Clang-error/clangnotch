@@ -1,47 +1,25 @@
-//
-//  RemoteSessionFollower.swift
-//  ClangNotch
-//
-//  Follows an agent's session files on an SSH host.
-//
-
 import Foundation
 
-/// One SSH connection to a host, on which a small follower script sends what an agent appends
-/// to its session files there. `RemoteCodexManager` uses it for Codex on any host (the files are
-/// written under a folder `CodexManager` scans), `RemoteClaudeManager` for Claude Code on hosts
-/// that can't take its hooks, such as Windows (the lines become hook events).
-///
-/// Nothing is installed or changed on the host: the script travels with the command and only
-/// reads. It is POSIX `sh` (Linux, macOS, WSL, Git Bash) or Windows PowerShell 5.1; sh is tried
-/// first and whichever answers with the hello line is used. Everything runs through
-/// `/usr/bin/ssh` with the user's own `~/.ssh/config` and keys; what ssh has to ask goes through
-/// `SSHAskpass` (`SSHHost`).
+/// One SSH connection to a host, on which a follower script (POSIX `sh`, else PowerShell 5.1)
+/// sends what an agent appends to its session files. It travels with the command and only reads.
 @MainActor
 final class RemoteSessionFollower {
-    /// Where an agent keeps its session files on a host.
     struct Source: Sendable {
-        /// The environment variable that moves the agent's folder, and the folder in the home
-        /// directory otherwise.
         let environmentVariable: String
         let homeFolder: String
         let subfolder: String
         let fileFilter: String
-        /// A folder of small `*.json` files the agent rewrites in place, sent whole whenever one
-        /// changes (`Event.stateFile`); empty for none.
+        /// A folder of small `*.json` files sent whole whenever one changes; empty for none.
         let stateSubfolder: String
-        /// A word in the command line of the agent's processes, for `Event.agentRunning`.
+        /// A word in the command line of the agent's processes.
         let processWord: String
         let accepts: @Sendable (String) -> Bool
 
-        /// `~/.codex/sessions/**/rollout-*.jsonl`
         static let codex = Source(environmentVariable: "CODEX_HOME", homeFolder: ".codex", subfolder: "sessions",
                                   fileFilter: "rollout-*.jsonl", stateSubfolder: "", processWord: "codex",
                                   accepts: { $0.hasPrefix("rollout-") })
-        /// `~/.claude/projects/<project>/<conversation id>.jsonl`. Subagent transcripts
-        /// (`subagents/`, `agent-*`) stay behind. `~/.claude/sessions/<pid>.json` is each
-        /// running process's registry record, which says when it waits on the user.
-        /// Only the registry records: for a host whose hooks already report the rest.
+        /// Only the registry records (`~/.claude/sessions/<pid>.json`, which say when a process
+        /// waits on the user): for a host whose hooks already report the rest.
         static let claudeRegistry = Source(environmentVariable: "CLAUDE_CONFIG_DIR", homeFolder: ".claude", subfolder: "sessions",
                                            fileFilter: "", stateSubfolder: "sessions", processWord: "",
                                            accepts: { _ in false })
@@ -50,35 +28,24 @@ final class RemoteSessionFollower {
                                    accepts: { !$0.hasPrefix("agent-") })
     }
 
-    /// The sh follower for `source`, to run as another connection's remote command
-    /// (`RemoteClaudeManager`'s tunnel), fed to `sh` on its stdin and read with a
-    /// `RemoteFollowerStream`.
     nonisolated static func shScript(for source: Source) -> String {
         fill(shTemplate, with: source)
     }
 
     enum Sink: Sendable {
-        /// Each file is written, whole lines only, under this folder.
         case files(URL)
-        /// Whole lines of a file as they come, and how far the host's clock is off (see
-        /// `Event.connected`). `history`: what the file already held when the connection
-        /// opened, not something that just happened.
+        /// `history`: what the file already held when the connection opened.
         case lines(@Sendable (_ file: String, _ lines: Data, _ skew: TimeInterval, _ history: Bool) -> Void)
     }
 
     enum Event {
-        /// A state worth showing in Settings: connecting, a failure, the wait before a retry.
         case status(String)
-        /// The follower runs. `skew` is this Mac's clock minus the host's when they differ by
-        /// 30 s or more, else 0.
+        /// `skew`: this Mac's clock minus the host's when they differ by 30 s or more, else 0.
         case connected(skew: TimeInterval)
-        /// Whether a process of the agent runs on the host; sent when it changes.
         case agentRunning(Bool)
-        /// A session file has its recent lines.
         case sessionFile
-        /// A state file's whole content, as it is now; nil when the file is gone.
+        /// `content` is nil when the file is gone.
         case stateFile(name: String, content: Data?)
-        /// The connection is gone (a retry may follow): nothing more comes from this host.
         case dropped
     }
 
@@ -93,9 +60,7 @@ final class RemoteSessionFollower {
     private var stream: RemoteFollowerStream?
     /// Write end of the pipe a PowerShell follower's `sshWatch` reads, held open for its lifetime.
     private var input: Pipe?
-    /// The shell that answered, tried first the next time.
     private var shell: Shell?
-    /// The running follower got as far as its hello line.
     private var greeted = false
     private var retryTask: Task<Void, Never>?
     private var failures = 0
@@ -107,7 +72,7 @@ final class RemoteSessionFollower {
         self.onEvent = onEvent
     }
 
-    /// Connects. `interactive`: ssh's questions (trust this host? password?) may open a window.
+    /// `interactive`: ssh's questions (trust this host? password?) may open a window.
     func start(interactive: Bool = false) {
         launch(shell ?? .sh, interactive: interactive)
     }
@@ -143,7 +108,6 @@ final class RemoteSessionFollower {
             // cmd.exe, the usual default shell there, takes 8191 characters (short flags save room).
             let command = "powershell -NoP -NonI -Ex Bypass -e \(encoded)"
             assert(command.count < 8150, "the PowerShell follower no longer fits cmd.exe's command line")
-            // Through `sshWatch`, which ends ssh when this app is gone: see below.
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = ["-c", Self.sshWatch, "sh"] + SSHHost.arguments(host, interactive: interactive) + [command]
         }
@@ -267,15 +231,12 @@ final class RemoteSessionFollower {
     //   @H <0|1>                        every 3 s (15 s from PowerShell): whether a process of the agent runs on the host
     //   @S <file name> <bytes>          a state file's whole content, whenever it changes
     //   @X <file name>                  a state file is gone
-    // The files are looked at every second, and every 3 s once nothing has changed for a minute:
-    // at one second the Linux follower took 1.4% of a core and the Windows one 0.4 to 0.6%, at
-    // 3 s the Windows one 0.17% (2026-11-12; see `powerShellTemplate` for how it was measured).
-    // A file modified in the last 5 minutes, or later, is sent as `meta` (its first line), then
-    // `tail` (the rest) or `part` (its last 256 KB, starting mid-line); what it grows by after
-    // that as `data`. Files are followed by their size: a file its writer holds open keeps a
-    // stale modification time in a Windows folder listing.
+    // The files are looked at every second, and every 3 s once nothing has changed for a minute
+    // (at one second the Linux follower took 1.4% of a core, the Windows one 0.4 to 0.6%).
+    // A recent file is sent as `meta` (its first line), then `tail` (the rest) or `part` (its last
+    // 256 KB, starting mid-line), and what it grows by as `data`. Files are followed by their size:
+    // one its writer holds open keeps a stale modification time in a Windows folder listing.
 
-    /// A follower template with this source's folder, file filter and process word filled in.
     private func script(_ template: String) -> String {
         Self.fill(template, with: source)
     }
@@ -370,42 +331,18 @@ final class RemoteSessionFollower {
 
         """#
 
-    /// Runs ssh (its arguments) and ends it when stdin closes, which it does however this app
-    /// exits, even SIGKILL. Windows needs this: with the app gone nobody reads ssh's output, but
-    /// the follower's writes still succeed there and neither a closed stdin nor bytes written to
-    /// it reach a Windows command, so ssh and the follower stayed up for good (2026-11-12).
-    /// The script's status is ssh's own.
+    /// Ends ssh when stdin closes, which it does however this app exits. Windows needs this: a closed
+    /// stdin never reaches a Windows command, so ssh and the follower would stay up for good.
     private static let sshWatch =
         #"exec 3<&0; /usr/bin/ssh "$@" </dev/null 3<&- & s=$!; (cat <&3; kill $s) >/dev/null 2>&1 & exec 3<&-; wait $s"#
 
-    /// Windows' sshd leaves the command running when the connection goes, and its writes keep
-    /// succeeding (measured 2026-11-12), so it ends when the sshd above it is gone. That check
-    /// runs on a thread of its own (a second runspace), every 15 s, and ends the whole process:
-    /// in the main loop it never came round once a write blocked, which a link that died
-    /// quietly (the Mac asleep, the network gone) leaves behind, and the follower and the
-    /// `powershell -c` above it stayed for days (14 on one laptop, 2026-11-26; reproduced
-    /// by ending ssh while the main thread was blocked). The sshd is matched by its start time
-    /// too, as Windows hands a dead process's id out again. Kept short: encoded, it must fit
-    /// cmd.exe's 8191-character command line: aliases (`gci`, `ps`, `gcim`) and enum numbers
-    /// (`FileStream($p,3,1,7)`: Open, Read, ReadWrite|Delete) where the names don't fit.
-    ///
-    /// What it costs was measured on a 16-core Windows 11 laptop (2026-11-12), by CPU cycles:
-    /// the clock-tick times `Get-Process` shows read about half. A pass a second apart costs
-    /// ten times what the same code costs run back to back (a listing 6 ms against 0.5 ms,
-    /// looking a process up 12 ms), so what counts is how much each pass touches:
-    /// - Every pass: the files already followed, the state files, and with no state folder
-    ///   today's dated folder, where Codex puts a new session.
-    /// - Every 15 s, in one listing of the processes: whether the agent runs; and, on the
-    ///   watch thread, a look up of the sshd above by its id. `Get-Process` every 3 s took the
-    ///   process from 59 MB to 104 MB.
-    /// - The walk of the whole tree only as often as its own time allows, about 1% of a core:
-    ///   every 5 to 60 seconds, or a fifth of that after a state file changed, which is how a
-    ///   new Claude Code session shows. With 3000 session files `Get-ChildItem -Recurse`
-    ///   through a filter took 0.1 to 0.5 s, .NET's `GetFiles` a quarter of that; the latter
-    ///   gives up on a folder it may not read, so the former is what it falls back to. It is
-    ///   also the pass that asks each file created within 30 days for its real time: a session
-    ///   resumed in a file its writer holds open keeps its old time in the folder listing
-    ///   until the file itself is asked (seen again 2026-11-12).
+    /// Windows' sshd leaves the command running when the connection goes and its writes keep
+    /// succeeding, so a second runspace ends the process once the sshd above is gone (matched by
+    /// start time too: Windows reuses process ids); in the main loop that check never ran once a
+    /// write blocked. Kept short to fit cmd.exe's 8191 characters: aliases and enum numbers.
+    /// A pass a second apart costs ten times the same code run back to back, so the process listing
+    /// runs every 15 s and the tree walk as often as its own time allows (about 1% of a core).
+    /// `GetFiles` gives up on a folder it may not read, hence the `gci -Recurse` fallback.
     private static let powerShellTemplate = #"""
         $h=$env:__ENV__;if(!$h){$h=Join-Path $env:USERPROFILE '__HOME__'}
         $d=Join-Path $h '__SUB__'
@@ -447,21 +384,14 @@ final class RemoteSessionFollower {
         """#
 }
 
-/// Reads one follower's output and hands on the session files it carries: written under a folder
-/// (Codex: `CodexManager` reads the files) or as lines (Claude: turned into hook events). Only
-/// whole lines get through, so nobody reads half a record. Runs on its own queue: a first
-/// `part` is 256 KB and a tool's output can be megabytes.
+/// Reads one follower's output and hands on the session files it carries, whole lines only.
+/// Runs on its own queue: a first `part` is 256 KB and a tool's output can be megabytes.
 final class RemoteFollowerStream: @unchecked Sendable {
     enum Event: Sendable {
-        /// The follower started. `skew` is this Mac's clock minus the host's when they differ
-        /// by 30 s or more (each line's timestamp is then shifted by it), else 0.
         case hello(skew: TimeInterval)
         case heartbeat(agentRunning: Bool)
-        /// A session file has its recent lines: worth a scan now.
         case sessionFile
-        /// A state file's whole content; nil when it is gone.
         case stateFile(name: String, content: Data?)
-        /// Output that isn't the follower's; the connection is no use.
         case failed
     }
 
@@ -478,7 +408,6 @@ final class RemoteFollowerStream: @unchecked Sendable {
     private let accepts: @Sendable (String) -> Bool
     private let onEvent: @Sendable (Event) -> Void
     private var buffer = Data()
-    /// The state file being received.
     private var stateBody = Data()
     private var frame: Frame?
     private var files: [String: FileHandle] = [:]
@@ -521,7 +450,6 @@ final class RemoteFollowerStream: @unchecked Sendable {
         }
     }
 
-    /// Closes the files; nothing is written after this returns.
     func stop() {
         queue.sync {
             stopped = true

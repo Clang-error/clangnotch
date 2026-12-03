@@ -1,11 +1,8 @@
 import SwiftUI
 
-/// Current Tasks 카드: the selected Claude session's task list, in the order Claude made it.
-/// Done tasks stay, struck through, so the list reads as progress.
 struct TodoListView: View {
     let todos: [ClaudeTodoItem]
     var maxItems = 5
-    /// "+N개 더" opens the rest of the list and "접기" folds it back (it did nothing before).
     @State private var expanded = false
     @State private var hovering = false
 

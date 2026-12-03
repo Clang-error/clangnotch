@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// A tool approval waiting on the 권한 드롭다운.
 struct PermissionRequestItem: Identifiable, Equatable {
     /// `.gemini` only finishes turns (the 완료 드롭다운): Antigravity CLI asks nothing through a hook.
     enum Agent { case claude, codex, gemini }
@@ -12,24 +11,19 @@ struct PermissionRequestItem: Identifiable, Equatable {
     let sessionId: String?
     let projectName: String
     let toolName: String
-    /// The command, file or URL being asked about, as the 권한 드롭다운 shows it.
     let text: PermissionText
-    /// Signs of danger; any of them keeps 허용 off in the notch.
+    /// Any of them keeps 허용 off in the notch.
     let risks: [PermissionRisk]
     let receivedAt: Date
-    /// A Claude app session asking whether to start a new session for this (`SessionOffer`): the
-    /// 새 세션 드롭다운 instead of the 권한 드롭다운. 허용 is 새 세션, 거부 is 여기서 하기 and
+    /// Set for a session offer (`SessionOffer`): 허용 is 새 세션, 거부 is 여기서 하기 and
     /// 터미널에서 is 앱에서 고르기, which allows the tool so the app draws its card.
     var offerTitle: String? = nil
 }
 
 /// Holds `PermissionRequest` hooks from Claude Code and Codex until the notch answers.
-///
-/// Measured 2026-10-22 (Claude Code 2.1.308, Codex 0.163): Claude shows its own terminal
-/// dialog while the hook waits and keeps the hook running after the user answers there,
-/// so a Claude request also ends when its tool lands in the transcript. Codex shows
-/// nothing until the hook returns, so every request answers "no decision" after
-/// `waitLimit` and Codex falls back to its own dialog.
+/// Claude shows its own dialog while the hook waits and keeps the hook running after the user
+/// answers there, so a Claude request also ends when its tool lands in the transcript. Codex
+/// shows nothing until the hook returns, so a request answers "no decision" after `waitLimit`.
 @MainActor
 final class PermissionRequestCenter: ObservableObject {
     static let shared = PermissionRequestCenter()
@@ -48,11 +42,9 @@ final class PermissionRequestCenter: ObservableObject {
     private var replies: [UUID: HookReply] = [:]
     private var timeouts: [UUID: Task<Void, Never>] = [:]
     private var transcriptWatch: AnyCancellable?
-    /// Held offers' transcripts, and the calls an answered offer leads to (`SessionOffer.FollowUp`).
     private var offerTranscripts: [UUID: String] = [:]
     private var offerFollowUps: [SessionOffer.FollowUp] = []
 
-    /// Claude sessions whose AskUserQuestion the 질문 드롭다운 can answer right now.
     @Published private(set) var answerableQuestionSessions: Set<String> = []
     private struct HeldQuestion {
         let input: [String: Any]
@@ -63,7 +55,6 @@ final class PermissionRequestCenter: ObservableObject {
     }
     private var heldQuestions: [String: HeldQuestion] = [:]
 
-    /// Claude sessions whose next-step box the 다음 단계 드롭다운 can answer right now.
     @Published private(set) var answerableNextStepSessions: Set<String> = []
     private struct HeldNextStep {
         let reply: HookReply
@@ -88,7 +79,6 @@ final class PermissionRequestCenter: ObservableObject {
         let transcript = json["transcript_path"] as? String ?? ""
         let agent: PermissionRequestItem.Agent = transcript.contains("/.codex/") ? .codex : .claude
         if toolName == Self.questionTool {
-            // Claude asks its questions through here too; the answer goes back as the input.
             if agent == .claude, let sessionId = ClaudeCodeManager.shared.sessionId(forTranscript: transcript) {
                 holdQuestion(sessionId: sessionId, input: json["tool_input"] as? [String: Any] ?? [:], reply: reply)
             } else {
@@ -139,9 +129,8 @@ final class PermissionRequestCenter: ObservableObject {
         if agent == .claude { watchTranscripts() }
     }
 
-    /// A question on an SSH host, held by the hook script there (`RemoteClaudeManager`) and
-    /// checked by `HookReceiver`: questions only, never an approval. Its session is made by the
-    /// PreToolUse event, which is posted in the background and can land a moment later.
+    /// A question on an SSH host: questions only, never an approval (`HookReceiver` checks).
+    /// Its session is made by the PreToolUse event, which can land a moment later.
     func receiveRemoteQuestion(_ json: [String: Any], reply: HookReply) {
         guard json["tool_name"] as? String == Self.questionTool,
               let conversation = json["session_id"] as? String,
@@ -192,9 +181,6 @@ final class PermissionRequestCenter: ObservableObject {
 
     // MARK: Session offers
 
-    /// The `PreToolUse` hook of a Claude app session's `start_session` (`SessionOffer`). An offer
-    /// waits for the 새 세션 드롭다운, whichever app is in front; anything else goes on as it would
-    /// without the hook.
     func receiveSessionOffer(_ body: Data, reply: HookReply) {
         let settings = AppSettings.shared
         guard settings.experimentalClaudeSessionOffers, settings.showSourceClaudeCode,
@@ -271,8 +257,8 @@ final class PermissionRequestCenter: ObservableObject {
         watchTranscripts()
     }
 
-    /// `answers` maps each question's text to its option label, or to a list of labels
-    /// for a multi-select question — Claude Code takes them as the tool's own input.
+    /// `answers` maps each question's text to its option label, or to a list of labels for a
+    /// multi-select question.
     func answerQuestion(sessionId: String, answers: [String: Any]) {
         if DemoMode.isActive {
             answerableQuestionSessions.remove(sessionId)
@@ -291,7 +277,6 @@ final class PermissionRequestCenter: ObservableObject {
         dropQuestion(sessionId, ifReply: held.reply)
     }
 
-    /// Hands the question back to Claude's own picker without an answer.
     private func releaseQuestion(_ sessionId: String) {
         guard let held = heldQuestions[sessionId] else { return }
         held.reply.send(nil)
@@ -308,9 +293,8 @@ final class PermissionRequestCenter: ObservableObject {
 
     // MARK: Next steps
 
-    /// A `Stop` hook that stays behind after the turn (`NextStepHooks`). It is held only
-    /// while the session shows a next-step box with buttons; the answer goes back as the
-    /// hook's output, which wakes the session.
+    /// A `Stop` hook that stays behind after the turn, held only while the session shows a
+    /// next-step box with buttons; the answer goes back as its output, which wakes the session.
     func receiveNextStep(_ body: Data, reply: HookReply) {
         guard AppSettings.shared.experimentalClaudeNextStepAnswers,
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -320,8 +304,7 @@ final class PermissionRequestCenter: ObservableObject {
             return
         }
         Task { [weak self] in
-            // The box is written before the turn's last message, but the transcript watcher
-            // can be a beat behind the hook. The box was waiting for this hook to show.
+            // The transcript watcher can be a beat behind the hook.
             for _ in 0..<10 {
                 ClaudeCodeManager.shared.showStagedWrapUp(for: sessionId)
                 if Self.nextStepBox(in: sessionId) != nil {
@@ -355,18 +338,17 @@ final class PermissionRequestCenter: ObservableObject {
         watchTranscripts()
     }
 
-    /// The pick goes to Claude as the hook's output. Claude Code hands it over as a Stop hook
-    /// "blocking error", so the text says what it really is.
+    /// Claude Code hands the hook's output over as a Stop hook "blocking error", so the text
+    /// says what it really is.
     func answerNextStep(sessionId: String, requestId: String, label: String, message: String) {
-        // `--demo`: no hook is held; the script takes the pick and drops its box.
         if DemoMode.isActive {
             answerableNextStepSessions.remove(sessionId)
             DemoDriver.shared.answerNextStep(sessionId: sessionId)
             return
         }
         guard let held = heldNextSteps[sessionId] else { return }
-        // Without a new box the app keeps drawing the answered one, buttons and all (seen
-        // 2026-11-11 with a "no" that led to no work), so Claude is asked to close with one.
+        // Without a new box the app keeps drawing the answered one, so Claude is asked to close
+        // with one.
         let text = "This is not an error. The user answered your next-step question from ClangNotch, "
             + "the notch app they use to reply without opening this window. "
             + "They picked \"\(label)\"\(message.isEmpty || message == label ? "." : ": \(message)") "
@@ -378,7 +360,6 @@ final class PermissionRequestCenter: ObservableObject {
         ClaudeCodeManager.shared.dismissInputRequest(id: requestId)
     }
 
-    /// Lets the hook end without waking the session.
     private func releaseNextStep(_ sessionId: String) {
         guard let held = heldNextSteps[sessionId] else { return }
         held.reply.send(nil)
@@ -399,8 +380,6 @@ final class PermissionRequestCenter: ObservableObject {
         }
     }
 
-    /// Claude keeps a hook running after its own dialog was answered; the tool's result in
-    /// the transcript is the sign that the terminal won.
     private func watchTranscripts() {
         guard transcriptWatch == nil else { return }
         transcriptWatch = ClaudeCodeManager.shared.objectWillChange
@@ -412,7 +391,6 @@ final class PermissionRequestCenter: ObservableObject {
 
     private func dropAnsweredInTerminal() {
         let states = ClaudeCodeManager.shared.sessionStates
-        // A question answered in Claude's own picker leaves the session's pending list.
         for (sessionId, held) in heldQuestions {
             let pending = states[sessionId]?.pendingInputRequests.isEmpty == false
             if pending, !held.seenPending {
@@ -421,7 +399,6 @@ final class PermissionRequestCenter: ObservableObject {
                 releaseQuestion(sessionId)
             }
         }
-        // A box answered in the app, or cleared, is gone from the session.
         for sessionId in heldNextSteps.keys where Self.nextStepBox(in: sessionId) == nil {
             releaseNextStep(sessionId)
         }
@@ -439,10 +416,9 @@ final class PermissionRequestCenter: ObservableObject {
         // An MCP tool's fields mean whatever its server says: show them all (below).
         let builtIn = !toolName.hasPrefix("mcp__")
         if builtIn, let command = input["command"] as? String {
-            // Codex sends apply_patch as the patch itself; its file lines say what changes.
-            // Only for apply_patch: a Bash command carrying those lines in a heredoc would
-            // otherwise show as a file name and hide what actually runs. Whole paths, and a
-            // move's destination, so `config` can't stand for `~/.ssh/config`.
+            // Codex sends apply_patch as the patch itself. Only for apply_patch: a Bash command
+            // carrying those lines in a heredoc would otherwise show as a file name and hide what
+            // runs. Whole paths, and a move's destination, so `config` can't stand for `~/.ssh/config`.
             var files: [String] = []
             if toolName == "apply_patch" {
                 for line in command.split(separator: "\n") {
@@ -473,8 +449,6 @@ final class PermissionRequestCenter: ObservableObject {
 // MARK: - Demo
 
 extension PermissionRequestCenter {
-    /// `--demo`: the demo's Claude questions and next-step boxes can be answered from the notch,
-    /// as if their hooks were held (the next-step one as with 실험 기능 on).
     func demoSetAnswerable(_ sessionIds: Set<String>, nextSteps: Set<String> = []) {
         if answerableQuestionSessions != sessionIds { answerableQuestionSessions = sessionIds }
         if answerableNextStepSessions != nextSteps { answerableNextStepSessions = nextSteps }

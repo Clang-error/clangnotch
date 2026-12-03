@@ -1,9 +1,7 @@
 import AppKit
 
-/// Key Test card in the Keyboard tab: which keys are held right now, by virtual key code.
-/// Only while a test runs (started with the card's button) does ClangNotch take the keys,
-/// and it keeps them from every other app: an Esc reaching a terminal ended the agent's turn.
-/// The test ends with the button, or when the card leaves the screen, so input never stays
+/// While a test runs the keys are kept from every other app: an Esc reaching a terminal ended
+/// the agent's turn. The test also ends when the card leaves the screen, so input never stays
 /// captured behind a closed notch.
 @MainActor
 final class KeyTester: ObservableObject {
@@ -25,9 +23,7 @@ final class KeyTester: ObservableObject {
 
     func start() {
         guard eventTap == nil else { return }
-        // Without Accessibility the tap can't be made: ask instead of doing nothing.
         guard AXIsProcessTrusted() else {
-            // As the lock button does: macOS's prompt, and System Settings if that didn't do it.
             let permission = KeyboardLockManager.shared
             permission.requestPermission()
             if !permission.hasAccessibilityPermission { permission.openAccessibilitySettings() }

@@ -4,11 +4,8 @@ import ServiceManagement
 import XPC
 
 /// The energy mode helper (`EnergyHelper/ClangNotchEnergyHelper.c`): a launchd daemon that sets the
-/// Mac's energy mode as root, so the switch under the Battery tab's Mac row works without a
-/// password each time. Optional (user, 2026-11-18): installed only from that row's button, after
-/// macOS's approval in System Settings -> General -> Login Items; removed from Settings -> Features.
-/// Each side checks the other's signature: the helper only answers this app signed by its team, and
-/// the app only talks to a helper signed by the team it is signed by itself.
+/// Mac's energy mode as root. Each side checks the other's signature: the helper only answers this
+/// app signed by its team, and the app only talks to a helper signed by its own team.
 enum EnergyHelper {
     static let label = "com.clangerror.ClangNotch.EnergyHelper"
 
@@ -25,7 +22,6 @@ enum EnergyHelper {
         }
     }
 
-    /// Registers the daemon; macOS then wants it allowed in Login Items, which this opens.
     static func install() -> State {
         do { try service.register() } catch { debugLog("[EnergyHelper] register: \(error)") }
         let now = state
@@ -39,8 +35,8 @@ enum EnergyHelper {
         do { try await service.unregister() } catch { debugLog("[EnergyHelper] unregister: \(error)") }
     }
 
-    /// Sets the mode for both power sources through the helper. Blocks for the round trip: call it
-    /// off the main thread. False when the helper is missing, isn't ours, or pmset failed.
+    /// Blocks for the round trip: call it off the main thread. False when the helper is missing,
+    /// isn't ours, or pmset failed.
     static func set(_ mode: MacEnergyMode, _ capabilities: MacEnergyMode.Capabilities) -> Bool {
         guard let requirement = helperRequirement else { return false }
         let connection = xpc_connection_create_mach_service(label, nil, UInt64(XPC_CONNECTION_MACH_SERVICE_PRIVILEGED))

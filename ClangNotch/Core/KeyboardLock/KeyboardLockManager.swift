@@ -23,10 +23,7 @@ private func isBlockedMediaKeyEvent(_ event: CGEvent) -> Bool {
     return blockedMediaKeyCodes.contains(keyCode)
 }
 
-/// Blocks all keyboard input system-wide via a CGEventTap, so you can clean the
-/// physical keyboard without triggering keystrokes (same idea as apps like
-/// KeyboardCleanTool). Mouse/trackpad is never touched, so the toggle stays
-/// reachable — this swallows regular keys plus volume and media controls.
+/// Blocks keyboard input system-wide. The mouse is never touched, so the toggle stays reachable.
 @MainActor
 final class KeyboardLockManager: ObservableObject {
     static let shared = KeyboardLockManager()
@@ -38,9 +35,6 @@ final class KeyboardLockManager: ObservableObject {
     private var runLoopSource: CFRunLoopSource?
 
     private init() {
-        // Accessibility permission can be granted/revoked in System Settings while
-        // the app is running — catch up whenever the user comes back to it, not
-        // just when the tab happens to be reopened.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -48,8 +42,7 @@ final class KeyboardLockManager: ObservableObject {
                 self?.refreshPermissionStatus()
             }
         }
-        // ClangNotch rarely becomes active while the switch is flipped in System Settings. This
-        // is posted when the Accessibility list changes; the answer catches up a moment later.
+        // Posted when the Accessibility list changes; the answer catches up a moment later.
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main
         ) { [weak self] _ in
@@ -88,14 +81,12 @@ final class KeyboardLockManager: ObservableObject {
         debugLog("[KeyboardLock] unlocked")
     }
 
-    /// Triggers the system Accessibility permission prompt (only shows once per app).
+    /// The system prompt shows only once per app.
     func requestPermission() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
         hasAccessibilityPermission = AXIsProcessTrustedWithOptions(options)
     }
 
-    /// Re-checks permission without prompting — call when the tab reappears in
-    /// case the user granted access in System Settings since we last checked.
     func refreshPermissionStatus() {
         let trusted = AXIsProcessTrusted()
         guard trusted != hasAccessibilityPermission else { return }
@@ -104,18 +95,15 @@ final class KeyboardLockManager: ObservableObject {
             return
         }
         hasAccessibilityPermission = trusted
-        // Allowed after launch (or again after a signature change): the HUD's AX observer and
-        // the volume key tap failed then and are only set up at start, so set them up now.
+        // The HUD's AX observer and the volume key tap failed at start without the permission.
         if trusted {
             SystemBannerCenterer.shared.syncWithSettings()
             SoftwareVolume.shared.syncWithSettings()
         }
     }
 
-    /// Accessibility was taken away: every tap that holds input goes at once, or the Mac's keyboard
-    /// and mouse freeze (`EventTapRecovery`). The volume key tap comes back by itself once it is
-    /// allowed again (`refreshPermissionStatus`), the tab shortcuts at the next open; the lock
-    /// and a key test have to be started again.
+    /// Every tap that holds input goes at once, or the Mac's keyboard and mouse freeze
+    /// (`EventTapRecovery`).
     func accessibilityLost() {
         hasAccessibilityPermission = false
         unlock()
@@ -144,10 +132,8 @@ final class KeyboardLockManager: ObservableObject {
             options: .defaultTap,
             eventsOfInterest: CGEventMask(eventMask),
             callback: { _, type, event, refcon in
-                // The event tap callback must stay synchronous and allocation-free.
-                // Crossing into MainActor here can stall the tap long enough for
-                // macOS to disable it, which makes the lock appear enabled while
-                // keystrokes continue through.
+                // Must stay synchronous: crossing into MainActor here can stall the tap long enough
+                // for macOS to disable it, and keystrokes then pass while the lock looks on.
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     if let refcon {
                         let manager = Unmanaged<KeyboardLockManager>.fromOpaque(refcon).takeUnretainedValue()

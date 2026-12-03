@@ -1,17 +1,9 @@
-//
-//  CodexManager.swift
-//  ClangNotch
-//
-//  Created for OpenAI Codex CLI JSONL session integration
-//
-
 import Foundation
 import Combine
 import AppKit
 import SQLite3
 
 // MARK: - Debug Logging (uses shared debugLog from ClaudeCodeManager)
-// Note: debugLog is defined in ClaudeCodeManager.swift and available app-wide
 
 @MainActor
 final class CodexManager: ObservableObject {
@@ -39,10 +31,8 @@ final class CodexManager: ObservableObject {
     private var primaryRateLimitUpdatedAt = Date.distantPast
     private var secondaryRateLimitUpdatedAt = Date.distantPast
 
-    /// Per-session state tracking
     @Published private(set) var sessionStates: [String: CodexState] = [:]
 
-    /// The last turn any session finished normally (task_complete); drives the closed-notch Done and the 완료 드롭다운.
     @Published private(set) var lastCompletedTurn: CompletedTurn?
 
     var pendingInputRequests: [CodexInputRequest] {
@@ -52,7 +42,6 @@ final class CodexManager: ObservableObject {
     /// Remembered so a history reload can't bring a dismissed question back.
     private var dismissedInputRequestIDs: Set<String> = []
 
-    /// The NEEDS YOU 카드's X, for a question whose answer never reached the transcript.
     func dismissInputRequest(id: String) {
         dismissedInputRequestIDs.insert(id)
         for (sessionId, var sessionState) in sessionStates where sessionState.pendingInputRequest?.id == id {
@@ -64,24 +53,18 @@ final class CodexManager: ObservableObject {
     /// Questions whose answer is on its way to the Codex app, so a second tap can't send a second message.
     private var answeringInputRequestIDs: Set<String> = []
 
-    /// Whether the 질문 드롭다운 can answer this question itself: every question has options
-    /// to pick from, and it is one of the two kinds with a way in. A Codex app question that
-    /// outlives its turn (`request_user_input_async`) goes through the app; a terminal
-    /// session's `request_user_input` (Plan mode) goes through the shared daemon. The app's own
-    /// Plan mode questions have neither.
+    /// An async question (`request_user_input_async`) is answered through the Codex app, a terminal
+    /// session's `request_user_input` through the shared daemon; the app's own Plan mode questions have no way in.
     func canAnswerFromNotch(_ request: CodexInputRequest, sessionId: String) -> Bool {
         guard request.questions.allSatisfy({ !$0.options.isEmpty }) else { return false }
-        // A session on an SSH host: Codex's sockets there are out of reach.
         guard !isRemote(sessionId) else { return false }
         // The TUI leaves this file for each of its threads; app and phone threads have none.
         return request.isAsync || FileManager.default.fileExists(
             atPath: NSHomeDirectory() + "/.codex/tui-thread-reference-capabilities/" + sessionId)
     }
 
-    /// The 질문 드롭다운's answer to a Codex question. `answers` maps each question's text to
-    /// the picked label. If Codex can't take it, go to the session instead.
+    /// `answers` maps each question's text to the picked label.
     func answerInputRequest(_ request: CodexInputRequest, sessionId: String, answers: [String: Any]) {
-        // `--demo`: the script takes the pick and drops its question, like a Claude one.
         if DemoMode.isActive {
             DemoDriver.shared.answer(sessionId: sessionId)
             return
@@ -90,7 +73,6 @@ final class CodexManager: ObservableObject {
             (answers[question.question] as? String).map { (index: index, question: question.question, answer: $0) }
         }
         guard picked.count == request.questions.count, !answeringInputRequestIDs.contains(request.id) else { return }
-        // The app takes the answer as the user's next message; the daemon as the tool's result.
         let send: @Sendable () -> CodexAppIPC.Outcome
         if request.isAsync {
             guard let text = CodexAppIPC.questionReply(callId: request.id, answers: picked) else { return }
@@ -114,11 +96,9 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// Track when we last had activity (for grace period)
     private var lastActivityTime: Date = Date.distantPast
     private let activityGracePeriod: TimeInterval = 1.0
 
-    /// True if any session has activity
     var hasAnySessionActivity: Bool {
         for sessionState in sessionStates.values {
             if sessionState.isActive {
@@ -150,11 +130,9 @@ final class CodexManager: ObservableObject {
     }()
 
     private var sessionsDir: URL { codexDir.appendingPathComponent("sessions") }
-    /// Session files mirrored from SSH hosts (`RemoteCodexManager`), scanned like `sessionsDir`.
     private var remoteSessionsDir: URL { CodexSession.remoteMirrorRoot }
 
-    /// Thread names by session id: the app's thread list in `state_5.sqlite` for the sessions
-    /// on screen, over `session_index.jsonl` (renaming a thread appends a line there).
+    /// By session id: `state_5.sqlite`'s names over `session_index.jsonl`'s.
     @Published private(set) var threadNames: [String: String] = [:]
     private var threadNamesReadAt: Date?
     private var indexThreadNames: [String: String] = [:]
@@ -162,7 +140,6 @@ final class CodexManager: ObservableObject {
     private var stateThreadNames: [String: String] = [:]
 
     private var sessionScanTimer: Timer?
-    /// 셸 줄: Codex's shell processes, looked at every few seconds (`refreshBackgroundShells`).
     private var shellTimer: Timer?
     /// Each shell process seen (`CodexShells.Shell.key`): the session whose rollout names its
     /// command, or "" once given up on.
@@ -175,7 +152,6 @@ final class CodexManager: ObservableObject {
     private var rateLimitProcess: Process?
     private var rateLimitOutputBuffer = Data()
     private var sessionWatchers: [String: FileWatch] = [:]
-    /// Each watched rollout's unread end, read off the main thread (`SessionFileTail`).
     private var sessionTails: [String: SessionFileTail] = [:]
     private var isLoadingHistoryBySession: [String: Bool] = [:]
     /// Each session's last `total_token_usage` seen, so a repeated token_count isn't counted twice.
@@ -183,10 +159,8 @@ final class CodexManager: ObservableObject {
     private var externalImportSessions: Set<String> = []
     private var sessionActivityCache: [URL: (modifiedAt: Date, fileSize: UInt64, activity: Date?)] = [:]
 
-    /// When each quiet working session was last checked for a live writer (`clearEndedSessions`).
     private var endedCheckTimes: [String: Date] = [:]
 
-    /// Timer to detect idle state
     private var idleCheckTimer: Timer?
     private let idleCheckDelay: TimeInterval = 3.0
     private let staleLineAfter: TimeInterval = 120
@@ -214,7 +188,6 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// The names Codex gives its threads (`session_index.jsonl`), read again when the file changes.
     private func loadThreadNames(for sessionIDs: [String]) {
         let file = codexDir.appendingPathComponent("session_index.jsonl")
         if let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
@@ -236,8 +209,7 @@ final class CodexManager: ObservableObject {
     }
 
     /// The Codex app keeps most thread names only in its database, not in `session_index.jsonl`:
-    /// `name` once renamed, else the `title` it made up. Re-read only when the database or the
-    /// sessions on screen change.
+    /// `name` once renamed, else the `title` it made up.
     private func loadStateThreadNames(for sessionIDs: [String]) {
         let db = codexDir.appendingPathComponent("state_5.sqlite")
         let modified = [db, codexDir.appendingPathComponent("state_5.sqlite-wal")].map {
@@ -283,7 +255,6 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Public Methods
 
-    /// Scan for active Codex sessions
     func scanForSessions() {
         let fm = FileManager.default
         var sessions: [CodexSession] = []
@@ -302,8 +273,6 @@ final class CodexManager: ObservableObject {
 
         clearEndedSessions()
 
-        // Codex stores sessions as: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
-        // Find recent session files (the keep time, five minutes unless set) and pinned ones.
         let recentThreshold = Date().addingTimeInterval(-SessionRetention.keepSeconds)
         let pinned = SessionRetention.pinned
         let retainedFiles = Set(availableSessions.compactMap { session -> URL? in
@@ -312,7 +281,6 @@ final class CodexManager: ObservableObject {
             return session.jsonlFile
         })
 
-        // This Mac's own sessions, then the ones mirrored from SSH hosts (`RemoteCodexManager`).
         for (root, isRemote) in [(sessionsDir, false), (remoteSessionsDir, true)] {
             let enumerator = fm.enumerator(
                 at: root,
@@ -321,9 +289,7 @@ final class CodexManager: ObservableObject {
             )
 
             while let fileURL = enumerator?.nextObject() as? URL {
-                // "rollout-….jsonl", read off the name once: every 10 s this goes through every
-                // rollout there is (2,026 files here), and taking each URL apart three times
-                // over was a good part of the scan (2026-11-16).
+                // Take the name apart once: this loop passes every rollout there is, every 10 s.
                 let fileName = fileURL.lastPathComponent
                 guard fileName.hasSuffix(".jsonl"), fileName.hasPrefix("rollout-") else {
                     continue
@@ -334,9 +300,7 @@ final class CodexManager: ObservableObject {
                 if needsRateLimits, !isRemote, modDate > rateLimitThreshold { rateLimitFiles.append(fileURL) }
 
                 // A quiet working session or unanswered question must not expire, nor a pinned
-                // one: a rollout's name ends with its thread id, which finds it after a relaunch
-                // too. (Codex later packs old rollouts as .jsonl.zst, which are not read, so a
-                // pin holds only until then.)
+                // one: a rollout's name ends with its thread id.
                 let name = fileName.dropLast(6)
                 if retainedFiles.contains(fileURL)
                     || pinned.contains(where: { name.hasSuffix($0) })
@@ -352,36 +316,30 @@ final class CodexManager: ObservableObject {
         }
         sessionActivityCache = sessionActivityCache.filter { $0.value.modifiedAt > recentThreshold }
 
-        // File modification order is not a reliable account-usage order when
-        // several Codex tasks are open. Each loader compares the JSONL event
-        // timestamp, so every recent rollout can safely contribute its newest
-        // matching window without stale sessions winning.
+        // File modification order is not account-usage order when several tasks are open;
+        // each loader compares the JSONL event timestamp, so every rollout may contribute.
         for file in rateLimitFiles {
             loadLatestRateLimits(from: file)
         }
 
         loadThreadNames(for: sessions.map(\.id))
 
-        // Sort by timestamp (most recent first)
         sessions.sort { $0.timestamp > $1.timestamp }
 
         debugLog("[Codex] Total sessions found: \(sessions.count)")
         // A rescan that found the same sessions must not publish and rebuild the notch.
         if availableSessions != sessions { availableSessions = sessions }
 
-        // Auto-select first session if none selected
         if selectedSession == nil && sessions.count == 1 {
             selectSession(sessions[0])
         }
 
-        // Clear selected session if no longer available
         if let selected = selectedSession,
            !sessions.contains(where: { $0.id == selected.id }) {
             selectedSession = nil
             state = CodexState()
         }
 
-        // Watch all sessions
         let currentSessionIds = Set(sessions.map { $0.id })
 
         for session in sessions {
@@ -390,17 +348,14 @@ final class CodexManager: ObservableObject {
             }
         }
 
-        // Stop watching sessions that are no longer active
         let watchedIds = Array(sessionWatchers.keys)
         for watchedId in watchedIds where !currentSessionIds.contains(watchedId) {
             stopWatchingSession(id: watchedId)
         }
     }
 
-    /// Clears a running tool or open question left by a Codex process that has exited. Those
-    /// states are exempt from the silence timeout and their output will never arrive, so they
-    /// would otherwise read as working until the app restarts. lsof runs off the main actor,
-    /// only after a minute of silence and at most once a minute per session.
+    /// Clears a running tool or open question left by a Codex process that has exited: those
+    /// states are exempt from the silence timeout and their output will never arrive.
     private func clearEndedSessions() {
         let now = Date()
         let quiet = availableSessions.filter { session in
@@ -440,7 +395,6 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// A session mirrored from an SSH host (`RemoteCodexManager`).
     private func isRemote(_ sessionId: String) -> Bool {
         availableSessions.first { $0.id == sessionId }?.remoteHost != nil
     }
@@ -458,14 +412,12 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// Select a session to monitor
     func selectSession(_ session: CodexSession) {
         guard session != selectedSession else { return }
 
         debugLog("[Codex] Selecting session: \(session.displayName)")
         selectedSession = session
 
-        // Copy session state to main state
         if let sessionState = sessionStates[session.id] {
             state = sessionState
         } else {
@@ -486,8 +438,7 @@ final class CodexManager: ObservableObject {
     }
 
     private func resolveApp(for session: CodexSession, open: Bool = false) {
-        // Runs on an SSH host: which terminal holds that connection isn't known, so a terminal
-        // that is open comes forward.
+        // Which terminal holds an SSH host's connection isn't known, so an open one comes forward.
         if session.remoteHost != nil {
             if open { SessionAppLauncher.open(.ssh) }
             return
@@ -511,13 +462,11 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// Manually refresh state
     func refresh() {
         scanForSessions()
         refreshRateLimitsNow()
     }
 
-    /// Apply the JSONL tracking setting immediately.
     func setTrackingEnabled(_ enabled: Bool) {
         if enabled {
             startSessionScanning()
@@ -561,9 +510,6 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Background shells
 
-    /// Puts each listed local session's background terminals in its state: Codex's shells that
-    /// have run past `CodexShells.backgroundAfter`, given to the session whose rollout names the
-    /// command. Gone ones drop at once. Nothing runs while no local session is listed.
     func refreshBackgroundShells() {
         let local = availableSessions.filter { $0.remoteHost == nil }
         let enabled = AppSettings.shared.showSourceCodex && AppSettings.shared.showCodexBackgroundShells
@@ -601,8 +547,6 @@ final class CodexManager: ObservableObject {
         if states != sessionStates { sessionStates = states }
     }
 
-    /// The listed session whose rollout, written since a little before the shell started, holds
-    /// its command; the one written last when several do.
     private func owner(of shell: CodexShells.Shell, among sessions: [CodexSession], tails: inout [String: String]) -> String? {
         let candidates = sessions.compactMap { session -> (CodexSession, Date)? in
             guard let modified = (try? session.jsonlFile.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
@@ -617,7 +561,6 @@ final class CodexManager: ObservableObject {
         return nil
     }
 
-    /// The rollout's last part, where the call that started a running command is.
     private static func tail(of file: URL, bytes: UInt64 = 1 << 20) -> String {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
         defer { try? handle.close() }
@@ -628,9 +571,8 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Direct Account Usage
 
-    /// JSONL is per-session telemetry and can lag behind account-wide limits.
-    /// The local Codex App Server returns the same authenticated account bucket
-    /// used by Codex Desktop, without spending any model usage.
+    /// JSONL is per-session and can lag behind account-wide limits; the local Codex App Server
+    /// returns the account's own bucket without spending any model usage.
     private func startRateLimitRefreshing() {
         guard rateLimitRefreshTimer == nil, !DemoMode.isActive else { return }
         if AppSettings.shared.showCodexUsage { refreshRateLimitsNow() }
@@ -644,7 +586,6 @@ final class CodexManager: ObservableObject {
     /// Timer path only. A spent weekly window can't change before it resets, so the
     /// app-server round trip is skipped until then; `refresh()` (manual) still goes through.
     private func refreshRateLimitsIfDue() {
-        // Only the Codex 사용량 카드 shows them.
         guard AppSettings.shared.showCodexUsage else { return }
         if let resetsAt = weeklyLimitResetsAt {
             nextRateLimitRefreshAt = resetsAt.addingTimeInterval(60)
@@ -675,8 +616,7 @@ final class CodexManager: ObservableObject {
 
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            // End of output: let go of the handler, or it keeps firing on the closed pipe and holds
-            // the pipes (and this closure) every five minutes.
+            // End of output: let go of the handler, or it keeps firing on the closed pipe and holds the pipes.
             guard !data.isEmpty else {
                 handle.readabilityHandler = nil
                 return
@@ -758,8 +698,6 @@ final class CodexManager: ObservableObject {
             ?? (result["rateLimits"] as? [String: Any]),
             raw["limitId"] as? String == "codex" else { return }
 
-        // Same reasoning as the JSONL path: classify by the rolling-window
-        // length rather than trusting the primary/secondary key names.
         let windows = [
             parseDirectRateLimitWindow(raw["primary"] as? [String: Any]),
             parseDirectRateLimitWindow(raw["secondary"] as? [String: Any])
@@ -798,8 +736,7 @@ final class CodexManager: ObservableObject {
         )
     }
 
-    /// File writes from opening/settings/importing a conversation are not Codex work
-    /// (`CodexActivityScan`; cached per file size and modification time).
+    /// File writes from opening/settings/importing a conversation are not Codex work.
     private func latestCodexActivityDate(in file: URL, modifiedAt: Date) -> Date? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
@@ -817,8 +754,7 @@ final class CodexManager: ObservableObject {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
 
-        // Codex Desktop includes base_instructions in session_meta, so the first
-        // JSONL record can exceed the old fixed 10 KB read substantially.
+        // Codex Desktop includes base_instructions in session_meta, so the first record can far exceed 10 KB.
         guard let lineData = readFirstJSONLRecord(from: handle),
               let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
               let type = json["type"] as? String,
@@ -828,9 +764,8 @@ final class CodexManager: ObservableObject {
               let cwd = payload["cwd"] as? String else {
             return nil
         }
-        // A thread Codex starts for itself (`source: {"subagent": …}`), such as the "guardian"
-        // that reviews each command before it runs: not the user's conversation, and its
-        // verdict (`{"risk_level":…}`) came up as a Done (seen 2026-11-12, phone → a remote host).
+        // A thread Codex starts for itself (`source: {"subagent": …}`), such as the "guardian" that
+        // reviews each command: not the user's conversation, and its verdict would show as a Done.
         if let source = payload["source"] as? [String: Any], source["subagent"] != nil { return nil }
 
         var timestamp = Date()
@@ -894,7 +829,6 @@ final class CodexManager: ObservableObject {
             return
         }
 
-        // Events come on the tail's own queue, which reads and decodes there.
         let sessionId = session.id
         guard let watch = FileWatch(path: jsonlFile.path, events: [.write, .extend], queue: tail.queue, onChange: { [weak self] in
             Self.drain(tail, sessionId: sessionId, into: self)
@@ -918,8 +852,7 @@ final class CodexManager: ObservableObject {
         externalImportSessions.remove(sessionId)
     }
 
-    /// The last 50 KB up to `end` (the watcher's start; the file's end when nil), applied as
-    /// history. Returns the unfinished line it ended on, which the watcher carries on from.
+    /// Returns the unfinished line it ended on, which the watcher carries on from.
     @discardableResult
     private func loadRecentHistoryForSession(from file: URL, sessionId: String, upTo end: UInt64? = nil) -> JSONLLineBuffer {
         let maxBytesToRead: UInt64 = 50 * 1024
@@ -962,8 +895,6 @@ final class CodexManager: ObservableObject {
         return buffer
     }
 
-    /// Whatever the file gained since the last read: read and decoded on the tail's queue, then
-    /// applied on the main thread in the same order.
     private func readNewSessionData(sessionId: String) {
         guard let tail = sessionTails[sessionId] else { return }
         tail.queue.async { [weak self] in Self.drain(tail, sessionId: sessionId, into: self) }
@@ -1024,7 +955,6 @@ final class CodexManager: ObservableObject {
         applyRecord(json, sessionId: sessionId)
     }
 
-    /// A token_count's last call for the 오늘 page (`AgentActivityLog`), without cached input.
     /// Codex can write the same count again (a rate-limit update); an unchanged total is skipped.
     private func logTokens(_ payload: [String: Any], model: String?, sessionId: String, live: Bool) {
         guard payload["type"] as? String == "token_count", let info = payload["info"] as? [String: Any],
@@ -1035,7 +965,6 @@ final class CodexManager: ObservableObject {
         AgentActivityLog.shared.addTokens((last["total_tokens"] as? Int ?? 0) - (last["cached_input_tokens"] as? Int ?? 0), model: model)
     }
 
-    /// An editing tool that went through, for the 오늘 page's 고친 줄.
     private func logChange(_ tool: CodexToolExecution, sessionId: String) {
         guard isLoadingHistoryBySession[sessionId] != true, (tool.exitCode ?? 0) == 0 else { return }
         AgentActivityLog.shared.addChange(tool.change)
@@ -1082,7 +1011,6 @@ final class CodexManager: ObservableObject {
             break
         }
 
-        // When this run of work began, for the 세션 줄's tracing outline: kept while it works.
         if !sessionState.isActive {
             sessionState.turnStartTime = nil
         } else if sessionState.turnStartTime == nil, eventTimestamp != .distantPast {
@@ -1091,7 +1019,6 @@ final class CodexManager: ObservableObject {
 
         sessionStates[sessionId] = sessionState
 
-        // Sync to main state if selected
         if selectedSession?.id == sessionId {
             state = sessionState
         }
@@ -1128,7 +1055,6 @@ final class CodexManager: ObservableObject {
         switch eventType {
         case "task_started":
             externalImportSessions.remove(sessionId)
-            // Codex Desktop emits this at the beginning of a turn.
             sessionState.isThinking = true
             sessionState.isTurnInProgress = true
 
@@ -1206,7 +1132,6 @@ final class CodexManager: ObservableObject {
     private func parseResponseItem(_ payload: [String: Any], sessionState: inout CodexState, sessionId: String, eventTimestamp: Date) {
         guard let itemType = payload["type"] as? String else { return }
 
-        // Keep the last prompt as the session hint, including while importing history.
         if itemType == "message", payload["role"] as? String == "user" {
             var prompt = (payload["content"] as? [[String: Any]] ?? [])
                 .compactMap { $0["text"] as? String }
@@ -1259,7 +1184,6 @@ final class CodexManager: ObservableObject {
                 ?? ""
             var argument: String?
 
-            // Parse arguments JSON to extract useful info
             if let argsData = argumentsJson.data(using: .utf8),
                let args = try? JSONSerialization.jsonObject(with: argsData) as? [String: Any] {
                 if let command = args["command"] as? String {
@@ -1270,8 +1194,7 @@ final class CodexManager: ObservableObject {
                     argument = URL(fileURLWithPath: path).lastPathComponent
                 }
             } else if !argumentsJson.isEmpty {
-                // Codex Desktop custom tools may store plain-text input instead
-                // of a JSON argument object.
+                // Codex Desktop custom tools may store plain-text input instead of a JSON object.
                 argument = String(argumentsJson.prefix(80))
             }
 
@@ -1281,7 +1204,6 @@ final class CodexManager: ObservableObject {
                 argument: argument,
                 startTime: eventTimestamp
             )
-            // apply_patch arrives on its own or inside an `exec` script.
             tool.change = ToolChange.patch(argumentsJson)
 
             if !sessionState.activeTools.contains(where: { $0.id == callId }) {
@@ -1310,7 +1232,6 @@ final class CodexManager: ObservableObject {
                 var tool = sessionState.activeTools.remove(at: index)
                 tool.endTime = eventTimestamp
 
-                // Parse output for exit code
                 if let output = payload["output"] as? String {
                     if output.hasPrefix("Exit code: ") {
                         let codeStr = output.dropFirst("Exit code: ".count).prefix(while: { $0.isNumber })
@@ -1327,20 +1248,16 @@ final class CodexManager: ObservableObject {
                 }
             }
 
-            // After tool completes, model is likely thinking again
             sessionState.isTurnInProgress = true
             sessionState.isThinking = true
 
         case "reasoning":
-            // Current Codex Desktop records reasoning as a response item rather
-            // than the legacy event_msg.agent_reasoning event.
             sessionState.isTurnInProgress = true
             sessionState.isThinking = true
 
         case "message":
             if let role = payload["role"] as? String {
                 if role == "user" {
-                    // User message = start of turn
                     sessionState.isTurnInProgress = true
                     sessionState.isThinking = true
                 } else if role == "assistant" {
@@ -1352,12 +1269,10 @@ final class CodexManager: ObservableObject {
                         return
                     }
 
-                    // Assistant message with content
                     if let content = payload["content"] as? [[String: Any]] {
                         for item in content {
                             if let type = item["type"] as? String {
                                 if type == "output_text" || type == "text" {
-                                    // Final text output - done thinking
                                     sessionState.isThinking = false
                                     sessionState.isTurnInProgress = false
                                     sessionState.activeTools.removeAll()
@@ -1433,9 +1348,8 @@ final class CodexManager: ObservableObject {
         )
     }
 
-    /// The same account-wide quota can be reported by several Codex sessions.
-    /// JSONL's event timestamp—not file modification order or the percentage—is
-    /// authoritative, because utilization may decrease after a rolling reset.
+    /// Several sessions report the same account-wide quota: the event timestamp decides, not the
+    /// percentage, because utilization may decrease after a rolling reset.
     private func mergeRateLimits(_ incoming: CodexRateLimits, at timestamp: Date) {
         var merged = rateLimits
 
@@ -1516,7 +1430,6 @@ final class CodexManager: ObservableObject {
 // MARK: - Demo
 
 extension CodexManager {
-    /// `--demo`: every session comes from `DemoDriver` instead of a rollout file.
     func demoApply(sessions: [CodexSession], states: [String: CodexState], rateLimits: CodexRateLimits) {
         availableSessions = sessions
         sessionStates = states

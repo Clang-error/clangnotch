@@ -1,11 +1,9 @@
 import SwiftUI
 import VisionKit
 
-/// The camera, reading QR codes until one is a ClangNotch pairing link.
 struct QRScanner: UIViewControllerRepresentable {
     let onLink: (URL) -> Void
 
-    /// The device can read QR codes with its camera (the simulator can't).
     static var isAvailable: Bool {
         DataScannerViewController.isSupported
     }

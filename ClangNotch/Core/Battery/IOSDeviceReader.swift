@@ -1,19 +1,9 @@
 import Foundation
 
-/// iPhone and iPad battery levels read in this app through macOS's MobileDevice framework, the
-/// one Finder uses for a connected iPhone (2026-12-03). It replaced Homebrew's libimobiledevice:
-/// its tools ran as their own responsible process (`DisclaimedLaunch`), so the Local Network
-/// permission a Wi-Fi device needs was theirs, keyed to the binary. Each Homebrew rebuild made a
-/// new binary that macOS refused without asking (it has no bundle to name in a prompt), and the
-/// Wi-Fi iPhones dropped out of the list. Here the permission is the app's own, asked once.
-///
-/// The framework is private. Its functions are looked up at run time, and a macOS without them
-/// leaves the iPhones out rather than crash.
-///
-/// Devices arrive and leave by notification on the main run loop: over USB, and over Wi-Fi for
-/// those with Finder's "Show this iPhone when on Wi-Fi" on. One device over both comes twice;
-/// USB is read first. A Wi-Fi device asleep can hang a connection, so each device is read on a
-/// queue of its own and given up on after a few seconds, without a second read piling up behind.
+/// iPhone and iPad battery levels through the private MobileDevice framework, in this process
+/// so the Local Network permission is the app's own: libimobiledevice's tools were refused
+/// without a prompt after each Homebrew rebuild, and Wi-Fi iPhones dropped out of the list.
+/// A Wi-Fi device asleep can hang a connection, so each device is read on a queue of its own.
 final class IOSDeviceReader: @unchecked Sendable {
     static let shared = IOSDeviceReader()
 
@@ -24,11 +14,10 @@ final class IOSDeviceReader: @unchecked Sendable {
         let model: String
         let percent: Int
         let charging: Bool
-        /// Seen over USB and not over Wi-Fi: it goes with the cable.
         let onlyOverUSB: Bool
     }
 
-    /// Called on the main thread when a device arrives, for a read sooner than the next round.
+    /// Called on the main thread.
     var onArrival: (() -> Void)?
 
     private typealias DeviceRef = UnsafeMutableRawPointer
@@ -81,19 +70,15 @@ final class IOSDeviceReader: @unchecked Sendable {
         let usb: Bool
     }
 
-    /// The framework's interface types.
     private static let usbInterface: Int32 = 1
-    /// Notification messages: arrived, left.
     private static let connected: UInt32 = 1
     private static let disconnected: UInt32 = 2
-    /// A read past this is given up on (a Wi-Fi device gone to sleep).
     private static let readTimeout: TimeInterval = 5
 
     private let api = API()
     private let lock = NSLock()
     /// Retained device objects, by their address.
     private var devices: [DeviceRef: Device] = [:]
-    /// Name and model, asked once per device: not values to ask again each round.
     private var identities: [String: (name: String, model: String)] = [:]
     /// Devices whose last read hasn't come back.
     private var reading: Set<String> = []
@@ -101,7 +86,7 @@ final class IOSDeviceReader: @unchecked Sendable {
 
     private init() {}
 
-    /// Starts following devices; on the main thread, whose run loop the notifications come on.
+    /// On the main thread, whose run loop the notifications come on.
     func start() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard subscription == nil, let api else { return }
@@ -138,7 +123,7 @@ final class IOSDeviceReader: @unchecked Sendable {
         }
     }
 
-    /// Every device there is now, each read once; off the main thread (it waits on the devices).
+    /// Call off the main thread: it waits on the devices.
     func read() -> [Reading] {
         guard let api else { return [] }
         // Held while read: a device leaving meanwhile is released by its notification, not freed.

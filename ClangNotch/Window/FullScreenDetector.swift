@@ -1,11 +1,5 @@
-//
-//  FullScreenDetector.swift
-//  ClangNotch
-//
-//  Detects whether the active Space is a full-screen Space via private SkyLight (CGS)
-//  APIs. A full-screen app lives on its own Space whose "type" is 4 — `visibleFrame`
-//  / window-list checks don't work across Spaces, but this does.
-//
+// Whether the active Space is a full-screen Space, via private SkyLight (CGS) APIs:
+// `visibleFrame` and window-list checks don't work across Spaces.
 
 import Foundation
 import AppKit
@@ -28,12 +22,10 @@ enum FullScreenDetector {
         return unsafeBitCast(sym, to: SpacesFn.self)
     }()
 
-    /// Full-screen Space type returned by CGS.
+    /// The CGS Space "type" of a full-screen Space.
     private static let fullScreenSpaceType = 4
 
-    /// True if the Space currently shown on the notch's display (primary screen) is a
-    /// full-screen Space. Full-screen apps on *other* displays are ignored, so a
-    /// full-screen window on a secondary monitor no longer hides the notch.
+    /// Only the notch's display counts: full-screen apps on other displays are ignored.
     static func isFullScreenActive() -> Bool {
         guard connID != 0, let copySpaces,
               let displays = copySpaces(connID)?.takeRetainedValue() as? [[String: Any]]
@@ -50,7 +42,6 @@ enum FullScreenDetector {
         return false
     }
 
-    /// Match the CGS display entry to the display the notch lives on.
     private static func isNotchDisplay(_ display: [String: Any], uuid: String?) -> Bool {
         guard let id = display["Display Identifier"] as? String else { return false }
         if let uuid, id == uuid { return true }
@@ -59,7 +50,6 @@ enum FullScreenDetector {
         return false
     }
 
-    /// UUID string of the primary display (where the notch panel is placed).
     private static func notchDisplayUUID() -> String? {
         guard let screen = NotchDetector.notchScreen,
               let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber

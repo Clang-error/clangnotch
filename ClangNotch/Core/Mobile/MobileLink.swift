@@ -3,19 +3,9 @@ import CryptoKit
 import Foundation
 import Network
 
-/// 설정 › 실험 기능 › "모바일 앱 연결" (2026-12-03): ClangNotch Mobile on an iPhone or iPad reads this
-/// Mac's sessions and usage over Tailscale while it is open (`MobileWire`, `MobileServer`).
-///
-/// - Listens on the Mac's Tailscale address only, again whenever the network changes (Tailscale
-///   coming up or going away), and not at all while the switch is off.
-/// - A phone pairs with a code that lives a few minutes, is good once and dies after a few
-///   wrong tries. The phone then holds a token; the Mac keeps only its hash, in a 0600 file.
-/// - What goes out is what the notch shows: folder names, session names (a summary of the
-///   conversation where the agent makes one), states, usage percents and plans, and the 셸 줄:
-///   a shell's name, which is its command's first line when the agent gave none, and a Monitor's
-///   last output line. No account, no prompt, no answer, no whole command. With their switches
-///   on, also the Speed tab's 앱별 사용량 (app names and bytes, no network name) and the Battery
-///   tab's devices, each only while the phone's tab for it shows.
+/// ClangNotch Mobile reads this Mac's sessions and usage over Tailscale (`MobileWire`, `MobileServer`).
+/// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
+/// out is what the notch shows: no account, no prompt, no answer, no whole command.
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -34,7 +24,6 @@ final class MobileLink: ObservableObject {
         var activityStartedAt: Date?
         /// The phone's tokens are APNs sandbox ones (a development build).
         var sandbox: Bool?
-        /// Its 항상 켜 두기: the activity stays through the quiet too.
         var alwaysOn: Bool?
     }
 
@@ -45,7 +34,7 @@ final class MobileLink: ObservableObject {
         var wrongTries = 0
     }
 
-    /// The Tailscale address being served on; nil while off or without Tailscale.
+    /// nil while off or without Tailscale.
     @Published private(set) var address: String?
     @Published private(set) var pairing: Pairing?
     @Published private(set) var devices: [Device] = []
@@ -90,7 +79,6 @@ final class MobileLink: ObservableObject {
         pairing = nil
     }
 
-    /// Listens on the Tailscale address there is now, if it isn't already.
     private func listen() {
         guard pathMonitor != nil else { return }
         let found = Self.tailscaleAddress()
@@ -108,7 +96,6 @@ final class MobileLink: ObservableObject {
 
     // MARK: Pairing
 
-    /// A new code and its link, for the QR in Settings.
     func beginPairing() {
         guard let address else { return }
         let code = String(format: "%06d", Int.random(in: 0..<1_000_000))
@@ -134,7 +121,6 @@ final class MobileLink: ObservableObject {
             return pair(request.body)
         case ("POST", "/unpair"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
-            // The phone ends its own activity; nothing more is pushed to it.
             devices.remove(at: index)
             Self.saveDevices(devices)
             return .status(200)
@@ -143,7 +129,7 @@ final class MobileLink: ObservableObject {
                   let tokens = try? JSONDecoder().decode(MobileTokens.self, from: request.body) else { return .status(401) }
             seen(index)
             // The environment belongs to the tokens it came with: a report of 항상 켜 두기 alone
-            // turned a development phone's stored tokens into "production" ones (2026-12-03).
+            // turned a development phone's stored tokens into "production" ones.
             if tokens.pushToStart != nil || tokens.activity != nil { devices[index].sandbox = tokens.sandbox }
             if let alwaysOn = tokens.alwaysOn { devices[index].alwaysOn = alwaysOn }
             // They go into an APNs URL path: hex of a token's length only.
@@ -158,13 +144,12 @@ final class MobileLink: ObservableObject {
                 devices[index].activityStartedAt = activity.isEmpty ? nil : Date()
             }
             Self.saveDevices(devices)
-            // A new activity token: bring it up to date now, not at the next change.
             MobileLiveActivity.shared.check()
             return .status(200)
         case ("GET", "/status"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
-            // Unchanged since the phone's last reply: no body (304), a few hundred bytes a turn.
+            // Unchanged since the phone's last reply: no body (304).
             var current = status()
             let sentAt = current.sentAt
             current.sentAt = .distantPast
@@ -242,7 +227,6 @@ final class MobileLink: ObservableObject {
 
     // MARK: Status
 
-    /// The Sessions card's rows and the usage cards' readings, as the notch has them now.
     func status() -> MobileStatus {
         let settings = AppSettings.shared
         var sessions: [MobileSession] = []
@@ -299,7 +283,6 @@ final class MobileLink: ObservableObject {
             }
         }
 
-        // As the Sessions card: waiting on you, then working in name order, then the most recent.
         // A fixed order, so the same sessions read the same (304).
         func rank(_ state: MobileSession.State) -> Int {
             switch state { case .asking: 0; case .working: 1; case .idle: 2 }
@@ -317,7 +300,7 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery))
     }
 
-    /// The Speed tab's 앱별 사용량 for each record whose switch is on; nil with both off.
+    /// nil with both switches off.
     private func network() -> MobileNetwork? {
         let settings = AppSettings.shared
         let usage = TetherAppUsage.shared
@@ -354,8 +337,7 @@ final class MobileLink: ObservableObject {
         }
     }
 
-    /// The Battery tab's devices; nil while 배터리 잔량 is off. Asking keeps the Mac collecting
-    /// as often as for its own tab, for a while.
+    /// nil while 배터리 잔량 is off.
     private func battery() -> MobileBattery? {
         guard AppSettings.shared.enableBattery else { return nil }
         let manager = BatteryManager.shared
@@ -382,7 +364,6 @@ final class MobileLink: ObservableObject {
         let settings = AppSettings.shared
         var usage: [MobileUsage] = []
 
-        // As the 사용량 카드 draw them: their 사용량 추정, if it is on.
         func window(minutes: Int, used: Double, resetsAt: Date?) -> MobileUsage.Window {
             var window = MobileUsage.Window(minutes: minutes, usedPercent: used, resetsAt: resetsAt)
             let length = TimeInterval(minutes * 60)
@@ -457,12 +438,10 @@ final class MobileLink: ObservableObject {
         text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    /// An `ETag` for a reply's body.
     private static func tag(_ body: Data) -> String {
         "\"" + SHA256.hash(data: body).prefix(8).map { String(format: "%02x", $0) }.joined() + "\""
     }
 
-    /// 200 with the body and its tag, or 304 when the phone has that one already.
     private static func reply(_ value: some Encodable, ifNoneMatch: String?) -> MobileServer.Response {
         guard let body = try? MobileWire.encoder.encode(value) else { return .status(500) }
         let tag = tag(body)

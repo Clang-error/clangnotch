@@ -1,11 +1,8 @@
 import Foundation
 
-/// The pure parts of background shells (셸 줄) that the 세션 화면 shows: the command kept whole,
-/// a Monitor's event lines, and a Bash shell's output tail.
 @main
 struct BackgroundShellChecks {
     static func main() {
-        // The command is kept whole; the tool's argument stays cut for the lists.
         let long = "cd apps/web && " + String(repeating: "x", count: 200)
         var tool = ClaudeToolExecution(id: "t", toolName: "Bash", argument: ClaudeToolExecution.argument(from: ["command": long]), startTime: Date())
         tool.command = ClaudeToolExecution.command(from: ["command": long])
@@ -15,13 +12,10 @@ struct BackgroundShellChecks {
                                                    resultText: "Output is being written to: /tmp/x/tasks/b1.output", at: Date())
         precondition(shell?.command == long && shell?.outputFile == "/tmp/x/tasks/b1.output", "the shell keeps the command whole")
 
-        // A Monitor event block: every non-empty line, the last one as `event`.
         let block = "<task-notification>\n<task-id>m1</task-id>\n<event>first\n\n  second  \nthird</event>\n</task-notification>"
         let notice = ClaudeBackgroundShells.notices(in: block).first
         precondition(notice?.eventLines == ["first", "second", "third"] && notice?.event == "third", "event lines")
 
-        // Output tail: escapes dropped, \r rewrites keep their last version, indentation kept,
-        // blank lines out, a cut first line skipped unless the file was read from its start.
         func tail(_ text: String, fromStart: Bool = true, count: Int = 20) -> [String] {
             ClaudeBackgroundShells.tail(of: Data(text.utf8), count: count, fromStart: fromStart)
         }

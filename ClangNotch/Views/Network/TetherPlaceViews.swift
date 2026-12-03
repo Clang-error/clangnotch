@@ -2,7 +2,6 @@ import SwiftUI
 
 private let tetherAccent = Color(red: 1.0, green: 0.62, blue: 0.2)
 
-/// Wings of the dropdown: what is happening on the left, where on the right.
 struct TetherPeekHeader: View {
     let placeName: String
 
@@ -17,9 +16,7 @@ struct TetherPeekHeader: View {
                     .foregroundColor(NotchPalette.ink.opacity(0.8))
                 Spacer(minLength: 0)
             }
-            // 4, not 12: in English "Tethering" (52 pt after a 16 pt icon) ended
-            // 2.5 pt inside the physical notch and read as cut off (user, 2026-11-16). The row is
-            // 420 wide with 35 pt insets, so the word now ends 5.5 pt short of a 185 pt notch.
+            // 4, not 12: at 12 the English "Tethering" ends 2.5 pt inside a 185 pt physical notch.
             .padding(.leading, 4)
 
             Spacer()

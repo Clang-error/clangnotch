@@ -1,21 +1,9 @@
-//
-//  ClaudeUsageModels.swift
-//  ClangNotch
-//
-//  Models for Claude API usage quota tracking
-//
-
 import Foundation
 
 // MARK: - API Response Models
 
-/// Response from the OAuth usage endpoint (`api.anthropic.com/api/oauth/usage`).
-///
-/// Two representations of the same thing ship side by side: the legacy top-level windows
-/// (`five_hour`, `seven_day_opus`, …) and a `limits` array. Per-model caps only have a
-/// usable name in `limits` — at the top level they arrive under rotating codenames
-/// (`nimbus_quill`, `tangelo`, `cedar_ember`, …) that say nothing about which model they
-/// belong to, while `limits` carries the server's own `display_name`.
+/// Per-model caps only have a usable name in `limits` (`display_name`): at the top level they
+/// arrive under rotating codenames that say nothing about which model they belong to.
 struct ClaudeUsageResponse: Codable {
     let fiveHour: LimitUsage?
     let sevenDay: LimitUsage?
@@ -31,7 +19,6 @@ struct ClaudeUsageResponse: Codable {
         case limits
     }
 
-    /// Fable's weekly cap, matched on the name the server itself displays.
     var fable: LimitEntry? {
         limits?.first { $0.scope?.model?.displayName == "Fable" }
     }
@@ -74,7 +61,6 @@ struct ClaudeUsageResponse: Codable {
 
 // MARK: - App Data Models
 
-/// Parsed usage data for display
 struct ClaudeUsageData: Equatable {
     let fiveHour: LimitData?
     let sevenDay: LimitData?
@@ -88,8 +74,6 @@ struct ClaudeUsageData: Equatable {
         [fiveHour, sevenDay].contains { ($0?.percentage ?? 0) >= 100 }
     }
 
-    /// Models whose own weekly cap is spent while the account still has room: only those are
-    /// turned away. Shown apart, since one plain "limit reached" read as everything being blocked.
     var spentModels: [String] {
         [("Opus", opus), ("Sonnet", sonnet), ("Fable", fable)]
             .filter { ($0.1?.percentage ?? 0) >= 100 }
@@ -108,13 +92,11 @@ struct ClaudeUsageData: Equatable {
         let percentage: Double       // 0-100
         let resetsAt: Date?
 
-        /// Time remaining until reset
         var resetsIn: TimeInterval? {
             guard let resetsAt = resetsAt else { return nil }
             return resetsAt.timeIntervalSinceNow
         }
 
-        /// Formatted remaining time (e.g., "2h 30m", "3d 12h")
         var formattedRemaining: String {
             guard let seconds = resetsIn, seconds > 0 else { return "—" }
 
@@ -132,12 +114,10 @@ struct ClaudeUsageData: Equatable {
             }
         }
 
-        /// Compact percentage string
         var formattedPercentage: String {
             return "\(Int(percentage.rounded()))%"
         }
 
-        /// Color based on usage level
         var usageLevel: UsageLevel {
             switch percentage {
             case 0..<50: return .low

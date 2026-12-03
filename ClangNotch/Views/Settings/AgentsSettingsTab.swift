@@ -1,15 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Which coding agents are tracked, and how their activity reads in the notch.
-/// The shared settings first, then one section per agent, so nothing about an agent is
-/// split across the page.
 struct AgentsSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var remote = RemoteClaudeManager.shared
     @ObservedObject private var remoteCodex = RemoteCodexManager.shared
 
-    /// One switch per agent: showing it in the notch and reading its session logs go together.
     private var claudeEnabled: Binding<Bool> { $settings.showSourceClaudeCode }
     private var codexEnabled: Binding<Bool> { $settings.showSourceCodex }
 
@@ -20,7 +16,6 @@ struct AgentsSettingsTab: View {
                 HStack(spacing: 8) {
                     Text(L("효과음 크기", "Sound volume"))
                     Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                    // Letting go plays the done sound at the new level.
                     Slider(value: $settings.notchSoundsVolume, in: 0...1) { editing in
                         if !editing { NotchSounds.playDone() }
                     }
@@ -36,7 +31,6 @@ struct AgentsSettingsTab: View {
                 .disabled(!settings.notchSoundsEnabled)
                 Toggle(L("화면이 잠겨 있으면 소리 끄기", "Mute while the screen is locked"), isOn: $settings.muteSoundsWhenLocked)
                     .disabled(!settings.notchSoundsEnabled)
-                // Typed like the dropdown times (설정 -> 노치): LabeledContent keeps one centred row.
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent(L("쉬는 세션이 목록에 남는 시간", "How long a quiet session stays listed")) {
                         HStack(alignment: .center, spacing: 6) {
@@ -199,8 +193,7 @@ struct AgentsSettingsTab: View {
                               isOn: $settings.showGeminiUsage)
                     .disabled(!settings.showSourceGemini)
                     .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
-                // agy keeps its sign-in in the Keychain, out of reach without a prompt: only
-                // whether agy is there.
+                // agy keeps its sign-in in the Keychain, out of reach without a prompt.
                 DetectedStatusRow(title: "Antigravity CLI", detected: GeminiManager.agyExecutable != nil,
                                   caption: L("사용량을 읽을 agy 확인. 감지 안 되면 Antigravity CLI 설치.",
                                              "Checks for the agy the usage is read from. Install Antigravity CLI if not detected."))
@@ -215,7 +208,6 @@ struct AgentsSettingsTab: View {
     }
 }
 
-/// 설정 -> 보안: what the 권한 드롭다운 lets through.
 struct SecuritySettingsTab: View {
     @ObservedObject var settings: AppSettings
 
@@ -243,15 +235,12 @@ struct SecuritySettingsTab: View {
     }
 }
 
-/// What unfolds under an agent's "SSH 원격 세션" switch: its hosts, each with its connection
-/// state, 다시 연결 and remove; a field to add one (`user@address`, or picked from `~/.ssh/config`); and what
-/// connecting does, spelled out. The list is kept in settings as a comma-separated string.
+/// The hosts under an agent's "SSH 원격 세션" switch, kept in settings as a comma-separated string.
 private struct RemoteHostsEditor: View {
     @Binding var hosts: String
     let statuses: [String: String]
-    /// What this agent's remote does, one line each.
     let details: [String]
-    /// The list changed; the argument is a host just added, which may ask its questions.
+    /// The argument is a host just added, which may ask its questions.
     let sync: (String?) -> Void
     let reconnect: (String) -> Void
 
@@ -284,8 +273,7 @@ private struct RemoteHostsEditor: View {
                         .help(L("다시 연결 (처음 보는 호스트 확인과 비밀번호를 물을 수 있음)", "Reconnect (may ask to confirm a new host, or for a password)"))
                     Button {
                         hosts = list.filter { $0 != host }.joined(separator: ", ")
-                        // Its saved password and host keys go with it once neither agent lists it:
-                        // removing and adding again is what a changed host key asks for.
+                        // Its saved password and host keys go with it once neither agent lists it.
                         let settings = AppSettings.shared
                         if !SSHHost.list(settings.remoteClaudeHosts).contains(host), !SSHHost.list(settings.remoteCodexHosts).contains(host) {
                             SSHLogin.forget(host)
@@ -296,8 +284,6 @@ private struct RemoteHostsEditor: View {
                 }
                 .buttonStyle(.borderless)
             }
-            // A bordered field under its own heading: borderless in the form, the placeholder
-            // read as one more line of grey text and nobody saw where to type.
             Text(L("호스트 추가", "Add a host"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -337,8 +323,6 @@ private struct RemoteHostsEditor: View {
     }
 }
 
-/// An agent's "감지됨" line, the counterpart of "Claude Code 계정": Codex's own sign-in file, or
-/// the agy Gemini's usage is read from. Only its presence is checked.
 private struct DetectedStatusRow: View {
     let title: String
     let detected: Bool
@@ -367,8 +351,6 @@ private struct DetectedStatusRow: View {
     }
 }
 
-/// 설정 -> 에이전트 -> Sessions 카드 기록: clears what the 오늘 and 완료 기록 pages keep, all of it
-/// at once (user, 2026-11-21).
 private struct SessionCardHistoryReset: View {
     @ObservedObject private var log = AgentActivityLog.shared
     @State private var confirming = false
@@ -393,8 +375,6 @@ private struct SessionCardHistoryReset: View {
     }
 }
 
-/// 설정 -> 에이전트 -> Sessions 카드 페이지: the Sessions card's pages (세션, 오늘, 완료 기록, 시작),
-/// dragged to reorder in the same plain list (2026-11-19).
 private struct SessionCardPageOrderView: View {
     @ObservedObject var settings: AppSettings
 
@@ -421,15 +401,12 @@ private struct SessionCardPageOrderView: View {
                     settings.sessionCardPageOrder = SessionCardPage.stored(reordered)
                 }
             }
-            // Sized to the row count, with no room left under the last row.
             .frame(height: CGFloat(pages.count) * 26 + 6)
         }
     }
 }
 
-/// 설정 -> 에이전트 -> Agents 탭 카드: the Agents tab's cards under NEEDS YOU (which stays on top),
-/// dragged to reorder in a plain list like 설정 › 노치 › 탭 (2026-11-19). A card that wouldn't show
-/// (its agent or its own switch off) is dimmed, as the tab list dims a tab whose feature is off.
+/// The Agents tab's cards under NEEDS YOU, which stays on top. A card that wouldn't show is dimmed.
 private struct AgentsCardOrderView: View {
     @ObservedObject var settings: AppSettings
 
@@ -462,7 +439,6 @@ private struct AgentsCardOrderView: View {
                     settings.agentsCardOrder = AgentsCard.stored(reordered)
                 }
             }
-            // Sized to the row count, with no room left under the last row.
             .frame(height: CGFloat(cards.count) * 26 + 6)
         }
     }
@@ -477,7 +453,7 @@ private struct AgentsCardOrderView: View {
         }
     }
 
-    /// Whether the card would show in the notch at all, as `ClangNotchContentView.agentsCard` decides.
+    /// Must agree with `ClangNotchContentView.agentsCard`.
     private func shows(_ card: AgentsCard) -> Bool {
         switch card {
         case .claudeUsage: return settings.showSourceClaudeCode
@@ -489,8 +465,7 @@ private struct AgentsCardOrderView: View {
     }
 }
 
-/// 셸 기다리는 시간: how long a finished turn waits on its background shells, the wing showing
-/// it (`ShellWaitTime`). 직접 지정 brings the minutes field, typed like the keep time above.
+/// 셸 기다리는 시간: how long a finished turn waits on its background shells (`ShellWaitTime`).
 private struct ShellWaitTimeRow: View {
     @ObservedObject var settings: AppSettings
 

@@ -1,6 +1,3 @@
-// NetworkInfoManager.swift
-// Name of the network the Mac is currently using.
-
 import AppKit
 import Foundation
 import Combine
@@ -19,7 +16,6 @@ final class NetworkInfoManager: NSObject, ObservableObject {
     @Published private(set) var ssid: String?
     /// True while the SSID is hidden behind a permission the user hasn't granted.
     @Published private(set) var ssidBlocked = false
-    /// Mirrors the location manager so Settings can show where the permission stands.
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
 
     private let location = CLLocationManager()
@@ -27,8 +23,7 @@ final class NetworkInfoManager: NSObject, ObservableObject {
     private var restoresAccessoryActivationPolicy = false
 
     var hasLocationAccess: Bool {
-        // macOS reports the functionally-equivalent location grant as `.authorized`.
-        // Treat both representations as sufficient for CoreWLAN's SSID lookup.
+        // macOS reports the equivalent location grant as `.authorized`.
         authorization == .authorized || authorization == .authorizedAlways
     }
 
@@ -38,8 +33,7 @@ final class NetworkInfoManager: NSObject, ObservableObject {
         authorization = location.authorizationStatus
         readCurrent()
 
-        // The permission can be granted or revoked in System Settings while the app
-        // is running — catch up when the user comes back, not just on the next refresh.
+        // The permission can change in System Settings while the app is running.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -54,8 +48,8 @@ final class NetworkInfoManager: NSObject, ObservableObject {
         }
     }
 
-    /// macOS 14+ hides the SSID behind Location Services — CoreWLAN just returns nil
-    /// without it. Re-reads what we're allowed to read; never prompts on its own.
+    /// macOS 14+ hides the SSID behind Location Services: CoreWLAN returns nil without it.
+    /// Never prompts on its own.
     func refresh() {
         // Runs on every app switch; unchanged values must not publish and rebuild the notch.
         let status = location.authorizationStatus
@@ -64,8 +58,7 @@ final class NetworkInfoManager: NSObject, ObservableObject {
     }
 
     /// Shows the system prompt, or sends the user to System Settings once macOS has
-    /// stopped offering one. Driven from Settings so it isn't a one-shot at launch —
-    /// this app has no Dock icon, and a prompt missed there was unrecoverable.
+    /// stopped offering one.
     func requestAccess() {
         switch location.authorizationStatus {
         case .notDetermined:
@@ -99,7 +92,6 @@ final class NetworkInfoManager: NSObject, ObservableObject {
 
     private func readCurrent() {
         if DemoMode.isActive {
-            // The tether scene is on the iPhone's hotspot.
             let demoName = DemoMode.scene == .tether ? "iPhone" : "Studio Wi-Fi"
             ssid = demoName
             ssidBlocked = false
@@ -142,8 +134,6 @@ final class NetworkInfoManager: NSObject, ObservableObject {
         restoresAccessoryActivationPolicy = false
     }
 
-    /// The primary service's user-facing name, straight out of the network
-    /// configuration — no permission involved.
     private func serviceName() -> String? {
         guard let store = SCDynamicStoreCreate(nil, "ClangNotch" as CFString, nil, nil),
               let global = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any],

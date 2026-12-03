@@ -6,18 +6,15 @@ final class ClipboardManager: ObservableObject {
     static let shared = ClipboardManager()
 
     @Published private(set) var items: [ClipboardItem] = []
-    /// Each copy made in another app, for the 복사 방울 (`ClipboardOrbView`). Our own writes
-    /// move `lastChangeCount` along, so they don't count.
+    /// Each copy made in another app; our own writes don't count.
     let copied = PassthroughSubject<Void, Never>()
 
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount: Int = -1
     private var timer: Timer?
     private let maxItems = 20
-    /// Bigger images aren't kept: their thumbnail would be all there is to show.
     private let maxImageBytes = 50 * 1024 * 1024
 
-    /// Copied images live here rather than in memory, and go when their item goes.
     static let imageFolder: URL = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent("com.clangerror.ClangNotch/Clipboard", isDirectory: true)
@@ -61,10 +58,8 @@ final class ClipboardManager: ObservableObject {
         guard current != lastChangeCount else { return }
         lastChangeCount = current
 
-        // Skip transient / concealed (password manager) items
         let types = pasteboard.types ?? []
         let typeStrings = types.map(\.rawValue)
-        // A transient item is an app's own passing data, not something the user copied.
         if typeStrings.contains("org.nspasteboard.TransientType") { return }
         // A password copied is still a copy: the orb says so, and the history leaves it out.
         if typeStrings.contains("org.nspasteboard.ConcealedType") {
@@ -72,13 +67,10 @@ final class ClipboardManager: ObservableObject {
             return
         }
 
-        // Only what the history can keep (files, an image, text) shows the orb: an app's own
-        // format, such as Premiere's copied effect settings, kept it saying "copied" over
-        // nothing (user report, 2026-11-17).
+        // Only what the history can keep shows the orb, not an app's own format.
         guard let item = readItem(types: types) else { return }
         copied.send()
 
-        // Deduplicate against the most recent item
         if let first = items.first, first.text == item.text, first.files == item.files, item.imageFile == nil {
             return
         }
@@ -90,8 +82,7 @@ final class ClipboardManager: ObservableObject {
         }
     }
 
-    /// Files first (Finder also puts their names on the pasteboard as text), then an image,
-    /// then text.
+    /// Files first: Finder also puts their names on the pasteboard as text.
     private func readItem(types: [NSPasteboard.PasteboardType]) -> ClipboardItem? {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self],
                                              options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
@@ -121,7 +112,6 @@ final class ClipboardManager: ObservableObject {
                              kind: .image(file: file, type: type, thumbnail: Self.thumbnail(of: image)))
     }
 
-    /// A 96 pt thumbnail, so the row doesn't hold the full image in memory.
     private static func thumbnail(of image: NSImage) -> NSImage {
         let side: CGFloat = 96
         let scale = min(side / max(image.size.width, 1), side / max(image.size.height, 1), 1)
@@ -150,7 +140,7 @@ final class ClipboardManager: ObservableObject {
         case .image(let file, let type, _):
             if let data = try? Data(contentsOf: file) { pasteboard.setData(data, forType: type) }
         }
-        // Update lastChangeCount so our own write doesn't appear as a new item
+        // So our own write doesn't appear as a new item.
         lastChangeCount = pasteboard.changeCount
     }
 
@@ -164,7 +154,6 @@ final class ClipboardManager: ObservableObject {
         items[index].isPinned.toggle()
     }
 
-    /// Clears everything except pinned items.
     func clearUnpinned() {
         items.filter { !$0.isPinned }.forEach(deleteImage)
         items.removeAll { !$0.isPinned }
@@ -174,13 +163,10 @@ final class ClipboardManager: ObservableObject {
 // MARK: - Demo
 
 extension ClipboardManager {
-    /// `--demo`: made-up history; the real pasteboard is never read or written.
     func demoApply(_ items: [ClipboardItem]) {
         self.items = items
     }
 
-    /// `--demo --demo-scene tools`: a made-up copy, added as a real one is (the list shows it under
-    /// the pinned ones).
     func demoAdd(_ item: ClipboardItem) {
         items.insert(item, at: 0)
     }

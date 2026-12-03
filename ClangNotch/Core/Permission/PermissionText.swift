@@ -1,9 +1,7 @@
 import Foundation
 
-/// What the 권한 드롭다운 shows of a request. Anything that would not show in full is opened
-/// with 전체 보기 and read to its end before 허용 works, and characters that draw nothing are
-/// spelled out, so what runs can't hide behind blank lines, a cut-off middle or an invisible
-/// character.
+/// What the 권한 드롭다운 shows of a request. Anything not shown in full must be read to its end
+/// before 허용 works, and invisible characters are spelled out, so what runs can't hide.
 struct PermissionText: Equatable {
     static let wholeLines = 3
     static let wholeCharacters = 180
@@ -24,17 +22,14 @@ struct PermissionText: Equatable {
         lines = Self.foldingBlankRuns(full.components(separatedBy: "\n"))
     }
 
-    /// Fits the dropdown as is; shown without a line limit, so wrapping hides nothing.
     var isWhole: Bool { !isTooLong && lines.count <= Self.wholeLines && full.count <= Self.wholeCharacters }
 
-    /// The first lines of one that doesn't, each cut here rather than by the layout.
     var preview: [String] {
         lines.prefix(Self.previewLines).map { $0.count > Self.lineCut ? $0.prefix(Self.lineCut) + "…" : $0 }
     }
 
-    /// Controls (but newline and tab), format characters (zero-width, direction overrides),
-    /// line or paragraph separators, default-ignorable ones (Hangul fillers, variation
-    /// selectors) and the blank braille pattern become visible.
+    /// Controls (but newline and tab), format characters, line or paragraph separators,
+    /// default-ignorable ones and the blank braille pattern become visible.
     static func visible(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {

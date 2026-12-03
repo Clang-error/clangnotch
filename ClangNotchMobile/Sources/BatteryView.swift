@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The 배터리 tab: the devices the Mac's Battery tab lists, the Mac first, then iPhones and
-/// iPads, then Bluetooth. The device this runs on is left out: it shows its own level.
 struct BatteryView: View {
     let link: MacLink
 
@@ -44,8 +42,6 @@ struct BatteryView: View {
     }()
 }
 
-/// A device's mark, name and level, its bar, and under it AirPods' sides and case, the Mac's
-/// time left, or how old a level kept from a device that stopped answering is.
 private struct DeviceRow: View {
     let device: MobileBattery.Device
 

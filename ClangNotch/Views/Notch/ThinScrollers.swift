@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Puts the enclosing scroll view on macOS's thin overlay scrollers. With a mouse attached
-/// `.scrollIndicators(.visible)` draws the wide legacy scroller, which crowded the
-/// 질문 드롭다운. Goes on the scroll view's content.
+/// Puts the enclosing scroll view on macOS's thin overlay scrollers: with a mouse attached
+/// `.scrollIndicators(.visible)` draws the wide legacy scroller. Goes on the scroll view's content.
 struct ThinScrollers: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView() }
 

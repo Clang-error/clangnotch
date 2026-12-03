@@ -1,16 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The Speed tab's 앱별 사용량 card (`TetherAppUsage`): the tethering record under the SKT card
-/// while on a listed hotspot, the Wi-Fi one on any other Wi-Fi. 오늘, 7일 or 30일 picked in a
-/// pill bar as the 오늘 page's (the pick stays, shared by both), the period's total, then the
-/// apps that used the most.
 struct TetherAppUsageView: View {
     let network: TetherAppUsage.Network
     @ObservedObject private var usage = TetherAppUsage.shared
     @AppStorage("tetherAppUsagePeriod") private var savedPeriod = TetherAppUsage.Period.today.rawValue
     @Namespace private var periodPill
-    /// Rows on show: five, and ten more per press on "그 밖 N개".
     @State private var shownApps = Self.firstApps
     private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
     private static let firstApps = 5
@@ -78,7 +73,6 @@ struct TetherAppUsageView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(NotchPalette.ink.opacity(0.1)))
     }
 
-    /// 오늘, 7일, 30일 as one pill bar, the pick a pill of its own sliding inside it.
     private func periodBar(_ selected: TetherAppUsage.Period) -> some View {
         HStack(spacing: 0) {
             ForEach(TetherAppUsage.Period.allCases) { period in
@@ -115,7 +109,7 @@ struct TetherAppUsageView: View {
                 .font(.system(size: 11))
                 .lineLimit(1)
                 .frame(width: 110, alignment: .leading)
-            // Drawn by hand, as the SKT card's bar: each app against the one that used the most.
+            // Each app against the one that used the most.
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(NotchPalette.ink.opacity(0.1))

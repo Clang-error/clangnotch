@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// "새로운 점": a release's notes, once, on the first launch after an update. The notes come
-/// from the update check before the restart, or from GitHub by the version's tag when the
-/// update came another way (user, 2026-11-12).
 @MainActor
 final class WhatsNew {
     static let shared = WhatsNew()
 
     private static let lastLaunchedKey = "lastLaunchedVersion"
-    /// [version: notes] of the newer version the update check found.
+    /// [version: notes]
     private static let savedNotesKey = "updateNotes"
     private var window: NSWindow?
 
@@ -23,19 +20,15 @@ final class WhatsNew {
         UserDefaults.standard.set(version, forKey: lastLaunchedKey)
     }
 
-    /// Whether settings from an earlier run were there when this launch began: read first thing
-    /// in `applicationDidFinishLaunching`, before this run writes any. 1.4.0 and older kept no
-    /// last version, so this is what tells an update from them apart from a first install.
+    /// Must be read first thing in `applicationDidFinishLaunching`, before this run writes any
+    /// setting. 1.4.0 and older kept no last version: this tells an update from a first install.
     nonisolated static let hadSettingsAtLaunch: Bool = {
         guard let domain = Bundle.main.bundleIdentifier else { return false }
         return !(UserDefaults.standard.persistentDomain(forName: domain) ?? [:]).isEmpty
     }()
 
-    /// At launch: the 튜토리얼 or this window, as `TutorialLaunch` decides. `--whats-new` and
-    /// `--tutorial` show theirs anyway.
     func showIfUpdated() {
-        // A demo take neither shows a window nor counts as a launch: one right after a version
-        // bump would otherwise use up the update's one 튜토리얼.
+        // A demo take doesn't count as a launch, or it would use up the update's one 튜토리얼.
         guard !DemoMode.isActive else { return }
         let current = UpdateChecker.currentVersion
         let last = UserDefaults.standard.string(forKey: Self.lastLaunchedKey)
@@ -135,8 +128,6 @@ private struct WhatsNewView: View {
     }
 }
 
-/// A release's notes, as the releases write them: "- " lines as bullets, "#" lines as
-/// headings, the rest as paragraphs; **bold** and `code` inside a line.
 struct ReleaseNotesText: View {
     let notes: String
 

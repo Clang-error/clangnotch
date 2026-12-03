@@ -1,13 +1,11 @@
 import Foundation
 
-/// Reads the subagents a Claude session is running from their own files. An Agent tool
-/// call's work is not in the session's transcript: it goes to
+/// An Agent tool call's work is not in the session's transcript: it goes to
 /// `<conversation>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` beside it
 /// (`description`, `agentType`, and `finished` once it has ended).
 enum ClaudeSubagents {
-    /// Subagents in `directory` that have not finished, oldest first. One whose transcript
-    /// has been silent for `quietLimit` is left out: a subagent that was stopped never gets
-    /// `finished`, and it would otherwise stay listed for good.
+    /// Oldest first. One silent for `quietLimit` is left out: a subagent that was stopped
+    /// never gets `finished`.
     static func unfinished(in directory: URL, quietLimit: TimeInterval) -> [ClaudeSubagent] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey]
         guard let files = try? FileManager.default.contentsOfDirectory(
@@ -36,8 +34,8 @@ enum ClaudeSubagents {
         return found.sorted { ($0.started, $0.subagent.id) < ($1.started, $1.subagent.id) }.map(\.subagent)
     }
 
-    /// The tool a subagent is running: the last tool_use in its transcript's tail that has
-    /// no result yet. The tail is enough, since nothing is written while a tool runs.
+    /// The last tool_use in the transcript's tail with no result yet. The tail is enough, since
+    /// nothing is written while a tool runs.
     private static func runningTool(in transcript: URL) -> ClaudeToolExecution? {
         guard let handle = try? FileHandle(forReadingFrom: transcript) else { return nil }
         defer { try? handle.close() }

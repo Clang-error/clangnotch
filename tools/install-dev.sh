@@ -1,13 +1,11 @@
 #!/bin/bash
-# Builds Debug and puts it in /Applications: quits only the installed instance (by pid, other
-# copies keep running), copies the build over without re-signing, launches it, and removes the
-# DerivedData copy so Spotlight lists the app once. Nothing is touched if the build fails.
+# Builds Debug and puts it in /Applications without re-signing, quitting only the installed
+# instance (by pid, other copies keep running). Nothing is touched if the build fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-# Without get-task-allow: a Debug build carries it, and the installed copy runs all day with
-# its TCC grants and keychain items, so another process allowed to debug could attach to it
-# (found 2026-11-21). Xcode's own runs keep it for the debugger.
+# Without get-task-allow: the installed copy runs all day with its TCC grants and keychain items,
+# so another process allowed to debug could attach to it.
 xcodebuild -project ClangNotch.xcodeproj -scheme ClangNotch -configuration Debug build -quiet CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
 products=$(xcodebuild -project ClangNotch.xcodeproj -scheme ClangNotch -configuration Debug -showBuildSettings 2>/dev/null \
     | awk -F' = ' '/ BUILT_PRODUCTS_DIR /{print $2; exit}')

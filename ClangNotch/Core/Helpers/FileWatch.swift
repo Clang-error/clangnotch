@@ -1,8 +1,7 @@
 import Foundation
 
-/// A file or folder watched for changes through a vnode source (`O_EVTONLY`, so it never holds
-/// a volume busy). `onChange` runs on `queue` for each event. The watch ends when it is
-/// released; the descriptor closes with it.
+/// A file or folder watched through a vnode source (`O_EVTONLY`, so it never holds a volume
+/// busy). The watch ends when it is released; the descriptor closes with it.
 final class FileWatch {
     private let source: DispatchSourceFileSystemObject
 

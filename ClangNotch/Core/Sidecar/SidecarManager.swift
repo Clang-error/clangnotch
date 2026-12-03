@@ -15,7 +15,6 @@ final class SidecarManager: ObservableObject {
     @Published private(set) var busyDeviceID: UUID?
     @Published private(set) var busyTarget: Bool?
     @Published private(set) var errorMessage: String?
-    /// The display options shown, read while an iPad is connected (the iPad 카드's chips).
     @Published private(set) var shownOptions: Set<SidecarDisplayOption> = []
 
     private let client: SidecarClientProtocol
@@ -52,7 +51,6 @@ final class SidecarManager: ObservableObject {
         }
     }
 
-    /// Stops now, or after the connect or disconnect still being confirmed.
     func stopWhenNotBusy() {
         if busyDeviceID == nil { stop() } else { stopWhenIdle = true }
     }
@@ -112,7 +110,6 @@ final class SidecarManager: ObservableObject {
         }
     }
 
-    /// A chip press: shows the change at once; the write and the agent's reply follow.
     func toggleShown(_ option: SidecarDisplayOption) {
         guard running, devices.contains(where: \.isConnected) else { return }
         let shown = !shownOptions.contains(option)

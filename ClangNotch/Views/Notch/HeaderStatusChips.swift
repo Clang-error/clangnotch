@@ -1,16 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// The open-notch header's device chip, before the header buttons: the battery of the device
-/// pinned with 헤더에 표시 (one since 2026-11-19), while it is connected. Earbuds caught
-/// separately show L and R, or, `compact` (beside the camera, where room is short), the lower
-/// side alone.
+/// The battery of the device pinned with 헤더에 표시. Earbuds caught separately show L and R, or,
+/// `compact` (beside the camera, where room is short), the lower side alone.
 struct HeaderStatusChips: View {
     @ObservedObject private var battery = BatteryManager.shared
     @ObservedObject private var settings = AppSettings.shared
     var compact = false
 
-    /// The pinned device, while it is connected.
     @MainActor static var device: BatteryDevice? {
         let id = AppSettings.shared.headerBatteryDeviceIDs.split(separator: "\n").first.map(String.init)
         return BatteryManager.shared.devices.first { $0.id == id && $0.isConnected }
@@ -28,8 +25,7 @@ struct HeaderStatusChips: View {
         device.parts.filter { $0.label == "L" || $0.label == "R" }
     }
 
-    /// The chip's width as drawn, for deciding whether the header fits beside the camera
-    /// (0 with no chip).
+    /// 0 with no chip.
     @MainActor static func width(compact: Bool) -> CGFloat {
         guard let device else { return 0 }
         let text = { (s: String, size: CGFloat) in HeaderChipMetrics.textWidth(s, size) }
@@ -49,7 +45,6 @@ struct HeaderStatusChips: View {
                 .font(.system(size: 11))
                 .foregroundColor(NotchPalette.ink.opacity(0.6))
                 .frame(width: HeaderChipMetrics.icon)
-            // Earbuds caught separately show L and R, so one running down first is visible.
             // One side caught: the icon already says which, so just the level.
             let earbuds = Self.earbuds(device)
             if !compact && earbuds.count == 2 {
@@ -77,8 +72,7 @@ struct HeaderStatusChips: View {
     }
 }
 
-/// The tethering warning in the open-notch header, after the 요약 줄 (on the left in both the
-/// band and the row under it, so it never crosses the camera). `compact` drops its words.
+/// `compact` drops its words.
 struct TetherHeaderChip: View {
     var compact = false
 

@@ -4,20 +4,14 @@ import CoreAudio
 import Foundation
 import os
 
-/// The 음파 막대 follow the sound of what plays: a read-only Core Audio tap on the process that
-/// makes it (the Now Playing client's pid, Safari's WebKit.GPU for a video), six bands from an
-/// FFT, 20 times a second.
-///
-/// Read-only, unlike the per-app volume's tap: the process keeps playing as before (unmuted) and
-/// the tap's aggregate device has no output device, so nothing is sent to the speakers or the
-/// headphones. The volume tap broke another app's Bluetooth microphone once real audio went
-/// through it to AirPods (2026-08-08), so while the output is Bluetooth and an app holds the
-/// microphone this tap isn't made at all and the bars bounce by themselves.
+/// A read-only Core Audio tap on the process that plays. The per-app volume's tap broke another
+/// app's Bluetooth microphone, so while the output is Bluetooth and an app holds the microphone
+/// this tap isn't made at all (`isSafe`).
 @MainActor
 final class NowPlayingLevels {
     static let shared = NowPlayingLevels()
 
-    /// Six levels 0…1 (low to high), or nil while nothing is read (the bars then animate by themselves).
+    /// Six levels 0…1 (low to high), or nil while nothing is read.
     let bands = CurrentValueSubject<[Float]?, Never>(nil)
 
     private var tap: LevelTap?
@@ -27,15 +21,12 @@ final class NowPlayingLevels {
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.levels", qos: .userInitiated)
     nonisolated static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "NowPlayingLevels")
 
-    /// Nothing can draw the bars while the notch is hidden for a full-screen app
-    /// and no 미디어 드롭다운 is out: no tap and no FFT meanwhile. The tap is made again when
-    /// either comes back, so the bars may bounce by themselves for that moment.
+    /// No tap while the notch is hidden and no 미디어 드롭다운 is out: nothing can draw the bars.
     private var notchHidden = false
     private var cardDown = false
     private var playing: NowPlaying?
     /// A pause on the same app keeps the tap this long first: a track change pauses for 0.4–1 s,
-    /// and tearing the tap down and making a new one each time pushed the app up by ~15 MB for
-    /// two seconds on every track (user's trace, 2026-11-17).
+    /// and remaking the tap each time pushed the app up by ~15 MB for two seconds on every track.
     private var pendingStop: Task<Void, Never>?
     private static let pauseGrace: Duration = .seconds(2)
 
@@ -53,7 +44,6 @@ final class NowPlayingLevels {
         follow(playing)
     }
 
-    /// Called with every change of what plays.
     func follow(_ playing: NowPlaying?) {
         self.playing = playing
         guard let playing, let pid = playing.pid,
@@ -138,7 +128,6 @@ final class NowPlayingLevels {
     }
 }
 
-/// One tap and its aggregate device, reading only.
 final class LevelTap {
     private var tapID = AudioObjectID(0)
     private var aggID = AudioObjectID(0)
@@ -217,8 +206,6 @@ final class LevelTap {
     }
 }
 
-/// Six bands from a 1024-point FFT of the mono mix, each against its own recent average so
-/// quiet and loud songs both move the bars with their beat, quick to rise and quick to fall.
 final class LevelAnalyzer {
     private static let log2n: vDSP_Length = 10
     private static let size = 1 << 10
@@ -255,8 +242,8 @@ final class LevelAnalyzer {
 
     deinit { vDSP_destroy_fftsetup(setup) }
 
-    /// New audio; levels every 50 ms (20 a second: 30 cost a percent more for no visible gain). vDSP does the per-sample work: Swift loops over
-    /// 96,000 samples a second cost several percent of a core in a debug build.
+    /// Levels 20 times a second: 30 cost a percent more for no visible gain. vDSP does the
+    /// per-sample work: Swift loops cost several percent of a core in a debug build.
     func push(_ buffers: UnsafeMutableAudioBufferListPointer) -> [Float]? {
         guard let buffer = buffers.first, let data = buffer.mData else { return nil }
         let channels = max(1, Int(buffer.mNumberChannels))
@@ -321,11 +308,9 @@ final class LevelAnalyzer {
             let range = bins[band]
             var mean: Float = 0
             power.withUnsafeBufferPointer { vDSP_meanv($0.baseAddress! + range.lowerBound, 1, &mean, vDSP_Length(range.count)) }
-            // Each band against its own average of the last second or so, on a log scale, a
-            // third of it the whole sound's beat: a beat springs the bars up, the gap after it
-            // drops them, a held sound sits halfway. Against the recent loudest (before) a song
-            // that stayed loud kept the bars near the top, moving a little (user, 2026-11-12).
-            // On a synthetic drum loop the held-pad band now moves 0.32 of its height, was 0.07.
+            // Each band against its own recent average, on a log scale, a third of it the whole
+            // sound's beat. Against the recent loudest, a song that stayed loud kept the bars
+            // near the top, hardly moving.
             peaks[band] = peaks[band] <= 1e-6 ? mean : peaks[band] + (mean - peaks[band]) * 0.08
             let ratio = mean / max(peaks[band], 1e-9)
             let own: Float = mean < 1e-8 ? 0 : min(1, max(0, 0.5 + log2(max(ratio, 1e-3)) / 2.4))

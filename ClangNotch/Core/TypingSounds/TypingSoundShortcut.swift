@@ -1,9 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The key of the user's choosing that turns 입력 효과음 on and off. It is a system hot key
-/// (Carbon), not something heard on the key tap: it works while the tap is down, which is
-/// whenever the sounds are off, and the key goes to no other app while it is set.
+/// The shortcut that turns 입력 효과음 on and off. A system hot key (Carbon), not heard on the
+/// key tap: the tap is down whenever the sounds are off.
 @MainActor
 final class TypingSoundShortcut {
     var pressed: () -> Void = {}
@@ -11,10 +10,8 @@ final class TypingSoundShortcut {
     private var handler: EventHandlerRef?
     private var current: (key: Int, modifiers: UInt) = (-1, 0)
 
-    /// Esc, which ends 설정's recording of a shortcut without one.
     nonisolated static let escapeKey = kVK_Escape
 
-    /// The modifiers a shortcut is made of, out of an event's.
     nonisolated static func modifiers(of flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
         flags.intersection([.control, .option, .shift, .command])
     }
@@ -42,7 +39,7 @@ final class TypingSoundShortcut {
         return String(utf16CodeUnits: characters, count: length)
     }
 
-    /// As menus write it: "⌃⌥M". `characters`: the key's own, modifiers left out.
+    /// "⌃⌥M". `characters`: the key's own, modifiers left out.
     nonisolated static func label(key: Int, modifiers flags: NSEvent.ModifierFlags, characters: String?) -> String {
         var label = ""
         if flags.contains(.control) { label += "⌃" }
@@ -58,8 +55,7 @@ final class TypingSoundShortcut {
         return label + (character.isEmpty ? "?" : character)
     }
 
-    /// Takes the key with these modifiers (`NSEvent.ModifierFlags`), or none when `key` is
-    /// below 0. False when macOS refuses it.
+    /// `key` below 0 takes none. False when macOS refuses the key.
     @discardableResult
     func register(key: Int, modifiers: UInt) -> Bool {
         if key == current.key, modifiers == current.modifiers { return key < 0 || hotKey != nil }

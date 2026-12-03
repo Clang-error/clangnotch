@@ -10,47 +10,37 @@ struct AirPodsBlobGeometry {
     /// The card's resting top.
     let cardTop: CGFloat
     let card: CGSize
-    /// Width of the camera housing, or of the notch ClangNotch draws on a screen without one.
-    /// Above the menu bar's bottom edge the blob may show only inside it.
+    /// The camera housing's width, or the drawn notch's on a screen without one. Above the menu
+    /// bar's bottom edge the blob may show only inside it.
     let notchWidth: CGFloat
-    /// A camera housing hides the neck's top. Without one the neck starts above the screen's top
-    /// edge, so the blob hangs from it the whole way: starting in the menu bar it stuck up like a
-    /// spike, and the card rose off the top as a loose rounded box (2026-11-10 recording).
+    /// Without a housing the neck starts above the screen's top edge, so the blob hangs from it
+    /// the whole way: starting in the menu bar it sticks up like a spike.
     let hasHousing: Bool
-    /// 다이내믹 아일랜드 (`NotchIsland`): the pill's top, `menuBar` being its bottom. Above that
-    /// the blob shows only inside the pill, and the neck starts hidden in it as in a housing.
+    /// 다이내믹 아일랜드 (`NotchIsland`): the pill's top, `menuBar` being its bottom.
     var islandTop: CGFloat? = nil
 
-    /// The neck's top is out of sight: in the housing, or in the island's pill.
     var neckHidden: Bool { hasHousing || islandTop != nil }
 }
 
-/// The panel's content. The card and its neck are two Core Animation shape layers in the notch
-/// colour, so the drop moves in the render server at display rate; the name, renders and levels
-/// are SwiftUI on top. (2026-11-09: a SwiftUI Canvas with blur + alpha threshold ran on the main
-/// thread every frame and stuttered.)
+/// The card and its neck are two Core Animation shape layers, so the drop moves in the render
+/// server; the name, renders and levels are SwiftUI on top. A SwiftUI Canvas with blur + alpha
+/// threshold ran on the main thread every frame and stuttered.
 @MainActor
 final class AirPodsDropdownContainer: NSView {
     private let cardLayer = CAShapeLayer()
     private let neckLayer = CAShapeLayer()
-    /// Holds both shapes so one mask keeps them out of the menu bar: nothing above its bottom
-    /// edge except inside the notch's width. Without it the blob drew over the menu bar past the
-    /// notch's sides (2026-11-09 recording).
+    /// Holds both shapes so one mask keeps them out of the menu bar past the notch's sides.
     private let blobLayer = CALayer()
     private let blobMask = CAShapeLayer()
     private let hosting: FirstClickHostingView<AirPodsDropdownContent>
-    /// As in the notch's own panel: without it a Stage Manager switch or a desktop switch while
-    /// the card dropped froze the drop for a moment and the card came apart (user, 2026-11-12).
+    /// Without it a Stage Manager or desktop switch during the drop freezes it and the card comes apart.
     private let keepalive = StageSwitchKeepalive(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
     private var geometry: AirPodsBlobGeometry?
     private var settled = false
     private var keepalivePresented = false
-    /// The settled content's height whatever the panel's: a media card's with its volume row.
-    /// The hosting view keeps this height, hung from the top, so the row coming or going never
-    /// resizes the SwiftUI root. Resized under the row's animation, the root's size animated and
-    /// the card was centred in the taller view: the art and bars dropped by half the row and rose
-    /// back (user's recordings, 2026-11-18; taking the panel's new size outside the animation
-    /// didn't stop it).
+    /// The hosting view keeps this height, hung from the top, so the volume row coming or going
+    /// never resizes the SwiftUI root: resized under the row's animation, the card drops by half
+    /// the row and rises back (taking the panel's new size outside the animation doesn't stop it).
     var settledContentHeight: CGFloat = 0
 
     private static let corner: CGFloat = 26
@@ -71,10 +61,8 @@ final class AirPodsDropdownContainer: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// The panel has just been sized to the full frame.
-    /// The keepalive presents on the first drop, once the panel is on screen, not on every drop:
-    /// each present had Metal hold about 68 MB of GPU memory for the second the drop took
-    /// (measured 2026-11-18). Whether a panel ordered out and back needs a fresh frame through a
-    /// Stage Manager switch hadn't been measured when the per-drop present went in; the user checks it.
+    /// The keepalive presents on the first drop only: each present has Metal hold about 68 MB of
+    /// GPU memory for the second the drop takes.
     func drop(_ geometry: AirPodsBlobGeometry, color: CGColor) {
         if !keepalivePresented {
             keepalive.presentClearFrame()
@@ -97,21 +85,20 @@ final class AirPodsDropdownContainer: NSView {
         layoutSubtreeIfNeeded()
     }
 
-    /// The settled panel has just grown by `extra` at the bottom (the 미디어 드롭다운's volume row):
-    /// the card's shape stretches down from where it was to fill it.
+    /// The settled panel has just grown by `extra` at the bottom (the 미디어 드롭다운's volume row).
     func growSettled(by extra: CGFloat) {
         needsLayout = true
         layoutSubtreeIfNeeded()
         animateCard(from: cardRect(top: extra), to: cardRect(top: 0), completion: nil)
     }
 
-    /// The row is going: the shape comes back up by `extra`, then the panel may shrink.
+    /// The shape comes back up by `extra`; only then may the panel shrink.
     func shrinkSettled(by extra: CGFloat, completion: @escaping () -> Void) {
         animateCard(from: cardRect(top: 0), to: cardRect(top: extra), completion: completion)
     }
 
-    /// The card's rectangle in the settled panel, leaving `top` points of the panel's bottom empty
-    /// (AppKit's y goes up). The panel may be wider than the card (a media card's close orb).
+    /// Leaves `top` points of the panel's bottom empty (AppKit's y goes up). The panel may be
+    /// wider than the card (a media card's close orb).
     private func cardRect(top bottomGap: CGFloat) -> CGRect {
         CGRect(x: 0, y: bottomGap, width: min(geometry?.card.width ?? bounds.width, bounds.width),
                height: max(0, bounds.height - bottomGap))
@@ -132,7 +119,6 @@ final class AirPodsDropdownContainer: NSView {
         CATransaction.commit()
     }
 
-    /// The card shape fills the panel: on settling, and whenever the settled panel is laid out.
     private func fitSettled() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -164,7 +150,6 @@ final class AirPodsDropdownContainer: NSView {
             hosting.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
             if settled { fitSettled() }
         } else if let g = geometry {
-            // AppKit's origin is bottom-left.
             hosting.frame = NSRect(x: (bounds.width - g.card.width) / 2, y: bounds.height - g.cardTop - g.card.height,
                                    width: g.card.width, height: g.card.height)
         }
@@ -180,7 +165,6 @@ final class AirPodsDropdownContainer: NSView {
         let mask = CGMutablePath()
         mask.addRect(CGRect(x: 0, y: 0, width: g.size.width, height: g.size.height - g.menuBar))   // below the menu bar (AppKit y up)
         if let islandTop = g.islandTop {
-            // Only the pill above its bottom: the drop swells out of it.
             let height = g.menuBar - islandTop
             mask.addRoundedRect(in: CGRect(x: (g.size.width - g.notchWidth) / 2, y: g.size.height - g.menuBar,
                                            width: g.notchWidth, height: height),
@@ -206,18 +190,15 @@ final class AirPodsDropdownContainer: NSView {
 
     // MARK: - Shape
 
-    /// Keyframes after the HTML mockup, in points: the card swells down out of the notch (no wider
-    /// than the notch until it is below the menu bar), the neck thins and snaps, the card
-    /// overshoots a little and settles.
+    /// Keyframes in points: the card swells down out of the notch (no wider than the notch until
+    /// it is below the menu bar), the neck thins and snaps, the card overshoots and settles.
     private static func paths(_ g: AirPodsBlobGeometry, at t: Double) -> (card: CGPath, neck: CGPath) {
         let w = g.card.width, h = g.card.height, mb = g.menuBar, top = g.cardTop
         let card: (CGFloat, CGFloat, CGFloat)
         let neck: (CGFloat, CGFloat, CGFloat)
         if let islandTop = g.islandTop {
-            // The island: the card starts as the pill itself and swells down into place, and the
-            // rise runs the same path back into it. The housing's keyframes, narrowed to the
-            // 58 pt pill, came out as a tall thin stick that snapped wide and folded back the
-            // same odd way (user, 2026-11-23).
+            // The card starts as the pill itself: the housing's keyframes narrowed to the pill
+            // come out as a tall thin stick that snaps wide.
             card = sample([(0, islandTop, g.notchWidth, mb - islandTop), (0.4, mb + 6, w * 0.7, h * 0.6),
                            (0.68, top + 10, w, h), (1, top, w, h)], at: t)
             neck = (0, 0, 0)
@@ -235,12 +216,9 @@ final class AirPodsDropdownContainer: NSView {
         var transform = flip
         let cardPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: &transform)
 
-        // From inside the camera housing down into the card's top edge. The sides bow in to a
-        // waist and flare out where they meet the card, so it reads as one drop; it overlaps
-        // the card by 2pt so the two layers show no seam.
+        // The neck overlaps the card by 2pt so the two layers show no seam.
         let topY = g.neckHidden ? mb - 14 : -20, bottomY = rect.minY + 2
-        // Without a housing the whole neck shows, and at full width it read as a thick trunk
-        // going back in (user, 2026-11-10): narrower at the top, pinched in the middle.
+        // Without a housing the whole neck shows, and at full width it reads as a thick trunk.
         let topHalf = neck.0 * (g.neckHidden ? 1 : 0.8) / 2, waist = neck.1 * (g.neckHidden ? 1 : 0.5) / 2
         let bottomHalf = min(neck.2, rect.width - 2 * radius) / 2
         let neckPath = CGMutablePath()
@@ -273,7 +251,6 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// The media card's close button: a small orb of the card's colour beside it, like the 복사 방울.
 private struct MediaCloseOrb: View {
     let visible: Bool
     let close: () -> Void
@@ -298,7 +275,6 @@ private struct MediaCloseOrb: View {
     }
 }
 
-/// Name, X, Apple's renders and the levels, laid over the card.
 struct AirPodsDropdownContent: View {
     @ObservedObject var model: AirPodsDropdown
     @ObservedObject private var settings = AppSettings.shared
@@ -308,10 +284,8 @@ struct AirPodsDropdownContent: View {
         let visible = model.contentVisible
         Group {
             if let media = model.card?.media {
-                // The card keeps its width whatever the panel's: while it drops the panel is only
-                // the card, and laying the orb out beside it there shifted the card 17 pt sideways
-                // until it settled (user's recording, 2026-11-18). The orb hangs off its right edge.
-                // Top-aligned at the card's width: the volume row makes it taller (`MediaVolumeBand`).
+                // The card keeps its width whatever the panel's and the orb hangs off its right
+                // edge: laid out beside it, the orb shifts the card sideways while it drops.
                 VStack(spacing: 0) {
                     MediaDropdownCardContent(playing: media, visible: visible)
                         .frame(width: AirPodsDropdown.mediaCardSize.width, height: AirPodsDropdown.mediaCardSize.height)
@@ -324,14 +298,12 @@ struct AirPodsDropdownContent: View {
                 .frame(width: AirPodsDropdown.mediaCardSize.width, height: model.currentCardSize.height, alignment: .top)
                 .clipped()
                     .overlay(alignment: .topTrailing) {
-                        // Only while the cursor is on the card (user, 2026-11-18).
                         MediaCloseOrb(visible: visible && model.phase == .settled && model.hovering) { model.dismiss() }
                             .frame(width: AirPodsDropdown.closeOrbSpace)
                             .padding(.top, 4)
                             .offset(x: AirPodsDropdown.closeOrbSpace)
                     }
-                    // At the top while the panel grows or shrinks for the volume row: centred in
-                    // it, the card jumped by half the row's height first (2026-11-18).
+                    // Top-aligned: centred, the card jumps by half the volume row's height as the panel resizes.
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if let card = model.card, !model.inWings {   // 날개에만: drawn in the wings, not in the ordered-out panel
                 VStack(spacing: 0) {
@@ -361,7 +333,6 @@ struct AirPodsDropdownContent: View {
                     let split = kind == .buds && card.symbol == nil && card.splitsBuds
                     HStack(alignment: .bottom, spacing: split ? 26 : 40) {
                         if split {
-                            // One bud charging in the case, the other out: each with its own battery.
                             ForEach(["L", "R"], id: \.self) { side in
                                 let left = side == "L"
                                 item(AirPodsArt.singleBud(for: card.productID, left: left),
@@ -369,7 +340,6 @@ struct AirPodsDropdownContent: View {
                                      level: left ? card.leftLevel : card.rightLevel,
                                      charging: left ? card.leftCharging : card.rightCharging,
                                      visible: visible, delay: left ? 0 : 0.05, bounceKey: "split")
-                                // The pair comes apart: each bud springs out sideways from the middle.
                                 .transition(.asymmetric(
                                     insertion: .offset(x: left ? 34 : -34).combined(with: .scale(scale: 0.7, anchor: .bottom))
                                         .combined(with: .opacity),
@@ -382,7 +352,6 @@ struct AirPodsDropdownContent: View {
                                 ?? AirPodsArt.device(for: card.productID, color: card.color)
                             let charging = card.side.map { $0 == "L" ? card.leftCharging : card.rightCharging }
                                 ?? (card.leftCharging && card.rightCharging)
-                            // The pair (not one bud) and the Max turn like macOS's own banner.
                             let video = card.side == nil && card.symbol == nil && !card.isThisMac
                                 ? AirPodsArt.bannerVideo(for: card.productID, color: card.color) : nil
                             item(art, symbol: card.isThisMac ? "laptopcomputer"
@@ -400,7 +369,6 @@ struct AirPodsDropdownContent: View {
                                  charging: card.caseCharging, visible: visible, delay: 0.1)
                         }
                     }
-                    // Splitting into L and R, or merging back into the pair, springs with a bounce.
                     .animation(.spring(response: 0.5, dampingFraction: 0.58), value: split)
                     .padding(.bottom, 16)
                 }
@@ -409,11 +377,9 @@ struct AirPodsDropdownContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The panel takes clicks only once settled, when it is exactly the card.
         .contentShape(Rectangle())
-        // A device's card opens the Battery tab, the 미디어 드롭다운 the app that plays.
         .onTapGesture { model.openBatteryTab() }
-        // Pressed and pushed up toward the notch: back in it goes. A pinned card moves instead.
+        // Pushed up toward the notch, the card goes back in; a pinned card moves instead.
         .simultaneousGesture(DragGesture(minimumDistance: 3)
             .onChanged { drag in
                 if model.pinned { model.drag(ended: false) } else if drag.translation.height < -12, !AirPodsDropdown.barDragging { model.dismiss() }
@@ -443,7 +409,6 @@ struct AirPodsDropdownContent: View {
             .offset(y: visible ? 0 : 8)
             .opacity(visible ? 1 : 0)
             .animation(.spring(response: 0.45, dampingFraction: 0.62).delay(delay), value: visible)
-            // One bud in, then the second: the buds hop as the picture turns into the pair.
             .keyframeAnimator(initialValue: CGFloat(1), trigger: bounceKey) { view, scale in
                 view.scaleEffect(scale, anchor: .bottom)
             } keyframes: { _ in
@@ -452,8 +417,7 @@ struct AirPodsDropdownContent: View {
                 SpringKeyframe(0.95, duration: 0.14)
                 SpringKeyframe(1, duration: 0.3, spring: .bouncy)
             }
-            // Every picture sits in the same box, centred: a still bud shorter than the turning
-            // case floats level with it instead of sinking onto its battery.
+            // Every picture sits in the same box, so a short still bud stays level with the turning case.
             .frame(height: Self.artBox)
 
             if let level {
@@ -466,10 +430,8 @@ struct AirPodsDropdownContent: View {
     }
 }
 
-/// iOS's little battery: outline, fill to the level, nub. Same colours as the 기기 줄.
 private struct AirPodsBatteryGlyph: View {
     let level: Int
-    /// A dark grey bolt over the fill while charging.
     var charging = false
 
     private var bolt: some View {
@@ -488,8 +450,7 @@ private struct AirPodsBatteryGlyph: View {
             .frame(width: 24, height: 11)
             .overlay {
                 if charging {
-                    // iOS's look: a big dark bolt as tall as the battery, cut out of the fill by a
-                    // light rim (the same symbol drawn around it, a point out each way).
+                    // The light rim is the same symbol drawn around the bolt, a point out each way.
                     ZStack {
                         ForEach(0..<16, id: \.self) { i in
                             let angle = Double(i) * .pi / 8
@@ -507,13 +468,10 @@ private struct AirPodsBatteryGlyph: View {
     }
 }
 
-/// One of macOS's AirPods banner loops, playing round and round with no sound, transparent
-/// where the video is (HEVC with alpha). It plays only while the card (or 날개에만's wings,
-/// `ClosedAirPodsWings`) is up.
+/// One of macOS's AirPods banner loops (HEVC with alpha), muted.
 struct LoopingVideo: NSViewRepresentable {
     let url: URL
-    /// The loops are framed loosely: above 1, the video is drawn this many times the view's height
-    /// across, centred, and cut to the view (the closed notch's wings are only 30 pt tall).
+    /// Above 1, the video is drawn this many times the view's height across, centred, and cut to the view.
     var zoom: CGFloat = 1
 
     final class PlayerView: NSView {

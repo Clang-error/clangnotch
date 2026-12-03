@@ -1,9 +1,8 @@
 import Foundation
 
-/// How long a finished turn waits on its background shells before it says Done anyway, the
-/// wing showing the wait all along (설정 › 에이전트 › Claude Code › "셸 기다리는 시간"; 2026-11-27).
-/// Read straight from UserDefaults, like `SessionRetention`, so the manager's scan compiles
-/// without the settings object (`tests/run_activity_checks.py`).
+/// How long a finished turn waits on its background shells before it says Done anyway.
+/// Read straight from UserDefaults so the manager's scan compiles without the settings object
+/// (`tests/run_activity_checks.py`).
 enum ShellWaitTime {
     enum Mode: String, CaseIterable {
         /// Ten quiet minutes or thirty in all (`ClaudeBackgroundShells.standardLimits`).

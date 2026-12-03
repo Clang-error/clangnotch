@@ -76,8 +76,6 @@ struct TWorldUsageView: View {
         .background(NotchPalette.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(NotchPalette.ink.opacity(0.1)))
         .task {
-            // Speed shows this only on the configured SSID; the menu bar popover shows it whenever
-            // connected. Either way the session's 10-minute cooldown bounds the traffic.
             while !Task.isCancelled {
                 await session.refresh()
                 now = Date()
@@ -165,9 +163,8 @@ struct TWorldSettingsView: View {
     }
 }
 
-/// 아이폰 핫스팟 SSID: one field per hotspot, several when more than one device tethers
-/// (2026-11-24). Rows are `tworldHotspotSSID`'s lines as typed, blank ones too, so a field
-/// emptied to retype stays put; `AppSettings.isTetherHotspot` skips the blanks.
+/// Rows are `tworldHotspotSSID`'s lines as typed, blank ones too, so a field emptied to retype
+/// stays put; `AppSettings.isTetherHotspot` skips the blanks.
 private struct HotspotSSIDList: View {
     @ObservedObject var settings: AppSettings
     @FocusState private var focused: Int?
@@ -202,7 +199,7 @@ private struct HotspotSSIDList: View {
         }
     }
 
-    /// Row `index`, read and written in place; a pasted line break would split the row.
+    /// A pasted line break would split the row.
     private func line(_ index: Int) -> Binding<String> {
         Binding(get: { index < lines.count ? lines[index] : "" },
                 set: { value in

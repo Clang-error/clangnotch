@@ -1,8 +1,7 @@
 import Foundation
 
-/// Copies the JSON Claude Code feeds the user's status line to `/claude-hook`, for the one
-/// thing its JSONL never says: the session's real context window (`context_window_size`,
-/// 200k or 1M). The user's own status line command keeps running after it, unchanged.
+/// Copies the JSON Claude Code feeds the user's status line to `/claude-hook`, for the session's
+/// real context window (`context_window_size`), which its JSONL never says.
 /// Without a status line nothing is installed — adding one would replace Claude's footer hints.
 enum StatuslineBridge {
     static let marker = ": ClangNotch statusline;"

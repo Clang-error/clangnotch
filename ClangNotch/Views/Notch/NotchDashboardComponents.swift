@@ -3,10 +3,8 @@ import SwiftUI
 enum NotchPalette {
     static let accent = Color(red: 0.57, green: 0.88, blue: 0.77)
     static let background = Color(red: 0.045, green: 0.055, blue: 0.065)
-    /// Text and line colour inside the notch: white on a dark notch, black on a light one.
-    /// It follows the `colorScheme` the notch sets from 설정 › 노치 › 노치 색.
+    /// Text and line colour inside the notch; follows the `colorScheme` the notch sets.
     static let ink = dynamic(dark: .white, light: .black)
-    /// The opposite of `ink`, for text on an ink-filled shape.
     static let inkInverse = dynamic(dark: .black, light: .white)
 
     private static func dynamic(dark: NSColor, light: NSColor) -> Color {
@@ -17,9 +15,7 @@ enum NotchPalette {
 }
 
 extension View {
-    /// The open notch's one card style, the way most notch apps draw it: a dim white
-    /// fill and a hairline, no hue. `rail` adds a 3pt bar on the left edge — the only
-    /// emphasis (NEEDS YOU), in the waiting agent's colour.
+    /// `rail` adds a 3pt bar on the left edge.
     func notchCard(cornerRadius: CGFloat = 14, rail: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(NotchPalette.ink.opacity(0.05), in: shape)
@@ -63,7 +59,6 @@ extension NotchMode {
 
 }
 
-/// Plain button that dips to 0.9 while pressed (boring.notch's ScaleButtonStyle).
 struct NotchPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -72,7 +67,6 @@ struct NotchPressButtonStyle: ButtonStyle {
     }
 }
 
-/// Plain button whose background brightens on hover and press, like the tab chips.
 /// `base` is the resting fill for rows that already have one.
 struct NotchHoverButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
@@ -106,7 +100,7 @@ struct NotchNavigationButton: View {
     /// Shared by all chips so the selected capsule slides from tab to tab.
     let namespace: Namespace.ID
     var matchID = "selectedChip"
-    /// Its ⌘ number, shown under the icon while ⌘ is held (nil: none, or not held).
+    /// Its ⌘ number; nil when it has none or ⌘ isn't held.
     var shortcut: Int? = nil
     let action: () -> Void
     @State private var hovering = false
@@ -130,7 +124,6 @@ struct NotchNavigationButton: View {
                 }
             }
             .foregroundStyle(selected ? NotchPalette.ink : NotchPalette.ink.opacity(hovering ? 0.85 : 0.5))
-            // Lifted while the number shows under it, inside the same height.
             .offset(y: shortcut == nil ? 0 : -5)
             .padding(.horizontal, 10)
             .frame(height: 37)

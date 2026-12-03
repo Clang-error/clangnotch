@@ -1,14 +1,8 @@
 import Foundation
 
-// Model of the notch's dropdowns, mirroring ClangNotchContentView (handlePermissionQueue,
-// showInputNotice, dismissQuestionNotice, handleCompletedTurn, show/dismissDoneNotice,
-// trigger/dismissTetherNotice, foldPeek, restorePeek, handleHover, the 400 ms re-drop after close).
-// Speed is left out (it only drops after the open panel closes mid-test). The rules over which
-// notices are down (what comes next, what is left, what a Done, tethering or the cursor give way
-// to) are not mirrored: they are the app's DropdownNotices, compiled in.
-// Every event order is tried, so a rule that breaks comes with the shortest path to it.
-// It found a dropdown left down and empty, and a Done or question that never came down
-// (2026-11-17). When those handlers change, change this the same way and run it.
+// Model of the notch's dropdowns, mirroring ClangNotchContentView's handlers; the rules over
+// which notices are down are the app's DropdownNotices, compiled in. Every event order is tried.
+// When those handlers change, change this the same way and run it.
 
 enum Notch: Hashable { case closed, peeking, open }
 enum FoldClear: Hashable { case none, permission, done, media }
@@ -48,8 +42,7 @@ func peek(_ s: inout S) { if s.notch != .open { s.notch = .peeking } }
 func fold(_ s: inout S) { if s.notch != .closed { s.settle = true }; s.notch = .closed }
 func closeNotch(_ s: inout S) { if s.notch != .closed { s.settle = true }; s.notch = .closed }
 
-/// The app's own rules (ClangNotch/Models/DropdownNotices.swift) over this state. Speed isn't
-/// modelled, and a question here is Claude's.
+/// Speed isn't modelled, and a question here is Claude's.
 func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm, questionShown: s.showQ,
                     claudeQuestion: s.question, codexQuestion: false, speed: false, tether: s.tether,
@@ -200,7 +193,6 @@ let rules: [(String, (S) -> Bool)] = [
 @main
 struct NotchDropdownModelChecks {
     static func main() {
-        // Breadth-first from a quiet closed notch: every reachable state, with the event path to it.
         var parent: [S: (S, E)] = [:]
         var order = [S()]
         var seen: Set<S> = [S()]

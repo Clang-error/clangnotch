@@ -1,11 +1,10 @@
 import Foundation
 
-/// A ClangNotch version as the releases number it: "1.4.0", "1.4.1-beta.3", with or without the
-/// tag's "v". A beta comes after everything before its number and before the release of it:
+/// "1.4.0", "1.4.1-beta.3", with or without the tag's "v".
 /// 1.4.0 < 1.4.1-beta.2 < 1.4.1-beta.3 < 1.4.1. Missing parts count as 0 ("1.4" = "1.4.0").
 struct AppVersion: Comparable, CustomStringConvertible {
     let core: [Int]
-    /// The beta's number; nil for a release.
+    /// nil for a release.
     let beta: Int?
     let description: String
 

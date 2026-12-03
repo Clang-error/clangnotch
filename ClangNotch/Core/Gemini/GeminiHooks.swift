@@ -1,18 +1,14 @@
 import Foundation
 
-/// The `clangnotch` entry in Antigravity's global `~/.gemini/config/hooks.json` (the CLI's and the
-/// app's): four events
-/// posted to `/gemini-hook`, for `GeminiManager`. Other entries stay as they were.
+/// The `clangnotch` entry in Antigravity's global `~/.gemini/config/hooks.json`.
 ///
 /// `agy` runs hooks synchronously in its loop and reads each one's stdout as JSON, so the command
-/// prints `{}` whatever curl does (0.2 s to give up on a closed socket). No `PreToolUse`: measured
-/// 2026-11-29 on agy 1.5.19, a `PreToolUse` hook that answers `{}` (no `decision`) denies the tool
-/// ("tool call denied by pre-tool hook"), so there is no neutral way to watch a tool start.
+/// prints `{}` whatever curl does. No `PreToolUse`: on agy 1.5.19 a `PreToolUse` hook that answers
+/// `{}` (no `decision`) denies the tool, so there is no neutral way to watch a tool start.
 enum GeminiHooks {
     static let key = "clangnotch"
 
-    /// Only for a Mac that has run `agy` or the Antigravity app (both read this file): never
-    /// creates `~/.gemini` for someone without either.
+    /// Never creates `~/.gemini` on a Mac that has run neither `agy` nor the Antigravity app.
     static var configFile: URL? {
         guard GeminiHost.allCases.contains(where: { FileManager.default.fileExists(atPath: $0.root.path) }) else { return nil }
         return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".gemini/config/hooks.json")

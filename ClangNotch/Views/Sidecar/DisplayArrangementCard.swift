@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// One screen as macOS lays it out: global coordinates, origin at the top left of the main
-/// display, y down (`CGDisplayBounds`), which is also SwiftUI's orientation.
+/// Global coordinates, origin at the top left of the main display, y down (`CGDisplayBounds`),
+/// which is also SwiftUI's orientation.
 struct ArrangedDisplay: Identifiable, Equatable {
     let id: CGDirectDisplayID
     let frame: CGRect
@@ -11,7 +11,6 @@ struct ArrangedDisplay: Identifiable, Equatable {
     let isMain: Bool
 
     static func current() -> [ArrangedDisplay] {
-        // Demo: a MacBook with a monitor above it and an iPad on Sidecar to its right.
         if DemoMode.isActive {
             return [
                 ArrangedDisplay(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isSidecar: false, isBuiltin: true, isMain: true),
@@ -30,10 +29,6 @@ struct ArrangedDisplay: Identifiable, Equatable {
     }
 }
 
-/// 배치도 카드: the screens drawn like System Settings › Displays › Arrange. Any screen can be
-/// dragged; the one last touched is the selected screen, shown green (the iPad until then).
-/// Dropping snaps it against the nearest edge of another screen and applies the move the way
-/// System Settings does, so macOS keeps it.
 struct DisplayArrangementCard: View {
     let displays: [ArrangedDisplay]
 
@@ -88,7 +83,6 @@ struct DisplayArrangementCard: View {
         let moving = drag != .zero ? displays.first { $0.id == focus } : nil
 
         return ZStack(alignment: .topLeading) {
-            // Where the dragged screen lands if dropped now.
             if let moving {
                 let target = place(Self.snapped(dragged(moving, scale: scale), to: others(than: moving)))
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -121,7 +115,6 @@ struct DisplayArrangementCard: View {
         displays.filter { $0.id != display.id }.map(\.frame)
     }
 
-    /// The screen's frame in global coordinates where the drag has it right now.
     private func dragged(_ display: ArrangedDisplay, scale: CGFloat) -> CGRect {
         let start = origin(of: display)
         return CGRect(origin: CGPoint(x: start.x + drag.width / scale, y: start.y + drag.height / scale),
@@ -139,7 +132,6 @@ struct DisplayArrangementCard: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(focused ? accent : NotchPalette.ink.opacity(0.6))
             )
-            // The menu bar, as System Settings draws it on the main screen.
             .overlay(alignment: .top) {
                 if display.isMain {
                     Capsule().fill(NotchPalette.ink.opacity(0.85))
@@ -151,7 +143,6 @@ struct DisplayArrangementCard: View {
             .animation(.easeOut(duration: 0.15), value: focused)
     }
 
-    /// A press selects the screen; a drag moves it.
     private func dragGesture(_ display: ArrangedDisplay, scale: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -174,8 +165,8 @@ struct DisplayArrangementCard: View {
             }
     }
 
-    /// The closest spot where the iPad rests against one side of another screen, sharing at
-    /// least a quarter of the shorter edge, without overlapping any screen.
+    /// The closest spot resting against one side of another screen, sharing at least a quarter
+    /// of the shorter edge, without overlapping any screen.
     static func snapped(_ rect: CGRect, to others: [CGRect]) -> CGPoint {
         var best = rect.origin
         var bestDistance = CGFloat.infinity
@@ -213,7 +204,7 @@ struct DisplayArrangementCard: View {
     }
 
     /// The main screen is whichever sits at (0, 0), so moving it directly would hand the menu
-    /// bar to another screen (seen 2026-10-15). It stays put and the others move the other way.
+    /// bar to another screen. It stays put and the others move the other way.
     private nonisolated static func move(_ id: CGDirectDisplayID, to origin: CGPoint, in layout: [ArrangedDisplay]) {
         guard !DemoMode.isActive else { return }
         var config: CGDisplayConfigRef?

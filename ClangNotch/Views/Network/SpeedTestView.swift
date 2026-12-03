@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Expanded-notch tab: run a ping/download/upload test and read the numbers.
 struct SpeedTestView: View {
     @ObservedObject var manager: SpeedTestManager
     @ObservedObject private var network = NetworkInfoManager.shared
@@ -9,12 +8,9 @@ struct SpeedTestView: View {
     private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
     private let failed = Color(red: 0.95, green: 0.35, blue: 0.35)
 
-    /// While a transfer runs the dial follows it live; afterwards it rests on the
-    /// download result, which is the number people actually mean by "speed".
     private var dialValue: Double? {
         switch manager.phase {
-        // 0 means "no trustworthy live figure yet" — an upload stays quiet while its
-        // socket buffer fills. Show a dash rather than a number that isn't real.
+        // 0 means "no trustworthy live figure yet" (an upload stays quiet while its socket buffer fills).
         case .download, .upload: return manager.liveMbps > 0 ? manager.liveMbps : nil
         case .finished: return manager.downloadMbps
         case .ping: return nil
@@ -46,7 +42,6 @@ struct SpeedTestView: View {
             if settings.enableTWorld, settings.isTetherHotspot(network.ssid) {
                 TWorldUsageView()
             } else if DemoMode.isActive && DemoMode.scene == .tether {
-                // The demo's hotspot, whatever this Mac's settings say.
                 TWorldUsageView()
             }
             if let usageNetwork = TetherAppUsage.network(ssid: network.ssid) {
@@ -82,8 +77,7 @@ struct SpeedTestView: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.7))
                 .lineLimit(1)
             if network.ssidBlocked {
-                // macOS only reveals the SSID with Location Services. Tapping here
-                // shows the prompt, or opens System Settings once it's been answered.
+                // macOS only reveals the SSID with Location Services.
                 Button { network.requestAccess() } label: {
                     Text(L("네트워크 이름을 보려면 위치 서비스 허용", "Allow Location Services to see the network name"))
                         .font(.system(size: 10))
@@ -181,8 +175,6 @@ struct SpeedTestView: View {
         }
     }
 
-    /// The numbers stay on screen for a few minutes after a run, so say how old they are.
-    /// Only here — the closed-notch dropdown is only ever shown right after a test.
     private func measuredAtRow(_ finishedAt: Date) -> some View {
         let seconds = Int(Date().timeIntervalSince(finishedAt))
         let ago: String = {
@@ -263,8 +255,7 @@ private struct SpeedMetricCard: View {
 
 // MARK: - Closed-notch dropdown
 
-/// Left/right wings of the peek row. The middle sits behind the physical notch,
-/// so nothing readable goes there.
+/// The middle sits behind the physical notch, so nothing readable goes there.
 struct SpeedPeekHeader: View {
     @ObservedObject var manager: SpeedTestManager
     @ObservedObject private var network = NetworkInfoManager.shared
@@ -275,8 +266,6 @@ struct SpeedPeekHeader: View {
         SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs)
     }
 
-    /// The numbers are already in the row below, so the wings carry what isn't there:
-    /// which step is running (or how the link rated) and which network it was.
     private var label: String {
         switch manager.phase {
         case .idle:     return L("속도", "Speed")
@@ -304,8 +293,7 @@ struct SpeedPeekHeader: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            // 4, as in the tethering header: at 12 "Download" (54 pt after a 14 pt icon) ended
-            // 2.5 pt inside the physical notch; now 5.5 pt short of it.
+            // 4: at 12 "Download" (54 pt after a 14 pt icon) ends 2.5 pt inside the physical notch.
             .padding(.leading, 4)
 
             Spacer()
@@ -326,16 +314,12 @@ struct SpeedPeekHeader: View {
     }
 }
 
-/// The row that drops below the notch while a test runs: the three numbers as
-/// they land, then the finished set for a few seconds.
 struct SpeedPeekContent: View {
     @ObservedObject var manager: SpeedTestManager
 
     private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
 
     var body: some View {
-        // A transfer in flight shows the live figure; ping has no live value, so it
-        // just waits for its result.
         let live = manager.liveMbps > 0 ? SpeedFormat.mbps(manager.liveMbps) : nil
         HStack(spacing: 0) {
             peekMetric(
@@ -377,10 +361,8 @@ struct SpeedPeekContent: View {
     }
 }
 
-/// What the measured link can actually be used for — the rating other speed tests
-/// print after a run. Thresholds follow the published requirements of the services
-/// themselves (Netflix HD 5 Mbps / 4K 25, Zoom HD calls ~3.8 down and 3 up, and the
-/// sub-80 ms round trip competitive games need).
+/// Thresholds follow the services' published requirements (Netflix HD 5 Mbps / 4K 25, Zoom HD
+/// calls ~3.8 down and 3 up, and the sub-80 ms round trip competitive games need).
 struct SpeedVerdict {
     struct Capability: Identifiable {
         let name: String

@@ -13,15 +13,12 @@ struct AgentInputQuestion: Equatable {
 }
 
 
-/// A turn that just finished normally; the 완료 드롭다운 shows it and the Done wing opens its session.
 struct CompletedTurn: Equatable {
     let id = UUID()
     let sessionId: String
-    /// The final answer text as written; `headline` is what the dropdown shows.
     let answer: String
     let elapsed: TimeInterval?
 
-    /// First line of the answer that has words in it, with Markdown markers stripped.
     var headline: String? {
         for line in answer.split(whereSeparator: \.isNewline) {
             let text = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*>-`_ \t"))
@@ -31,8 +28,6 @@ struct CompletedTurn: Equatable {
     }
 }
 
-/// What an editing tool changed, for the 세션 화면's diff: the removed and added lines,
-/// taken from the tool's own input (no file is read), capped so history stays small.
 struct ToolChange: Equatable {
     enum Kind { case removed, added }
 
@@ -43,7 +38,7 @@ struct ToolChange: Equatable {
 
     let file: String
     let lines: [Line]
-    /// All the lines the tool added and removed, before `lines` was capped: the 오늘 page's 고친 줄.
+    /// Counted before `lines` was capped.
     let added: Int
     let removed: Int
 
@@ -57,7 +52,6 @@ struct ToolChange: Equatable {
     static let maxLines = 60
     private static let maxLineLength = 200
 
-    /// Claude's Edit, MultiEdit and Write.
     static func claude(toolName: String, input: Any?) -> ToolChange? {
         guard let input = input as? [String: Any], let path = input["file_path"] as? String else { return nil }
         var lines: [Line] = []
@@ -76,9 +70,8 @@ struct ToolChange: Equatable {
         return make(file: path, lines: lines)
     }
 
-    /// Codex's patch: `*** Update File:` headers and +/- lines. Newer Codex calls it from
-    /// inside an `exec` script (`tools.apply_patch("*** Begin Patch\\n…")`), escaped as a
-    /// string literal, so the patch is cut out and unescaped first.
+    /// Newer Codex calls the patch from inside an `exec` script (`tools.apply_patch("…")`),
+    /// escaped as a string literal, so it is cut out and unescaped first.
     static func patch(_ text: String) -> ToolChange? {
         guard let start = text.range(of: "*** Begin Patch") else { return nil }
         var body = String(text[start.lowerBound...])

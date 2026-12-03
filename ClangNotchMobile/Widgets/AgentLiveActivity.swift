@@ -9,9 +9,6 @@ struct ClangNotchWidgets: WidgetBundle {
     }
 }
 
-/// The Lock Screen and Dynamic Island for `AgentActivityAttributes`: the app's icon and the Mac's
-/// name, the agents at work with their marks (the idle ones left out), 답 대기, the usage picked
-/// in 설정 -> 라이브 액티비티, and the shells and subagents running.
 struct AgentLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
@@ -46,7 +43,6 @@ struct AgentLiveActivity: Widget {
                 WorkingGlyphs(state: state)
             } compactTrailing: {
                 if state.working == 0, state.asking == 0 {
-                    // Kept on through the quiet (항상 켜 두기): the first usage shown, if any.
                     if let line = UsageLines.shown(state).first, let percent = line.usage.five ?? line.usage.week {
                         Text("\(percent)%")
                             .font(.caption.weight(.semibold))
@@ -60,7 +56,6 @@ struct AgentLiveActivity: Widget {
                         .foregroundStyle(state.asking > 0 ? Color.orange : AgentColor.leading(state))
                 }
             } minimal: {
-                // One mark: the agent with the most at work, as the notch's wing leads with it.
                 if let agent = WorkingGlyphs.agents(state).first {
                     AgentGlyph(agent: agent, size: 16)
                 } else {
@@ -100,8 +95,6 @@ private struct LockScreenView: View {
     }
 }
 
-/// Under the header, on the Lock Screen and in the expanded island alike: the agents at work and
-/// 답 대기, the usage lines, the shells and subagents.
 private struct Details: View {
     let state: AgentActivityAttributes.ContentState
 
@@ -138,7 +131,6 @@ private struct Details: View {
         }
     }
 
-    /// "셸 2 · 서브에이전트 3", what of it there is, if 설정 shows it.
     private static func extras(_ state: AgentActivityAttributes.ContentState) -> String? {
         guard LiveActivityPrefs.shows(LiveActivityPrefs.extrasKey) else { return nil }
         var parts: [String] = []
@@ -148,7 +140,6 @@ private struct Details: View {
     }
 }
 
-/// The agents whose usage 설정 -> 라이브 액티비티 shows and the Mac read.
 private enum UsageLines {
     struct Line {
         let agent: AgentGlyph.Agent
@@ -166,8 +157,6 @@ private enum UsageLines {
     }
 }
 
-/// An agent's mark and name, its bar coloured by the 사용량 추정, the percent, and the week's
-/// percent beside the 5-hour bar when both show.
 private struct UsageLine: View {
     let agent: AgentGlyph.Agent
     let usage: AgentActivityAttributes.Usage
@@ -185,7 +174,6 @@ private struct UsageLine: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.15))
-                    // Nothing at 0%, as the app's bars.
                     if percent > 0 {
                         Capsule()
                             .fill(Self.color(tier, percent: percent))
@@ -232,7 +220,6 @@ private struct AskingTag: View {
     }
 }
 
-/// How long the work has gone on, ticking by itself.
 private struct Elapsed: View {
     let since: Date?
 
@@ -247,8 +234,6 @@ private struct Elapsed: View {
     }
 }
 
-/// The closed island's left side as the notch's wing: the mark of each agent at work, most at
-/// work first, a little apart; the app's icon while only an answer is awaited.
 private struct WorkingGlyphs: View {
     let state: AgentActivityAttributes.ContentState
 
@@ -292,20 +277,17 @@ private extension AgentActivityAttributes.ContentState {
     }
 }
 
-/// The notch's agent colours, as the app's.
 private enum AgentColor {
     static let claude = Color(red: 0.9, green: 0.4, blue: 0.1)
     static let codex = Color(red: 0.2, green: 0.5, blue: 1.0)
     static let gemini = Color(red: 0.0, green: 0.66, blue: 0.36)
 
-    /// The colour of the agent with the most at work.
     static func leading(_ state: AgentActivityAttributes.ContentState) -> Color {
         let counts = [(state.claude, claude), (state.codex, codex), (state.gemini, gemini)]
         return counts.max { $0.0 < $1.0 }.map { $0.0 > 0 ? $0.1 : Color.secondary } ?? .secondary
     }
 }
 
-/// Copy in the phone's language.
 func L(_ korean: String, _ english: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
 }

@@ -1,14 +1,9 @@
 import SwiftUI
 
-/// 날개에만 (설정 -> 기능 -> 배터리 알림 -> 에어팟 드롭다운 표시): the 에어팟 드롭다운's card drawn in
-/// the closed notch's wings instead of coming down. The left wing holds the buds, the right wing
-/// the case, its ring toward the notch and its picture at the outer edge; each level is a ring
-/// with the number inside (user's mock-ups, 2026-11-19). What shows follows the card
-/// (`AirPodsDropdownContent`): the pair turning with one level (the lower bud), one bud each with
-/// its own level while one charges in the case, a single bud, a Max or a headset.
+/// The 에어팟 드롭다운's card drawn in the closed notch's wings instead of coming down: the buds
+/// in the left wing, the case in the right.
 @MainActor
 struct ClosedAirPodsWings {
-    /// The card it was laid out from, so the same card isn't laid out again.
     let card: AirPodsDropdown.Card
     /// Built once per card (the art lookups touch the disk), not on every redraw of the wings.
     let left: [Piece]
@@ -16,8 +11,6 @@ struct ClosedAirPodsWings {
     let leftWidth: CGFloat
     let rightWidth: CGFloat
 
-    /// `notchHeight`: the closed bar's height. A screen without a notch has only the menu bar's
-    /// (about 25 pt), so the art shrinks to fit it.
     init(card: AirPodsDropdown.Card, notchHeight: CGFloat) {
         self.card = card
         let layout = Layout(card: card, artHeight: min(30, notchHeight - 2), budHeight: min(26, notchHeight - 4))
@@ -28,8 +21,8 @@ struct ClosedAirPodsWings {
     }
 
     enum Piece {
-        /// One of macOS's banner loops. They are framed loosely: drawn `zoom` times the box's
-        /// height, centred, in a box `aspect` times as wide as it is tall.
+        /// One of macOS's banner loops, framed loosely: drawn `zoom` times the box's height,
+        /// centred, in a box `aspect` times as wide as it is tall.
         case video(URL, height: CGFloat, zoom: CGFloat, aspect: CGFloat)
         case image(NSImage, height: CGFloat)
         case symbol(String, height: CGFloat)
@@ -48,11 +41,9 @@ struct ClosedAirPodsWings {
         }
     }
 
-    /// Which pieces go in which wing, for one card.
     @MainActor
     private struct Layout {
         let card: AirPodsDropdown.Card
-        /// The pair or the Max turning, and a still bud or the case.
         let artHeight: CGFloat
         let budHeight: CGFloat
 
@@ -82,17 +73,15 @@ struct ClosedAirPodsWings {
             return [image, .gap(3), .ring(level: level, charging: left ? card.leftCharging : card.rightCharging)]
         }
 
-        /// The device as the card draws it: one bud, a headset's symbol, or the pair or the Max turning.
         private var art: Piece {
             if let side = card.side, let bud = AirPodsArt.singleBud(for: card.productID, left: side == "L") {
                 return .image(bud, height: budHeight)
             }
             if let symbol = card.symbol { return .symbol(symbol, height: budHeight) }
             if card.side == nil, let video = AirPodsArt.bannerVideo(for: card.productID, color: card.color) {
-                // From each loop's drawn area over all its frames (2026-11-19): the Pro 2 pair spans
-                // 95% of the frame across and 57% down as it turns, a Max 81% and 91%. Zoomed so it
-                // fills 94% of the box's height, with the box as wide as it then is: the first
-                // guess (1.75, 1.45) cut the pair's sides as the buds turned apart.
+                // From each loop's drawn area over all its frames: the Pro 2 pair spans 95% of the
+                // frame across and 57% down as it turns, a Max 81% and 91%. A larger zoom cuts the
+                // pair's sides as the buds turn apart.
                 return kind == .headphones
                     ? .video(video, height: artHeight, zoom: 1.03, aspect: 0.86)
                     : .video(video, height: artHeight, zoom: 1.65, aspect: 1.6)
@@ -120,7 +109,6 @@ struct ClosedAirPodsWings {
         }
     }
 
-    /// One wing's pieces in a row, at the widths `leftWidth` and `rightWidth` add up.
     struct Row: View {
         let pieces: [Piece]
 
@@ -150,8 +138,6 @@ struct ClosedAirPodsWings {
     }
 }
 
-/// A level as a ring that fills clockwise from the top, the number inside. Charging opens the
-/// ring at the top and sets a bolt in the gap; green while charging, red at 20% and below.
 struct AirPodsLevelRing: View {
     let level: Int
     let charging: Bool
@@ -165,7 +151,6 @@ struct AirPodsLevelRing: View {
     var body: some View {
         let gap = charging ? Self.boltGap : 0
         let filled = gap + (1 - 2 * gap) * CGFloat(min(max(level, 0), 100)) / 100
-        // Green whether charging or not, red when low (user, 2026-11-20: the white ring read as empty).
         let color: Color = level <= 20 ? .red : .green
         ZStack {
             Group {
@@ -182,7 +167,6 @@ struct AirPodsLevelRing: View {
                     .foregroundColor(.green)
                     .offset(y: -(Self.diameter - Self.line) / 2)
             }
-            // The number stays where it is whether or not the bolt shows (user, 2026-11-19).
             Text("\(level)")
                 .font(.system(size: level >= 100 ? 7.5 : 9, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundColor(NotchPalette.ink)

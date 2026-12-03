@@ -1,9 +1,8 @@
 import AppKit
 
-/// Apple's own AirPods renders, read at run time from macOS's private headphone frameworks.
-/// They are never copied into the app or the repo. A model with no render falls back to an
-/// SF Symbol, and so does every model if a macOS update moves the files.
-/// Model codes and product IDs come from CoreBluetoothUI's `AssetPaths-*.plist`.
+/// Apple's own AirPods renders, read at run time from macOS's private headphone frameworks;
+/// never copied into the app or the repo. Model codes and product IDs come from
+/// CoreBluetoothUI's `AssetPaths-*.plist`.
 @MainActor
 enum AirPodsArt {
     nonisolated enum Kind { case buds, headphones }
@@ -17,7 +16,6 @@ enum AirPodsArt {
         }
     }
 
-    /// The pair of buds, or the whole headphones.
     /// `color` is the AirPods Max colour code from its advertisement: 0x12–0x16 are the renders
     /// B515d-18…22 (midnight, starlight, blue, orange, purple).
     static func device(for productID: UInt16, color: UInt8? = nil) -> NSImage? {
@@ -33,7 +31,7 @@ enum AirPodsArt {
         }
     }
 
-    /// A front-facing bud with its L/R on the stem, where the Mac has one (the Pros only).
+    /// The Mac has one for the Pros only.
     static func frontBud(for productID: UInt16, left: Bool) -> NSImage? {
         switch productID {
         case 0x2014, 0x2024: return catalogImage(left ? "airpod_left" : "airpod_right", in: headphoneAssets)
@@ -42,7 +40,6 @@ enum AirPodsArt {
         }
     }
 
-    /// Both front-facing buds side by side, left on the left.
     static func frontPair(for productID: UInt16) -> NSImage? {
         cached("\(productID)-front-pair") {
             guard let left = frontBud(for: productID, left: true), let right = frontBud(for: productID, left: false) else { return nil }
@@ -56,7 +53,6 @@ enum AirPodsArt {
         }
     }
 
-    /// One bud: the front-facing render, else cut from the pair render (left bud on the left).
     static func singleBud(for productID: UInt16, left: Bool) -> NSImage? {
         if let front = frontBud(for: productID, left: left) { return front }
         return cached("\(productID)-\(left ? "L" : "R")") {
@@ -73,10 +69,8 @@ enum AirPodsArt {
 
     // MARK: - Banner videos
 
-    /// The turning 3D loops macOS shows in its own AirPods banner: 6 s, 168 px, one per model
-    /// (product ID in decimal), a case loop beside most, a Max per colour code
-    /// (Banner-PID-8223-18-Loop.mov = midnight). Models without one borrow their nearest
-    /// sibling's; nil leaves the still render.
+    /// macOS's own AirPods banner loops: one per model (product ID in decimal), a Max per colour
+    /// code (Banner-PID-8223-18-Loop.mov = midnight).
     private static let banners = "/System/Library/CoreServices/BluetoothUIService.app/Contents/Resources"
 
     static func bannerVideo(for productID: UInt16, isCase: Bool = false, color: UInt8? = nil) -> URL? {
@@ -102,8 +96,6 @@ enum AirPodsArt {
 
     // MARK: - This Mac
 
-    /// This Mac's picture from ProductKitCore (what the Finder sidebar uses), by its marketing
-    /// name: MacBook Pro / Air with a notch on Apple silicon, the older shapes on Intel.
     static var thisMac: NSImage? {
         guard let name = thisMacImageName else { return nil }
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -114,9 +106,8 @@ enum AirPodsArt {
         }
     }
 
-    /// The default wallpaper of the macOS this runs on, so the Mac on the card shows what a new
-    /// Mac of this OS shows, not the Sequoia picture ProductKitCore drew it with. Wallpaper
-    /// extensions keep it as a large HEIC; a 600 px thumbnail is plenty for the screen.
+    /// The default wallpaper of the macOS this runs on, in place of the Sequoia picture
+    /// ProductKitCore drew the Mac with.
     private static func osWallpaper(dark: Bool) -> CGImage? {
         let extensions = "/System/Library/ExtensionKit/Extensions"
         let file = dark ? "TahoeDark.heic" : "TahoeLight.heic"
@@ -130,9 +121,8 @@ enum AirPodsArt {
         ] as CFDictionary)
     }
 
-    /// Paints `wallpaper` over the screen of a Mac picture. The screen is where the old wallpaper
-    /// is colourful; inside it, only pixels that aren't near-black are replaced, so the bezel,
-    /// the notch and the rounded corners stay.
+    /// The screen is where the old wallpaper is colourful; inside it, only pixels that aren't
+    /// near-black are replaced, so the bezel, the notch and the rounded corners stay.
     private static func withScreen(_ mac: NSImage, showing wallpaper: CGImage) -> NSImage? {
         let best = mac.representations.max { $0.pixelsWide < $1.pixelsWide }
         var rect = CGRect(x: 0, y: 0, width: best?.pixelsWide ?? 0, height: best?.pixelsHigh ?? 0)
@@ -196,12 +186,8 @@ enum AirPodsArt {
         return macImageName(identifier: String(cString: model), name: thisMacName)
     }
 
-    /// ProductKitCore's picture for a Mac model. Identifiers before 2023 name the line
-    /// ("MacBookPro18,3"); later ones are just "Mac15,6", so the marketing name says Pro or Air.
-    /// - MacBookPro17,1 (M1 13") has no notch → the silver one without; 18,x (M1 Pro/Max 14/16")
-    ///   and every "MacXX" Pro have one → space black; 16 and before (Intel) → the Touch Bar shape.
-    /// - MacBookAir10,1 (M1) and Intel → the wedge; Mac14/15 Airs (M2, M3) → notch, midnight;
-    ///   Mac16,12 on (M4 and later) → the 2025 Air.
+    /// Identifiers before 2023 name the line ("MacBookPro18,3"); later ones are just "Mac15,6",
+    /// so the marketing name says Pro or Air.
     nonisolated static func macImageName(identifier: String, name: String) -> String? {
         func numbers(after prefix: String) -> (Int, Int)? {
             guard identifier.hasPrefix(prefix) else { return nil }
@@ -267,8 +253,7 @@ enum AirPodsArt {
         }
     }
 
-    /// The renders sit in wide transparent margins (the buds fill about half of theirs), so
-    /// crop to the drawn pixels to size them by what is visible.
+    /// The renders sit in wide transparent margins (the buds fill about half of theirs).
     private static func trimmed(_ image: NSImage) -> NSImage? {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let width = cg.width, height = cg.height

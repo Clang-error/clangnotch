@@ -1,9 +1,7 @@
 import Foundation
 import ServiceManagement
 
-/// Wraps macOS login-item registration for the main app via SMAppService.
-/// Source of truth is the system status, not UserDefaults, so the toggle stays
-/// in sync even if the user changes it from System Settings > General > Login Items.
+/// The system status is the source of truth, not UserDefaults: the user can change it in System Settings.
 enum LoginItem {
     static var isEnabled: Bool {
         SMAppService.mainApp.status == .enabled

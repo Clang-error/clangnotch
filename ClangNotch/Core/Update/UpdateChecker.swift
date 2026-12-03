@@ -1,35 +1,25 @@
 import AppKit
 import UserNotifications
 
-/// "업데이트 자동으로 받기": asks GitHub for the latest release at launch and once a day.
-/// A newer one is downloaded and checked in the background (`UpdateInstaller`), then waits
-/// for "재시작해서 업데이트" in the notification, in 설정 -> 정보 or at the foot of the settings
-/// sidebar. With "받은 업데이트 자동으로 설치" on (the default since 2026-11-16) it doesn't wait
-/// for the button: it is put in place once nothing has been going on for a minute
-/// (`autoInstallIfQuiet`). A copy that can't replace itself, or a release that doesn't check
-/// out, falls back to the release page.
-/// A copy that is itself a beta looks at the newest release of either kind, so the next beta
-/// reaches it the same way (2026-11-16: only for copies on a beta); a release copy is only
-/// ever told about releases.
+/// Asks GitHub for the latest release at launch and once a day; a newer one is downloaded and
+/// checked in the background (`UpdateInstaller`). A beta copy looks at the newest release of
+/// either kind; a release copy is only ever told about releases.
 @MainActor
 final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = UpdateChecker()
 
-    /// The newer version on GitHub, if any.
     @Published private(set) var availableVersion: String?
-    /// Its release notes, for 설정 › 정보 › 변경 사항 (and 새로운 점 after the restart).
     @Published private(set) var availableNotes: String?
 
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
-    /// The newer version, downloaded and checked, waiting for a restart.
+    /// Downloaded and checked, waiting for a restart.
     @Published private(set) var readyVersion: String? {
         didSet { if readyVersion != oldValue { syncAutoInstall() } }
     }
     @Published private(set) var isDownloading = false
     @Published private(set) var isInstalling = false
-    /// For "지금 확인" in 설정 › 정보: a check under way, the last one finding nothing newer, or failing.
     @Published private(set) var isChecking = false
     @Published private(set) var upToDate = false
     @Published private(set) var checkFailed = false
@@ -45,13 +35,10 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     nonisolated private static let installAction = "install"
     private var timer: Timer?
     private var autoInstallTimer: Timer?
-    /// Whether the last look, a minute ago, found nothing going on.
     private var wasQuiet = false
 
     private override init() {}
 
-    /// "받은 업데이트 자동으로 설치": while an update waits, looks once a minute whether anything
-    /// is going on. Called when an update becomes ready and when the switch changes.
     func syncAutoInstall() {
         autoInstallTimer?.invalidate()
         autoInstallTimer = nil
@@ -75,8 +62,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         install(automatic: true)
     }
 
-    /// No agent working or waiting for an answer, the notch closed, and none of the app's
-    /// windows (settings, 새로운 점, a sign-in) up.
     private static var nothingGoingOn: Bool {
         let agents = ClaudeCodeManager.shared.isWorkingOrAsking || CodexManager.shared.hasAnySessionActivity
             || GeminiManager.shared.hasAnySessionActivity
@@ -88,8 +73,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     }
 
     #if DEBUG
-    /// `--update-preview`: a made-up newer version with these notes, to look at 변경 사항.
-    /// `--update-preview ready`: as if it were downloaded too, to look at the buttons that install.
+    /// `--update-preview`: a made-up newer version; `--update-preview ready`: as if downloaded too.
     func preview(notes: String, ready: Bool) {
         availableVersion = "9.9.9"
         availableNotes = notes
@@ -118,8 +102,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         Task { await check() }
     }
 
-    /// "지금 확인": asks GitHub now, with 자동으로 받기 off too. Off, a newer version is only shown
-    /// with its 받기 button; on, it is fetched as in the daily check.
+    /// Asks GitHub now, with 자동으로 받기 off too; off, a newer version is shown, not fetched.
     func checkNow() {
         guard !isChecking else { return }
         Task { await check(manual: true) }
@@ -157,7 +140,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         availableVersion = latest
         availableNotes = (json["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if let notes = availableNotes { WhatsNew.save(notes, for: latest) }
-        // Asked for by hand with 자동으로 받기 off: shown, not fetched.
         guard automatic else { return }
         guard readyVersion != latest, !isDownloading else { return }
 
@@ -166,7 +148,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
            let asset = Self.diskImage(in: json) {
             isDownloading = true
             let outcome = await Task.detached(priority: .utility) { () -> Result<Void, Error> in
-                // Already fetched on an earlier check, or after a relaunch that didn't install it.
                 if UpdateInstaller.hasStagedUpdate(version: latest, team: team) { return .success(()) }
                 do {
                     try await UpdateInstaller.prepare(from: asset, version: latest, team: team)
@@ -195,10 +176,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         notifyOnce(latest, ready: false)
     }
 
-    /// "재시작해서 업데이트". If the staged app no longer checks out, the release page instead.
-    /// With nothing ready yet (a notification from before a relaunch), 설정 › 정보.
-    /// `automatic`: from 받은 업데이트 자동으로 설치, with nobody at the button. It then opens
-    /// nothing when it can't go on (no settings window, no release page).
+    /// `automatic`: with nobody at the button, so it opens nothing when it can't go on.
     func install(automatic: Bool = false) {
         guard let version = readyVersion, let team = UpdateInstaller.runningDeveloperIDTeam() else {
             if automatic {
@@ -219,7 +197,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             case .success(true):
                 Self.quitForRelaunch()
             case .success(false):
-                // In place, but nothing to reopen it: the new version runs from the next launch.
                 debugLog("[Update] \(version) installed; the relaunch helper didn't start")
                 readyVersion = nil
             case .failure(let error):
@@ -230,10 +207,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         }
     }
 
-    /// Quits so the relaunch helper can open the version just put in place. AppKit doesn't quit
-    /// while a window has a sheet attached: the beta's sheet in 설정 › 정보 kept the old copy running,
-    /// "받는 중…" and all, with the new one already in place (2026-11-14). Sheets are closed first,
-    /// and a quit that still hasn't happened after 5 s is forced, since the helper waits on it.
+    /// AppKit doesn't quit while a window has a sheet attached, so sheets are closed first, and a
+    /// quit that still hasn't happened after 5 s is forced, since the relaunch helper waits on it.
     private static func quitForRelaunch() {
         for window in NSApp.windows {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
@@ -242,7 +217,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(0) }
     }
 
-    /// The release's disk image (`ClangNotch.dmg`).
     private static func diskImage(in release: [String: Any]) -> URL? {
         (release["assets"] as? [[String: Any]])?
             .first { ($0["name"] as? String)?.hasSuffix(".dmg") == true }
@@ -251,8 +225,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             .flatMap { $0.scheme == "https" ? $0 : nil }
     }
 
-    /// The newest release in GitHub's list that isn't a draft, beta or not: what a beta copy
-    /// compares itself with.
     nonisolated static func newestRelease(in releases: [[String: Any]]) -> [String: Any]? {
         releases
             .filter { $0["draft"] as? Bool != true && $0["tag_name"] is String }
@@ -266,8 +238,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
 
     // MARK: - Beta and back
 
-    /// A release offered in 설정 › 정보: a beta newer than this copy ("베타 받기"), or, while a beta
-    /// runs, the latest release to go back to ("정식으로 되돌리기").
+    /// A beta newer than this copy, or, while a beta runs, the latest release to go back to.
     struct Offer: Identifiable {
         enum Kind { case beta, stable }
         let kind: Kind
@@ -284,7 +255,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         case failed
     }
 
-    /// Fetching and putting an offer in place; `failed` keeps what went wrong for the sheet.
     enum OfferInstall: Equatable {
         case idle
         case downloading
@@ -294,11 +264,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
 
     private static let releasesAPI = URL(string: "https://api.github.com/repos/Clang-error/clangnotch/releases?per_page=20")!
 
-    /// This copy is a beta, so "정식으로 되돌리기" applies.
     static var runningBeta: Bool { AppVersion(currentVersion).isBeta }
 
-    /// The newest beta on GitHub (a pre-release, not a draft) that is newer than this copy. Nothing
-    /// is downloaded until it is installed.
     func findBeta() async -> OfferSearch {
         guard let releases = await Self.fetchJSON(Self.releasesAPI) as? [[String: Any]] else { return .failed }
         let current = AppVersion(Self.currentVersion)
@@ -312,7 +279,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         return Self.offer(.beta, from: release).map(OfferSearch.found) ?? .failed
     }
 
-    /// The release GitHub marks as the latest, to go back to from a beta.
     func findStable() async -> OfferSearch {
         guard let release = await Self.fetchJSON(Self.latestReleaseAPI) as? [String: Any] else { return .failed }
         return Self.offer(.stable, from: release).map(OfferSearch.found) ?? .failed
@@ -341,10 +307,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
                      notes: release["body"] as? String ?? "", image: diskImage(in: release), page: page)
     }
 
-    /// Downloads the offer, checks it as any update is checked (`UpdateInstaller.verify`; going back
-    /// to the latest release may go to a lower version, only that way and only when asked), puts it
-    /// in place and restarts. A copy that can't replace itself (a development build, one run from a
-    /// disk image) gets the release page instead.
+    /// Checked as any update is (`UpdateInstaller.verify`); only going back to the latest release
+    /// may go to a lower version. A copy that can't replace itself gets the release page instead.
     func installOffer(_ offer: Offer) {
         guard offerInstall != .downloading, !isDownloading, !isInstalling else { return }
         guard let team = UpdateInstaller.runningDeveloperIDTeam(), UpdateInstaller.canReplaceRunningApp(),
@@ -373,7 +337,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             case .success(true):
                 Self.quitForRelaunch()
             case .success(false):
-                // In place, but nothing reopened it: it runs from the next launch.
                 offerInstall = .failed(L("설치했지만 다시 열지 못했습니다. ClangNotch를 다시 실행하세요.",
                                          "Installed, but it couldn't reopen. Open ClangNotch again."))
             case .failure(let error):
@@ -386,8 +349,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
 
     func clearOfferInstall() { if offerInstall != .downloading { offerInstall = .idle } }
 
-    /// One notification per version: when it is downloaded and ready, or, when it can't be
-    /// installed from here, when it is out.
     private func notifyOnce(_ version: String, ready: Bool) {
         let key = ready ? Self.notifiedReadyKey : Self.notifiedKey
         guard UserDefaults.standard.string(forKey: key) != version else { return }
@@ -411,8 +372,6 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// The button installs; clicking the notification itself shows 설정 › 정보 when an update
-    /// is ready there, else the release page.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.notification.request.identifier == Self.notificationID else { return }
         let action = response.actionIdentifier

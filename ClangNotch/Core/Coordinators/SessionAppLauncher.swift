@@ -1,12 +1,8 @@
 import AppKit
 
-/// A terminal session's own terminal app and, where that terminal can reach it, its tab or
-/// pane. Empty when the session runs in a terminal but which one is unknown.
+/// Empty when the session runs in a terminal but which one is unknown.
 struct TerminalLocation: Equatable, Sendable {
-    /// How the terminal is told to show the tab or pane. The launcher knows no terminal by
-    /// name: `SessionAppResolver` picks the way from what the terminal left in the process.
     enum Tab: Equatable, Sendable {
-        /// An address the terminal opens itself.
         case url(URL)
         /// The terminal's own CLI: executable and arguments, one command after another.
         case commands([[String]])
@@ -61,10 +57,6 @@ enum SessionAppDestination: Equatable, Sendable {
 
     var isTerminal: Bool { self == .terminal || self == .ssh }
 
-    /// The notch's go-to-session button: a terminal, or a GUI app (desktop app or editor).
-    /// A session on an SSH host has nowhere to go: which terminal on this Mac holds that
-    /// connection, if any, isn't known. Its button says 확인 and only clears the notice
-    /// (`acknowledgesOnly`).
     var openTitle: String {
         if acknowledgesOnly { return L("확인", "OK") }
         return isTerminal ? L("터미널 열기", "Open terminal") : L("GUI 열기", "Open app")
@@ -105,20 +97,16 @@ enum SessionAppDestination: Equatable, Sendable {
 
 @MainActor
 enum SessionAppLauncher {
-    /// The Claude desktop app shows one of its sessions (`local_…`) at this address, the one
-    /// behind its Dock menu's "Continue". Undocumented: read from 4.23118.0 and tried on
-    /// 2026-11-10. An archived session lands on the app's Code page instead.
+    /// Undocumented (read from the Claude app 4.23118.0). An archived session lands on the
+    /// app's Code page instead.
     static func claudeLink(session: String) -> URL? {
         session.hasPrefix("local_") ? URL(string: "claude://code/continue?session=\(session)") : nil
     }
 
-    /// The Codex app's own address for a thread, as it writes them itself.
     static func codexLink(thread: String) -> URL? {
         UUID(uuidString: thread) == nil ? nil : URL(string: "codex://threads/\(thread)")
     }
 
-    /// `link` is a desktop app's address for the session: the app comes forward on it.
-    /// Without a known `terminal`, an app of `destination` comes forward.
     static func open(_ destination: SessionAppDestination, in terminal: TerminalLocation? = nil, at link: URL? = nil) {
         if let link, NSWorkspace.shared.open(link) { return }
         switch terminal?.tab {
@@ -131,7 +119,7 @@ enum SessionAppLauncher {
         }
         if let identifier = terminal?.bundleIdentifier, activate(identifier) { return }
         // Which terminal is unknown: one that is open, or none. Launching the first installed
-        // one only put an empty Warp window in front (2026-11-10).
+        // one only puts an empty window in front.
         for identifier in destination.bundleIdentifiers where activate(identifier, launching: !destination.isTerminal) { return }
         debugLog("[SessionApp] No application to open for \(destination.label)")
     }
@@ -151,8 +139,7 @@ enum SessionAppLauncher {
         return true
     }
 
-    /// A terminal's commands, in order and off the main thread. One that fails doesn't stop
-    /// the rest: the app has come forward either way, only the tab is not found.
+    /// One that fails doesn't stop the rest.
     private static func run(_ commands: [[String]]) {
         Task.detached(priority: .userInitiated) {
             for command in commands {

@@ -5,10 +5,9 @@ import QuartzCore
 /// An invisible 1pt Metal layer that keeps the notch animating through Stage Manager switches.
 ///
 /// While Stage Manager swaps stages, WindowServer stops showing new frames from other apps'
-/// windows: the glow froze for 0.1–0.7s on every app switch even though the app kept
-/// drawing (measured 2026-10-30). A window that holds a Metal layer which has presented a
+/// windows (0.1–0.7s per switch). A window that holds a Metal layer which has presented a
 /// drawable is exempt, and so is everything else in it. One transparent present is enough;
-/// level, collection behavior and a private CGS space all made no difference.
+/// level, collection behavior and a private CGS space make no difference.
 final class StageSwitchKeepalive: NSView {
     private let metalLayer = CAMetalLayer()
     private let queue: MTLCommandQueue?
@@ -39,8 +38,8 @@ final class StageSwitchKeepalive: NSView {
         presentClearFrame()
     }
 
-    /// Each present makes Metal hold about 68 MB of GPU memory for a second or so (2026-11-18):
-    /// call it when a window first shows, not per animation.
+    /// Each present makes Metal hold about 68 MB of GPU memory for a second or so: call it when
+    /// a window first shows, not per animation.
     func presentClearFrame() {
         guard window != nil, let queue, let drawable = metalLayer.nextDrawable(),
               let buffer = queue.makeCommandBuffer() else { return }

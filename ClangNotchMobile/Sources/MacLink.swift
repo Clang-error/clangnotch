@@ -3,16 +3,12 @@ import Observation
 import Security
 import UIKit
 
-/// App copy in the phone's language: Korean on a Korean phone, English elsewhere.
 func L(_ korean: String, _ english: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
 }
 
-/// The paired Mac: where it is and what it last said (`MobileWire`).
-///
-/// Pairing takes the `clangnotch://pair` link from the Mac's QR (the Camera app opens it here) or
-/// from the clipboard. The token it gets back stays in this app's Keychain; the Mac's address
-/// and name in UserDefaults.
+/// The paired Mac (`MobileWire`). The token stays in this app's Keychain; the Mac's address and
+/// name in UserDefaults.
 @MainActor
 @Observable
 final class MacLink {
@@ -24,15 +20,11 @@ final class MacLink {
 
     private(set) var mac: Mac?
     private(set) var status: MobileStatus?
-    /// When `status` came; nil until the first one.
     private(set) var fetchedAt: Date?
-    /// Why the last fetch failed; nil after one that worked.
     private(set) var fetchError: String?
     private(set) var isPairing = false
     /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed.
     private var statusTag: String?
-    /// The 네트워크 and 배터리 tabs' readings, asked only while their tab shows, with their tags
-    /// and when they last came.
     private(set) var network: MobileNetwork?
     private(set) var battery: MobileBattery?
     private(set) var networkFetchedAt: Date?
@@ -63,24 +55,21 @@ final class MacLink {
         if mac != nil { liveActivity.start() }
     }
 
-    /// The app came forward: the Mac gets the Live Activity's tokens again.
     func becameActive() {
         guard mac != nil else { return }
         Task { await liveActivity.resendTokens() }
     }
 
-    /// 설정 -> 라이브 액티비티 changed.
     func redrawLiveActivity() {
         liveActivity.redraw()
     }
 
-    /// 항상 켜 두기 changed: the Mac learns it, and the activity starts or ends with it now.
     func alwaysOnChanged() {
         Task { await liveActivity.sendAlwaysOn() }
         if let status { liveActivity.reflect(status) }
     }
 
-    /// Hands the Mac the Live Activity's push tokens; whether it took them.
+    /// Returns whether the Mac took them.
     func sendTokens(_ tokens: MobileTokens) async -> Bool {
         guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(tokens) else { return false }
         let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/tokens",
@@ -89,7 +78,6 @@ final class MacLink {
     }
 
     #if DEBUG
-    /// `-demo` at launch: made-up sessions and usage, for looking at the screens without a Mac.
     private func showDemo() {
         let now = Date()
         mac = Mac(host: "100.64.0.1", port: MobileWire.port, name: "MacBook Pro")
@@ -211,7 +199,6 @@ final class MacLink {
         }
     }
 
-    /// The 네트워크 tab, while it shows.
     func refreshNetwork() async {
         #if DEBUG
         if CommandLine.arguments.contains("-demo") { networkFetchedAt = Date(); return }
@@ -224,7 +211,6 @@ final class MacLink {
         case .same:
             networkFetchedAt = Date()
         case .off:
-            // Switched off on the Mac: the tab goes.
             network = nil
             status?.features?.network = false
         case .failed:
@@ -232,7 +218,6 @@ final class MacLink {
         }
     }
 
-    /// The 배터리 tab, while it shows.
     func refreshBattery() async {
         #if DEBUG
         if CommandLine.arguments.contains("-demo") { batteryFetchedAt = Date(); return }
@@ -258,12 +243,10 @@ final class MacLink {
         case same
         /// 404: the Mac's switch for it is off.
         case off
-        /// `fetchError` says why.
         case failed
     }
 
-    /// A GET with the token and the tag of what the phone holds; sets or clears `fetchError`, and
-    /// forgets the Mac on 401 (removed there, or the Mac paired anew).
+    /// Forgets the Mac on 401 (removed there, or the Mac paired anew).
     private func fetch<Value: Decodable>(_ path: String, _ type: Value.Type, tag: String?) async -> Fetched<Value> {
         guard let mac, let token = Keychain.token() else { return .failed }
         do {
@@ -293,8 +276,8 @@ final class MacLink {
         }
     }
 
-    /// Asks the Mac to forget this phone, then forgets the Mac. Unreachable, the Mac keeps the
-    /// phone in its list until it is removed there; it can read nothing without the token.
+    /// Unreachable, the Mac keeps the phone in its list until it is removed there; it can read
+    /// nothing without the token.
     func unpair() async {
         if let mac, let token = Keychain.token() {
             _ = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/unpair", token: token)
@@ -302,7 +285,6 @@ final class MacLink {
         forget()
     }
 
-    /// Forgets the Mac here only: the Mac already let this phone go (401).
     func forget() {
         liveActivity.endAll()
         Keychain.setToken(nil)
@@ -321,7 +303,6 @@ final class MacLink {
     }
 }
 
-/// The pairing token, in this app's Keychain, readable from the phone's first unlock on.
 enum Keychain {
     private static let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,

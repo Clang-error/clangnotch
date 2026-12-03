@@ -3,19 +3,10 @@ import AudioToolbox
 import Combine
 import os
 
-/// 설정 › 실험 기능 › "입력 효과음": a sound for every key and mouse button that goes down,
-/// macOS's auto-repeat included, from sound files of the user's own. None ships with the app:
-/// up to five files in `packFolder`, read when the switch turns on.
-///
-/// The keys are only listened to, on a thread of their own, so nothing here can hold typing
-/// up; which key it was decides the sound and is neither kept nor logged. A shortcut of the
-/// user's choosing turns the switch off and on (`TypingSoundShortcut`), and the 복사 방울
-/// says which.
-///
-/// With "헤드폰, 이어폰일 때만" on, the keys are listened to only while the sound goes to
-/// headphones (`TypingSoundOutputKind`), so nothing comes out of speakers or a monitor. Nor
-/// are they while the output is muted or turned all the way down: nothing would be heard, and
-/// the output would still be kept up for it.
+/// A sound for every key and mouse button that goes down, from the user's own sound files.
+/// The keys are only listened to, on a thread of their own; which key it was decides the sound
+/// and is neither kept nor logged. Not listened to while the output is silent: the output would
+/// still be kept up for it.
 @MainActor
 final class TypingSounds: ObservableObject {
     static let shared = TypingSounds()
@@ -23,33 +14,29 @@ final class TypingSounds: ObservableObject {
     /// `paused`: not listening, for the output it is on or because that is silent.
     enum Status { case off, on, noPack, noPermission, paused }
     @Published private(set) var status = Status.off
-    /// The sound output while it is one "헤드폰, 이어폰일 때만" can't tell the kind of, a USB
-    /// device say: 설정 then shows a switch to let it in.
+    /// The output while its kind can't be told (a USB device, say): 설정 shows a switch to let it in.
     @Published private(set) var askedOutput: (uid: String, name: String)?
 
-    /// `~/Library/Application Support/ClangNotch/TypingSounds`, holding `letter.wav`,
-    /// `punctuation.wav`, `space.wav`, `special.wav` and `mouse.wav`. A kind without its file
-    /// is silent.
+    /// Holds `letter.wav`, `punctuation.wav`, `space.wav`, `special.wav` and `mouse.wav`.
+    /// A kind without its file is silent.
     static let packFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ClangNotch/TypingSounds", isDirectory: true)
 
     private let mixer = TypingSoundMixer()
     private lazy var output = TypingSoundOutput(mixer: mixer)
-    /// Turned on or off by the shortcut, for the drop that says so (`ClipboardOrbView`).
     let toggled = PassthroughSubject<Bool, Never>()
 
     private var input: TypingSoundInput?
     private let shortcut = TypingSoundShortcut()
     private var outputListener: AudioObjectPropertyListenerBlock?
-    /// The output whose mute and volume are listened to.
     private var levelWatch: (device: AudioObjectID, listener: AudioObjectPropertyListenerBlock)?
 
     private init() {
         shortcut.pressed = { [weak self] in self?.toggle() }
     }
 
-    /// Takes the shortcut set in 설정, or lets it go. False when macOS won't give it. Not in a
-    /// demo copy: beside the installed one the key would turn the switch twice.
+    /// False when macOS won't give the shortcut. Not taken in a demo copy: beside the installed
+    /// one the key would turn the switch twice.
     @discardableResult
     func syncShortcut() -> Bool {
         let settings = AppSettings.shared
@@ -94,9 +81,6 @@ final class TypingSounds: ObservableObject {
         listen()
     }
 
-    /// Starts listening to the keys, or stops where nothing is to be heard: the output is
-    /// silent, or with "헤드폰, 이어폰일 때만" on isn't headphones. The tap goes, and the output
-    /// with it, so a sound in the air ends there.
     private func listen() {
         let headphonesOnly = AppSettings.shared.experimentalTypingSoundsHeadphonesOnly
         let device = Self.currentOutput()
@@ -144,7 +128,6 @@ final class TypingSounds: ObservableObject {
             && AudioObjectGetPropertyData(device, &address, 0, nil, &size, &volume) == noErr && volume <= 0
     }
 
-    /// Hears of `device`'s mute and volume changing, and no longer of the one before.
     private func watchLevel(of device: AudioObjectID?) {
         guard device != levelWatch?.device else { return }
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
@@ -169,7 +152,6 @@ final class TypingSounds: ObservableObject {
         levelWatch = (device, listener)
     }
 
-    /// The default output: its UID, its name as macOS shows it, and what it is.
     private static func currentOutput() -> (id: AudioObjectID, uid: String, name: String, kind: TypingSoundOutputKind)? {
         guard let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
               let uid = AudioMixerManager.strProp(device, kAudioDevicePropertyDeviceUID) else { return nil }
@@ -186,7 +168,6 @@ final class TypingSounds: ObservableObject {
                 TypingSoundOutputKind(transport: AudioMixerManager.transportType(device), jack: jack))
     }
 
-    /// Whether the user let the output `uid` in under "헤드폰, 이어폰일 때만".
     func allows(_ uid: String) -> Bool {
         AppSettings.shared.experimentalTypingSoundsAllowedOutputs.split(separator: "\n").contains { $0 == uid }
     }
@@ -203,7 +184,6 @@ final class TypingSounds: ObservableObject {
         mSelector: kAudioHardwarePropertyDefaultOutputDevice,
         mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
 
-    /// Hears of the sound output changing, while the sounds are on.
     private func watchOutput(_ watch: Bool) {
         let system = AudioObjectID(kAudioObjectSystemObject)
         if watch, outputListener == nil {
@@ -233,7 +213,6 @@ final class TypingSounds: ObservableObject {
         if silent != (gain <= 0) { outputChanged() }
     }
 
-    /// "키보드 소리 크기" for the four key sounds and "클릭 소리 크기" for the mouse's.
     func applyVolumes() {
         let keys = Float(AppSettings.shared.experimentalTypingSoundsKeyVolume)
         let mouse = Float(AppSettings.shared.experimentalTypingSoundsMouseVolume)
@@ -242,7 +221,6 @@ final class TypingSounds: ObservableObject {
         }
     }
 
-    /// Plays `kind` once, for a slider that was just let go. Nothing while the sounds are off.
     func preview(_ kind: TypingSoundKind) {
         guard status == .on else { return }
         mixer.trigger(kind)
@@ -293,11 +271,9 @@ final class TypingSounds: ObservableObject {
     }
 }
 
-/// The default output unit, which follows the system's output device. It runs only around
-/// the sounds: a running output keeps the audio device up and the Mac from idle sleep
-/// (coreaudiod holds the assertion), so it starts on a key and stops after `idle` of none.
-/// Starting takes 0.1 to 0.2 s (HDMI, 2026-11-16), which the first sound after a stop comes
-/// late by, so it stays up through pauses in typing.
+/// The default output unit. It runs only around the sounds: a running output keeps the audio
+/// device up and the Mac from idle sleep, so it starts on a key and stops after `idle` of none.
+/// Starting takes 0.1 to 0.2 s (HDMI), so it stays up through pauses in typing.
 final class TypingSoundOutput {
     /// 48 kHz, two channels, each in a buffer of its own.
     static let format = AudioStreamBasicDescription(
@@ -309,7 +285,6 @@ final class TypingSoundOutput {
 
     private let mixer: TypingSoundMixer
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.typing-sounds")
-    /// When a sound was last started, and whether the unit is up or on its way up.
     private let touched = OSAllocatedUnfairLock(initialState: (last: UInt64(0), up: false))
     // Both on `queue`.
     private var unit: AudioUnit?
@@ -319,8 +294,7 @@ final class TypingSoundOutput {
         self.mixer = mixer
     }
 
-    /// A sound was just started. Called for every key, so it only notes the time unless the
-    /// unit has to come up.
+    /// Called for every key, so it only notes the time unless the unit has to come up.
     func touch() {
         let start = touched.withLock { state -> Bool in
             state.last = DispatchTime.now().uptimeNanoseconds
@@ -416,7 +390,7 @@ final class TypingSoundInput {
         self.output = output
     }
 
-    /// False when macOS refuses the tap (no permission). Already listening, it stays as it is.
+    /// False when macOS refuses the tap (no permission).
     func start() -> Bool {
         guard tap == nil else { return true }
         // No `.flagsChanged`: the modifiers make no sound.

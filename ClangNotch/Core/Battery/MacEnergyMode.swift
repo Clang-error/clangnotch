@@ -1,11 +1,8 @@
 import Foundation
 
-/// The Mac's energy mode (System Settings -> Battery): shown on the Mac's 기기 줄 in the Battery tab.
-/// Read from `pmset -g`, whose "Currently in use" block carries the mode of the power source in
-/// use: `powermode` 0 automatic, 1 low power, 2 high power. A Mac or macOS without the three-way
-/// setting prints `lowpowermode` (and `highpowermode`) 0 or 1 instead.
-/// Reading needs no rights. Changing it needs root: the switch under the Mac's row (`BatteryView`,
-/// the row clicked open) goes through the optional `EnergyHelper` and sets both power sources.
+/// Read from `pmset -g`'s "Currently in use" block: `powermode` 0 automatic, 1 low power, 2 high
+/// power. A Mac or macOS without the three-way setting prints `lowpowermode` (and `highpowermode`)
+/// 0 or 1 instead. Changing it needs root (`EnergyHelper`).
 enum MacEnergyMode: Equatable {
     case automatic, lowPower, highPower
 
@@ -25,7 +22,6 @@ enum MacEnergyMode: Equatable {
         }
     }
 
-    /// The mode in `pmset -g`'s output; nil when it names none.
     static func parse(_ output: String) -> MacEnergyMode? {
         var values: [String: Int] = [:]
         for line in output.split(whereSeparator: \.isNewline) {
@@ -55,8 +51,7 @@ enum MacEnergyMode: Equatable {
         return parse(String(decoding: data, as: UTF8.self))
     }
 
-    /// What this Mac can switch: whether `pmset` speaks the three-way `powermode`, and whether a
-    /// high power mode exists at all (`pmset -g cap`). Two processes: call it off the main thread.
+    /// Two processes: call it off the main thread.
     struct Capabilities: Equatable {
         var threeWay: Bool
         var highPower: Bool
@@ -67,7 +62,6 @@ enum MacEnergyMode: Equatable {
                      highPower: pmset(["-g", "cap"]).contains(where: { $0.first == "highpowermode" }))
     }
 
-    /// The words of each line `pmset` prints.
     private static func pmset(_ arguments: [String]) -> [[Substring]] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
@@ -86,10 +80,8 @@ enum MacEnergyMode: Equatable {
     var pmsetNumber: Int64 { self == .lowPower ? 1 : self == .highPower ? 2 : 0 }
 }
 
-/// The power on the Mac's open row, from the SMC, measured and updated every second (unlike
-/// `pmset -g ac`'s negotiated maximum). Read only while the Mac's row is open in the Battery tab.
-/// On the charger (a DC-in voltage, `VD0R`): what comes in, total power in (`PDTR`), 입력 전력.
-/// On battery: what the battery gives out (`PPBR`), which is what the Mac uses, 소비 전력.
+/// Measured power from the SMC (unlike `pmset -g ac`'s negotiated maximum). On the charger (a
+/// DC-in voltage, `VD0R`): total power in (`PDTR`). On battery: what the battery gives out (`PPBR`).
 struct MacPower: Equatable {
     var watts: Double
     var onCharger: Bool

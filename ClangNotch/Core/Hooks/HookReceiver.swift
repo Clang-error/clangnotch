@@ -1,9 +1,7 @@
 import Foundation
 
-/// Listens on `HookSocket.path` for what the agents post: Antigravity CLI's hooks and status line (`GeminiHooks`, `GeminiStatusLine`), Claude Code's
-/// `Notification` and AskUserQuestion hooks, the status line bridge, the permission, next-step
-/// and session offer hooks (held open until the notch answers). Hooks forwarded from SSH hosts come
-/// in on `HookSocket.remotePath`.
+/// Listens on `HookSocket.path` for what the agents post. Hooks forwarded from SSH hosts come in
+/// on `HookSocket.remotePath`.
 @MainActor
 final class HookReceiver {
     static let shared = HookReceiver()
@@ -28,7 +26,7 @@ final class HookReceiver {
     private var retry: Task<Void, Never>?
 
     /// The copy this one replaces (`SingleInstance`) may take a moment to quit and let go of the
-    /// socket: tried again every 2 s for a minute instead of going without hooks until a relaunch.
+    /// socket, so it is tried again every 2 s for a minute.
     func start() {
         retry?.cancel()
         retry = Task { @MainActor [server, remoteServer] in
@@ -81,9 +79,8 @@ final class HookReceiver {
         }
     }
 
-    /// From an SSH host, through its tunnel: the host's own events and its AskUserQuestion, only
-    /// for a host the user set up, with the feature on. Anything else gets no answer, so a host
-    /// can't raise an approval or a next-step box that looks like this Mac's.
+    /// Only a set-up host's own events and its AskUserQuestion. Anything else gets no answer, so
+    /// a host can't raise an approval or a next-step box that looks like this Mac's.
     private func handleRemote(_ request: HookHTTPServer.Request) {
         let settings = AppSettings.shared
         guard let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
@@ -102,10 +99,6 @@ final class HookReceiver {
         }
     }
 
-    /// Handles a `Notification` hook POST from Claude Code (configured in
-    /// `~/.claude/settings.json`) — a deterministic signal that Claude is waiting on
-    /// the user (permission prompt, or a blocked background agent), instead of inferring
-    /// it from JSONL tool_use/tool_result timing.
     private func handleClaudeHook(_ data: Data) {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let sessionId = json["session_id"] as? String,

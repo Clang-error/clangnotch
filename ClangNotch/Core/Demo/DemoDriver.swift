@@ -1,19 +1,14 @@
 import AppKit
 
 /// `open ClangNotch.app --args --demo [--demo-scene claude|codex|both|ssh|tools|many|airpods|airpodslid|airpodslow|media|osd|lowbattery|tether|macbattery|idle] [--demo-levels FILE] [--demo-art <file>]`:
-/// the notch runs on made-up Claude Code and Codex sessions (or, for `tools`, made-up clipboard,
-/// volume, battery, Sidecar and display data) for screen recordings. Nothing real is read, so no
-/// project name, path, device, copied text or account balance from this Mac can end up in a video.
+/// the notch runs on made-up sessions and data for screen recordings. Nothing real is read.
 enum DemoMode {
     static let isActive = CommandLine.arguments.contains("--demo")
 
     enum Scene: String { case claude, codex, both, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle }
 
-    /// Every scene's clock starts this long after launch, once the launch announcement and the
-    /// startup glow (`ClangNotchContentView.launchAnnouncement`, then a 0.4 s fade) are gone:
-    /// started at launch, the first dropdown came down inside the glow and the two read as one
-    /// effect (2026-11-11). Recordings start from here too: docs/demo-pipeline/record.sh reads
-    /// this literal, so keep it a plain number. `start()` checks it still outlasts the announcement.
+    /// Seconds after launch, once the launch announcement and the startup glow are gone.
+    /// docs/demo-pipeline/record.sh reads this literal, so keep it a plain number.
     static let startDelay: TimeInterval = 5.6
 
     static var scene: Scene {
@@ -22,19 +17,15 @@ enum DemoMode {
         return Scene(rawValue: args[index + 1]) ?? .both
     }
 
-    /// `--demo-art <file>`: that picture as the media scene's album cover instead of the made-up
-    /// one, to look at how a real cover's colours come out in the 음파 막대. Not for a recording
-    /// that goes anywhere.
+    /// `--demo-art <file>`: that picture as the media scene's album cover.
     static let artwork: NSImage? = {
         let args = CommandLine.arguments
         guard let index = args.firstIndex(of: "--demo-art"), index + 1 < args.count else { return nil }
         return NSImage(contentsOfFile: args[index + 1])
     }()
 
-    /// `--demo-levels <file>`: the media scene's 음파 막대 follow these levels, taken from a real
-    /// piece of music with the app's own analyzer (`docs/demo-pipeline/levels_main.swift`): six
-    /// Float32 a row, low to high, a row every `levelsPeriod`. Without it the bars bounce by
-    /// themselves, which reads as random next to music (user, 2026-11-16).
+    /// `--demo-levels <file>` (from `docs/demo-pipeline/levels_main.swift`): six Float32 a row,
+    /// low to high, a row every `levelsPeriod`.
     static let levels: [[Float]] = {
         let args = CommandLine.arguments
         guard let index = args.firstIndex(of: "--demo-levels"), index + 1 < args.count,
@@ -47,13 +38,6 @@ enum DemoMode {
 }
 
 /// Plays one fixed 56-second script on a loop, so a recording can be timed against it.
-/// claude / codex: a first session starts at 2s, a second joins at 9s and asks a question
-/// (질문 드롭다운, NEEDS YOU) from 17s to 25s; they finish (완료 드롭다운) at 30s and 40s.
-/// both: one Claude session from 2s, one Codex session from 9s; the Claude question is up
-/// from 17s, the Codex one from 24s; they finish at 31s and 36s. A Claude question can be
-/// answered by picking an option in the notch. The last seconds are quiet, for a final look.
-/// many: Claude sessions join one every 3s from 2s (up to 5), then Codex ones from 17s
-/// (up to 3), so the wing's 아이콘 지그재그 grows; all finish around 40–45s.
 @MainActor
 final class DemoDriver {
     static let shared = DemoDriver()
@@ -61,18 +45,14 @@ final class DemoDriver {
     static let loopLength: TimeInterval = 56
 
     private var task: Task<Void, Never>?
-    /// Questions answered from the 질문 드롭다운 this loop.
     private var answered: Set<String> = []
-    /// Next-step boxes answered from the 다음 단계 드롭다운 this loop.
     private var answeredNextSteps: Set<String> = []
     private init() {}
 
-    /// A pick in the 질문 드롭다운 (`PermissionRequestCenter.answerQuestion`) ends the question.
     func answer(sessionId: String) {
         answered.insert(sessionId)
     }
 
-    /// A button in the 다음 단계 드롭다운 (`PermissionRequestCenter.answerNextStep`) ends the box.
     func answerNextStep(sessionId: String) {
         answeredNextSteps.insert(sessionId)
     }
@@ -89,29 +69,22 @@ final class DemoDriver {
     }
 
     private func play() async {
-        // idle: nothing at all, the bare notch, for measuring what the interface alone costs.
-        // A demo runs none of the app's own monitors (clipboard, batteries, sessions), so this is
-        // a floor, not what the app uses when it is quiet.
+        // idle: the bare notch. A demo runs none of the app's own monitors, so its cost is a
+        // floor, not what the app uses when it is quiet.
         if DemoMode.scene == .idle { return }
         if DemoMode.scene == .tools {
             applyTools()
-            // A copy in another app at 0.6 s, before the recording's cursor opens the notch: the
-            // 복사 방울 drops, and the Clipboard tab then has the copy at the top (under the pin).
             // ClipboardManager doesn't run in a demo, so the item and the drop are sent here.
             try? await Task.sleep(for: .milliseconds(600))
             ClipboardManager.shared.demoAdd(ClipboardItem(text: "git push origin feat/billing-tax", copiedAt: Date()))
             ClipboardManager.shared.copied.send()
             return
         }
-        // lowbattery: an idle notch; the iPhone, ranked for the closed notch, is down to 12%, so
-        // its battery shows in the wing (배터리 부족 날개).
         if DemoMode.scene == .lowbattery {
             applyTools(iPhonePercent: 12)
             BatteryManager.shared.demoPriorityIDs = ["demo-iphone"]
             return
         }
-        // tether: tethering to the iPhone at a saved place: the red glow, the wing's place and
-        // time, the 테더링 드롭다운, and in the Speed tab the SKT shared data balance.
         if DemoMode.scene == .tether {
             applyTools()
             let now = Date()
@@ -121,7 +94,6 @@ final class DemoDriver {
             TetherPlaceMonitor.shared.demoTether(place: L("집", "Home"))
             return
         }
-        // macbattery: an idle notch; this Mac's card drops every 12 s, at 20% then 10%.
         if DemoMode.scene == .macbattery {
             var level = 20
             while !Task.isCancelled {
@@ -132,8 +104,6 @@ final class DemoDriver {
             }
             return
         }
-        // airpodslow: an idle notch; low battery cards every 12 s, AirPods Pro with the left bud
-        // low (split) then AirPods Max at 18%.
         if DemoMode.scene == .airpodslow {
             var max = false
             while !Task.isCancelled {
@@ -144,7 +114,6 @@ final class DemoDriver {
             }
             return
         }
-        // airpods: an idle notch; the 에어팟 드롭다운 drops every 12 s, AirPods Pro then Max.
         if DemoMode.scene == .airpods {
             var max = false
             while !Task.isCancelled {
@@ -155,10 +124,6 @@ final class DemoDriver {
             }
             return
         }
-        // airpodslid: an idle notch, 26 s a round. The case opens and AirPods Pro drop (2 s), the
-        // left bud comes out and the card splits (5 s), the lid shuts on it and the card folds
-        // (8.5 s); AirPods Max drop at 12 s and fold at 17 s. Every fold is scripted here, so
-        // this Mac's fold times don't change the recording.
         if DemoMode.scene == .airpodslid {
             let card = AirPodsDropdown.shared
             card.demoKeeps = true
@@ -177,10 +142,6 @@ final class DemoDriver {
             }
             return
         }
-        // media: an idle notch, 36 s a round. A track starts (2 s): the 미디어 드롭다운 drops and
-        // folds at 7 s, leaving the 앨범 그림 and 음파 막대 in the wings. The next track starts
-        // at 13 s and its card stays down until 26 s, long enough to pin it and drag it about
-        // (the recording's cursor does that); then the wings again until the round ends.
         if DemoMode.scene == .media {
             let card = AirPodsDropdown.media, monitor = NowPlayingMonitor.shared
             card.demoKeeps = true
@@ -195,7 +156,6 @@ final class DemoDriver {
                 playing.rate = 1
                 return playing
             }
-            // `--demo-levels`: the bars follow the file from `offset` seconds in, until the next call.
             var feeder: Task<Void, Never>?
             func feedLevels(from offset: TimeInterval?) {
                 feeder?.cancel()
@@ -235,10 +195,6 @@ final class DemoDriver {
             }
             return
         }
-        // osd: an idle notch; every 15 s the 조절창 turns the volume up to the top, down again,
-        // then dims the brightness and brings it back.
-        // hud (2026-11-26, the 튜토리얼's 조절창, 복사 드롭다운 page): the same once from 2 s, then a
-        // copy at ~12.5 s drops the 복사 방울.
         if DemoMode.scene == .osd || DemoMode.scene == .hud {
             let once = DemoMode.scene == .hud
             // (volume or brightness, level in 16ths, ms until the next one)
@@ -317,17 +273,13 @@ final class DemoDriver {
         var end: TimeInterval
         var steps: [Step]
         var question: Question? = nil
-        /// When the question is up, unless an option is picked in the notch first.
+        /// Seconds the question is up, unless an option is picked in the notch first.
         var asks: ClosedRange<TimeInterval> = 17...25
-        /// The SSH host it runs on (an SSH 원격 세션), nil for a session on this Mac.
         var host: String? = nil
-        /// Claude only: the cached context it starts the turn with, so a session can sit close to
-        /// its automatic compaction ("곧 압축될 수 있음"). It then grows slowly, staying in the
-        /// 87–89% of a 1M window where the note shows and the bar is still orange.
+        /// Claude only: the turn starts with a cached context close to automatic compaction.
         var nearCompaction = false
-        /// The Claude app's next-step box after the turn, answerable from the notch (실험 기능).
         var nextStep: NextStep? = nil
-        /// When the box is up, unless a button is picked in the notch first.
+        /// Seconds the box is up, unless a button is picked in the notch first.
         var offers: ClosedRange<TimeInterval> = 30.5...46
         var id: String {
             if case .codex = agent { return "demo-\(name)" }
@@ -393,7 +345,6 @@ final class DemoDriver {
 
         switch scene {
         case .claude:
-            // The desktop session ends on the app's next-step box, picked from the notch.
             var desktop = orbit
             desktop.nearCompaction = true
             desktop.nextStep = NextStep(
@@ -406,9 +357,6 @@ final class DemoDriver {
         case .tools, .airpods, .airpodslid, .airpodslow, .media, .osd, .hud, .lowbattery, .tether, .macbattery, .idle: return []
 
         case .ssh:
-            // One session on this Mac and one on an SSH host: the remote one shows "SSH · host"
-            // in its row, asks from 17 s (answerable in the notch), and both end on a Done card
-            // (the remote one's button is 확인).
             var local = orbit
             local.end = 37
             var remote = lumen
@@ -555,7 +503,6 @@ final class DemoDriver {
                     state.isThinking = state.activeTools.isEmpty && !asking
                 }
                 if asking, let question = script.question {
-                    // An app question (async), the kind the notch can answer with 실험 기능 on.
                     state.pendingInputRequest = CodexInputRequest(id: "demo-\(loop)-\(script.name)-question", questions: [
                         AgentInputQuestion(header: question.header, question: question.text,
                                            options: question.options.map { AgentInputOption(label: $0.0, description: $0.1) }),
@@ -572,11 +519,9 @@ final class DemoDriver {
         }
 
         ClaudeCodeManager.shared.demoApply(sessions: claudeSessions, states: claudeStates)
-        // Questions and next-step boxes alike can be answered in the notch, as with 실험 기능 on.
         PermissionRequestCenter.shared.demoSetAnswerable(
             Set(claudeStates.filter { $0.value.pendingInputRequests.contains { !$0.isWrapUp } }.keys),
             nextSteps: Set(claudeStates.filter { $0.value.pendingInputRequests.contains { $0.isWrapUp } }.keys))
-        // A scene without one agent shows no usage card for it either.
         let codexLimits = codexSessions.isEmpty ? CodexRateLimits() : CodexRateLimits(
             primary: CodexRateLimitWindow(usedPercent: 34 + codexProgress * 0.3, windowMinutes: 300,
                                           resetsAt: now.addingTimeInterval(3 * 3600 + 20 * 60)),
@@ -592,8 +537,7 @@ final class DemoDriver {
 
     // MARK: - Artwork
 
-    /// A made-up album cover (a soft two-tone square with a sun and a horizon), so no real
-    /// artwork is in a recording. `hue` 0…1 sets its colour.
+    /// A made-up album cover, so no real artwork is in a recording. `hue` is 0…1.
     static func demoArtwork(hue: CGFloat) -> NSImage {
         let side: CGFloat = 240
         return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in

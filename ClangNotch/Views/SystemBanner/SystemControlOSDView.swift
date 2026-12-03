@@ -1,12 +1,7 @@
 import SwiftUI
 
-/// The 조절창: a BetterDisplay-style pill with the device name, a value badge, and a bar
-/// between a small and a large icon with 16 step ticks underneath.
-///
-/// Matches BetterDisplay's GlassOSD (read off its binary, 2026-10-14): clear Liquid Glass with
-/// a 40% black tint on a 24pt continuous rounded rectangle, a blur-in/blur-out entrance,
-/// rolling digits and a springy bar, and the end icon bouncing when a key is pressed again at
-/// the limit. The glass only stays clear because `ActiveLookingPanel` draws as active.
+/// The 조절창, after BetterDisplay's GlassOSD. The glass only stays clear because
+/// `ActiveLookingPanel` draws as active.
 struct SystemControlOSDView: View {
     @ObservedObject var osd: SystemControlOSD
 
@@ -38,8 +33,8 @@ struct SystemControlOSDView: View {
 
     private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
-    // Sizes measured off BetterDisplay's OSD at 2x (2026-10-14): title cap height 8.5pt,
-    // badge digits 6.5pt in a 16pt capsule 9pt below the top, 5pt bar centered 40.5pt down.
+    // Sizes measured off BetterDisplay's OSD at 2x: title cap height 8.5pt, badge digits
+    // 6.5pt in a 16pt capsule 9pt below the top, 5pt bar centered 40.5pt down.
     private func pill(_ reading: SystemControlReading) -> some View {
         let icons = icons(for: reading.kind)
         return VStack(spacing: 0) {
@@ -52,7 +47,6 @@ struct SystemControlOSDView: View {
             .frame(height: 16)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
-                // 출력 기기 아이콘, over the bar's small icon.
                 if let symbol = reading.device {
                     Image(systemName: symbol)
                         .font(.system(size: 13, weight: .medium))
@@ -86,8 +80,7 @@ struct SystemControlOSDView: View {
         .frame(width: SystemControlOSD.pillSize.width, height: SystemControlOSD.pillSize.height, alignment: .top)
     }
 
-    /// Fixed to the widest value of its kind, so the capsule never changes size while the
-    /// digits roll.
+    /// Fixed to the widest value of its kind, so the capsule never changes size while the digits roll.
     private func badge(_ reading: SystemControlReading) -> some View {
         ZStack {
             ForEach(widestBadges(for: reading), id: \.self) { Text($0).hidden() }
@@ -103,7 +96,6 @@ struct SystemControlOSDView: View {
         .fixedSize()
     }
 
-    /// 기기 배터리: slightly dimmed so it reads as a side note to the volume.
     private func battery(_ level: Int) -> some View {
         HStack(spacing: 3) {
             Image(systemName: Self.batterySymbol(level))
@@ -144,7 +136,7 @@ struct SystemControlOSDView: View {
             }
         }
         .frame(height: 5)
-        // The 16 step ticks hang just below the bar without moving it off the icons' center.
+        // An overlay, so the step ticks don't move the bar off the icons' center.
         .overlay(alignment: .top) {
             HStack(spacing: 0) {
                 ForEach(0..<17, id: \.self) { index in
@@ -166,7 +158,6 @@ struct SystemControlOSDView: View {
     }
 }
 
-/// Stand-in for the glass materialize animation: comes in blurred, slightly small and clear.
 private struct Materialize: ViewModifier {
     let progress: Double
 

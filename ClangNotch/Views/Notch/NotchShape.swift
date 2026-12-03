@@ -1,28 +1,21 @@
 import SwiftUI
 
-/// The notch silhouette: hangs from the top edge, flares out into the menu bar at the top
-/// corners and rounds off at the bottom. Both radii animate, which is how the closed notch
-/// grows into the open panel.
 struct NotchShape: Shape {
     var topCornerRadius: CGFloat
     var bottomCornerRadius: CGFloat
     /// Outlines leave this off so a stroke doesn't draw a line along the screen's top edge.
     var drawsTopEdge: Bool
-    /// 열리는 곳 표시 (`WingOpenHint`): a tab hanging from the middle of the bottom edge, which
-    /// the outline goes round, so the glow runs along the tab too instead of past it. Width 0
-    /// for none; `tabProgress` 0…1 is how far it has grown out of the edge.
+    /// The `WingOpenHint` tab under the bottom edge, which the outline goes round. Width 0 for
+    /// none; `tabProgress` 0…1 is how far it has grown out of the edge.
     var tabWidth: CGFloat = 0
     var tabProgress: CGFloat = 0
     static let tabDepth: CGFloat = 19
-    /// The concave curve where the tab leaves the edge, and its own bottom corners. The curve
-    /// is small: at 7 the tab's top flared out like ears on a light window, and with none it
-    /// broke off the edge at a right angle (user, 2026-11-14).
+    /// The curve where the tab leaves the edge: at 7 the tab's top flared out like ears on a
+    /// light window, and with none it broke off the edge at a right angle.
     static let tabFillet: CGFloat = 4
     static let tabCorner: CGFloat = 7
-    /// 다이내믹 아일랜드 (`NotchIsland`): the body floats, so its top corners round outward like
-    /// the bottom ones, `bottomCornerRadius` each, and the outline always closes along the top.
-    /// The sides stay `topCornerRadius` in from the frame, so every width worked out for the
-    /// notch (`expandedNotchInset`, `mediaNotchWidth`) holds.
+    /// All four corners round with `bottomCornerRadius` and the outline always closes. The sides
+    /// stay `topCornerRadius` in from the frame, so every width worked out for the notch holds.
     var island: Bool
 
     init(topCornerRadius: CGFloat = 6, bottomCornerRadius: CGFloat = 14, drawsTopEdge: Bool = true, island: Bool = false) {
@@ -61,7 +54,7 @@ struct NotchShape: Shape {
         return path
     }
 
-    /// Round corners all the way round, circular arcs so the closed pill is a true capsule.
+    /// Circular arcs, so the closed pill is a true capsule.
     private func islandPath(in rect: CGRect) -> Path {
         let left = rect.minX + topCornerRadius, right = rect.maxX - topCornerRadius
         let radius = max(0, min(bottomCornerRadius, rect.height / 2, (right - left) / 2))
@@ -76,7 +69,6 @@ struct NotchShape: Shape {
         return path
     }
 
-    /// The 열리는 곳 표시 tab along the bottom edge, drawn left to right.
     private func addTab(to path: inout Path, in rect: CGRect) {
         if tabWidth > 0 {
             let from = rect.midX - tabWidth / 2, to = rect.midX + tabWidth / 2
@@ -95,7 +87,5 @@ struct NotchShape: Shape {
 }
 
 extension EnvironmentValues {
-    /// The notch is the 다이내믹 아일랜드 (`NotchIsland`): the glow and presence layers under it
-    /// draw `NotchShape(island: true)`. Set once on the surface by `ClangNotchContentView`.
     @Entry var notchIsland = false
 }

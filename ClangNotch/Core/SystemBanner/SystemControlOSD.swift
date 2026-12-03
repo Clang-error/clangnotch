@@ -3,28 +3,19 @@ import AudioToolbox
 import CoreAudio
 import SwiftUI
 
-/// What the 조절창 shows right now.
 struct SystemControlReading: Equatable {
     enum Kind { case volume, mute, brightness }
     var kind: Kind
     var title: String
     var fraction: Double
     var badge: String
-    /// Battery of the Bluetooth headphones the sound goes to, if BatteryManager knows it.
+    /// Battery of the Bluetooth headphones the sound goes to.
     var battery: Int? = nil
-    /// Picture of the Bluetooth output (AirPods, Max, other headphones), top left.
     var device: String? = nil
 }
 
-/// ClangNotch's own volume/brightness HUD ("조절창"), drawn at the top center just below
-/// the menu bar in place of macOS's system banner. Modeled on BetterDisplay's OSD, but
-/// ClangNotch doesn't need BetterDisplay for any of it.
-///
-/// Keys: `SoftwareVolume`'s key tap hands them to `handleKey`, which sets the value itself so
-/// macOS never puts up its banner. The AirPods Max crown: macOS puts up its banner,
-/// `SystemBannerCenterer` tries to move it off screen (ignored since macOS 27.2) and calls
-/// `showVolume`; the value is read here and polled while the HUD is up. Outputs macOS can't turn down: `SoftwareVolume` takes the keys and
-/// calls `showSoftwareVolume`.
+/// ClangNotch's own volume/brightness HUD ("조절창"), drawn below the menu bar in place of
+/// macOS's system banner.
 @MainActor
 final class SystemControlOSD: ObservableObject {
     static let shared = SystemControlOSD()
@@ -42,21 +33,18 @@ final class SystemControlOSD: ObservableObject {
     static let pillSize = CGSize(width: 292, height: 64)
     static let shadowPadding: CGFloat = 40
     private static let gapBelowMenuBar: CGFloat = 10
-    /// From the screen's side to the pill at 조절창 위치 왼쪽/오른쪽, the same as under the menu bar.
     private static let gapFromScreenEdge: CGFloat = 10
     private static let visibleDuration: TimeInterval = 1.5
 
     private var panel: ActiveLookingPanel?
     private var panelScreen: NSScreen?
     /// How far the open notch reaches down from the top of its screen, 0 unless it is open.
-    /// The pill sits under it there, and glides back up as the notch closes.
     var openNotchDepth: CGFloat = 0 {
         didSet {
             guard openNotchDepth != oldValue, shown, let panel, let screen = panelScreen else { return }
             let target = origin(for: panel, on: screen)
             let opening = openNotchDepth > oldValue
             NSAnimationContext.runAnimationGroup { context in
-                // The notch's own curves: notchOpenSpring's settle, notchCloseAnimation.
                 context.duration = opening ? 0.4 : notchCloseDuration
                 context.timingFunction = opening
                     ? CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
@@ -69,7 +57,6 @@ final class SystemControlOSD: ObservableObject {
     private var hideWork: DispatchWorkItem?
     private var pollTimer: Timer?
     private var showGeneration = 0
-    /// Both values as they stood when the HUD last picked what to show.
     private var volumeBaseline: SystemControlReading?
     private var brightnessBaseline: SystemControlReading?
     /// A key step is 1/16 (0.0625); auto-brightness drifts far less within one showing.
@@ -87,17 +74,14 @@ final class SystemControlOSD: ObservableObject {
         hide()
     }
 
-    /// macOS put up its own volume banner (keys or the AirPods Max crown).
     func showVolume(on screen: NSScreen?) {
         show(Self.currentVolumeReading(), on: screen, pollsSystem: true)
     }
 
-    /// ClangNotch's own volume for an output macOS can't turn down (`SoftwareVolume`).
     func showSoftwareVolume(level: Double, muted: Bool) {
         show(Self.volumeReading(fraction: level, muted: muted), on: NSScreen.main)
     }
 
-    /// macOS put up its own brightness banner.
     func showBrightness(on screen: NSScreen?) {
         show(Self.currentBrightnessReading(), on: screen, pollsSystem: true)
     }
@@ -118,10 +102,9 @@ final class SystemControlOSD: ObservableObject {
 
     private static let soundUp = 0, soundDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7  // NX_KEYTYPE_*
 
-    /// A volume, mute or brightness key from `SoftwareVolume`'s key tap. Since macOS 27.2
-    /// MenuBarAgent puts its banner back wherever it is moved (tested 2026-10-24), so the key
-    /// is kept from macOS and the value set here; a value set directly puts up no banner.
-    /// False lets the key through to macOS. ⌥⇧ steps in quarters, as macOS does.
+    /// Since macOS 27.2 MenuBarAgent puts its banner back wherever it is moved, so the key is
+    /// kept from macOS and the value set here; a value set directly puts up no banner.
+    /// False lets the key through to macOS. `fine` (⌥⇧) steps in quarters, as macOS does.
     func handleKey(_ key: Int, isDown: Bool, isRepeat: Bool, fine: Bool) -> Bool {
         let step = fine ? 1.0 / 64 : 1.0 / 16
         switch key {
@@ -138,8 +121,8 @@ final class SystemControlOSD: ObservableObject {
             } else {
                 let fraction = Self.stepped(reading.fraction, by: key == Self.soundUp ? step : -step)
                 Self.setVolumeProperty(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, Float32(fraction))
-                // Mute at 0 and unmute above it, as macOS does: on some outputs (headphones,
-                // reported 2026-11-03) volume 0 is only very quiet, and the sound leaked.
+                // Mute at 0 and unmute above it, as macOS does: on some outputs (headphones)
+                // volume 0 is only very quiet, and the sound leaks.
                 let mute = fraction == 0
                 if (reading.kind == .mute) != mute {
                     Self.setVolumeProperty(device, kAudioDevicePropertyMute, UInt32(mute ? 1 : 0))
@@ -148,13 +131,9 @@ final class SystemControlOSD: ObservableObject {
             showVolume(on: NSScreen.main)
             return true
         case Self.brightnessUp, Self.brightnessDown:
-            // 밝기 키는 다른 앱에 넘기기: MonitorControl and the like set external displays from
-            // these keys; kept here they set only the built-in panel (reported 2026-11-10). The
-            // key goes on, and the 조절창 still comes up and polls in what that app sets. It sets
-            // every screen, so the 조절창 goes where the volume one does, not on the built-in panel.
-            // Only with another screen connected: on the built-in panel alone there is nothing to
-            // hand them on for, and macOS took them and put up its own banner beside the 조절창,
-            // which can't be moved off screen since 27.2 (reported 2026-11-14).
+            // MonitorControl and the like set external displays from these keys, so the key goes on.
+            // Only with another screen connected: on the built-in panel alone macOS takes the key
+            // and puts up its own banner, which can't be moved off screen since 27.2.
             if AppSettings.shared.passBrightnessKeys, Self.hasExternalDisplay {
                 if isDown, AppSettings.shared.showPassedBrightnessHUD { showBrightness(on: NSScreen.main) }
                 return false
@@ -171,9 +150,7 @@ final class SystemControlOSD: ObservableObject {
         }
     }
 
-    /// The 미디어 드롭다운's volume bar dragged to `fraction`: set as a key would (muted at 0,
-    /// unmuted above), or through `SoftwareVolume` for an output macOS can't turn down. The
-    /// reading after it; nil when neither can set this output.
+    /// Returns the reading after it; nil when neither the device nor `SoftwareVolume` can set this output.
     func setVolume(_ fraction: Double) -> SystemControlReading? {
         if let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
            Self.isSettable(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume) {
@@ -190,8 +167,6 @@ final class SystemControlOSD: ObservableObject {
         return Self.volumeReading(fraction: level, muted: false)
     }
 
-    /// The output's volume as the keys would show it, for the 미디어 드롭다운's row shown on hover:
-    /// its own volume, or `SoftwareVolume`'s for an output macOS can't turn down. Nil when neither.
     static func outputVolumeReading() -> SystemControlReading? {
         if let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
            isSettable(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume) {
@@ -201,7 +176,6 @@ final class SystemControlOSD: ObservableObject {
         return volumeReading(fraction: software.level, muted: software.muted)
     }
 
-    /// One key step from `value`, landing on the step grid like macOS.
     private static func stepped(_ value: Double, by step: Double) -> Double {
         min(max(((value / abs(step)).rounded() + (step > 0 ? 1 : -1)) * abs(step), 0), 1)
     }
@@ -236,15 +210,13 @@ final class SystemControlOSD: ObservableObject {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         if !shown {
-            // A fresh appearance starts from this value instead of sliding from the last one.
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { self.reading = reading }
             place(panel, on: screen ?? NSScreen.main ?? NSScreen.screens.first)
             panel.orderFrontRegardless()
             // Out of the desktop Spaces, like the notch: a Space switch while keys kept coming
-            // now and then left the pill in only the Space it was shown in, until a relaunch
-            // (2026-11-10).
+            // could leave the pill in only the Space it was shown in.
             NotchOverlaySpace.pin(panel)
         }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
@@ -255,9 +227,8 @@ final class SystemControlOSD: ObservableObject {
         pollTimer?.invalidate()
         pollTimer = nil
         if pollsSystem {
-            // macOS reuses its banner while it is up — for a turning crown, and when the
-            // other key is pressed (brightness → volume) — so no new window event arrives.
-            // Follow both values directly instead.
+            // macOS reuses its banner while it is up (a turning crown, the other key), so no new
+            // window event arrives: follow both values directly.
             volumeBaseline = Self.currentVolumeReading()
             brightnessBaseline = Self.currentBrightnessReading()
             pollTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
@@ -274,7 +245,6 @@ final class SystemControlOSD: ObservableObject {
         let otherBaseline = showsBrightness ? volumeBaseline : brightnessBaseline
         if let other, let otherBaseline,
            other.kind != otherBaseline.kind || abs(other.fraction - otherBaseline.fraction) >= Self.switchThreshold {
-            // The other key took over: show it, and measure further switches from here.
             volumeBaseline = Self.currentVolumeReading()
             brightnessBaseline = Self.currentBrightnessReading()
             withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { self.reading = other }
@@ -331,8 +301,7 @@ final class SystemControlOSD: ObservableObject {
         panel.setFrameOrigin(origin(for: panel, on: screen))
     }
 
-    /// Under the menu bar at 조절창 위치 (left, centre or right). Centred, it goes under the open
-    /// notch while that is open on this screen; at the sides the open notch never reaches it.
+    /// Centred, it goes under the open notch; at the sides the open notch never reaches it.
     private func origin(for panel: NSPanel, on screen: NSScreen) -> NSPoint {
         var top = max(screen.safeAreaInsets.top, screen.frame.maxY - screen.visibleFrame.maxY)
         let x: CGFloat
@@ -409,7 +378,6 @@ final class SystemControlOSD: ObservableObject {
         return brightnessReading(fraction: Double(value))
     }
 
-    /// `DisplayServicesGetBrightness` from the private DisplayServices framework, looked up at runtime.
     private static let getBrightness: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32)? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
               let symbol = dlsym(handle, "DisplayServicesGetBrightness")
@@ -417,7 +385,6 @@ final class SystemControlOSD: ObservableObject {
         return unsafeBitCast(symbol, to: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
     }()
 
-    /// `DisplayServicesSetBrightness`, the setter beside it.
     private static let setBrightness: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
               let symbol = dlsym(handle, "DisplayServicesSetBrightness")
@@ -425,8 +392,7 @@ final class SystemControlOSD: ObservableObject {
         return unsafeBitCast(symbol, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
     }()
 
-    /// Built-in panel nits at BetterDisplay's brightness percent, read off its OSD at all 17
-    /// key steps on this MacBook (2026-10-14). Below 25% BetterDisplay dims in software.
+    /// Built-in panel nits at each of the 17 key steps, read off BetterDisplay's OSD on one MacBook.
     private static let builtInNitsTable: [(percent: Double, nits: Double)] = [
         (0, 0), (6.25, 0.20), (12.5, 0.91), (18.75, 2.3), (25, 4.5), (31.25, 9.3), (37.5, 19),
         (43.75, 36), (50, 60), (56.25, 92), (62.5, 134), (68.75, 185), (75, 246),
@@ -451,7 +417,6 @@ final class SystemControlOSD: ObservableObject {
         return String(format: "%.2f", nits)
     }
 
-    /// A screen besides the built-in one: something for MonitorControl and the like to set.
     private static var hasExternalDisplay: Bool {
         NSScreen.screens.compactMap(displayID(of:)).contains { CGDisplayIsBuiltin($0) == 0 }
     }
@@ -465,10 +430,9 @@ final class SystemControlOSD: ObservableObject {
     }
 }
 
-/// Liquid Glass only draws its clear, lensing look in a window that appears key and active;
-/// anywhere else it falls back to frosted blur. Like BetterDisplay's OSDPanel, answer the
-/// appearance checks (two of them private AppKit selectors) without ever becoming key, so
-/// typing stays where it is. If AppKit renames them the glass just turns frosted again.
+/// Liquid Glass only draws its clear look in a window that appears key and active, so this
+/// answers the appearance checks (two of them private AppKit selectors) without ever becoming
+/// key. If AppKit renames them the glass just turns frosted.
 final class ActiveLookingPanel: NSPanel {
     @objc(_hasActiveAppearance) private func hasActiveAppearancePrivate() -> Bool { true }
     @objc(_hasKeyAppearance) private func hasKeyAppearancePrivate() -> Bool { true }

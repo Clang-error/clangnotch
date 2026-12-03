@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// The volume row the 미디어 드롭다운 grows while it is down (user, 2026-11-18): a volume key, the
-/// mute key or the AirPods Max crown shows here instead of in the 조절창, which came up over the
-/// card and hid it. The row hangs under the controls, the card grows by `rowHeight` to hold it,
-/// and it goes after `visibleTime` without a press. Its bar can be dragged too. Brightness keys
-/// still go to the 조절창. The cursor on the dropdown shows it as well, with the volume as it is,
-/// and holds it until the cursor leaves (user, 2026-11-18).
+/// The volume row the 미디어 드롭다운 grows while it is down: a volume key shows here instead of
+/// in the 조절창, which would come up over the card and hide it.
 @MainActor
 final class MediaVolumeBand: ObservableObject {
     static let shared = MediaVolumeBand()
@@ -14,12 +10,9 @@ final class MediaVolumeBand: ObservableObject {
     static let rowHeight: CGFloat = 26
     private static let visibleTime: TimeInterval = 2
 
-    /// Set by the media card (`AirPodsDropdown.media`, settled) and the attached dropdown (the
-    /// notch view): one of them is down and can take the row.
     var cardIsDown = false { didSet { if !cardIsDown, !attachedIsDown { hideNow() } } }
     var attachedIsDown = false { didSet { if !cardIsDown, !attachedIsDown { hideNow() } } }
 
-    /// What the row shows; nil while it is hidden.
     @Published private(set) var reading: SystemControlReading?
     /// Bumped when a key is pressed again at an end of the range, to bounce that icon (as the 조절창).
     @Published private(set) var minBounce = 0
@@ -28,7 +21,6 @@ final class MediaVolumeBand: ObservableObject {
 
     private var hideWork: DispatchWorkItem?
     private var pollTimer: Timer?
-    /// The cursor is on the card or the attached dropdown: the row stays.
     private var hovering = false
 
     private init() {}
@@ -52,8 +44,6 @@ final class MediaVolumeBand: ObservableObject {
         return true
     }
 
-    /// The cursor came onto or left the dropdown that is down (the card's `setHovering`, the notch
-    /// view's hover over the attached one).
     func hover(_ inside: Bool) {
         guard inside != hovering else { return }
         hovering = inside
@@ -62,7 +52,6 @@ final class MediaVolumeBand: ObservableObject {
             hideWork?.cancel()
             if reading != current { show(current, scheduling: false) }
         } else if reading != nil, !dragging {
-            // Goes as the cursor leaves, with the card's close orb (2 s after felt slow, user 2026-11-18).
             hideNow()
         }
     }

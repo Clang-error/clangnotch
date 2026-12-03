@@ -81,7 +81,6 @@ private struct SidecarCard: View {
     private var disconnecting: Bool { busy && manager.busyTarget == false }
     private var connected: Bool { device.isConnected }
 
-    /// Primary accent: amber while switching, green when connected, dim otherwise.
     private var tone: Color { busy ? pending : (connected ? accent : NotchPalette.ink.opacity(0.25)) }
 
     private var statusText: String {
@@ -163,7 +162,6 @@ private struct SidecarCard: View {
         }
     }
 
-    /// The iPad glyph at row size, without the halo.
     private var compactGlyph: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
             .fill(tone.opacity(0.12))
@@ -185,7 +183,6 @@ private struct SidecarCard: View {
 
     private var iPadGlyph: some View {
         ZStack {
-            // Breathing halo while switching (the glyph is only drawn while not connected)
             Circle()
                 .fill(tone.opacity(busy ? 0.18 : 0))
                 .frame(width: 96, height: 96)
@@ -193,7 +190,6 @@ private struct SidecarCard: View {
                 .scaleEffect(pulse ? 1.12 : 0.9)
                 .opacity(busy ? (pulse ? 0.55 : 0.25) : 0)
 
-            // iPad body
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(busy ? tone.opacity(0.12) : NotchPalette.ink.opacity(0.04))
                 .overlay(
@@ -226,7 +222,6 @@ private struct SidecarCard: View {
         }
     }
 
-    /// 사이드바·Touch Bar 칩: the switches of the Sidecar menu in Control Center, green while on.
     private func optionChip(_ option: SidecarDisplayOption, symbol: String, name: String) -> some View {
         let on = manager.shownOptions.contains(option)
         return Button { manager.toggleShown(option) } label: {

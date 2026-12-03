@@ -9,7 +9,6 @@ enum NotchMode: String, CaseIterable, Identifiable {
 
     var expandedSize: CGSize { openNotchSize }
 
-    /// 탐색 메뉴와 설정에서 표시하는 이름.
     var label: String {
         switch self {
         case .ai:           return "Agents"
@@ -22,7 +21,6 @@ enum NotchMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 저장은 rawValue 쉼표 나열. 저장값에 없는 케이스(나중에 추가된 탭)는 뒤에 붙인다.
     static func order(from stored: String) -> [NotchMode] {
         let saved = stored.split(separator: ",").compactMap { NotchMode(rawValue: String($0)) }
         return saved + allCases.filter { !saved.contains($0) }
@@ -30,9 +28,8 @@ enum NotchMode: String, CaseIterable, Identifiable {
 
 }
 
-/// Lets the notch take the keyboard while a question's 직접 입력 is typed into
-/// (`UICoordinator.notchTyping`). An environment value so the question views stay free of the
-/// app's singletons (the layout check compiles them on their own).
+/// An environment value so the question views stay free of the app's singletons (the layout
+/// check compiles them on their own).
 private struct NotchTypingKey: EnvironmentKey {
     static let defaultValue: @MainActor (Bool) -> Void = { _ in }
 }
@@ -62,12 +59,9 @@ struct ClangNotchContentView: View {
     @StateObject private var tetherMonitor = TetherPlaceMonitor.shared
     @StateObject private var nowPlayingMonitor = NowPlayingMonitor.shared
     @StateObject private var speedTest = SpeedTestManager.shared
-    /// Which closed wing the cursor rests on (`wingFade`).
     @ObservedObject private var ui = UICoordinator.shared
     @State private var expandedMode: NotchMode = .ai
     @State private var hoverTask: Task<Void, Never>?
-    /// Where the open notch's header row sits (`HeaderPlacement`), and the wait for a press to end
-    /// before it moves.
     @State private var headerPlacement: HeaderPlacement = .rows
     @State private var headerPlacementTask: Task<Void, Never>?
     @State private var hoverExitNotBefore = Date.distantPast
@@ -75,32 +69,22 @@ struct ClangNotchContentView: View {
     @State private var showStartupGlow = false
     @State private var startupGlowTask: Task<Void, Never>?
     @State private var showQuestionNotice = false
-    /// The 질문 드롭다운 grown with its 확대 버튼 (Claude questions only).
     @State private var questionExpanded = false
-    /// The 닫기 알약 of the 질문 드롭다운 or 다음 단계 드롭다운 is open. Cleared as a dropdown
-    /// comes in, not as one goes, so the one folding away keeps showing its capsule.
+    /// Cleared as a dropdown comes in, not as one goes, so the one folding away keeps showing
+    /// its capsule.
     @State private var questionDismissOpen = false
     @State private var codexInputRequest: CodexInputRequest?
     @State private var claudeInputRequest: ClaudeInputRequest?
-    /// Claude questions answered from the notch. Sending the answer lets the hook go, so the
-    /// session leaves `answerableQuestionSessions` a moment before the question itself goes;
-    /// meanwhile it kept being drawn, read-only, as the list with "Claude에서 응답" (user,
-    /// 2026-11-20). An answered one stays as answered, its pick showing, until it goes.
+    /// Sending the answer lets the hook go, so the session leaves `answerableQuestionSessions`
+    /// a moment before the question itself goes; an answered one stays drawn as answered until then.
     @State private var answeredClaudeQuestions: Set<String> = []
-    /// Which question of the dropdown's shows (one at a time), for the wing header's "질문 1/2".
     @State private var questionStep = 0
-    /// ⌘ alone is held with the notch open: the 탭 막대 shows each tab's ⌘ number.
     @State private var commandHeld = false
-    /// 노치 위치 알림 (user, 2026-11-18): the quiet notch draws its surface and breathes, so its
-    /// place shows where nothing marks it (an external display) or where it is black on black
-    /// (the camera housing). For a moment at launch, and while the cursor is on it with
-    /// 누를 때만 열기 on, where hovering opens nothing. Drawn by `NotchPresenceLayer`.
     @State private var notchPresence = false
     @State private var presenceTask: Task<Void, Never>?
-    /// A Claude or Codex turn that just finished normally; the closed wings show Done for 3s.
     @State private var doneFlash: DoneFlash?
     @State private var doneFlashTask: Task<Void, Never>?
-    /// Bumped when a working session reaches the hard hat (아이콘 모자), to redraw the wing.
+    /// Bumped when a working session reaches the hard hat, to redraw the wing.
     @State private var hatClock = 0
     @StateObject private var permissionCenter = PermissionRequestCenter.shared
     @State private var showPermissionNotice = false
@@ -108,28 +92,20 @@ struct ClangNotchContentView: View {
     @State private var foldingPeek = false
     /// The request on screen, kept so the dropdown still shows it while folding away.
     @State private var shownPermission: PermissionRequestItem?
-    /// The request whose 전체 보기 was pressed.
     @State private var expandedPermission: UUID?
-    /// The session the 세션 화면 shows, opened from a 세션 줄.
     @State private var sessionDetail: SessionDetailTarget?
     @State private var doneNotice: DoneNotice?
-    /// The 미디어 드롭다운 attached to the notch (설정 -> 기능 -> 지금 재생 -> 노치에 붙음): the
-    /// lowest dropdown, shown only into a closed notch, folding like the 완료 드롭다운.
     @State private var mediaNotice: NowPlaying?
     @State private var mediaNoticeTask: Task<Void, Never>?
-    /// 날개에만: the 에어팟 드롭다운's card, laid out for the wings, while it is drawn there.
     @State private var airPodsWingContent: ClosedAirPodsWings?
-    /// The cursor is on the notch: the attached player's close button shows only then.
     @State private var notchHovered = false
-    /// The attached player's volume row (`MediaVolumeBand`), handed down from here: this view
-    /// redraws at once for the notch's own size, and a reading observed further down came in a
-    /// render or two later, the row about 0.7 s after the notch had grown for it (2026-11-18).
+    /// Handed down from here: a reading observed further down came in a render or two later,
+    /// the row about 0.7 s after the notch had grown for it.
     @State private var mediaVolumeReading: SystemControlReading?
-    /// While the cursor is on the attached player: whether it rests on the camera itself, which
-    /// opens the notch as it always does (the player's body holds it instead).
+    /// While the cursor is on the attached player: watches whether it rests on the camera
+    /// itself, which opens the notch.
     @State private var housingWatch: Task<Void, Never>?
     @State private var doneNoticeTask: Task<Void, Never>?
-    /// A finish that came while another dropdown held the notch; shown once that one goes.
     @State private var pendingDoneNotice: DoneNotice?
     @State private var showSpeedNotice = false
     @State private var speedPeekTask: Task<Void, Never>?
@@ -146,10 +122,8 @@ struct ClangNotchContentView: View {
     @State private var closedDisplayedLabel = ""
     @State private var pendingClosedLabel: String?
     @State private var closedLabelTransitionTask: Task<Void, Never>?
-    /// False while the surface resizes between states; the glow waits for it.
     @State private var isGlowSettled = true
     @State private var glowSettleTask: Task<Void, Never>?
-    /// Whether the current resize started from the closed notch.
     @State private var glowExpandsFromClosed = false
 
     private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
@@ -177,13 +151,10 @@ struct ClangNotchContentView: View {
     // looking grainy and sluggish against the black notch.
     private let codexGlowColor = Color(red: 0.2, green: 0.5, blue: 1.0)
     private let codexBrightColor = Color(red: 0.5, green: 0.75, blue: 1.0)
-    /// Gemini's wing colour where one is needed (the icon's glow, the label's wipe): its blue;
-    /// the label's running line takes all four.
     private let geminiTone = GlowTone.gemini[0].bright
     private let geminiTrackColors = GlowTone.gemini.map(\.bright)
     // The closed wing's GPT icon glow keeps the original Codex blue.
     private let codexIndicatorColor = Color(red: 0.1, green: 0.3, blue: 0.7)
-    // Apple Pay's confirmation blue (dark-mode system blue).
     private let doneBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
     private struct DoneFlash: Equatable {
@@ -208,7 +179,6 @@ struct ClangNotchContentView: View {
         }
         let id = UUID()
         let source: Source
-        /// The finished turn; tapping the Done wing goes to its session.
         var turn: CompletedTurn?
     }
 
@@ -216,7 +186,6 @@ struct ClangNotchContentView: View {
         let source: DoneFlash.Source
         let turn: CompletedTurn
         let projectName: String
-        /// Set for the 셸 실패 드롭다운, which goes down and away the way Done does.
         var failure: ShellFailure? = nil
         let at = Date()
     }
@@ -227,7 +196,6 @@ struct ClangNotchContentView: View {
         notchVM.notchState == .open || notchVM.notchState == .peeking
     }
 
-    /// 설정 › 노치 › 노치 색, for the whole notch, closed wings included.
     private var theme: NotchTheme { appearance.theme(settings) }
 
     private var notchScheme: ColorScheme { theme.scheme }
@@ -237,43 +205,33 @@ struct ClangNotchContentView: View {
     }
 
     private var bottomCornerRadius: CGFloat {
-        // The closed island is a capsule: round ends half its height.
         if isIsland && !isExpanded { return NotchIsland.height / 2 }
         return isExpanded ? cornerRadiusInsets.opened.bottom : cornerRadiusInsets.closed.bottom
     }
 
-    /// The closed island's glow goes round its outline, counterclockwise from the top's middle
-    /// (down the left end, along the bottom, up the right: `NotchShape.islandPath`). The notch's
-    /// sideways sweep lit the island's top and bottom edges at once (user, 2026-11-23).
+    /// The island's glow goes round its outline: the notch's sideways sweep would light its top
+    /// and bottom edges at once.
     private var closedGlowTraces: Bool { isIsland }
 
-    /// The island's pill shows even with nothing going on (설정 › 쉴 때도 표시). Without that it
-    /// comes and goes with the wings like the notch on a bare edge, and the effects that keep a
-    /// standing pill in place don't apply.
     private var islandStands: Bool { isIsland && settings.experimentalExternalIslandIdle }
 
-    /// How far the island floats below the top edge; 0 for the notch.
     private var islandGap: CGFloat { isIsland ? NotchIsland.gap : 0 }
 
-    /// 다이내믹 아일랜드 (`NotchIsland`): the notch's display is an external one and the setting is on.
     private var isIsland: Bool {
         _ = settings.experimentalExternalIsland
         return NotchIsland.isOn()
     }
 
-    /// Determines if Claude Code has real activity (not just grace period)
     private var claudeHasRealActivity: Bool {
         claudeCodeManager.state.isActive
             || claudeCodeManager.sessionStates.values.contains { $0.isActive }
     }
 
-    /// Determines if Codex has real activity (not just grace period)
     private var codexHasRealActivity: Bool {
         settings.showSourceCodex && (codexManager.state.isActive
             || codexManager.sessionStates.values.contains { $0.isActive })
     }
 
-    /// Gemini (Antigravity CLI or app) has a turn running (not just the grace after one).
     private var geminiHasRealActivity: Bool {
         settings.showSourceGemini && geminiManager.sessionStates.values.contains { $0.isActive }
     }
@@ -282,21 +240,17 @@ struct ClangNotchContentView: View {
         claudeHasRealActivity && codexHasRealActivity
     }
 
-    /// Any AI source currently active.
     private var anyAIActive: Bool {
         claudeCodeManager.hasAnySessionActivity
             || (settings.showSourceCodex && codexManager.hasAnySessionActivity)
             || (settings.showSourceGemini && geminiManager.hasAnySessionActivity)
     }
 
-    /// Real work state used for the one-shot closed-notch entrance. Retained idle
-    /// sessions do not retrigger it, and tool changes keep the current panel steady.
     private var hasLiveAgentActivity: Bool {
         claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
     }
 
-    /// The glow's colours while agents work, in the wings' order: Codex (left), Gemini's four,
-    /// Claude (right). One agent alone is its own colour; Gemini alone, its four.
+    /// In the wings' order: Codex (left), Gemini's four, Claude (right).
     private var activityTones: [GlowTone] {
         var tones: [GlowTone] = []
         if codexHasRealActivity { tones.append(GlowTone(glow: codexGlowColor, bright: codexBrightColor)) }
@@ -305,7 +259,6 @@ struct ClangNotchContentView: View {
         return tones.isEmpty ? [GlowTone(glow: currentGlowColor, bright: currentBrightColor)] : tones
     }
 
-    /// More than one agent at work, Gemini among them.
     private var geminiSharesWings: Bool {
         geminiHasRealActivity && (claudeHasRealActivity || codexHasRealActivity)
     }
@@ -322,21 +275,16 @@ struct ClangNotchContentView: View {
 
     private var hasSpeedTest: Bool { settings.enableSpeedTest }
 
-    /// 열린 헤더는 요약 줄과 헤더 버튼이 물리 노치 아래에 한 줄 더 들어가야 한다. 노치 띠에 올라가
-    /// 있으면(`HeaderPlacement.band`) 그 줄이 빠진다.
     private var headerHeight: CGFloat {
         guard notchVM.notchState == .open else { return notchVM.closedNotchSize.height }
         return notchVM.closedNotchSize.height + (headerPlacement == .rows ? openHeaderHeight : 0)
     }
 
-    /// The open notch's header row (요약 줄, tethering, the device chip, the buttons): up in the
-    /// 노치 띠 beside the camera while nothing plays there, the row under it otherwise (user's
-    /// 시안 A, 2026-11-19). `compact` is the band's shorter form: the status capsule without its
-    /// words, tethering without its words, earbuds with their lower side only.
+    /// The open notch's header row: up in the 노치 띠 beside the camera (`band`) or the row under
+    /// it (`rows`). `compact` is the band's shorter form.
     enum HeaderPlacement: Equatable { case band(compact: Bool), rows }
 
-    /// Where the header row should sit now. Up in the band only when it fits beside the camera,
-    /// with 4 pt to spare before going up, so a width right at the edge doesn't flap.
+    /// 4 pt to spare before going up, so a width right at the edge doesn't flap.
     private var desiredHeaderPlacement: HeaderPlacement {
         guard !nowPlayingMonitor.showsInBand else { return .rows }
         // The open width also while closed, so the placement is ready before the notch opens.
@@ -353,8 +301,7 @@ struct ClangNotchContentView: View {
         return .rows
     }
 
-    /// Moves the header row. While the notch is open it glides with the notch's spring, but not
-    /// under a press: whatever is held in the tab (a volume pill) would slide from under the pointer.
+    /// Not under a press: whatever is held in the tab (a volume pill) would slide from under the pointer.
     private func placeHeader(_ placement: HeaderPlacement) {
         headerPlacementTask?.cancel()
         guard notchVM.notchState == .open else {
@@ -371,13 +318,10 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// 설정에서 지정한 순서대로, 지금 쓸 수 있는 탭만. 탭이 보이는지는 설정 › 기능의 스위치
-    /// 하나로만 정한다(2026-11-12: 노치 › 탭의 체크박스와 둘이서 엇갈려 없앰).
     private var visibleModes: [NotchMode] {
         NotchMode.order(from: settings.notchModeOrder).filter(isAvailable)
     }
 
-    /// 고른 탭이 숨겨지거나 사라졌으면 남은 첫 탭으로 넘어간다.
     private var activeMode: NotchMode {
         visibleModes.contains(expandedMode) ? expandedMode : (visibleModes.first ?? .ai)
     }
@@ -401,12 +345,9 @@ struct ClangNotchContentView: View {
     /// A collapse from the panel keeps the surface black until it lands on the physical notch,
     /// then drops it in one frame — it already sits under the camera housing, so no exit effect.
     private var notchBackground: Color {
-        // The island is there even when all is quiet, as the OLED MacBook's camera cutout is.
         notchActive || notchVM.isSettlingClosed || islandStands ? theme.surface ?? .black : .clear
     }
 
-    /// Whether to draw the notch chrome at all. When fully idle (no AI, not
-    /// expanded) the notch is invisible — no black bar under the physical notch.
     private var baseNotchActive: Bool {
         notchVM.notchState != .closed
             || anyAIActive
@@ -425,9 +366,8 @@ struct ClangNotchContentView: View {
         baseNotchActive || showClosedJellyDismiss
     }
 
-    /// Activity-glow border condition (extracted to keep the body type-checkable).
+    /// Extracted to keep the body type-checkable.
     private var shouldShowActivityGlow: Bool {
-        // Also traces the open panel's and the dropdown's outline while an agent works.
         guard doneFlash == nil else { return false }
         // A question or permission dropdown glows even though the asking session sits idle waiting.
         if notchVM.notchState == .peeking && dropdownNotices.waitsOnAnswer { return true }
@@ -450,7 +390,7 @@ struct ClangNotchContentView: View {
             && !showStartupGlow
     }
 
-    /// Glow border overlay (extracted from the body modifier chain for type-check speed).
+    /// Extracted from the body modifier chain for type-check speed.
     @ViewBuilder
     private var glowOverlay: some View {
         ZStack {
@@ -459,15 +399,12 @@ struct ClangNotchContentView: View {
                 // other glows back while it lasts.
                 EmptyView()
             } else if tetherMonitor.activePlaceName != nil {
-                // Tethering at a saved place: the glow sweeps red, agents working or not.
-                // Opening from closed, it keeps the closed sweep until the surface settles.
                 NotchGlowBorder(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
                                 tones: [GlowTone(glow: errorGlowColor, bright: errorBrightColor)],
                                 tracesOutline: closedGlowTraces || notchVM.notchState != .closed
                                     && (isGlowSettled || !glowExpandsFromClosed),
                                 wingFade: wingFade)
             } else if shouldShowActivityGlow {
-                // A question or approval dropdown glows in the asking agent's colour alone.
                 let asking = dropdownNotices.waitsOnAnswer && notchVM.notchState == .peeking
                 NotchGlowBorder(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
                                 tones: asking ? [GlowTone(glow: currentGlowColor, bright: currentBrightColor)] : activityTones,
@@ -480,8 +417,7 @@ struct ClangNotchContentView: View {
                     topCornerRadius: topCornerRadius,
                     bottomCornerRadius: bottomCornerRadius,
                     // Music springing the wings out on a quiet notch ripples in the artwork's
-                    // colour, not the agents' (it came out Claude orange, user 2026-11-12); the
-                    // AirPods wings (날개에만) in the notch's own ink.
+                    // colour, not the agents'; the AirPods wings in the notch's own ink.
                     glowColor: hasLiveAgentActivity ? currentBrightColor
                         : airPodsWingContent != nil ? NotchPalette.ink
                         : nowPlayingMonitor.isShowing ? Color(nsColor: nowPlayingMonitor.nowPlaying?.accent ?? .white)
@@ -503,19 +439,15 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Tint of the selected tab chip.
     private let chipAccent = NotchPalette.accent
-    /// Keyboard-lock indicator — amber, the app's "something is held" tone.
     private let lockedTint = Color(red: 1.0, green: 0.78, blue: 0.3)
 
-    /// Cursor enter(true)/exit(false) over the notch, from the coordinator's monitor.
     private var cursorHoverPublisher: AnyPublisher<Bool, Never> {
         let enter = NotificationCenter.default.publisher(for: .notchCursorEntered).map { _ in true }
         let exit = NotificationCenter.default.publisher(for: .notchCursorExited).map { _ in false }
         return enter.merge(with: exit).eraseToAnyPublisher()
     }
 
-    /// Determines which glow color to use based on active source
     private var currentGlowColor: Color {
         if showPermissionNotice && notchVM.notchState == .peeking {
             return permissionCenter.queue.first?.agent == .codex ? codexGlowColor : claudeGlowColor
@@ -537,7 +469,6 @@ struct ClangNotchContentView: View {
         return claudeGlowColor
     }
 
-    /// Determines which bright color to use based on active source
     private var currentBrightColor: Color {
         if showPermissionNotice && notchVM.notchState == .peeking {
             return permissionCenter.queue.first?.agent == .codex ? codexBrightColor : claudeBrightColor
@@ -559,16 +490,13 @@ struct ClangNotchContentView: View {
         return claudeBrightColor
     }
 
-    /// Visible notch outline for the current state; the closed body is one header tall.
     private var notchSurfaceSize: CGSize {
         CGSize(width: notchVM.notchSize.width,
                height: isExpanded ? notchVM.notchSize.height : notchVM.closedNotchSize.height)
     }
 
-    /// With no wings the closed surface is the bare notch, and `NotchShape` sets its sides
-    /// `topCornerRadius` in from the frame — 4pt inside the camera housing, so the startup
-    /// glow traced a line inside the notch. Widen the glow by both flares so its sides land
-    /// just outside the housing. With wings the sides are out in the menu bar anyway.
+    /// With no wings `NotchShape` sets the surface's sides `topCornerRadius` in from the frame,
+    /// inside the camera housing: widen the glow by both flares so its sides land just outside it.
     private var glowSurfaceWidth: CGFloat {
         guard notchVM.notchState == .closed, !isIsland,
               notchVM.notchSize.width <= notchVM.closedNotchSize.width + 0.5 else { return notchSurfaceSize.width }
@@ -613,19 +541,14 @@ struct ClangNotchContentView: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 handleNotchTap(at: location)
             }
-            // The mask, glow and jelly scale sit on a fixed-width container, and only the
-            // shapes inside them resize. With those effects on the resizing frame itself,
-            // its content was drawn relative to the frame's moving left edge: opening slid
-            // everything ~65pt sideways and the right side trailed in last.
+            // The mask, glow and jelly scale sit on a fixed-width container, and only the shapes
+            // inside them resize: on the resizing frame itself, opening slid everything ~65pt sideways.
             .frame(width: windowSize.width, alignment: .top)
             .background(alignment: .top) {
-                // Both layers stay mounted so their frame animates in step with the mask.
-                // Swapping views on close inserted the closed background at its final size
-                // while the mask was still shrinking, and its square corners showed.
+                // Both layers stay mounted so their frame animates in step with the mask: swapping
+                // views on close showed the closed background's square corners.
                 ZStack {
                     notchBackground
-                    // A chosen colour is flat everywhere; only the original dark look has
-                    // the open notch's black-to-slate fade.
                     if theme.surface == nil {
                         LinearGradient(colors: [.black, NotchPalette.background], startPoint: .top, endPoint: .bottom)
                             .opacity(notchVM.notchState == .open ? 1 : 0)
@@ -642,9 +565,7 @@ struct ClangNotchContentView: View {
                                           island: isIsland))
                     .frame(width: notchSurfaceSize.width, height: notchSurfaceSize.height)
             }
-            // The quiet notch's 위치 알림 and the startup glow, moved by the render server.
             .notchPresenceLayer(presenceLayer)
-            // With the surface it hangs from, so it takes the closed notch's jelly scale too.
             .overlay(alignment: .top) {
                 if settings.wingOpenHint {
                     WingOpenHint(notchHeight: notchVM.closedNotchSize.height, shown: !wingFade.isSolid,
@@ -658,11 +579,8 @@ struct ClangNotchContentView: View {
                     // final size, ahead of the still-resizing surface; fade it in after.
                     .opacity(isGlowSettled || tetherGlowGrowsWithSurface ? 1 : 0)
             }
-            // A window screenshot (⌘⇧4, space) keeps only the pixels that aren't fully clear, so
-            // the glow's halos, wherever its band was, made the shot lean that way: wide on the
-            // glowing side, cut at the surface on the other (user, 2026-11-26). A 1/255 sheet
-            // wider than the halos on both sides keeps the shot centred on the notch; no one
-            // can see it.
+            // A window screenshot keeps only the pixels that aren't fully clear, so the glow's
+            // halos made the shot lean. A 1/255 sheet wider than the halos keeps it centred.
             .background(alignment: .top) {
                 Rectangle()
                     .fill(Color.black.opacity(Self.captureSheetOpacity))
@@ -703,9 +621,8 @@ struct ClangNotchContentView: View {
                 anchor: .top
             )
             .environment(\.notchIsland, isIsland)
-            // The island floats under the screen's top edge. The window stays at the top, so the
-            // glow and the 위치 알림 have room above the pill (`UICoordinator` adds the same gap
-            // to the hover box).
+            // The window stays at the top, so the glow and the 위치 알림 have room above the island
+            // (`UICoordinator` adds the same gap to the hover box).
             .padding(.top, islandGap)
             // A click flung to the screen's top edge lands in that gap: it is the notch's.
             .overlay(alignment: .top) {
@@ -723,7 +640,6 @@ struct ClangNotchContentView: View {
                 .onChange(of: notchVM.notchState) { _, newState in
                     if newState != .closed {
                         resetClosedJellyReveal()
-                        // Opened or a dropdown came: the breathing stops at once.
                         if notchPresence {
                             presenceTask?.cancel()
                             notchPresence = false
@@ -738,7 +654,6 @@ struct ClangNotchContentView: View {
                 .onChange(of: notchVM.notchSize) { _, _ in
                     updateInteractiveRegion()
                 }
-                // The attached player takes a volume key's row while it is down.
                 .onChange(of: mediaNotice != nil) { _, down in
                     MediaVolumeBand.shared.attachedIsDown = down
                     if !down { mediaVolumeReading = nil }
@@ -804,14 +719,11 @@ struct ClangNotchContentView: View {
                         resetClosedJellyReveal()
                     }
                 }
-                // Music starting on a quiet notch springs out like the agents' wings do,
-                // instead of the surface popping up at full size.
                 .onChange(of: nowPlayingMonitor.isShowing) { wasShowing, isShowing in
                     guard !wasShowing, isShowing, !hasLiveAgentActivity, tetherMonitor.activePlaceName == nil else { return }
                     cancelClosedJellyDismiss()
                     triggerClosedJellyReveal()
                 }
-                // The AirPods wings (날개에만) spring out of a quiet notch the same way.
                 .onChange(of: airPodsWingContent != nil) { wasShowing, isShowing in
                     guard !wasShowing, isShowing, !hasLiveAgentActivity, tetherMonitor.activePlaceName == nil,
                           !nowPlayingMonitor.isShowing else { return }
@@ -940,7 +852,6 @@ struct ClangNotchContentView: View {
             NotchTabShortcuts.shared.setActive(state == .open)
             AirPodsDropdown.shared.notchState = state
             AirPodsDropdown.media.notchState = state
-            // 배경 따라: catches a wallpaper changed since the last look.
             if state != .closed { appearance.refreshWallpaper() }
         }
         .onChange(of: desiredHeaderPlacement, initial: true) { _, placement in placeHeader(placement) }
@@ -953,8 +864,7 @@ struct ClangNotchContentView: View {
                 airPodsWingContent = card.map { ClosedAirPodsWings(card: $0, notchHeight: notchVM.closedNotchSize.height) }
             }
         .onChange(of: settings.notchAppearance) { appearance.refreshWallpaper() }
-        // The 조절창 moves under the open notch instead of covering it. The island's surface
-        // starts its gap below the top edge.
+        // The 조절창 moves under the open notch instead of covering it.
         .onChange(of: notchVM.notchState == .open ? notchVM.notchSize.height + islandGap : 0, initial: true) { _, depth in
             SystemControlOSD.shared.openNotchDepth = depth
         }
@@ -983,7 +893,6 @@ struct ClangNotchContentView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(minutes * 60))
                 guard !Task.isCancelled else { return }
-                // Looking at the open notch already; no need to nag.
                 if notchVM.notchState != .open,
                    let id = waitingSessionIDs.first(where: { !NotchSounds.isMuted($0) }) {
                     NotchSounds.playAttention(for: id)
@@ -1013,13 +922,10 @@ struct ClangNotchContentView: View {
                 triggerClosedJellyReveal()
             }
             updateInteractiveRegion()
-            // Start Claude Usage quota tracking if enabled (warms the webview session;
-            // surfaces the inline login if not authenticated yet).
             if settings.enableClaudeUsage {
                 ClaudeUsageManager.shared.startRefreshing()
             }
             NowPlayingMonitor.shared.sync()
-            // Restores the T world session and starts its keep-alive without waiting for a card.
             Task { await TWorldSession.shared.prepare() }
             if settings.enableAudioMixer { audioMixer.start() }
             // 배터리 부족 알림은 탭을 열지 않아도 울려야 하므로 기동 시부터 감시한다.
@@ -1046,13 +952,11 @@ struct ClangNotchContentView: View {
     @ViewBuilder
     private var notchBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header - always visible
             notchHeader
                 .frame(height: headerHeight)
                 // Above the body: the 닫기 알약 hangs from the header over it.
                 .zIndex(1)
 
-            // Expanded content
             if notchVM.notchState == .open {
                 expandedContent
                     .frame(height: max(0, notchVM.notchSize.height - headerHeight - 12))
@@ -1076,9 +980,8 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// The 경과 시간 with the 셸 표시 right before it: both in the room the two reserve, pushed to its
-    /// end, so the shells stay beside the time as "1m 05s" turns back into "4s" (user, 2026-11-29: a
-    /// gap opened between them, the time keeping its own fixed room).
+    /// Both in the room the two reserve, pushed to its end, so the shells stay beside the time
+    /// as "1m 05s" turns back into "4s".
     @ViewBuilder
     private func elapsedWithShells(since start: Date?, shells: Int) -> some View {
         if shells > 0 {
@@ -1093,8 +996,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// A closed wing's Claude icons. With 설정 › 실험 기능 › "Claude 아이콘에 모자 씌우기" on,
-    /// each wears its session's hat (아이콘 모자).
     private func claudeWingIcons(count: Int, spreadsLeading: Bool, glowColor: Color) -> some View {
         ClosedAgentIconStack(agent: .claude, count: count, hats: claudeWingHats,
                              spreadsLeading: spreadsLeading, glowColor: glowColor)
@@ -1107,7 +1008,6 @@ struct ClangNotchContentView: View {
             }
     }
 
-    /// The Gemini session that last updated its plan, working ones first, and that plan.
     private var geminiPlan: (GeminiSession, [ClaudeTodoItem])? {
         let planned = geminiManager.availableSessions.compactMap { session -> (GeminiSession, GeminiState)? in
             guard let state = geminiManager.sessionStates[session.id], !state.steps.isEmpty else { return nil }
@@ -1119,29 +1019,23 @@ struct ClangNotchContentView: View {
         return newest.map { ($0.0, $0.1.steps) }
     }
 
-    /// Background shells of the working Claude sessions, for the 셸 표시 on Claude's wing.
     private var claudeWingShells: Int {
         settings.showClaudeBackgroundShells
             ? claudeCodeManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
-    /// Background tasks of the working Gemini sessions, for the 셸 표시 on Gemini's wing: each
-    /// agent's on its own (2026-11-30, 시안 A; they were added up on Claude's, user).
     private var geminiWingShells: Int {
         settings.showSourceGemini && settings.showGeminiBackgroundShells
             ? geminiManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
-    /// Background terminals of the working Codex sessions, for the 셸 표시 on Codex's wing.
     private var codexWingShells: Int {
         settings.showSourceCodex && settings.showCodexBackgroundShells
             ? codexManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
-    /// The hat of every working Claude session, in the order the wing draws its icons. The
-    /// front icon is the selected session while it works (the wing names its tool first);
-    /// the others keep their places by turn start, so a hat doesn't hop between icons as
-    /// sessions report in. The subagents' copies come after the sessions' and wear the propeller.
+    /// In the order the wing draws its icons: the selected session in front while it works, the
+    /// others by turn start so a hat doesn't hop between icons, then the subagents' copies.
     private var claudeWingHats: [ClaudeIconHat?] {
         guard settings.experimentalClaudeIconHats else { return [] }
         _ = hatClock
@@ -1504,8 +1398,7 @@ struct ClangNotchContentView: View {
                         }
                         .frame(width: layout.rightWidth, alignment: .trailing)
                         .padding(.trailing, layout.rightTrailingPadding)
-                        // One arrangement's parts come and go together, with their frame and
-                        // padding, as the branches of the `if`/`else` this was did.
+                        // One arrangement's parts come and go together, with their frame and padding.
                         .id(layout.rightGroup)
                     }
                     ForEach(Array(layout.edge.enumerated()), id: \.element.id) { index, item in
@@ -1536,9 +1429,8 @@ struct ClangNotchContentView: View {
             // the wings keep their width.
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.72),
                        value: layout.isPairedWings)
-            // The bars coming and going often leave the width as it is (the wings match the
-            // wider side, the tool name while an agent works), and only a width change was
-            // animated: music stopping dropped them in one frame (user, 2026-11-13).
+            // The bars coming and going often leave the width as it is, so the width's
+            // animation alone would drop them in one frame.
             .animation(.easeOut(duration: 0.28), value: layout.showsMediaMini)
             .animation(.easeOut(duration: 0.28), value: layout.takeover == .media)
             .animation(.easeOut(duration: 0.28), value: layout.takeover == .battery)
@@ -1584,11 +1476,9 @@ struct ClangNotchContentView: View {
         let compact: Bool = { if case .band(let compact) = headerPlacement { return compact } else { return false } }()
         let inBand = headerPlacement != .rows
         // One row that only moves up or down: its left group hugs the left edge and its right
-        // group the right edge in both places, so nothing crosses the camera. In the band it sits
-        // a little below the housing's middle, as the band's player does.
+        // group the right edge in both places, so nothing crosses the camera.
         let top = inBand ? max(0, (band - row) / 2 + 2) : band + (openHeaderHeight - row) / 2
         return ZStack(alignment: .top) {
-            // Beside the camera, the 노치 띠 shows what plays; the header row leaves it then.
             if !inBand && settings.enableNowPlaying {
                 ZStack {
                     Color.clear
@@ -1605,8 +1495,7 @@ struct ClangNotchContentView: View {
                             }
                         }
                     }
-                    // A little lower than the housing's middle, nearer the header under it
-                    // (user, 2026-11-12: it floated too far above the settings buttons).
+                    // A little lower than the housing's middle, nearer the header under it.
                     .offset(y: 5)
                 }
                 .frame(height: band)
@@ -1639,7 +1528,6 @@ struct ClangNotchContentView: View {
                 .id(activeMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(modeContentTransition)
-            // At the bottom, as a dock (user, 2026-11-18, from the open-notch drafts).
             if visibleModes.count > 1 { modeSwitcher }
         }
         .padding(.top, 8)
@@ -1680,9 +1568,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Centred when the chips fit; scrolls sideways only when they don't.
-    /// 탭 막대 as a dock at the bottom of the open notch: the tabs spread over one dark panel,
-    /// the picked one in its capsule with its name.
     private var modeSwitcher: some View {
         modeChips(matchID: "selectedChip-dock")
             .onReceive(NotificationCenter.default.publisher(for: .notchCommandHeld)) { note in
@@ -1694,7 +1579,6 @@ struct ClangNotchContentView: View {
     }
 
     @Namespace private var chipNamespace
-    /// Ties the left and right wings' Claude icons together so it moves between them.
     @Namespace private var wingIconNamespace
 
     /// Each `ViewThatFits` branch gets its own capsule id, in case both get measured at once.
@@ -1721,7 +1605,6 @@ struct ClangNotchContentView: View {
             + (settings.showSourceCodex ? codexManager.pendingInputRequests.count : 0)
     }
 
-    /// Sessions waiting on a permission or a real question (not a next-step box).
     private var waitingSessionIDs: [String] {
         var ids: [String] = []
         if settings.showSourceClaudeCode {
@@ -1743,7 +1626,6 @@ struct ClangNotchContentView: View {
             || codexHasRealActivity || geminiHasRealActivity
     }
 
-    /// The 상태 캡슐's words: 대기 중, or 작업 중 and how many sessions work.
     private var overviewStatusText: String {
         let working = (settings.showSourceClaudeCode
                        ? claudeCodeManager.availableSessions.filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count : 0)
@@ -1754,7 +1636,6 @@ struct ClangNotchContentView: View {
             : working > 0 ? L("작업 중 \(working)", "Working \(working)") : L("작업 중", "Working")
     }
 
-    /// The 요약 줄's width as drawn, for deciding whether the header fits beside the camera.
     private func overviewWidth(compact: Bool) -> CGFloat {
         func text(_ string: String) -> CGFloat {
             ceil((string as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)]).width)
@@ -1771,16 +1652,12 @@ struct ClangNotchContentView: View {
         return parts.reduce(0, +) + CGFloat(parts.count - 1) * 12
     }
 
-    /// 요약 줄, at the head of the open notch so it shows on every tab. `compact` (beside the
-    /// camera, where room is short): the 상태 캡슐 is its lit dot alone; the counts beside it
-    /// still say how many sessions there are.
     private func agentOverview(compact: Bool) -> some View {
         HStack(spacing: 12) {
             let glow = overviewGlow
             HStack(spacing: 6) {
                 StatusDot(active: overviewHasActivity, tones: glow.tones)
                 if !compact {
-                    // Lit by the glow while working; the grey only reaches the text when idle.
                     SweptText(text: overviewStatusText, glow: glow)
                         .foregroundStyle(NotchPalette.ink.opacity(0.55))
                 }
@@ -1790,7 +1667,6 @@ struct ClangNotchContentView: View {
             .background(Capsule().fill(NotchPalette.ink.opacity(0.08)))
             // Compact, the words are only here.
             .help(overviewStatusText)
-            // Sessions per agent, by logo; an agent with none is left out.
             let claudeCount = settings.showSourceClaudeCode ? claudeCodeManager.availableSessions.count : 0
             if claudeCount > 0 {
                 let count = claudeCount
@@ -1833,14 +1709,11 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// "작업 중" lit in the working agents' colours like the glow, one after another.
     private var overviewGlow: GlowSweepText {
         let claude = GlowTone(glow: claudeGlowColor, bright: claudeBrightColor)
         return GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [claude])
     }
 
-    /// One of the Agents tab's cards under NEEDS YOU, in the order 설정 -> 에이전트 -> Agents 탭 카드
-    /// keeps (`AgentsCard`).
     @ViewBuilder
     private func agentsCard(_ card: AgentsCard) -> some View {
         switch card {
@@ -1848,14 +1721,12 @@ struct ClangNotchContentView: View {
         case .codexUsage: codexUsageCard
         case .geminiUsage: geminiUsageCard
         case .tasks:
-            // Show todo list if enabled and has items
             if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
                 NotchSection(title: claudeCodeManager.selectedSession.map { "Current Tasks · \($0.displayName)" } ?? "Current Tasks") {
                     TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
                 }
             }
-            // Gemini's plan (`update_steps`): the session that last wrote one. Its switch is
-            // Gemini's own; 할 일 목록 표시 is Claude Code's.
+            // Gemini's plan: its switch is Gemini's own; 할 일 목록 표시 is Claude Code's.
             if settings.showSourceGemini, let (session, steps) = geminiPlan {
                 NotchSection(title: "Current Tasks · \(session.displayName)") {
                     TodoListView(todos: steps, maxItems: 4)
@@ -1897,8 +1768,7 @@ struct ClangNotchContentView: View {
 
     @ViewBuilder
     private var codexUsageCard: some View {
-        // Shown once a Codex session has reported its limits; until then nothing, not a line
-        // saying so (2026-11-20). The demo's Claude-only scenes have no Codex card at all.
+        // The demo's Claude-only scenes have no Codex card at all.
         if settings.showSourceCodex && settings.showCodexUsage, codexManager.rateLimits.hasData,
            !(DemoMode.isActive && (DemoMode.scene == .claude || DemoMode.scene == .ssh)) {
             NotchSection {
@@ -1907,7 +1777,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Once agy's status line has reported the account's limits (its TUI was open), as Codex's.
     @ViewBuilder
     private var geminiUsageCard: some View {
         if settings.showSourceGemini && settings.showGeminiUsage, let usage = geminiManager.usage, !DemoMode.isActive {
@@ -1969,8 +1838,6 @@ struct ClangNotchContentView: View {
                     let sessionId = claudeCodeManager.sessionStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
                     NotchSection(title: "NEEDS YOU · Claude", rail: claudeGlowColor, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
                         QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
-                                            // A question or next-step box the notch can answer: its options are
-                                            // buttons here too, as in the dropdown.
                                             onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
                                                 : claudeQuestionAnswer(for: request),
                                             openTitle: sessionId.map { openTitle(.claude, $0) },
@@ -2034,8 +1901,6 @@ struct ClangNotchContentView: View {
                     dismissDoneNotice()
                 }
             } else if mediaNotice != nil {
-                // The attached player's close button, in the free space right of the camera, on
-                // the notch's own colour, while the cursor is on the notch (user, 2026-11-18).
                 HStack {
                     Spacer()
                     Button { dismissMediaNotice() } label: {
@@ -2078,15 +1943,11 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Set while the asking Claude session's hook waits on the notch, so picking an option
-    /// answers the question from here.
     private var claudeQuestionAnswer: (([String: Any]) -> Void)? {
         claudeInputRequest.flatMap(claudeQuestionAnswer(for:))
     }
 
-    /// The same for any Claude question: the 질문 드롭다운's and the NEEDS YOU 카드's, so a
-    /// question still gets its answer after the notch was opened over the dropdown (user,
-    /// 2026-11-12). The hook stays held while the notch is open.
+    /// For the 질문 드롭다운 and the NEEDS YOU 카드 alike: the hook stays held while the notch is open.
     private func claudeQuestionAnswer(for request: ClaudeInputRequest) -> (([String: Any]) -> Void)? {
         // A next-step box's buttons send a message in the app; the notch can't press them.
         guard !request.isWrapUp, let sessionId = claudeSessionId(asking: request) else { return nil }
@@ -2101,8 +1962,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Set when the notch can answer the Codex question itself (`canAnswerFromNotch`); the
-    /// rest are answered where they were asked.
     private var codexQuestionAnswer: (([String: Any]) -> Void)? {
         codexInputRequest.flatMap(codexQuestionAnswer(for:))
     }
@@ -2123,19 +1982,14 @@ struct ClangNotchContentView: View {
         codexInputRequest == nil ? .orange : codexGlowColor
     }
 
-    /// Type size in the 질문 드롭다운: larger once it is enlarged, so the extra room reads.
     private var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
 
-    /// Who asked and where from, as the 다음 단계 드롭다운 and 완료 드롭다운 say it: the session's
-    /// name and folder, behind the SSH mark and host for a remote one. "질문" and the 닫기 알약 are in
-    /// the wing header (`AskPeekHeader`).
     private var questionHeader: some View {
         HStack(spacing: 4) {
             Text(codexInputRequest == nil ? "Claude" : "Codex")
             if let origin = askingSessionOrigin {
                 if let host = origin.host {
                     Text("·")
-                    // `SessionAppDestination.ssh`'s mark.
                     Image(systemName: "network")
                         .font(.system(size: 10 * questionScale, weight: .semibold))
                     Text(host)
@@ -2153,8 +2007,6 @@ struct ClangNotchContentView: View {
         .lineLimit(1)
     }
 
-    /// Where the question in the 질문 드롭다운 comes from: the asking session's name and folder,
-    /// and its SSH host when it runs on one.
     private var askingSessionOrigin: (label: String, host: String?)? {
         if let request = codexInputRequest,
            let session = codexManager.availableSessions.first(where: {
@@ -2169,13 +2021,10 @@ struct ClangNotchContentView: View {
         return nil
     }
 
-    /// The session that holds a Claude question, by its request.
     private func claudeSessionId(asking request: ClaudeInputRequest) -> String? {
         claudeCodeManager.sessionStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
     }
 
-    /// Set while the session's next-step hook waits on the notch (설정 › 실험 기능), so a
-    /// button in the 다음 단계 드롭다운 answers the box from here.
     private func nextStepAnswer(for request: ClaudeInputRequest, sessionId: String?) -> ((AgentInputOption) -> Void)? {
         guard let sessionId, permissionCenter.answerableNextStepSessions.contains(sessionId) else { return nil }
         let center = permissionCenter
@@ -2185,7 +2034,7 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// The same answer from the NEEDS YOU 카드, whose options come back as `[question: label]`.
+    /// The NEEDS YOU 카드's options come back as `[question: label]`.
     private func nextStepSubmit(for request: ClaudeInputRequest, sessionId: String?) -> (([String: Any]) -> Void)? {
         guard let pick = nextStepAnswer(for: request, sessionId: sessionId),
               let question = request.questions.first else { return nil }
@@ -2249,16 +2098,11 @@ struct ClangNotchContentView: View {
         .padding(.top, 4)
     }
 
-    /// The 질문 드롭다운's 크기 손잡이, for Claude and Codex questions alike. The 다음 단계
-    /// 드롭다운 has none.
     private var showsQuestionResizeHandle: Bool {
         notchVM.notchState == .peeking && showQuestionNotice && !showPermissionNotice
             && (codexInputRequest != nil || claudeInputRequest.map { !$0.isWrapUp } == true)
     }
 
-    /// The enlarged 질문 드롭다운: as wide as `expandedQuestionSize`, as tall as its content at the
-    /// enlarged size within that height. It stood at three fifths of the screen whatever it held,
-    /// mostly empty (user, 2026-11-18).
     private func enlargedQuestionSize() -> CGSize {
         let limit = expandedQuestionSize()
         let content = VStack(spacing: 6) {
@@ -2298,7 +2142,6 @@ struct ClangNotchContentView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(0.8)
                         .foregroundColor(NotchPalette.ink.opacity(0.4))
-                    // "plus", "pro"… as Codex reports it with the limits.
                     if showPlan, let plan = rateLimits.planType, !plan.isEmpty {
                         PlanBadge(text: plan.prefix(1).uppercased() + plan.dropFirst(),
                                   tint: Color(red: 0.2, green: 0.5, blue: 1.0))
@@ -2363,8 +2206,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Gemini 사용량 카드: the 5-hour and weekly windows from agy's status line (`GeminiUsage`), sent
-    /// by an open TUI or by one ClangNotch starts every five minutes (`GeminiManager.refreshUsage`).
     struct GeminiUsageNotchSection: View {
         let usage: GeminiUsage
         @ObservedObject private var geminiManager = GeminiManager.shared
@@ -2439,33 +2280,23 @@ struct ClangNotchContentView: View {
         let questions: [AgentInputQuestion]
         let sourceName: String
         let accentColor: Color
-        /// Set while the agent's hook waits on the notch: options become buttons and the
-        /// picks go back as `[question: label]` (a label list for multi-select).
+        /// Set while the agent's hook waits on the notch; the picks go back as
+        /// `[question: label]` (a label list for multi-select).
         var onSubmit: (([String: Any]) -> Void)? = nil
-        /// NEEDS YOU 카드: the footer becomes a button that goes to the session's GUI or
-        /// terminal (it looked like one before and did nothing). `openTitle` names where.
         var openTitle: String? = nil
         var onOpen: (() -> Void)? = nil
-        /// 질문 드롭다운: the 완료 드롭다운's go button (터미널 열기 / GUI 열기) at the bottom right.
         var goTitle: String? = nil
         var onGo: (() -> Void)? = nil
-        /// The enlarged 질문 드롭다운 draws everything this much bigger.
         var scale: CGFloat = 1
-        /// Which question shows, for the wing header's "질문 1/2".
         var onStep: ((Int) -> Void)? = nil
-        /// 직접 입력 under the options (Claude questions, user 2026-11-19): a typed answer goes
-        /// back as the answer, as Claude's own "Other" does.
         var allowsCustom = false
         @Environment(\.notchTyping) private var notchTyping
         /// Picks per question; `Self.custom` stands for the typed answer.
         @State private var picks: [Int: Set<Int>] = [:]
         @State private var customText: [Int: String] = [:]
-        /// The question whose 직접 입력 is being typed into.
         @State private var editing: Int?
         @FocusState private var fieldFocused: Bool
         private static let custom = -1
-        /// Answerable questions come one at a time (user, 2026-11-18): a pick shows for a moment,
-        /// then the next one comes; ‹ 이전 goes back with the earlier pick still marked.
         @State private var step = 0
         @State private var advancing = false
 
@@ -2476,9 +2307,8 @@ struct ClangNotchContentView: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 10 * scale) {
                 if onSubmit != nil, !questions.isEmpty {
-                    // All laid out, one shown: the dropdown is sized once for the tallest, and the
-                    // next question can't push the buttons out of sight. It switches at once, the
-                    // pick having shown; a crossfade showed both for a moment.
+                    // All laid out, one shown: the dropdown is sized once for the tallest. It
+                    // switches at once: a crossfade showed both for a moment.
                     ZStack(alignment: .topLeading) {
                         ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
                             questionBlock(question, index: index)
@@ -2488,7 +2318,6 @@ struct ClangNotchContentView: View {
                         }
                     }
                 } else {
-                    // Only to read (the answer is given in the agent): all of them, set apart.
                     ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
                         if index > 0 { Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1) }
                         questionBlock(question, index: index)
@@ -2509,7 +2338,6 @@ struct ClangNotchContentView: View {
             .onDisappear { if editing != nil { notchTyping(false) } }
         }
 
-        /// The question in bold over a line, then its options: set apart from each other.
         private func questionBlock(_ question: AgentInputQuestion, index: Int) -> some View {
             VStack(alignment: .leading, spacing: 8 * scale) {
                 VStack(alignment: .leading, spacing: 4 * scale) {
@@ -2550,8 +2378,6 @@ struct ClangNotchContentView: View {
             }
         }
 
-        /// 직접 입력: a row like the options; clicked, it turns into a field (the notch takes the
-        /// keyboard for it), and Return makes the text the answer. Esc leaves it.
         private func customRow(_ index: Int, multiSelect: Bool) -> some View {
             let picked = picks[index]?.contains(Self.custom) == true
             let text = customText[index] ?? ""
@@ -2601,8 +2427,6 @@ struct ClangNotchContentView: View {
             notchTyping(false)
         }
 
-        /// Return in 직접 입력: the text is this question's answer (one of the answers, for a
-        /// multiple-choice question), and a single choice goes on as a pick does.
         private func commitCustom(_ index: Int, multiSelect: Bool) {
             let text = (customText[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
@@ -2659,7 +2483,6 @@ struct ClangNotchContentView: View {
                         .foregroundColor(accentColor.opacity(0.8))
                 }
                 Spacer(minLength: 0)
-                // A multiple-choice question goes on with a button; the last one sends them all.
                 if onSubmit != nil, questions.indices.contains(step), questions[step].multiSelect {
                     let last = step == questions.count - 1
                     let ready = picks[step]?.isEmpty == false && (!last || canSend)
@@ -2699,14 +2522,11 @@ struct ClangNotchContentView: View {
             }
         }
 
-        /// A row per option, its mark always there: an empty circle (or square for several),
-        /// filled in the agent's colour with the row tinted once picked, so the pick shows.
         private func optionButton(_ option: AgentInputOption, picked: Bool, multiSelect: Bool,
                                   action: @escaping () -> Void) -> some View {
             // The whole row takes the click as its own tap gesture, not a Button: a Button under
-            // the surface's tap gesture (the one that opens the notch) only took clicks on its
-            // circle, the label's text passing them to the surface (user, 2026-11-20). A child's
-            // gesture goes before its ancestor's, as 직접 입력's row does.
+            // the surface's tap gesture only took clicks on its circle, the label's text passing
+            // them to the surface. A child's gesture goes before its ancestor's.
             HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
                 Image(systemName: multiSelect ? (picked ? "checkmark.square.fill" : "square")
                                               : (picked ? "checkmark.circle.fill" : "circle"))
@@ -2731,8 +2551,6 @@ struct ClangNotchContentView: View {
             .accessibilityAction { action() }
         }
 
-        /// A single choice is the answer: it shows picked for a moment, then the next question
-        /// comes, or after the last all of them go.
         private func pick(_ option: Int, in question: Int, multiSelect: Bool) {
             if multiSelect {
                 picks[question, default: []].formSymmetricDifference([option])
@@ -2784,7 +2602,6 @@ struct ClangNotchContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let title {
                     HStack(spacing: 0) {
-                        // Small tracked label, the way cyclop/Sapphire head their cards.
                         Text(title)
                             .font(.system(size: 10, weight: .semibold))
                             .tracking(0.8)
@@ -2814,8 +2631,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// 헤더 버튼: the bell (효과음), the gear (설정) and power (종료) in one capsule. Each cell is
-    /// clickable whole and lights under the cursor.
     private struct NotchControlGroup: View {
         let soundsOn: Bool
         let toggleSounds: () -> Void
@@ -2828,7 +2643,6 @@ struct ClangNotchContentView: View {
 
         var body: some View {
             HStack(spacing: 0) {
-                // Apple's own mute look: the bell, struck through when the sounds are off.
                 Cell(systemName: soundsOn ? "bell" : "bell.slash",
                      tint: soundsOn ? nil : NotchPalette.ink.opacity(0.45), action: toggleSounds)
                     .help(soundsOn ? L("효과음 끄기", "Mute sounds") : L("효과음 켜기", "Turn sounds on"))
@@ -2866,7 +2680,6 @@ struct ClangNotchContentView: View {
     private func handleHover(_ hovering: Bool) {
         hoverTask?.cancel()
         notchHovered = hovering
-        // The cursor on the attached player shows its volume row (left: the row goes as after a key).
         if mediaNotice != nil, notchVM.notchState == .peeking { MediaVolumeBand.shared.hover(hovering) }
         // 누를 때만 열기: hovering opens nothing, so the notch shows where to click instead.
         if settings.notchOpensOnClick, notchVM.notchState == .closed {
@@ -2988,10 +2801,8 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Puts the jelly scale somewhere at once. A write without an animation leaves the rest of a
-    /// running one on top of the new value: the dismiss's 1 → 0.04, cut short by a Done, drew the
-    /// closed notch at 1.93× and eased it down over the dismiss's remaining third of a second
-    /// (seen in a screen recording, 2026-11-14). A zero-length animation replaces the running one.
+    /// A write without an animation leaves the rest of a running one on top of the new value
+    /// (the closed notch drew at 1.93×); a zero-length animation replaces the running one.
     private func snapClosedJellyScale(x: CGFloat, y: CGFloat) {
         withAnimation(.linear(duration: 0)) {
             closedJellyScaleX = x
@@ -3062,8 +2873,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Only a closed notch shows it: the open panel already lists the session, and a
-    /// dropdown covers the wings. A second finish within 3s replays it and restarts the clock.
     private func showDoneFlash(_ source: DoneFlash.Source, turn: CompletedTurn? = nil) {
         guard notchVM.notchState == .closed else { return }
         doneFlash = DoneFlash(source: source, turn: turn)
@@ -3080,9 +2889,7 @@ struct ClangNotchContentView: View {
     }
 
     private func triggerCodexInputNotice(_ request: CodexInputRequest) {
-        // A new question starts at the usual size.
         if request.id != codexInputRequest?.id { questionExpanded = false }
-        // A dropdown that comes in, new or shown again, starts with the 닫기 알약 as a plain X.
         if request.id != codexInputRequest?.id || !showQuestionNotice { questionDismissOpen = false }
         codexInputRequest = request
         claudeInputRequest = nil
@@ -3091,9 +2898,7 @@ struct ClangNotchContentView: View {
     }
 
     private func triggerClaudeInputNotice(_ request: ClaudeInputRequest) {
-        // A new question starts at the usual size.
         if request.id != claudeInputRequest?.id { questionExpanded = false }
-        // ...and with the 닫기 알약 as a plain X, also when the same question is shown again.
         if request.id != claudeInputRequest?.id || !showQuestionNotice { questionDismissOpen = false }
         claudeInputRequest = request
         codexInputRequest = nil
@@ -3133,7 +2938,6 @@ struct ClangNotchContentView: View {
         notchVM.peek(duration: nil, additionalHeight: additionalHeight, width: openNotchSize.width)
     }
 
-    /// The 질문 드롭다운's go button reads like the session's: 터미널 열기 or GUI 열기.
     private var askingSessionOpenTitle: String {
         if let request = codexInputRequest,
            let session = codexManager.availableSessions.first(where: {
@@ -3150,9 +2954,6 @@ struct ClangNotchContentView: View {
         return L("이동", "Go")
     }
 
-    /// Brings the asking session's own app or terminal forward — the same destination as
-    /// 터미널 열기 / GUI 열기 on its 세션 화면 — since the answer has to be typed there. Falls
-    /// back to expanding the AI tab only when the asking session can't be identified.
     private func goToAskingSession() {
         if let request = codexInputRequest,
            let session = codexManager.availableSessions.first(where: {
@@ -3181,8 +2982,8 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Mirrors `dismissSpeedNotice()`: dropping the notice also has to collapse the peek it
-    /// opened, otherwise the notch is left expanded with nothing in it.
+    /// Dropping the notice also has to collapse the peek it opened, otherwise the notch is
+    /// left expanded with nothing in it.
     private func dismissQuestionNotice() {
         showQuestionNotice = false
         questionExpanded = false
@@ -3191,7 +2992,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// The 닫기 알약's 알림도 지우기: what the NEEDS YOU 카드's X does, then the dropdown folds.
     private func clearQuestionNotice() {
         if let request = codexInputRequest {
             codexManager.dismissInputRequest(id: request.id)
@@ -3201,8 +3001,6 @@ struct ClangNotchContentView: View {
         dismissQuestionNotice()
     }
 
-    /// 측정 중에 노치를 빠져나오면, 진행 상황을 닫힌 노치 아래 드롭다운으로 이어 보여준다.
-    /// 펼친 상태에선 Speed 탭이 같은 내용을 이미 보여주므로 띄우지 않는다.
     private func handleSpeedNotchState(_ state: NotchState) {
         switch state {
         case .open:
@@ -3239,14 +3037,12 @@ struct ClangNotchContentView: View {
         case .finished, .failed:
             scheduleSpeedNoticeDismiss()
         case .idle:
-            // 사용자가 취소했다 — 결과가 없으니 곧장 접는다.
             dismissSpeedNotice()
         case .ping, .download, .upload:
             break
         }
     }
 
-    /// 결과를 읽을 시간(설정 › 노치 › 드롭다운 머무는 시간)을 주고 드롭다운을 접는다.
     private func scheduleSpeedNoticeDismiss() {
         speedDismissTask?.cancel()
         speedDismissTask = Task {
@@ -3335,7 +3131,7 @@ struct ClangNotchContentView: View {
             }
         }
         // Each request starts unread: the queue's next one is drawn in the same place, and its
-        // `seenEnd` and `shownAt` carried over from the one before (found 2026-11-21).
+        // `seenEnd` and `shownAt` carried over from the one before.
         .id(item.id)
     }
 
@@ -3343,9 +3139,6 @@ struct ClangNotchContentView: View {
         AttachedMediaDropdown(playing: playing, volume: mediaVolumeReading)
     }
 
-    /// Something started playing, with 노치에 붙음 chosen (`NowPlayingMonitor.showAttached`).
-    /// It doesn't push out another dropdown: into a closed notch only, else it isn't shown. Up
-    /// already, it follows the new track in place and its time doesn't start over.
     private func showMediaNotice(_ playing: NowPlaying) -> Bool {
         if mediaNotice != nil, notchVM.notchState == .peeking {
             mediaNotice = playing
@@ -3371,8 +3164,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// The camera's own spot opens the notch even with the attached player down, as with the
-    /// card (user, 2026-11-18): resting there for the usual open delay folds the player and opens.
     private func watchHousing() {
         housingWatch?.cancel()
         // With 누를 때만 열기 the camera's spot opens on a click instead (the notch's tap).
@@ -3403,15 +3194,11 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// The attached player's fixed height, with the volume row while it shows.
     private var mediaDropdownHeight: CGFloat { AttachedMediaDropdown.height(with: mediaVolumeReading) }
 
-    /// The volume row came or went in the attached player: it grows or shrinks to hold it, and
-    /// waits to fold while the row shows. The player takes its new height at once, held at the
-    /// top, and only the notch animates, uncovering the row; animating both, on two curves, moved
-    /// the timeline and the buttons up and down meanwhile. The height is the fixed one plus the
-    /// peek's 12, not measured: building the player in a hosting view to measure it stalled the
-    /// notch for a moment at each key (user's recording, 2026-11-18).
+    /// The player takes its new height at once and only the notch animates: animating both, on
+    /// two curves, moved the timeline and the buttons meanwhile. The height is the fixed one plus
+    /// the peek's 12, not measured: measuring it in a hosting view stalled the notch at each key.
     private func mediaVolumeChanged(_ reading: SystemControlReading?) {
         guard mediaNotice != nil, notchVM.notchState == .peeking else { return }
         let shown = reading != nil
@@ -3450,7 +3237,6 @@ struct ClangNotchContentView: View {
         ) {
             // Fold first, then switch apps: doing both at once cut the fold off mid-way.
             dismissDoneNotice()
-            // 확인 on an SSH host's session: folding is all there is.
             guard !acknowledgesOnly(notice.source, notice.turn.sessionId) else { return }
             Task {
                 try? await Task.sleep(for: .seconds(dropdownFoldDuration))
@@ -3459,7 +3245,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Height a dropdown needs below the closed notch at the given dropdown width.
     private func peekHeight<V: View>(for view: V, width: CGFloat) -> CGFloat {
         let content = view
             .frame(width: width - expandedNotchInset * 2)
@@ -3467,8 +3252,6 @@ struct ClangNotchContentView: View {
         return ceil(NSHostingView(rootView: content).fittingSize.height) + 12
     }
 
-    /// Requests come and go on their own (answered, timed out, or answered in Claude's
-    /// own prompt); the dropdown follows the oldest one still waiting.
     private func handlePermissionQueue(_ queue: [PermissionRequestItem]) {
         if let first = queue.first {
             guard notchVM.notchState != .open else { return }
@@ -3499,7 +3282,6 @@ struct ClangNotchContentView: View {
         dropdownNotices.exit(leaving, peeking: notchVM.notchState == .peeking, open: notchVM.notchState == .open)
     }
 
-    /// The notices that want the dropdown now; `DropdownNotices` holds the rules over them.
     private var dropdownNotices: DropdownNotices {
         DropdownNotices(permissionWaiting: !permissionCenter.queue.isEmpty, permissionShown: showPermissionNotice,
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
@@ -3508,12 +3290,9 @@ struct ClangNotchContentView: View {
                         pendingDone: pendingDoneNotice != nil, media: mediaNotice != nil)
     }
 
-    /// Folds the dropdown with its content still in it and clears that content once it's
-    /// tucked away; clearing first left the dropdown empty for the whole close.
-    /// The clear is followed by `restorePeek()`: a notice that came during the fold (or one
-    /// the fold's notice was hiding) would otherwise never come down, and a dropdown re-dropped
-    /// for the notice being cleared would be left empty (both found by a model of these
-    /// handlers, 2026-11-17).
+    /// Clears the content once the dropdown is tucked away: clearing first left it empty for the
+    /// whole close. The clear is followed by `restorePeek()`: a notice that came during the fold
+    /// would otherwise never come down.
     private func foldPeek(then clear: @escaping () -> Void) {
         foldingPeek = true
         notchVM.fold()
@@ -3527,9 +3306,8 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Re-fits the dropdown to whichever notice still holds it, highest priority first,
-    /// or closes it. Every notice that goes away comes through here, so none of them can
-    /// close the notch out from under another (or leave it stuck open, empty).
+    /// Every notice that goes away comes through here, so none of them can close the notch
+    /// out from under another (or leave it stuck open, empty).
     private func restorePeek() {
         switch dropdownNotices.next {
         case .permission:
@@ -3563,9 +3341,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// A finish drops the 완료 드롭다운, unless its own app is in front (the wing's Done is
-    /// enough there) or another dropdown holds the notch (it waits its turn).
-    /// 오늘 and 완료 기록 (`AgentActivityLog`), whether or not the notch is open.
     private func recordTurn(_ turn: CompletedTurn, _ source: DoneFlash.Source) {
         // Gemini's turns aren't logged: 오늘 and 완료 기록 know Claude and Codex.
         guard !DemoMode.isActive, source != .gemini else { return }
@@ -3616,10 +3391,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// 셸 실패 드롭다운: rides the 완료 드롭다운 (its place in the order, its wait behind a
-    /// question, its fold), drawn red. A failure merged into the one down (same session,
-    /// within a minute) updates it and starts its time again. Not while the session's app is
-    /// in front: the failure is on screen there.
     private func handleShellFailure(_ failure: ShellFailure, _ source: DoneFlash.Source) {
         guard notchVM.notchState != .open, !isSessionAppFrontmost(source, failure.sessionId),
               !QuietSessions.isQuiet(failure.sessionId) else { return }
@@ -3647,7 +3418,6 @@ struct ClangNotchContentView: View {
         resetClosedJellyReveal()
         notchVM.peek(duration: nil, additionalHeight: peekHeight(for: doneDropdown(notice), width: permissionNotchWidth),
                      width: permissionNotchWidth)
-        // 설정 › 노치 › 드롭다운 머무는 시간, from when it is all the way down.
         scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime)
     }
 
@@ -3678,7 +3448,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// "세션 이름 · 폴더", or just the folder while the session has no name.
     private func sessionLabel(_ source: DoneFlash.Source, _ sessionId: String) -> String {
         let title: String? = switch source {
         case .claude: claudeCodeManager.sessionStates[sessionId]?.title
@@ -3699,7 +3468,6 @@ struct ClangNotchContentView: View {
         return URL(fileURLWithPath: cwd).lastPathComponent
     }
 
-    /// Where clicking the session in the list would go: its terminal, desktop app or editor.
     private func sessionDestination(_ source: DoneFlash.Source, _ sessionId: String) -> SessionAppDestination? {
         switch source {
         case .claude:
@@ -3711,8 +3479,6 @@ struct ClangNotchContentView: View {
             guard let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
             return codexManager.appDestination(for: session)
         case .gemini:
-            // Antigravity CLI runs in a terminal (`GeminiManager.terminals` says which), the
-            // app's conversations in the Antigravity app.
             return geminiManager.destination(for: sessionId)
         }
     }
@@ -3729,14 +3495,12 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// "터미널 열기" or "GUI 열기", by where the session runs; "확인" for one on an SSH host.
     private func openTitle(_ source: DoneFlash.Source, _ sessionId: String) -> String {
         (sessionDestination(source, sessionId) ?? .terminal).openTitle
     }
 
-    /// 확인 on an SSH host's question: the question goes, and so does the approval mark Claude
-    /// Code raises alongside it (a `permission_prompt` notification), which otherwise stayed in
-    /// the wing as Needs OK.
+    /// Also clears the approval mark Claude Code raises alongside the question (a
+    /// `permission_prompt` notification), which otherwise stays in the wing as Needs OK.
     private func acknowledgeClaude(_ requestId: String, sessionId: String) {
         claudeCodeManager.dismissInputRequest(id: requestId)
         claudeCodeManager.dismissPermission(sessionId: sessionId)
@@ -3747,7 +3511,6 @@ struct ClangNotchContentView: View {
         sessionDestination(source, sessionId)?.acknowledgesOnly == true
     }
 
-    /// App-level: the session's terminal or editor is the frontmost app.
     private func isSessionAppFrontmost(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
         // Demo sessions have no app of their own; whatever is in front isn't theirs.
         guard !DemoMode.isActive else { return false }
@@ -3759,7 +3522,6 @@ struct ClangNotchContentView: View {
         return destination.bundleIdentifiers.contains(front)
     }
 
-    /// The same destination as clicking the session in the list.
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
         switch source {
         case .claude:
@@ -3775,7 +3537,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// Opens (or, with nil, leaves) the 세션 화면, widening the notch for it.
     private func showSessionDetail(_ target: SessionDetailTarget?) {
         // The resize moves the edges under a cursor that may sit near one; don't let that
         // read as leaving the notch.
@@ -3784,13 +3545,12 @@ struct ClangNotchContentView: View {
         notchVM.resizeOpen(to: target == nil ? activeMode.expandedSize : sessionDetailNotchSize)
     }
 
-    /// A click on the notch, at `location` from the surface's top left.
     private func handleNotchTap(at location: CGPoint) {
         // Only open on tap. Don't close when tapping empty space while open —
         // a near-miss on a button shouldn't dismiss the notch (closing is
         // handled by the cursor leaving the notch region).
         // A dropdown opens the notch from its top row only (the camera and the wings
-        // beside it): a click just under 터미널 열기 opened the whole notch (user, 2026-11-18).
+        // beside it): a click just under 터미널 열기 would open the whole notch.
         let onNotchRow = location.y <= notchVM.closedNotchSize.height
         if notchVM.notchState == .closed {
             if let doneFlash, let turn = doneFlash.turn {
@@ -3800,14 +3560,12 @@ struct ClangNotchContentView: View {
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, doneNotice != nil,
                   !showPermissionNotice, !showQuestionNotice {
-            // Hovering holds the 완료 드롭다운 to read it; a click opens the notch,
-            // which used to wait until the dropdown had folded away by itself.
+            // Hovering holds the 완료 드롭다운 to read it; a click opens the notch.
             doneNoticeTask?.cancel()
             doneNotice = nil
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, mediaNotice != nil, doneNotice == nil,
                   !showPermissionNotice, !showQuestionNotice {
-            // The attached player opens the notch on a click the same way.
             housingWatch?.cancel()
             mediaNoticeTask?.cancel()
             mediaNotice = nil
@@ -3821,7 +3579,6 @@ struct ClangNotchContentView: View {
         notchVM.open(size: activeMode.expandedSize)
     }
 
-    /// Visible outer bounds own interaction; transparent hosting space passes through.
     private func updateInteractiveRegion() {
         let hasWings = notchVM.notchState == .closed
             && notchVM.notchSize.width > notchVM.closedNotchSize.width + 1
@@ -3839,8 +3596,6 @@ struct ClangNotchContentView: View {
         1 - wingFade.right * (1 - WingFade.floor)
     }
 
-    /// The closed wing under the cursor steps aside: surface, content and glow melt into the
-    /// menu bar from the notch's edge outward, and clicks go through (`UICoordinator`).
     private var wingFade: WingFade {
         let wing = notchVM.notchState == .closed ? ui.hoveredWing : nil
         return WingFade(notchWidth: notchVM.closedNotchSize.width,
@@ -3848,14 +3603,10 @@ struct ClangNotchContentView: View {
                         hintWidth: settings.wingOpenHint ? WingOpenHint.tabWidth : 0)
     }
 
-    /// The notch is drawn over a camera housing (not an external display's bare top edge). The
-    /// island never is, even in a preview under the built-in display's housing: its 위치 알림
-    /// pushed out by the housing's flare popped up 6 pt wider than the pill (user's recording,
-    /// 2026-11-23).
+    /// The island never is, even in a preview under the built-in display's housing: its 위치 알림
+    /// pushed out by the housing's flare popped up 6 pt wider than the pill.
     private var notchOverHousing: Bool { (NotchDetector.notchScreen?.safeAreaInsets.top ?? 0) > 0 && !isIsland }
 
-    /// The 위치 알림 shows only on the quiet closed notch; with the wings up the notch's own surface
-    /// is there, and the startup glow lies on it alone.
     private var presenceLayer: NotchPresenceLayer {
         let quiet = notchVM.notchState == .closed && !baseNotchActive
         return NotchPresenceLayer(
@@ -3865,21 +3616,15 @@ struct ClangNotchContentView: View {
             surface: NSColor(theme.surface ?? .black), still: reduceMotion, island: isIsland, standing: islandStands)
     }
 
-    /// Shows or hides the quiet notch's 위치 알림 (`NotchPresenceLayer` grows it out, breathes and
-    /// draws it back in: user, 2026-11-18, start at the physical notch's size and grow out
-    /// sideways and down).
     private func setPresence(_ on: Bool) {
         guard on != notchPresence else { return }
         notchPresence = on
     }
 
-    /// The breathing begins once the surface has grown (`NotchPresenceLayer`).
     static let breathingStart: Duration = .milliseconds(600)
-    /// At launch the notch and the startup glow last three breaths (user, 2026-11-18: two were
-    /// too few): grown, then 0.8 s out and back twice and out a third time, fading from that peak.
+    /// Three breaths: grown, then 0.8 s out and back twice and out a third time.
     static let launchAnnouncement: Duration = breathingStart + .milliseconds(800 * 5)
 
-    /// At launch: here is the notch, for a moment.
     private func announceNotch() {
         setPresence(true)
         presenceTask?.cancel()
@@ -3940,8 +3685,6 @@ struct ClangNotchContentView: View {
         .background(Color.gray.opacity(0.3))
 }
 
-/// The 미디어 드롭다운 inside the notch, at its fixed height plus the volume row's while that
-/// shows: both from the one reading, so the row and the height change together.
 private struct AttachedMediaDropdown: View {
     let playing: NowPlaying
     let volume: SystemControlReading?
@@ -3955,14 +3698,12 @@ private struct AttachedMediaDropdown: View {
             MediaDropdownCardContent(playing: playing, visible: true, attached: true)
                 .frame(height: 126)
             if let volume {
-                // The player's own side margin inside the notch (`MediaDropdownCardContent`).
                 MediaVolumeRow(reading: volume, inset: 20 - (expandedNotchInset - cornerRadiusInsets.opened.top))
             }
         }
         .frame(height: Self.height(with: volume), alignment: .top)
             // Held at the top while the notch grows to it: the peek's frame centres its content,
-            // and the player sat cut off above and slid down as the notch grew (user's recording,
-            // 2026-11-18).
+            // and the player sat cut off above and slid down as the notch grew.
             .frame(maxHeight: .infinity, alignment: .top)
     }
 }

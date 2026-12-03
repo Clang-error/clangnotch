@@ -1,19 +1,13 @@
 import Foundation
 
-/// 오늘 and 완료 기록, pages of the Agents tab's Sessions card (`SessionCardPages`, 2026-11-19):
-/// what finished work adds up to (today, the last 7 days, everything since 2026-11-21), and the
-/// latest finishes with their answer's first line. Fed by each manager's `lastCompletedTurn`, and
-/// (2026-11-25) by the managers as live lines arrive for tokens, changed lines and models; kept
-/// in UserDefaults so a relaunch keeps them.
-/// Only the last 7 days are kept day by day; an older day is folded into `earlier`, one set of
-/// totals, so what is stored stays the same size however long the app runs.
+/// What finished work adds up to and the latest finishes, kept in UserDefaults. Only the last
+/// 7 days are kept day by day; an older day is folded into `earlier`, so the store stays one size.
 @MainActor
 final class AgentActivityLog: ObservableObject {
     static let shared = AgentActivityLog()
 
     enum Agent: String, Codable { case claude, codex }
 
-    /// One day's numbers.
     struct Day: Codable, Equatable {
         /// yyyy-MM-dd, local time.
         var date: String
@@ -21,18 +15,15 @@ final class AgentActivityLog: ObservableObject {
         var sessions: [String] = []
         /// Their turns' time added up, in seconds.
         var seconds: Double = 0
-        /// Turn time per folder name, for 가장 많이 쓴 폴더.
         var folders: [String: Double] = [:]
         var usage = Usage()
     }
 
-    /// Tokens, changed lines and models (2026-11-25): days before then have none.
     struct Usage: Codable, Equatable {
         /// Input, cache writes and output; cache reads (the context sent again on every call) are left out.
         var tokens = 0
         var added = 0
         var removed = 0
-        /// Tokens per model's short name, for 가장 많이 쓴 모델.
         var models: [String: Int] = [:]
 
         var topModel: String? { models.max { $0.value < $1.value }?.key }
@@ -45,7 +36,6 @@ final class AgentActivityLog: ObservableObject {
         }
     }
 
-    /// What a span of days adds up to, as the 오늘 page shows it.
     struct Totals: Codable, Equatable {
         var sessions = 0
         var seconds: Double = 0
@@ -61,7 +51,6 @@ final class AgentActivityLog: ObservableObject {
         }
     }
 
-    /// The 오늘 page's 오늘 / 7일 / 전체.
     enum Span: String, CaseIterable, Identifiable {
         case today, week, all
 
@@ -76,7 +65,6 @@ final class AgentActivityLog: ObservableObject {
         }
     }
 
-    /// A session finishing its work, as 완료 기록 shows it and goes back to it.
     struct Finish: Codable, Equatable, Identifiable {
         var id = UUID()
         let agent: Agent
@@ -88,17 +76,15 @@ final class AgentActivityLog: ObservableObject {
         var model: String?
         /// Ran in the Claude or Codex app, so the app can open it again; else a terminal or editor.
         var inApp: Bool
-        /// The closing answer's first line, as the 완료 드롭다운 shows it.
+        /// The closing answer's first line.
         var headline: String?
         var finished: Date
 
-        /// The session it belongs to (agent:id), as the list's rows know it.
         var sessionKey: String { "\(agent.rawValue):\(sessionId)" }
     }
 
     /// The last 7 days that had work, oldest first.
     @Published private(set) var days: [Day]
-    /// The days before those, folded together.
     @Published private(set) var earlier: Totals
     @Published private(set) var finishes: [Finish]
     /// The terminal app a session last finished a turn in: 터미널 앱's 자동.
@@ -114,8 +100,7 @@ final class AgentActivityLog: ObservableObject {
     private static let keptDays = 7
 
     private init() {
-        // A demo (README takes, the promo) shows made-up numbers and never reads or writes the
-        // real ones: the pages would otherwise put this Mac's session titles and folders on camera.
+        // A demo never reads or writes the real numbers: they would put this Mac's session titles on camera.
         if DemoMode.isActive {
             (days, earlier, finishes) = Self.demoHistory()
             return
@@ -123,7 +108,7 @@ final class AgentActivityLog: ObservableObject {
         let defaults = UserDefaults.standard
         let decoder = JSONDecoder()
         var days = defaults.data(forKey: Self.daysKey).flatMap { try? decoder.decode([Day].self, from: $0) } ?? []
-        // One day only, before the days were kept (until 2026-11-21).
+        // Migration: the single day stored before days were kept.
         if days.isEmpty, let day = defaults.data(forKey: "agentActivityDay").flatMap({ try? decoder.decode(Day.self, from: $0) }) {
             days = [day]
         }
@@ -131,13 +116,12 @@ final class AgentActivityLog: ObservableObject {
         self.days = days
         earlier = defaults.data(forKey: Self.earlierKey).flatMap { try? decoder.decode(Totals.self, from: $0) } ?? Totals()
         finishes = defaults.data(forKey: Self.finishesKey).flatMap { try? decoder.decode([Finish].self, from: $0) } ?? []
-        // 최근 세션's list, before it became 완료 기록 the same day.
+        // A key no longer used.
         defaults.removeObject(forKey: "agentActivityRecent")
         lastTerminalApp = defaults.string(forKey: Self.terminalKey)
         if foldOldDays() { save() }
     }
 
-    /// A terminal session finished a turn in this app.
     func terminalUsed(_ bundleID: String) {
         if lastTerminalApp != bundleID { lastTerminalApp = bundleID }
     }
@@ -148,7 +132,7 @@ final class AgentActivityLog: ObservableObject {
         return days.last(where: { $0.date == date }) ?? Day(date: date)
     }
 
-    /// What `span` adds up to. A session that finished turns on several days counts once.
+    /// A session that finished turns on several days counts once.
     func totals(_ span: Span) -> Totals {
         let first: String
         switch span {
@@ -166,7 +150,6 @@ final class AgentActivityLog: ObservableObject {
         return totals
     }
 
-    /// A session finished its work: it counts toward today and goes first in 완료 기록.
     func record(_ turn: CompletedTurn, agent: Agent, conversationId: String?, title: String,
                 folder: String, model: String?, inApp: Bool) {
         var today = self.today
@@ -184,8 +167,7 @@ final class AgentActivityLog: ObservableObject {
         save()
     }
 
-    /// Live tokens from a session's message, under its model's short name. Replayed history
-    /// never comes here: the managers count only lines that arrive while the app runs.
+    /// Replayed history must never come here: callers count only lines that arrive while the app runs.
     func addTokens(_ tokens: Int, model: String?) {
         guard tokens > 0 else { return }
         var usage = Usage(tokens: tokens)
@@ -193,7 +175,6 @@ final class AgentActivityLog: ObservableObject {
         addToToday(usage)
     }
 
-    /// An editing tool that went through: the lines it added and removed.
     func addChange(_ change: ToolChange?) {
         guard let change, change.added + change.removed > 0 else { return }
         addToToday(Usage(added: change.added, removed: change.removed))
@@ -208,10 +189,8 @@ final class AgentActivityLog: ObservableObject {
         save()
     }
 
-    /// Nothing recorded at all: no day, no earlier totals, no finishes.
     var isEmpty: Bool { days.isEmpty && earlier == Totals() && finishes.isEmpty }
 
-    /// 설정 -> 에이전트 -> Sessions 카드 기록 초기화: every day, the earlier totals and 완료 기록.
     func reset() {
         days = []
         earlier = Totals()
@@ -245,8 +224,6 @@ final class AgentActivityLog: ObservableObject {
         defaults.set(try? encoder.encode(finishes), forKey: Self.finishesKey)
     }
 
-    /// The demo's history: a working day today, a week before it, and a month folded behind that,
-    /// in the demo sessions' folders.
     private static func demoHistory() -> ([Day], Totals, [Finish]) {
         let names = ["orbit-api", "lumen-web", "atlas-cli", "prism-app", "nova-docs", "pulse-ios"]
         let shapes: [(back: Int, sessions: Int, hours: Double)] = [(6, 4, 2.1), (5, 5, 3.4), (4, 2, 0.8), (3, 6, 4.2), (1, 3, 1.6), (0, 6, 3.2)]
@@ -278,7 +255,6 @@ final class AgentActivityLog: ObservableObject {
         return (days, earlier, finishes)
     }
 
-    /// The first date of the last 7 days, today included.
     private static func firstKeptDate() -> String {
         let date = Calendar.current.date(byAdding: .day, value: -(keptDays - 1), to: Date()) ?? Date()
         return dateString(date)
@@ -293,8 +269,8 @@ final class AgentActivityLog: ObservableObject {
     }
 }
 
-// Days and totals saved before 2026-11-25 have no `usage`: they decode with none instead of
-// failing, which would lose the history.
+// Older saved days and totals have no `usage`: they decode with none instead of failing,
+// which would lose the history.
 extension AgentActivityLog.Day {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)

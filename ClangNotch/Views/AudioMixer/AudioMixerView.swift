@@ -26,8 +26,8 @@ struct AudioMixerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Shown only when an app holds the mic *and* output is Bluetooth — lowering a tapped
-    /// app's volume can stutter the call. We warn but never lock; the user decides.
+    /// Shown when an app holds the mic and output is Bluetooth: lowering a tapped app's volume
+    /// can stutter the call.
     private func micWarningBanner(_ app: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "mic.fill")
@@ -80,16 +80,14 @@ private struct AppVolumeRow: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .notchCard(cornerRadius: 8)
         .padding(.horizontal, 4)
-        // Reflect external refreshes (app list re-poll keeps the model gain authoritative).
         .onChange(of: app.gain) { _, newValue in
             if abs(newValue - gain) > 0.001 { gain = newValue }
         }
     }
 }
 
-/// Sapphire's pill slider: the app name and % sit inside the track, and the part under
-/// the fill is redrawn dark so the text flips colour exactly where the fill ends. Drag or
-/// click anywhere on it; the gain is applied when the finger lifts, as the old Slider did.
+/// The text under the fill is redrawn dark, so it flips colour exactly where the fill ends.
+/// The gain is applied when the finger lifts.
 private struct VolumePill: View {
     let name: String
     @Binding var gain: Float
