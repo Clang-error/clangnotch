@@ -356,7 +356,7 @@ struct ClosedLowBatteryBadge: View {
                     Self.tint(level: level)
                         .frame(width: max(3, size.width * CGFloat(min(level, 100)) / 100))
                     Text("\(level)")
-                        .font(.system(size: size.height * 0.72, weight: .bold, design: .rounded))
+                        .font(.system(size: size.height * 0.72, weight: .bold))
                         .fixedSize()
                         .foregroundColor(NotchPalette.ink)
                         .frame(width: size.width)

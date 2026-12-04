@@ -32,7 +32,8 @@ struct DropdownButton: View {
                 .foregroundColor(filled ? .black : tint)
                 .padding(.horizontal, 12 * scale)
                 .padding(.vertical, 5 * scale)
-                .background(Capsule().fill(filled ? tint.opacity(hovering ? 1 : 0.9) : NotchPalette.ink.opacity(hovering ? 0.16 : 0.09)))
+                .notchPiece(Capsule(), fill: filled ? tint.opacity(hovering ? 1 : 0.9) : NotchPalette.ink.opacity(hovering ? 0.16 : 0.09),
+                            tint: filled ? tint.opacity(0.9) : nil)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -64,7 +65,7 @@ struct DismissPill: View {
             Image(systemName: "xmark")
                 .font(.system(size: 10 * scale, weight: .semibold))
                 .frame(width: 22, height: 22)
-                .background(Circle().fill(NotchPalette.ink.opacity(expanded ? 0.14 : 0.08)))
+                .notchPiece(Circle(), fill: NotchPalette.ink.opacity(expanded ? 0.14 : 0.08))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -326,7 +327,7 @@ struct PermissionDropdownView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(.hidden)
             .coordinateSpace(name: PermissionEndKey.space)
             .frame(height: expandedHeight)
             .onPreferenceChange(PermissionEndKey.self) { bottom in
@@ -562,7 +563,7 @@ struct PermissionPeekHeader: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.7))
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(NotchPalette.ink.opacity(0.08)))
+                    .notchPiece(Circle(), fill: NotchPalette.ink.opacity(0.08))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -624,7 +625,7 @@ struct DonePeekHeader: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.7))
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(NotchPalette.ink.opacity(0.08)))
+                    .notchPiece(Circle(), fill: NotchPalette.ink.opacity(0.08))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)

@@ -99,7 +99,7 @@ struct KeyboardLockView: View {
             KeyTestKeyboard(tester: tester)
                 .opacity(tester.isTesting ? 1 : 0.5)
         }
-        .padding(14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .notchCard()
         .onDisappear { tester.stop() }

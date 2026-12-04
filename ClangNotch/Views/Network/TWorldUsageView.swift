@@ -29,7 +29,7 @@ struct TWorldUsageView: View {
             if let balance = session.balance {
                 HStack(alignment: .firstTextBaseline) {
                     Text(L(String(format: "%.2f GB 남음", balance.remainingGB), String(format: "%.2f GB left", balance.remainingGB)))
-                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(remainingColor(balance.remainingFraction))
                     Spacer(minLength: 4)
                     Text("/ \(balance.totalGB, specifier: "%.2f") GB")
@@ -72,9 +72,8 @@ struct TWorldUsageView: View {
         }
         .buttonStyle(.plain)
         .foregroundColor(NotchPalette.ink.opacity(0.92))
-        .padding(10)
-        .background(NotchPalette.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(NotchPalette.ink.opacity(0.1)))
+        .padding(.vertical, 12)
+        .notchCard()
         .task {
             while !Task.isCancelled {
                 await session.refresh()

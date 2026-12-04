@@ -132,7 +132,7 @@ struct SpeedTestView: View {
         VStack(spacing: 2) {
             HStack(alignment: .lastTextBaseline, spacing: 5) {
                 Text(dialValue.map(SpeedFormat.mbps) ?? "—")
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .font(.system(size: 40, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .monospacedDigit()
                 Text("Mbps")
@@ -147,7 +147,7 @@ struct SpeedTestView: View {
     }
 
     private var metrics: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             SpeedMetricCard(
                 title: L("핑", "Ping"),
                 value: manager.latencyMs.map { String(format: "%.0f", $0) } ?? "—",
@@ -156,6 +156,7 @@ struct SpeedTestView: View {
                 active: manager.phase == .ping,
                 accent: accent
             )
+            divider
             SpeedMetricCard(
                 title: L("다운로드", "Download"),
                 value: manager.downloadMbps.map(SpeedFormat.mbps) ?? "—",
@@ -164,6 +165,7 @@ struct SpeedTestView: View {
                 active: manager.phase == .download,
                 accent: accent
             )
+            divider
             SpeedMetricCard(
                 title: L("업로드", "Upload"),
                 value: manager.uploadMbps.map(SpeedFormat.mbps) ?? "—",
@@ -173,6 +175,10 @@ struct SpeedTestView: View {
                 accent: accent
             )
         }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(width: 1, height: 38)
     }
 
     private func measuredAtRow(_ finishedAt: Date) -> some View {
@@ -231,7 +237,7 @@ private struct SpeedMetricCard: View {
             .foregroundColor(active ? accent : NotchPalette.ink.opacity(0.5))
 
             Text(value)
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
                 .monospacedDigit()
                 .contentTransition(.numericText())
@@ -244,12 +250,7 @@ private struct SpeedMetricCard: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(NotchPalette.ink.opacity(active ? 0.10 : 0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(active ? accent.opacity(0.5) : .clear, lineWidth: 1)
-        )
+        .padding(.vertical, 6)
     }
 }
 
@@ -349,7 +350,7 @@ struct SpeedPeekContent: View {
                 .foregroundColor(active ? accent : NotchPalette.ink.opacity(0.5))
             HStack(alignment: .lastTextBaseline, spacing: 3) {
                 Text(value ?? "—")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .monospacedDigit()
                 Text(unit)

@@ -159,6 +159,10 @@ public final class AppSettings: ObservableObject {
     @AppStorage("notchWallpaperSource") public var notchWallpaperSource: String = "wallpaper"
     /// "#RRGGBB".
     @AppStorage("notchCustomColor") public var notchCustomColor: String = ""
+    /// 노치 바탕: 리퀴드 글래스 (true, the open notch and dropdowns as glass tinted with the notch
+    /// colour, macOS 26+, `NotchGlass`) or 틴트 (the notch colour solid). The closed notch and its
+    /// wings stay solid either way.
+    @AppStorage("notchLiquidGlass") public var notchLiquidGlass: Bool = true
     @AppStorage("notchHapticsEnabled") public var notchHapticsEnabled: Bool = true
     @AppStorage("doneHapticsEnabled") public var doneHapticsEnabled: Bool = true
     /// 1 (lightest) … 8 (firmest); 7 and 8 repeat the firmest tap.
@@ -207,6 +211,15 @@ public final class AppSettings: ObservableObject {
     func migrateHeaderDevices() {
         let ids = headerBatteryDeviceIDs.split(separator: "\n")
         if ids.count > 1 { headerBatteryDeviceIDs = String(ids[0]) }
+    }
+
+    /// 리퀴드 글래스 became the default with the notch's redesign (2026-12-04): turned on once for
+    /// those who had it off before then; their pick after that stays.
+    func migrateLiquidGlassDefault() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "notchLiquidGlassDefaulted") else { return }
+        defaults.set(true, forKey: "notchLiquidGlassDefaulted")
+        notchLiquidGlass = true
     }
 
     /// A host list filled in before the switch existed turns its switch on.

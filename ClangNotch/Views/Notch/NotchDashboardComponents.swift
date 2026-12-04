@@ -15,11 +15,24 @@ enum NotchPalette {
 }
 
 extension View {
-    /// `rail` adds a 3pt bar on the left edge.
+    /// A section (the default) is open, a hairline over it, its text in line with the notch's: boxes
+    /// round every section read cluttered (2026-12-04). One with a `rail` (NEEDS YOU, a 3pt bar on
+    /// the left) and a list row (`cornerRadius` under 12) keep their box.
+    @ViewBuilder
     func notchCard(cornerRadius: CGFloat = 14, rail: Color? = nil) -> some View {
+        if rail == nil && cornerRadius >= 12 {
+            overlay(alignment: .top) {
+                Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1)
+            }
+        } else {
+            notchBox(cornerRadius: cornerRadius, rail: rail)
+        }
+    }
+
+    private func notchBox(cornerRadius: CGFloat, rail: Color?) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(NotchPalette.ink.opacity(0.05), in: shape)
-            .overlay(shape.strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1))
+        return modifier(NotchCardEdge(shape: shape))
+            .notchPiece(shape, fill: NotchPalette.ink.opacity(0.05), slab: true)
             .overlay(alignment: .leading) {
                 if let rail {
                     Capsule()
@@ -29,6 +42,16 @@ extension View {
                         .padding(.leading, 4)
                 }
             }
+    }
+}
+
+/// The card's hairline: glass draws its own edge.
+private struct NotchCardEdge: ViewModifier {
+    let shape: RoundedRectangle
+    @Environment(\.notchGlass) private var glass
+
+    func body(content: Content) -> some View {
+        content.overlay { if !glass { shape.strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1) } }
     }
 }
 
@@ -140,8 +163,9 @@ struct NotchNavigationButton: View {
             .animation(.easeOut(duration: 0.12), value: shortcut)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(NotchPalette.ink.opacity(0.12))
+                    Color.clear
+                        .notchPiece(RoundedRectangle(cornerRadius: 10, style: .continuous),
+                                    fill: NotchPalette.ink.opacity(0.12), tint: NotchPalette.ink.opacity(0.12))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1))
                         .matchedGeometryEffect(id: matchID, in: namespace)

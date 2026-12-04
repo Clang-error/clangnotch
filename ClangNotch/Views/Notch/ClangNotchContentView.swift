@@ -344,6 +344,11 @@ struct ClangNotchContentView: View {
 
     /// A collapse from the panel keeps the surface black until it lands on the physical notch,
     /// then drops it in one frame — it already sits under the camera housing, so no exit effect.
+    /// 리퀴드 글래스: the open notch and the dropdowns, never the closed notch or its wings.
+    private var surfaceIsGlass: Bool {
+        settings.notchLiquidGlass && NotchGlass.available && notchVM.notchState != .closed
+    }
+
     private var notchBackground: Color {
         notchActive || notchVM.isSettlingClosed || islandStands ? theme.surface ?? .black : .clear
     }
@@ -549,9 +554,17 @@ struct ClangNotchContentView: View {
                 // views on close showed the closed background's square corners.
                 ZStack {
                     notchBackground
+                        .opacity(surfaceIsGlass ? 0 : 1)
                     if theme.surface == nil {
                         LinearGradient(colors: [.black, NotchPalette.background], startPoint: .top, endPoint: .bottom)
-                            .opacity(notchVM.notchState == .open ? 1 : 0)
+                            .opacity(notchVM.notchState == .open && !surfaceIsGlass ? 1 : 0)
+                    }
+                    // Out of the tree while closed, with the glass on it.
+                    if surfaceIsGlass {
+                        NotchGlassSurface(color: theme.surface ?? .black,
+                                          shape: NotchShape(topCornerRadius: topCornerRadius,
+                                                            bottomCornerRadius: bottomCornerRadius, island: isIsland))
+                            .transition(.opacity)
                     }
                 }
                 .frame(width: notchSurfaceSize.width, height: notchSurfaceSize.height)
@@ -843,6 +856,7 @@ struct ClangNotchContentView: View {
                 .padding(.top, islandGap)
         }
         .compositingGroup()
+        .environment(\.notchGlass, surfaceIsGlass)
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
@@ -1543,10 +1557,12 @@ struct ClangNotchContentView: View {
             SidecarView(manager: sidecarManager)
         } else if activeMode == .keyboardLock, hasKeyboardLock {
             ScrollView(.vertical) { KeyboardLockView(manager: keyboardLockManager) }
+                .scrollIndicators(.hidden)
         } else if activeMode == .battery, hasBattery {
             BatteryView(manager: batteryManager)
         } else if activeMode == .speed, hasSpeedTest {
             ScrollView(.vertical) { SpeedTestView(manager: speedTest) }
+                .scrollIndicators(.hidden)
         } else if let sessionDetail {
             SessionDetailView(
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
@@ -1574,7 +1590,9 @@ struct ClangNotchContentView: View {
                 commandHeld = note.userInfo?["held"] as? Bool ?? false
             }
             .padding(5)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(NotchPalette.ink.opacity(0.06)))
+            // On glass the selected tab is the only piece of glass in the row.
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(NotchPalette.ink.opacity(surfaceIsGlass ? 0 : 0.06)))
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1664,7 +1682,7 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, compact ? 6 : 10)
             .frame(height: HeaderChipMetrics.height)
-            .background(Capsule().fill(NotchPalette.ink.opacity(0.08)))
+            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.08))
             // Compact, the words are only here.
             .help(overviewStatusText)
             let claudeCount = settings.showSourceClaudeCode ? claudeCodeManager.availableSessions.count : 0
@@ -1860,7 +1878,7 @@ struct ClangNotchContentView: View {
             .padding(.top, 1)
             .padding(.bottom, 8)
         }
-        .scrollIndicators(.visible)
+        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder
@@ -1908,7 +1926,7 @@ struct ClangNotchContentView: View {
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(NotchPalette.ink.opacity(0.7))
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(theme.surface ?? .black))
+                            .notchPiece(Circle(), fill: theme.surface ?? .black)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -2082,8 +2100,8 @@ struct ClangNotchContentView: View {
                                         onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 })
                         .id(request.id)
-                        .background(ThinScrollers())
                 }
+                .scrollIndicators(.hidden)
             } else if let request = claudeInputRequest {
                 ScrollView(.vertical) {
                     QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
@@ -2091,8 +2109,8 @@ struct ClangNotchContentView: View {
                                         onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 }, allowsCustom: true)
                         .id(request.id)
-                        .background(ThinScrollers())
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .padding(.top, 4)
@@ -2407,8 +2425,9 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, 12 * scale)
             .padding(.vertical, 8 * scale)
-            .background(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
-                .fill(picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06)))
+            .notchPiece(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous),
+                        fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06),
+                        tint: picked ? accentColor.opacity(0.3) : nil, slab: true)
             .overlay(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
                 .stroke(editing == index ? accentColor.opacity(0.7) : picked ? accentColor.opacity(0.7) : .clear, lineWidth: 1.2))
             .contentShape(Rectangle())
@@ -2540,8 +2559,9 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, 12 * scale)
             .padding(.vertical, 8 * scale)
-            .background(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
-                .fill(picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06)))
+            .notchPiece(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous),
+                        fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06),
+                        tint: picked ? accentColor.opacity(0.3) : nil, slab: true)
             .overlay(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
                 .stroke(picked ? accentColor.opacity(0.7) : .clear, lineWidth: 1.2))
             .contentShape(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous))
@@ -2625,7 +2645,8 @@ struct ClangNotchContentView: View {
 
                 content
             }
-            .padding(14)
+            .padding(.horizontal, rail == nil ? 0 : 14)
+            .padding(.vertical, rail == nil ? 12 : 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .notchCard(rail: rail)
         }
@@ -2653,7 +2674,7 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, Self.inset)
             .frame(height: HeaderChipMetrics.height)
-            .background(Capsule().fill(NotchPalette.ink.opacity(0.08)))
+            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.08))
         }
 
         private struct Cell: View {

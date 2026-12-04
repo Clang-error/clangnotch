@@ -187,7 +187,7 @@ struct SessionCardPages<Sessions: View>: View {
     private func stat(_ value: Text, _ name: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             value
-                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .font(.system(size: 17, weight: .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

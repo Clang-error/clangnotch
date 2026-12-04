@@ -18,6 +18,19 @@ struct NotchSettingsTab: View {
                 if settings.notchAppearance == NotchAppearanceMode.wallpaper.rawValue {
                     WallpaperColorSource(settings: settings)
                 }
+                if NotchGlass.available {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Picker(L("바탕", "Surface"), selection: $settings.notchLiquidGlass) {
+                            Text(L("리퀴드 글래스", "Liquid Glass")).tag(true)
+                            Text(L("틴트", "Tint")).tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(L("펼친 노치와 드롭다운의 바탕. 리퀴드 글래스는 노치 색이 든 유리, 틴트는 노치 색 그대로.",
+                               "The open notch and dropdowns: glass in the notch color, or the notch color itself."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             } header: {
                 Text(L("노치 색", "Notch color"))
             }

@@ -58,7 +58,7 @@ struct HeaderStatusChips: View {
                 level(device.displayLevel)
             }
         }
-        .font(.system(size: 11, weight: .semibold, design: .rounded))
+        .font(.system(size: 11, weight: .semibold))
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
@@ -88,7 +88,7 @@ struct TetherHeaderChip: View {
                 .frame(width: HeaderChipMetrics.icon)
             if !compact { Text(L("테더링 중", "Tethering")) }
         }
-        .font(.system(size: 11, weight: .semibold, design: .rounded))
+        .font(.system(size: 11, weight: .semibold))
         .lineLimit(1)
         .fixedSize()
         .foregroundColor(.red)

@@ -23,7 +23,7 @@ struct TetherAppUsageView: View {
                 periodBar(period)
             }
             Text(Self.bytes(apps.reduce(0) { $0 + $1.bytes }))
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .font(.system(size: 17, weight: .semibold))
                 .monospacedDigit()
             if usage.unavailable {
                 Text(L("이 macOS에서 읽을 수 없음.", "Can't be read on this macOS."))
@@ -68,9 +68,8 @@ struct TetherAppUsageView: View {
             }
         }
         .foregroundColor(NotchPalette.ink.opacity(0.92))
-        .padding(10)
-        .background(NotchPalette.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(NotchPalette.ink.opacity(0.1)))
+        .padding(.vertical, 12)
+        .notchCard()
     }
 
     private func periodBar(_ selected: TetherAppUsage.Period) -> some View {
