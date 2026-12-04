@@ -238,6 +238,40 @@ struct MobilePairReply: Codable {
 }
 
 /// Live Activity push tokens, hex. A missing one is unchanged, an empty one is gone.
+/// 토큰 and 작업량 for the phone's agent pages: each agent's total tokens by local "yyyy-MM-dd"
+/// (`TokenLedger`), keyed by `MobileAgent.rawValue`. Empty while the Mac's first read runs.
+struct MobileActivity: Codable, Equatable {
+    var days: [String: [String: Int64]]
+    var reading: Bool
+}
+
+/// 한도 초기화 알림, one per window and the same from both ends: the Mac pushes it at the reset
+/// (`apns-collapse-id` = `id`), and the phone schedules its own for `fallbackDelay` later, in case
+/// the Mac is asleep or out of reach. The Mac's push wakes the app, which takes the phone's own off.
+enum MobileResetAlert {
+    /// The push's key for `id`, beside `aps`.
+    static let idKey = "reset"
+    static let fallbackDelay: TimeInterval = 120
+
+    static func id(_ agent: MobileAgent, minutes: Int) -> String { "reset.\(agent.rawValue).\(minutes)" }
+
+    static func title(_ agent: MobileAgent) -> String {
+        switch agent {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+
+    static func body(minutes: Int) -> String {
+        switch minutes {
+        case 300: L("5시간 한도 초기화.", "5-hour limit reset.")
+        case 10_080: L("주간 한도 초기화.", "Weekly limit reset.")
+        default: L("\(minutes / 60)시간 한도 초기화.", "\(minutes / 60)-hour limit reset.")
+        }
+    }
+}
+
 struct MobileTokens: Codable {
     var pushToStart: String?
     var activity: String?
@@ -245,4 +279,8 @@ struct MobileTokens: Codable {
     var sandbox: Bool
     /// Missing is unchanged.
     var alwaysOn: Bool?
+    /// The app's own APNs token, for 한도 초기화 알림; empty forgets it. Missing is unchanged.
+    var alert: String?
+    /// The agents whose limit resets the phone is told of. Missing is unchanged.
+    var resetAlerts: [MobileAgent]?
 }

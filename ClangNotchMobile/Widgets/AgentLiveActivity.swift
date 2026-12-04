@@ -18,14 +18,11 @@ struct AgentLiveActivity: Widget {
             let state = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 6) {
-                        Logo(size: 22)
-                        Text(context.attributes.macName)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                    }
-                    .padding(.leading, 8)
-                    .padding(.top, 4)
+                    Text(context.attributes.macName)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.leading, 8)
+                        .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Elapsed(since: state.sinceDate)
@@ -35,7 +32,7 @@ struct AgentLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The island's corners round off its edges: kept clear of them.
-                    Details(state: state)
+                    Details(state: state, tight: true)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 6)
                 }
@@ -43,12 +40,7 @@ struct AgentLiveActivity: Widget {
                 WorkingGlyphs(state: state)
             } compactTrailing: {
                 if state.working == 0, state.asking == 0 {
-                    if let line = UsageLines.shown(state).first, let percent = line.usage.five ?? line.usage.week {
-                        Text("\(percent)%")
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    UsageBars(lines: UsageLines.shown(state))
                 } else {
                     Text("\(state.working)")
                         .font(.subheadline.weight(.semibold))
@@ -70,11 +62,11 @@ private struct LockScreenView: View {
     let macName: String
     let state: AgentActivityAttributes.ContentState
     let stale: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Logo(size: 22)
                 Text(macName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -91,15 +83,25 @@ private struct LockScreenView: View {
             Details(state: state)
         }
         .padding(16)
+        .background(alignment: .top) {
+            if scheme == .dark { Halo() }
+        }
+        // Solid, in the content's own scheme: the system's tint let the wallpaper through, and a
+        // tint of `.systemBackground` resolved light on an iPad whose card drew dark (white text on
+        // white, 2026-12-04).
+        .background(scheme == .dark ? Color.black : Color.white)
         .opacity(stale ? 0.6 : 1)
     }
 }
 
 private struct Details: View {
     let state: AgentActivityAttributes.ContentState
+    /// The expanded island's 160 points: three agents, two usage lines and the shells line
+    /// ran over them.
+    var tight = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: tight ? 6 : 10) {
             HStack(spacing: 20) {
                 if state.working == 0, state.asking == 0 {
                     Text(L("쉬는 중", "Idle"))
@@ -108,9 +110,9 @@ private struct Details: View {
                 }
                 ForEach(WorkingGlyphs.agents(state), id: \.self) { agent in
                     HStack(spacing: 7) {
-                        AgentGlyph(agent: agent, size: 18)
+                        AgentGlyph(agent: agent, size: tight ? 16 : 18)
                         Text("\(state.count(agent))")
-                            .font(.system(size: 24, weight: .semibold, design: .rounded))
+                            .font(.system(size: tight ? 21 : 24, weight: .semibold))
                             .monospacedDigit()
                     }
                 }
@@ -119,7 +121,7 @@ private struct Details: View {
             }
             let lines = UsageLines.shown(state)
             if !lines.isEmpty {
-                VStack(spacing: 6) {
+                VStack(spacing: tight ? 4 : 6) {
                     ForEach(lines, id: \.agent) { UsageLine(agent: $0.agent, usage: $0.usage) }
                 }
             }
@@ -166,18 +168,29 @@ private struct UsageLine: View {
         let useWeek = window == .week || usage.five == nil
         let percent = (useWeek ? usage.week : usage.five) ?? 0
         let tier = useWeek ? usage.weekTier : usage.fiveTier
+        let landing = useWeek ? usage.weekAt : usage.fiveAt
         HStack(spacing: 8) {
             AgentGlyph(agent: agent, size: 11, lit: false)
             Text(agent.name)
                 .font(.caption.weight(.medium))
                 .frame(width: 46, alignment: .leading)
             GeometryReader { geo in
+                let color = Self.color(tier, percent: percent)
+                let used = geo.size.width * CGFloat(min(percent, 100)) / 100
+                let ahead = landing.map { geo.size.width * CGFloat(min($0, 100)) / 100 } ?? 0
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.15))
+                    // The forecast hatched, so it can't be read as used.
+                    if percent < 100, ahead > used + 2 {
+                        Hatching()
+                            .stroke(color.opacity(0.75), lineWidth: 1.2)
+                            .frame(width: ahead)
+                            .clipShape(Capsule())
+                    }
                     if percent > 0 {
                         Capsule()
-                            .fill(Self.color(tier, percent: percent))
-                            .frame(width: max(3, geo.size.width * CGFloat(min(percent, 100)) / 100))
+                            .fill(color)
+                            .frame(width: max(3, used))
                     }
                 }
             }
@@ -197,7 +210,7 @@ private struct UsageLine: View {
     }
 
     /// The notch's 사용량 추정 colours; with none, red once spent and grey before.
-    private static func color(_ tier: Int?, percent: Int) -> Color {
+    static func color(_ tier: Int?, percent: Int) -> Color {
         switch tier {
         case 0: return .green
         case 1: return .yellow
@@ -205,6 +218,60 @@ private struct UsageLine: View {
         default: return percent >= 100 ? .red : .secondary
         }
     }
+}
+
+/// The blue light from the top centre of the Lock Screen card to its edges, as on the plate the
+/// demos are recorded on. Dark only: on the light card it read as a stain. The expanded island
+/// can't have it: the system keeps a black rim round its content (tried 2026-12-04).
+private struct Halo: View {
+    var body: some View {
+        EllipticalGradient(stops: [.init(color: Color(red: 0.24, green: 0.32, blue: 0.95).opacity(0.75), location: 0),
+                                   .init(color: Color(red: 0.12, green: 0.16, blue: 0.55).opacity(0.45), location: 0.45),
+                                   .init(color: .clear, location: 1)],
+                           center: .center)
+            .frame(width: 560, height: 300)
+            .offset(y: -150)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Diagonal lines a shape (not a Canvas, which a Live Activity may not draw).
+private struct Hatching: Shape {
+    func path(in rect: CGRect) -> Path {
+        var lines = Path()
+        var x = rect.minX - rect.height
+        while x < rect.maxX {
+            lines.move(to: CGPoint(x: x, y: rect.maxY))
+            lines.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+            x += 3.5
+        }
+        return lines
+    }
+}
+
+/// The compact island at rest: a bar for each agent shown, as tall as the share of its limit used.
+private struct UsageBars: View {
+    let lines: [UsageLines.Line]
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(lines, id: \.agent) { line in
+                let usage = line.usage
+                let useWeek = LiveActivityPrefs.window == .week || usage.five == nil
+                let percent = (useWeek ? usage.week : usage.five) ?? 0
+                ZStack(alignment: .bottom) {
+                    Capsule().fill(Color.white.opacity(0.18))
+                    Capsule()
+                        .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
+                        .frame(height: max(4, Self.height * CGFloat(min(percent, 100)) / 100))
+                }
+                .frame(width: 4, height: Self.height)
+            }
+        }
+        .padding(.trailing, 2)
+    }
+
+    private static let height: CGFloat = 18
 }
 
 private struct AskingTag: View {

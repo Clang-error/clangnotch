@@ -31,6 +31,9 @@ final class MacLink {
     private(set) var batteryFetchedAt: Date?
     private var networkTag: String?
     private var batteryTag: String?
+    /// 토큰 and 작업량, asked for only while an agent page shows.
+    private(set) var activity: MobileActivity?
+    private var activityTag: String?
     var pairError: String?
 
     private static let macKey = "pairedMac"
@@ -53,11 +56,24 @@ final class MacLink {
         }
         #endif
         if mac != nil { liveActivity.start() }
+        ResetAlerts.tokenArrived = { [weak self] in
+            guard let self, self.mac != nil else { return }
+            Task { await self.liveActivity.resendTokens() }
+        }
     }
 
     func becameActive() {
         guard mac != nil else { return }
-        Task { await liveActivity.resendTokens() }
+        Task {
+            await ResetAlerts.register()
+            await liveActivity.resendTokens()
+        }
+    }
+
+    /// The token comes later, by `ResetAlerts.tokenArrived`, the first time.
+    func resetAlertsChanged() {
+        becameActive()
+        Task { await ResetAlerts.schedule(status?.usage ?? []) }
     }
 
     func redrawLiveActivity() {
@@ -78,6 +94,20 @@ final class MacLink {
     }
 
     #if DEBUG
+    private static func demoActivity() -> MobileActivity {
+        var days: [String: [String: Int64]] = [:]
+        for (agent, scale) in [("claude", Int64(300_000_000)), ("codex", 40_000_000), ("gemini", 8_000_000)] {
+            var byDay: [String: Int64] = [:]
+            for back in 0..<150 {
+                let seed = (back * 2654435761) % 97
+                guard seed % 4 != 0 else { continue }
+                byDay[DayKey.of(Date().addingTimeInterval(-Double(back) * 86_400))] = scale * Int64(seed) / 97
+            }
+            days[agent] = byDay
+        }
+        return MobileActivity(days: days, reading: false)
+    }
+
     private func showDemo() {
         let now = Date()
         mac = Mac(host: "100.64.0.1", port: MobileWire.port, name: "MacBook Pro")
@@ -193,6 +223,7 @@ final class MacLink {
         #endif
         switch await fetch("/status", MobileStatus.self, tag: status == nil ? nil : statusTag) {
         case .changed(let new, let tag):
+            if new.usage != status?.usage { Task { await ResetAlerts.schedule(new.usage) } }
             status = new
             liveActivity.reflect(new)
             statusTag = tag
@@ -219,6 +250,19 @@ final class MacLink {
             network = nil
             status?.features?.network = false
         case .failed:
+            break
+        }
+    }
+
+    func refreshActivity() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { activity = Self.demoActivity(); return }
+        #endif
+        switch await fetch("/activity", MobileActivity.self, tag: activity == nil ? nil : activityTag) {
+        case .changed(let new, let tag):
+            activity = new
+            activityTag = tag
+        case .same, .off, .failed:
             break
         }
     }
@@ -291,7 +335,10 @@ final class MacLink {
     }
 
     func forget() {
+        activity = nil
+        activityTag = nil
         liveActivity.endAll()
+        Task { await ResetAlerts.schedule([]) }
         Keychain.setToken(nil)
         UserDefaults.standard.removeObject(forKey: Self.macKey)
         mac = nil

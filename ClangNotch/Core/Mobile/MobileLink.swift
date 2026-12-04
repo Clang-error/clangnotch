@@ -25,6 +25,9 @@ final class MobileLink: ObservableObject {
         /// The phone's tokens are APNs sandbox ones (a development build).
         var sandbox: Bool?
         var alwaysOn: Bool?
+        /// The app's own APNs token and the agents it wants 한도 초기화 알림 for (`MobileResetAlerts`).
+        var alertToken: String?
+        var resetAlerts: [MobileAgent]?
     }
 
     struct Pairing: Equatable {
@@ -130,13 +133,17 @@ final class MobileLink: ObservableObject {
             seen(index)
             // The environment belongs to the tokens it came with: a report of 항상 켜 두기 alone
             // turned a development phone's stored tokens into "production" ones.
-            if tokens.pushToStart != nil || tokens.activity != nil { devices[index].sandbox = tokens.sandbox }
+            if tokens.pushToStart != nil || tokens.activity != nil || tokens.alert != nil {
+                devices[index].sandbox = tokens.sandbox
+            }
             if let alwaysOn = tokens.alwaysOn { devices[index].alwaysOn = alwaysOn }
             // They go into an APNs URL path: hex of a token's length only.
-            for token in [tokens.pushToStart, tokens.activity].compactMap({ $0 }) where !token.isEmpty {
+            for token in [tokens.pushToStart, tokens.activity, tokens.alert].compactMap({ $0 }) where !token.isEmpty {
                 guard MobileWire.isPushToken(token) else { return .status(400) }
             }
             if let start = tokens.pushToStart { devices[index].pushToStartToken = start.isEmpty ? nil : start }
+            if let alert = tokens.alert { devices[index].alertToken = alert.isEmpty ? nil : alert }
+            if let agents = tokens.resetAlerts { devices[index].resetAlerts = agents }
             if let activity = tokens.activity, activity != devices[index].activityToken {
                 // The phone repeats its tokens each time its app comes forward: only a new one
                 // starts the 8 hours over.
@@ -163,6 +170,10 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let network = network() else { return .status(404) }
             return Self.reply(network, ifNoneMatch: request.ifNoneMatch)
+        case ("GET", "/activity"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            return Self.reply(activity(), ifNoneMatch: request.ifNoneMatch)
         case ("GET", "/battery"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -216,6 +227,12 @@ final class MobileLink: ObservableObject {
         guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
         devices[index].activityToken = token
         if token == nil { devices[index].activityStartedAt = nil }
+        Self.saveDevices(devices)
+    }
+
+    func setAlertToken(_ token: String?, for id: UUID) {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+        devices[index].alertToken = token
         Self.saveDevices(devices)
     }
 
@@ -344,6 +361,20 @@ final class MobileLink: ObservableObject {
     }
 
     /// nil while 배터리 잔량 is off.
+    /// Asks the ledger to read on (at most once a minute) and gives what it has: the phone asks
+    /// only while one of its agent pages shows.
+    private func activity() -> MobileActivity {
+        let store = TokenLedgerStore.shared
+        store.refresh()
+        let settings = AppSettings.shared
+        var days: [String: [String: Int64]] = [:]
+        for (agent, on) in [(MobileAgent.claude, settings.showSourceClaudeCode), (.codex, settings.showSourceCodex),
+                            (.gemini, settings.showSourceGemini)] where on {
+            days[agent.rawValue] = store.days[agent] ?? [:]
+        }
+        return MobileActivity(days: days, reading: store.isReading)
+    }
+
     private func battery() -> MobileBattery? {
         guard AppSettings.shared.enableBattery else { return nil }
         let manager = BatteryManager.shared

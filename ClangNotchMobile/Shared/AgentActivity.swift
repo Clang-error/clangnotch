@@ -29,6 +29,10 @@ struct AgentActivityAttributes: ActivityAttributes {
         var fiveTier: Int?
         var week: Int?
         var weekTier: Int?
+        /// Where usage lands at reset at this pace, percent in steps of 5 (so time passing alone
+        /// doesn't make a new push); nil without a forecast or from an older Mac.
+        var fiveAt: Int?
+        var weekAt: Int?
     }
 
     var macName: String

@@ -8,29 +8,25 @@ struct NetworkView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let network = link.network, let record = network.records.first(where: { $0.kind == kind }) ?? network.records.first {
-                    Section {
-                        if network.records.count > 1 {
-                            Picker(L("네트워크", "Network"), selection: $kind) {
-                                ForEach(network.records, id: \.kind) { Text(Self.title($0.kind)).tag($0.kind) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let network = link.network, let record = network.records.first(where: { $0.kind == kind }) ?? network.records.first {
+                        VStack(spacing: 8) {
+                            if network.records.count > 1 {
+                                Picker(L("네트워크", "Network"), selection: $kind) {
+                                    ForEach(network.records, id: \.kind) { Text(Self.title($0.kind)).tag($0.kind) }
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            Picker(L("기간", "Period"), selection: $period) {
+                                ForEach(MobileNetwork.Period.allCases, id: \.self) { Text(Self.title($0)).tag($0) }
                             }
                             .pickerStyle(.segmented)
                         }
-                        Picker(L("기간", "Period"), selection: $period) {
-                            ForEach(MobileNetwork.Period.allCases, id: \.self) { Text(Self.title($0)).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    .listRowSeparator(.hidden)
-
-                    if let totals = record.periods.first(where: { $0.period == period }) {
-                        Section {
+                        if let totals = record.periods.first(where: { $0.period == period }) {
                             VStack(spacing: 2) {
                                 Text(Self.bytes(totals.bytes))
-                                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 38, weight: .semibold))
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
                                 Text(network.counting == record.kind
@@ -41,13 +37,18 @@ struct NetworkView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
+                            apps(totals)
                         }
-                        apps(totals)
                     }
+                    FetchedLine(error: link.fetchError, fetchedAt: link.networkFetchedAt)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                Section {} footer: { FetchedLine(error: link.fetchError, fetchedAt: link.networkFetchedAt) }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
-            .headerProminence(.increased)
             .navigationTitle(L("네트워크", "Network"))
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
@@ -57,22 +58,21 @@ struct NetworkView: View {
 
     @ViewBuilder
     private func apps(_ totals: MobileNetwork.Totals) -> some View {
-        if totals.apps.isEmpty {
-            Section(L("앱", "Apps")) {
+        DesignSection(title: L("앱", "Apps")) {
+            if totals.apps.isEmpty {
                 Text(L("쓴 앱 없음", "No app used data")).foregroundStyle(.secondary)
-            }
-        } else {
-            let largest = max(totals.apps.map(\.bytes).max() ?? 1, 1)
-            Section {
-                ForEach(totals.apps) { app in
-                    AppRow(app: app, share: Double(app.bytes) / Double(largest), accent: Self.accent)
+            } else {
+                let largest = max(totals.apps.map(\.bytes).max() ?? 1, 1)
+                VStack(spacing: 12) {
+                    ForEach(totals.apps) { app in
+                        AppRow(app: app, share: Double(app.bytes) / Double(largest), accent: Self.accent)
+                    }
                 }
-            } header: {
-                Text(L("앱", "Apps"))
-            } footer: {
                 if totals.restCount > 0 {
                     Text(L("그 밖 \(totals.restCount)개, \(Self.bytes(totals.restBytes))",
                            "\(totals.restCount) more, \(Self.bytes(totals.restBytes))"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -127,6 +127,5 @@ private struct AppRow: View {
             }
             .frame(height: 5)
         }
-        .padding(.vertical, 4)
     }
 }

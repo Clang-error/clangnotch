@@ -1,83 +1,97 @@
 import SwiftUI
 
 /// The 에이전트 tab: the paired Mac's agents, sessions and usage. On an iPad's full width, two columns.
+/// The 에이전트 tab, as the notch's (2026-12-04): 전체 (every agent's limits and sessions) or an
+/// agent's page (its limits, sessions at work, 토큰 and 작업량).
 struct StatusView: View {
     let link: MacLink
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    private static let usageShare: CGFloat = 0.4
-    private static let usageColumnMax: CGFloat = 400
+    @AppStorage("agentsLimitWindow") private var limitWindow = "five"
+    @AppStorage("agentsActivityUnit") private var activityUnit = "day"
+    @State private var page: MobileAgent? = Self.firstPage
 
     var body: some View {
         NavigationStack {
-            Group {
-                if sizeClass == .regular { columns } else { list }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let status = link.status {
+                        let agents = Self.agents(status)
+                        if agents.count > 1 {
+                            AgentPageBar(agents: agents, page: $page)
+                        }
+                        if let agent = page, agents.contains(agent) {
+                            agentPage(agent, status)
+                        } else {
+                            overview(status)
+                        }
+                    }
+                    FetchedLine(error: link.fetchError, fetchedAt: link.fetchedAt)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
             .refreshable { await link.refresh() }
-        }
-    }
-
-    private var list: some View {
-        ScrollViewReader { proxy in
-            Form {
-                sessionsContent
-                usageContent
-                Section {} footer: { fetchedLine }
-            }
-            .headerProminence(.increased)
-            #if DEBUG
-            .task {
-                // `-demoBottom`: the usage sections on screen, for a screenshot.
-                guard CommandLine.arguments.contains("-demoBottom"), let last = link.status?.usage.last else { return }
-                try? await Task.sleep(for: .milliseconds(400))
-                proxy.scrollTo(last.agent, anchor: .bottom)
-            }
-            #endif
-        }
-    }
-
-    private var columns: some View {
-        GeometryReader { geo in
-        HStack(alignment: .top, spacing: 0) {
-            Form {
-                sessionsContent
-                Section {} footer: { fetchedLine }
-            }
-            .frame(maxWidth: .infinity)
-            Form {
-                if link.status?.usage.isEmpty == false {
-                    usageContent
-                } else if link.status != nil {
-                    Section(L("사용량", "Usage")) {
-                        Text(L("읽은 사용량 없음", "No usage read")).foregroundStyle(.secondary)
-                    }
+            .task(id: page) {
+                guard page != nil else { return }
+                while !Task.isCancelled {
+                    await link.refreshActivity()
+                    try? await Task.sleep(for: .seconds(link.activity?.reading == true ? 5 : 60))
                 }
             }
-            .frame(width: min(Self.usageColumnMax, geo.size.width * Self.usageShare))
         }
+    }
+
+    /// `-demoPage claude` (or codex, gemini) in a DEBUG build.
+    private static var firstPage: MobileAgent? {
+        #if DEBUG
+        let arguments = CommandLine.arguments
+        if let index = arguments.firstIndex(of: "-demoPage"), index + 1 < arguments.count {
+            return MobileAgent(rawValue: arguments[index + 1])
         }
-        .headerProminence(.increased)
+        #endif
+        return nil
+    }
+
+    /// The agents the Mac reports on: with a limit read or a session listed.
+    private static func agents(_ status: MobileStatus) -> [MobileAgent] {
+        MobileAgent.allCases.filter { agent in
+            status.usage.contains { $0.agent == agent } || status.sessions.contains { $0.agent == agent }
+        }
     }
 
     @ViewBuilder
-    private var sessionsContent: some View {
-        if let status = link.status {
-            AgentsSection(sessions: status.sessions)
-            SessionsSections(sessions: status.sessions)
+    private func overview(_ status: MobileStatus) -> some View {
+        if !status.usage.isEmpty {
+            OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                withAnimation(.smooth) { page = agent }
+            }
         }
+        SessionsSections(sessions: status.sessions)
     }
 
     @ViewBuilder
-    private var usageContent: some View {
-        if let status = link.status {
-            ForEach(status.usage, id: \.agent) { UsageSection(usage: $0).id($0.agent) }
+    private func agentPage(_ agent: MobileAgent, _ status: MobileStatus) -> some View {
+        if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty {
+            AgentLimits(usage: usage)
         }
-    }
-
-    private var fetchedLine: some View {
-        FetchedLine(error: link.fetchError, fetchedAt: link.fetchedAt)
+        let busy = status.sessions.filter { $0.agent == agent && $0.state != .idle }
+        if !busy.isEmpty {
+            DesignSection(title: L("세션", "Sessions")) {
+                ForEach(busy) { session in
+                    GlowCard(colors: session.agent.glowColors, since: session.since) { SessionBlock(session: session) }
+                }
+            }
+        }
+        let days = link.activity?.days[agent.rawValue] ?? [:]
+        AgentTokens(days: days, reading: link.activity?.reading == true)
+        AgentActivity(agent: agent, days: days, unit: $activityUnit)
     }
 }
 
@@ -123,40 +137,6 @@ private struct SettingsButton: ViewModifier {
     }
 }
 
-private struct AgentsSection: View {
-    let sessions: [MobileSession]
-
-    var body: some View {
-        let busy = sessions.filter { $0.state != .idle }
-        let asking = sessions.filter { $0.state == .asking }.count
-        Section(L("지금", "Now")) {
-            HStack(spacing: 0) {
-                ForEach(MobileAgent.allCases, id: \.self) { agent in
-                    let count = busy.filter { $0.agent == agent }.count
-                    VStack(spacing: 2) {
-                        Text("\(count)")
-                            .font(.system(size: 34, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(count > 0 ? AnyShapeStyle(agent.color) : AnyShapeStyle(.quaternary))
-                            .contentTransition(.numericText())
-                        Text(agent.name)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.vertical, 6)
-            .animation(.smooth, value: busy.map(\.id))
-            if asking > 0 {
-                LabeledContent(L("답 대기", "Waiting for you")) {
-                    Text(L("\(asking)개", "\(asking)")).foregroundStyle(.orange)
-                }
-            }
-        }
-    }
-}
-
 private struct SessionBlock: View {
     let session: MobileSession
 
@@ -192,39 +172,30 @@ private struct GlowCard<Content: View>: View {
     }
 }
 
-private extension View {
-    func cardRow() -> some View {
-        listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-    }
-}
-
 private struct SessionsSections: View {
     let sessions: [MobileSession]
 
     var body: some View {
         let busy = sessions.filter { $0.state != .idle }
         let idle = sessions.filter { $0.state == .idle }
-        Section(L("세션", "Sessions")) {
+        DesignSection(title: L("세션", "Sessions")) {
             if busy.isEmpty {
                 Text(L("일하는 세션 없음", "Nothing running"))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(busy) { session in
-                    GlowCard(colors: session.agent.glowColors, since: session.since) {
-                        SessionBlock(session: session)
-                    }
-                    .cardRow()
+                    GlowCard(colors: session.agent.glowColors, since: session.since) { SessionBlock(session: session) }
                 }
             }
         }
         if !idle.isEmpty {
-            Section(L("쉬는 세션", "Idle")) {
-                ForEach(idle) { session in
-                    SessionRow(session: session)
-                    ForEach(session.subagentList ?? []) { SubagentRow(subagent: $0, color: session.agent.color) }
-                    ForEach(session.shells ?? []) { ShellRow(shell: $0) }
+            DesignSection(title: L("쉬는 세션", "Idle")) {
+                VStack(spacing: 12) {
+                    ForEach(idle) { session in
+                        SessionRow(session: session)
+                        ForEach(session.subagentList ?? []) { SubagentRow(subagent: $0, color: session.agent.color) }
+                        ForEach(session.shells ?? []) { ShellRow(shell: $0) }
+                    }
                 }
             }
         }
@@ -354,125 +325,6 @@ private struct SubagentRow: View {
     }
 }
 
-private struct UsageSection: View {
-    let usage: MobileUsage
-
-    var body: some View {
-        Section {
-            if let plan = usage.plan {
-                LabeledContent(L("요금제", "Plan"), value: plan)
-            }
-            ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in
-                WindowRow(window: window, color: usage.agent.color)
-            }
-        } header: {
-            Text(L("\(usage.agent.name) 사용량", "\(usage.agent.name) usage"))
-        } footer: {
-            if usage.limitReached {
-                Text(L("한도에 닿음.", "Limit reached.")).foregroundStyle(.red)
-            }
-        }
-    }
-}
-
-/// A limit window: the bar, a grey tick where usage lands at reset, and the 사용량 추정 line,
-/// all worked out on the Mac.
-private struct WindowRow: View {
-    let window: MobileUsage.Window
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(Self.title(window.minutes))
-                Spacer()
-                Text("\(Int(window.usedPercent.rounded()))%")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    // No bar while the label reads 0%: the 4 pt floor would read as some use.
-                    if window.usedPercent.rounded() > 0 {
-                        Capsule()
-                            .fill(window.usedPercent >= 90 ? Color.red : color)
-                            .frame(width: max(4, geo.size.width * min(window.usedPercent, 100) / 100))
-                    }
-                }
-                .overlay(alignment: .leading) {
-                    if let projected = window.pace?.projected {
-                        Capsule()
-                            .fill(Color(white: 0.62))
-                            .frame(width: 2.5, height: 11)
-                            .offset(x: min(max(0, geo.size.width * projected - 1.25), geo.size.width - 2.5))
-                    }
-                }
-            }
-            .frame(height: 5)
-            HStack(alignment: .firstTextBaseline) {
-                if let pace = window.pace {
-                    paceLine(pace)
-                }
-                Spacer(minLength: 8)
-                if let resets = window.resetsAt {
-                    // Not the system's relative format: it rounds "5일 14시간" up to "6일 후".
-                    TimelineView(.everyMinute) { context in
-                        let left = resets.timeIntervalSince(context.date)
-                        if left > 0 {
-                            Text(L("\(Self.duration(left)) 뒤 초기화", "Resets in \(Self.duration(left))"))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .font(.footnote)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func paceLine(_ pace: MobileUsage.Pace) -> Text {
-        let word: Text
-        switch pace.tier {
-        case .easy: word = Text(L("여유", "Easy")).foregroundColor(.green)
-        case .brisk: word = Text(L("약간 빠름", "A bit fast")).foregroundColor(Self.amber)
-        case .fast: word = Text(L("빠름", "Fast")).foregroundColor(.red)
-        }
-        var detail: Text?
-        if let limitAt = pace.limitAt {
-            let left = max(60, limitAt.timeIntervalSinceNow)
-            detail = Text(L(" · \(Self.duration(left)) 뒤 한도 도달", " · limit in \(Self.duration(left))")).foregroundColor(.orange)
-        } else if let atReset = pace.atReset {
-            detail = Text(L(" · 리셋 때 약 \(atReset)%", " · about \(atReset)% at reset")).foregroundColor(.secondary)
-        }
-        return detail.map { word + $0 } ?? word
-    }
-
-    /// Darker on a light screen, where plain yellow can't be read.
-    private static let amber = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .systemYellow : UIColor(red: 0.78, green: 0.56, blue: 0, alpha: 1)
-    })
-
-    /// "40분", "2시간 5분", "3일 4시간".
-    private static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = max(1, Int(seconds / 60))
-        if minutes < 60 { return L("\(minutes)분", "\(minutes)m") }
-        if minutes < 1_440 { return L("\(minutes / 60)시간 \(minutes % 60)분", "\(minutes / 60)h \(minutes % 60)m") }
-        return L("\(minutes / 1_440)일 \(minutes % 1_440 / 60)시간", "\(minutes / 1_440)d \(minutes % 1_440 / 60)h")
-    }
-
-    private static func title(_ minutes: Int?) -> String {
-        switch minutes {
-        case 300: L("5시간", "5 hours")
-        case 10_080: L("주간", "Weekly")
-        case let minutes? where minutes % 1440 == 0: L("\(minutes / 1440)일", "\(minutes / 1440) days")
-        case let minutes? where minutes % 60 == 0: L("\(minutes / 60)시간", "\(minutes / 60) hours")
-        case let minutes?: L("\(minutes)분", "\(minutes) min")
-        case nil: L("한도", "Limit")
-        }
-    }
-}
-
 private struct SettingsSheet: View {
     let link: MacLink
     @Environment(\.dismiss) private var dismiss
@@ -484,6 +336,9 @@ private struct SettingsSheet: View {
     @AppStorage(LiveActivityPrefs.windowKey, store: LiveActivityPrefs.store) private var liveWindow = LiveActivityPrefs.Window.both
     @AppStorage(LiveActivityPrefs.extrasKey, store: LiveActivityPrefs.store) private var liveExtras = true
     @AppStorage(LiveActivityPrefs.alwaysOnKey, store: LiveActivityPrefs.store) private var liveAlwaysOn = false
+    @AppStorage(ResetAlerts.keys[0].key) private var resetClaude = false
+    @AppStorage(ResetAlerts.keys[1].key) private var resetCodex = false
+    @AppStorage(ResetAlerts.keys[2].key) private var resetGemini = false
 
     var body: some View {
         NavigationStack {
@@ -524,6 +379,16 @@ private struct SettingsSheet: View {
                 }
                 .onChange(of: [liveClaude, liveCodex, liveGemini, liveExtras]) { link.redrawLiveActivity() }
                 .onChange(of: liveWindow) { link.redrawLiveActivity() }
+                Section {
+                    Toggle("Claude", isOn: $resetClaude)
+                    Toggle("Codex", isOn: $resetCodex)
+                    Toggle("Gemini", isOn: $resetGemini)
+                } header: {
+                    Text(L("한도 초기화 알림", "Limit reset alerts"))
+                } footer: {
+                    Text(L("5시간, 주간 한도가 초기화될 시 알림.", "Alerts when a 5-hour or weekly limit resets."))
+                }
+                .onChange(of: [resetClaude, resetCodex, resetGemini]) { link.resetAlertsChanged() }
                 Section(L("화면", "Display")) {
                     Picker(L("모드", "Appearance"), selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }

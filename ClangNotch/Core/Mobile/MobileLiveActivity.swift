@@ -7,11 +7,12 @@ import os
 ///
 /// - The APNs key is `~/Library/Application Support/ClangNotch/apns/AuthKey_<Key ID>.p8`; its
 ///   name gives the Key ID. Without one nothing is sent.
-/// - Only counts and usage percents go through Apple. No folder or session names.
+/// - Only counts, usage percents and which limit reset go through Apple. No folder or session names.
 /// - A change in the counts goes at priority 10: at 5 a sleeping phone held it until its screen
 ///   woke. Usage moving alone goes at 5. The same state is sent again now and then to move the
 ///   stale date on, so a Mac that went to sleep leaves an activity marked stale.
 /// - A phone set to 항상 켜 두기 (`Device.alwaysOn`) keeps its activity through the quiet too.
+/// - 한도 초기화 알림 go to the app's own token as plain alerts (`MobileResetAlerts`).
 @MainActor
 final class MobileLiveActivity {
     static let shared = MobileLiveActivity()
@@ -42,6 +43,9 @@ final class MobileLiveActivity {
         var fiveTier: Int?
         var week: Int?
         var weekTier: Int?
+        /// Percent at reset at this pace, in steps of 5: time passing alone moves it a little.
+        var fiveAt: Int?
+        var weekAt: Int?
     }
 
     private struct Sent {
@@ -52,7 +56,8 @@ final class MobileLiveActivity {
     }
 
     private static let teamID = "TMWDQG6WXQ"
-    private static let topic = "com.clangerror.ClangNotchMobile.push-type.liveactivity"
+    private static let appTopic = "com.clangerror.ClangNotchMobile"
+    private static let topic = appTopic + ".push-type.liveactivity"
     private static let staleAfter: TimeInterval = 15 * 60
     private static let refreshEvery: TimeInterval = 10 * 60
     private static let quietStaleAfter: TimeInterval = 45 * 60
@@ -68,6 +73,7 @@ final class MobileLiveActivity {
     private var watch: AnyCancellable?
     private var tick: Timer?
     private var signer: Signer?
+    private var resets = MobileResetAlerts()
 
     func start() {
         guard watch == nil, !DemoMode.isActive else { return }
@@ -104,8 +110,10 @@ final class MobileLiveActivity {
 
     func check() {
         guard signer != nil else { return }
-        let state = Self.state(MobileLink.shared.status())
+        let status = MobileLink.shared.status()
+        let state = Self.state(status)
         let now = Date()
+        alertResets(status.usage, now: now)
         for device in MobileLink.shared.devices {
             var record = sent[device.id] ?? Sent()
             defer { sent[device.id] = record }
@@ -166,9 +174,13 @@ final class MobileLiveActivity {
             func tier(_ window: MobileUsage.Window?) -> Int? {
                 switch window?.pace?.tier { case .easy: 0; case .brisk: 1; case .fast: 2; case nil: nil }
             }
+            func landing(_ window: MobileUsage.Window?) -> Int? {
+                window?.pace?.projected.map { Int(($0 * 20).rounded()) * 5 }
+            }
             let five = window(300), week = window(10_080)
             return Usage(five: five.map { Int($0.usedPercent.rounded()) }, fiveTier: tier(five),
-                         week: week.map { Int($0.usedPercent.rounded()) }, weekTier: tier(week))
+                         week: week.map { Int($0.usedPercent.rounded()) }, weekTier: tier(week),
+                         fiveAt: landing(five), weekAt: landing(week))
         }
         return State(claude: count(.claude), codex: count(.codex), gemini: count(.gemini),
                      asking: status.sessions.filter { $0.state == .asking }.count,
@@ -176,6 +188,23 @@ final class MobileLiveActivity {
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini))
+    }
+
+    /// `content-available` wakes the app to take off its own alert for the same window.
+    private func alertResets(_ usage: [MobileUsage], now: Date) {
+        let due = resets.update(usage, now: now)
+        guard !due.isEmpty else { return }
+        for device in MobileLink.shared.devices {
+            guard let token = device.alertToken, let chosen = device.resetAlerts else { continue }
+            for window in due where chosen.contains(window.agent) {
+                let id = MobileResetAlert.id(window.agent, minutes: window.minutes)
+                let aps: [String: Any] = ["alert": ["title": MobileResetAlert.title(window.agent),
+                                                    "body": MobileResetAlert.body(minutes: window.minutes)],
+                                          "sound": "default", "content-available": 1]
+                send(aps, extra: [MobileResetAlert.idKey: id], collapseID: id, to: token, priority: 10,
+                     device: device, kind: .alert)
+            }
+        }
     }
 
     // MARK: Payloads
@@ -221,20 +250,22 @@ final class MobileLiveActivity {
 
     // MARK: APNs
 
-    private enum Kind { case start, update, end }
+    private enum Kind { case start, update, end, alert }
 
-    private func send(_ aps: [String: Any], to token: String, priority: Int, device: MobileLink.Device, kind: Kind) {
+    private func send(_ aps: [String: Any], extra: [String: Any] = [:], collapseID: String? = nil, to token: String,
+                      priority: Int, device: MobileLink.Device, kind: Kind) {
         guard let signer, let jwt = signer.token(),
-              let body = try? JSONSerialization.data(withJSONObject: ["aps": aps]) else { return }
+              let body = try? JSONSerialization.data(withJSONObject: extra.merging(["aps": aps]) { $1 }) else { return }
         let host = device.sandbox == false ? "api.push.apple.com" : "api.sandbox.push.apple.com"
         guard let url = URL(string: "https://\(host)/3/device/\(token)") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("bearer \(jwt)", forHTTPHeaderField: "authorization")
-        request.setValue(Self.topic, forHTTPHeaderField: "apns-topic")
-        request.setValue("liveactivity", forHTTPHeaderField: "apns-push-type")
+        request.setValue(kind == .alert ? Self.appTopic : Self.topic, forHTTPHeaderField: "apns-topic")
+        request.setValue(kind == .alert ? "alert" : "liveactivity", forHTTPHeaderField: "apns-push-type")
         request.setValue(String(priority), forHTTPHeaderField: "apns-priority")
+        if let collapseID { request.setValue(collapseID, forHTTPHeaderField: "apns-collapse-id") }
         let deviceID = device.id
         let deviceName = device.name
         let sandbox = device.sandbox != false
@@ -254,6 +285,7 @@ final class MobileLiveActivity {
                 switch kind {
                 case .start: MobileLink.shared.setPushToStartToken(nil, for: deviceID)
                 case .update, .end: MobileLink.shared.setActivityToken(nil, for: deviceID)
+                case .alert: MobileLink.shared.setAlertToken(nil, for: deviceID)
                 }
             }
         }.resume()

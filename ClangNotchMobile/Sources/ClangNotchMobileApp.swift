@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ClangNotchMobileApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var link = MacLink()
     @AppStorage(Appearance.key) private var appearance = Appearance.auto
 

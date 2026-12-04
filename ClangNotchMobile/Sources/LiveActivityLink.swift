@@ -37,7 +37,8 @@ final class LiveActivityLink {
     /// The Mac gets the tokens there are now, even ones sent before: it forgets one APNs turns
     /// away, and an activity whose token it lost stays on "작업 중".
     func resendTokens() async {
-        var tokens = MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox, alwaysOn: LiveActivityPrefs.alwaysOn)
+        var tokens = MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox, alwaysOn: LiveActivityPrefs.alwaysOn,
+                                  alert: ResetAlerts.token, resetAlerts: ResetAlerts.chosen)
         if #available(iOS 17.2, *), let start = Activity<AgentActivityAttributes>.pushToStartToken {
             tokens.pushToStart = Self.hex(start)
         }
@@ -120,9 +121,13 @@ final class LiveActivityLink {
             func tier(_ window: MobileUsage.Window?) -> Int? {
                 switch window?.pace?.tier { case .easy: 0; case .brisk: 1; case .fast: 2; case nil: nil }
             }
+            func landing(_ window: MobileUsage.Window?) -> Int? {
+                window?.pace?.projected.map { Int(($0 * 20).rounded()) * 5 }
+            }
             let five = window(300), week = window(10_080)
             return .init(five: five.map { Int($0.usedPercent.rounded()) }, fiveTier: tier(five),
-                         week: week.map { Int($0.usedPercent.rounded()) }, weekTier: tier(week))
+                         week: week.map { Int($0.usedPercent.rounded()) }, weekTier: tier(week),
+                         fiveAt: landing(five), weekAt: landing(week))
         }
         let since = busy.compactMap(\.since).min()
         return .init(claude: count(.claude), codex: count(.codex), gemini: count(.gemini),
