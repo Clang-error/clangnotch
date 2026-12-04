@@ -50,7 +50,8 @@ final class ClaudeUsageManager: ObservableObject {
 
     private let usageURL = URL(string: "https://api.anthropic.com/api/oauth/usage")!
     /// The endpoint is rate-limited hard: never poll faster than this.
-    private let minInterval: TimeInterval = 300      // 5 minutes
+    static let minInterval: TimeInterval = 300      // 5 minutes
+    private var minInterval: TimeInterval { Self.minInterval }
     private let rateLimitBackoff: TimeInterval = 1800 // 30 minutes after a 429
     /// Consecutive 429s double the backoff (30 → 60 → 120 min): the endpoint's own window
     /// can outlast a single 30-minute wait.
@@ -72,7 +73,7 @@ final class ClaudeUsageManager: ObservableObject {
     private let rateLimitedUntilKey = "claudeUsageRateLimitedUntil"
     /// Persisted with the last good answer: a launch shows that answer and asks again only
     /// `minInterval` after the last ask, or repeated launches run into a 429.
-    private var lastRequest: Date {
+    private(set) var lastRequest: Date {
         didSet { UserDefaults.standard.set(lastRequest.timeIntervalSince1970, forKey: lastRequestKey) }
     }
     private let lastRequestKey = "claudeUsageLastRequest"

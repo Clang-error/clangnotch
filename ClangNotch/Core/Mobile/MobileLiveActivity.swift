@@ -30,8 +30,18 @@ final class MobileLiveActivity {
         var claudeUsage: Usage?
         var codexUsage: Usage?
         var geminiUsage: Usage?
+        /// The Mac's battery percent and whether it is on the adapter; nil on a Mac without one.
+        var macBattery: Int?
+        var macPlugged: Bool?
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
+        /// What decides a push: the battery only in steps of 5 (20% stays a step's edge), so a
+        /// draining battery alone doesn't push every few minutes; what goes is still exact.
+        var pushed: State {
+            var state = self
+            state.macBattery = macBattery.map { $0 / 5 }
+            return state
+        }
         var counts: [Int] { [claude, codex, gemini, asking, shells, subagents] }
 
         static let quiet = State(claude: 0, codex: 0, gemini: 0, asking: 0, since: nil, shells: 0, subagents: 0)
@@ -154,7 +164,7 @@ final class MobileLiveActivity {
             }
             let newAsking = state.asking > (record.state?.asking ?? 0)
             let refreshEvery = state.isQuiet ? Self.quietRefreshEvery : Self.refreshEvery
-            guard state != record.state || now.timeIntervalSince(record.at) > refreshEvery else { continue }
+            guard state.pushed != record.state?.pushed || now.timeIntervalSince(record.at) > refreshEvery else { continue }
             // Priority 5 waits for the phone to wake; the counts shouldn't, so they go at 10 (a
             // few an hour, inside Apple's budget, raised by the app's frequent-updates key).
             let urgent = state.counts != (record.state ?? .quiet).counts
@@ -187,12 +197,15 @@ final class MobileLiveActivity {
                      since: busy.compactMap(\.since).min().map { Int($0.timeIntervalSince1970) },
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
-                     claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini))
+                     claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
+                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn)
     }
 
     /// `content-available` wakes the app to take off its own alert for the same window.
     private func alertResets(_ usage: [MobileUsage], now: Date) {
-        let due = resets.update(usage, now: now)
+        let result = resets.update(usage, now: now)
+        for agent in result.reread { AgentLimits.reread(agent) }
+        let due = result.due
         guard !due.isEmpty else { return }
         for device in MobileLink.shared.devices {
             guard let token = device.alertToken, let chosen = device.resetAlerts else { continue }

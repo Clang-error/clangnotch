@@ -63,6 +63,22 @@ enum AgentLimits {
         return usage
     }
 
+    /// Fetches the agent's limits again now (a reset just passed), instead of at its next poll.
+    @MainActor
+    static func reread(_ agent: MobileAgent) {
+        switch agent {
+        case .claude:
+            let claude = ClaudeUsageManager.shared
+            // Its five-minute floor holds here too: asked more often, the endpoint answers 429
+            // and shuts for half an hour. A reset asks again every two minutes until it may.
+            guard AppSettings.shared.enableClaudeUsage, !claude.isLoading,
+                  Date().timeIntervalSince(claude.lastRequest) >= ClaudeUsageManager.minInterval else { return }
+            Task { await claude.fetchUsage(interactive: false) }
+        case .codex: CodexManager.shared.refreshRateLimitsNow()
+        case .gemini: GeminiManager.shared.refreshUsage()
+        }
+    }
+
     private static func capitalized(_ text: String) -> String {
         text.prefix(1).uppercased() + text.dropFirst()
     }

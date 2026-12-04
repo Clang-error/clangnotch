@@ -622,7 +622,7 @@ final class CodexManager: ObservableObject {
         refreshRateLimitsNow()
     }
 
-    private func refreshRateLimitsNow() {
+    func refreshRateLimitsNow() {
         refreshRateLimitsDirectly()
         nextRateLimitRefreshAt = Date().addingTimeInterval(300)
     }

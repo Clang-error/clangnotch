@@ -25,10 +25,13 @@ struct AgentLiveActivity: Widget {
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Elapsed(since: state.sinceDate)
-                        .font(.subheadline)
-                        .padding(.trailing, 8)
-                        .padding(.top, 4)
+                    HStack(spacing: 10) {
+                        Elapsed(since: state.sinceDate)
+                        MacBatteryLabel(state: state)
+                    }
+                    .font(.subheadline)
+                    .padding(.trailing, 8)
+                    .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The island's corners round off its edges: kept clear of them.
@@ -76,8 +79,11 @@ private struct LockScreenView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
-                    Elapsed(since: state.sinceDate)
-                        .font(.footnote)
+                    HStack(spacing: 10) {
+                        Elapsed(since: state.sinceDate)
+                        MacBatteryLabel(state: state)
+                    }
+                    .font(.footnote)
                 }
             }
             Details(state: state)
@@ -284,6 +290,33 @@ private struct AskingTag: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.orange.opacity(0.18), in: Capsule())
+    }
+}
+
+/// The Mac's battery (2026-12-04, 시안 C), top right in the expanded island and on the Lock Screen: a laptop, a green bolt on the adapter, the percent,
+/// red at 20% or less off the adapter. Nothing on a Mac without a battery.
+private struct MacBatteryLabel: View {
+    let state: AgentActivityAttributes.ContentState
+
+    var body: some View {
+        if let percent = state.macBattery {
+            let plugged = state.macPlugged == true
+            HStack(spacing: 4) {
+                Image(systemName: "laptopcomputer")
+                    .foregroundStyle(.secondary)
+                if plugged {
+                    Image(systemName: "bolt.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.green)
+                        .padding(.trailing, -2)
+                }
+                Text("\(percent)%")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(!plugged && percent <= 20 ? Color.red : Color.primary)
+            }
+            .fixedSize()
+        }
     }
 }
 

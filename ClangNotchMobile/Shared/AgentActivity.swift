@@ -18,6 +18,10 @@ struct AgentActivityAttributes: ActivityAttributes {
         var claudeUsage: Usage?
         var codexUsage: Usage?
         var geminiUsage: Usage?
+        /// The Mac's battery percent and whether it is on the adapter; nil on a Mac without one
+        /// or from an older Mac.
+        var macBattery: Int?
+        var macPlugged: Bool?
 
         var working: Int { claude + codex + gemini }
         var sinceDate: Date? { since.map { Date(timeIntervalSince1970: TimeInterval($0)) } }

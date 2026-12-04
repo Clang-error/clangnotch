@@ -213,12 +213,10 @@ struct ResetTime: View {
         TimelineView(.everyMinute) { context in
             let left = date.timeIntervalSince(context.date)
             if left > 0 {
-                HStack(spacing: 2) {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 8.5, weight: .semibold))
-                    Text(Pace.duration(left)).monospacedDigit()
-                }
-                .foregroundStyle(strong ? Color.primary : Color.secondary)
-                .fontWeight(strong ? .semibold : .medium)
+                // Words, not a ↻: the arrow read as a refresh button (2026-12-04).
+                Text(L("\(Pace.duration(left)) 뒤 리셋", "resets in \(Pace.duration(left))")).monospacedDigit()
+                    .foregroundStyle(strong ? Color.primary : Color.secondary)
+                    .fontWeight(strong ? .semibold : .medium)
             }
         }
     }

@@ -146,7 +146,7 @@ final class MacLink {
                 .init(minutes: 10_080, usedPercent: 64, resetsAt: now.addingTimeInterval(200_000),
                       pace: .init(tier: .fast, limitAt: now.addingTimeInterval(90_000), projected: 1)),
             ], limitReached: true),
-        ], features: MobileFeatures(network: true, battery: true))
+        ], features: MobileFeatures(network: true, battery: true), power: MobilePower(percent: 82, pluggedIn: false))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }

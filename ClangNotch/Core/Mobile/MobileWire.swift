@@ -64,6 +64,14 @@ struct MobileStatus: Codable, Equatable {
     var usage: [MobileUsage]
     /// nil from an older Mac.
     var features: MobileFeatures?
+    /// The Mac's own battery; nil on a Mac without one, or from an older Mac.
+    var power: MobilePower?
+}
+
+struct MobilePower: Codable, Equatable {
+    var percent: Int
+    /// On the adapter, charging or held full.
+    var pluggedIn: Bool
 }
 
 struct MobileFeatures: Codable, Equatable {
@@ -245,13 +253,16 @@ struct MobileActivity: Codable, Equatable {
     var reading: Bool
 }
 
-/// 한도 초기화 알림, one per window and the same from both ends: the Mac pushes it at the reset
-/// (`apns-collapse-id` = `id`), and the phone schedules its own for `fallbackDelay` later, in case
-/// the Mac is asleep or out of reach. The Mac's push wakes the app, which takes the phone's own off.
+/// 한도 초기화 알림, one per window and the same from both ends: the Mac pushes it once its
+/// reading shows the reset (`apns-collapse-id` = `id`; `MobileResetAlerts`), and the phone
+/// schedules its own for `fallbackDelay` after the reset time, in case the Mac is asleep or out of
+/// reach. The Mac's push wakes the app, which takes the phone's own off.
 enum MobileResetAlert {
     /// The push's key for `id`, beside `aps`.
     static let idKey = "reset"
-    static let fallbackDelay: TimeInterval = 120
+    /// Room for the Mac to read the new usage first: it asks again every two minutes, Claude's
+    /// no sooner than five after its last read.
+    static let fallbackDelay: TimeInterval = 10 * 60
 
     static func id(_ agent: MobileAgent, minutes: Int) -> String { "reset.\(agent.rawValue).\(minutes)" }
 

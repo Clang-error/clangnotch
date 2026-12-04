@@ -663,26 +663,13 @@ private enum Collector {
 
     /// IsCharging은 "전원만 물리고 충전 안 함"일 때 false다.
     static func mac() -> [BatteryDevice] {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-        else { return [] }
-        for source in sources {
-            guard let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
-                  desc[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
-                  let current = desc[kIOPSCurrentCapacityKey] as? Int,
-                  let max = desc[kIOPSMaxCapacityKey] as? Int, max > 0
-            else { continue }
-            let charging = desc[kIOPSIsChargingKey] as? Bool ?? false
-            // -1 while macOS is still estimating.
-            let minutes = desc[charging ? kIOPSTimeToFullChargeKey : kIOPSTimeToEmptyKey] as? Int ?? -1
-            return [BatteryDevice(
-                id: "mac", name: "MacBook", symbol: "macbook",
-                percent: current * 100 / max, charging: charging,
-                live: true, seenAt: Date(), parts: [],
-                minutesLeft: minutes > 0 ? minutes : nil
-            )]
-        }
-        return []
+        guard let battery = MacBattery.read() else { return [] }
+        return [BatteryDevice(
+            id: "mac", name: "MacBook", symbol: "macbook",
+            percent: battery.percent, charging: battery.charging,
+            live: true, seenAt: Date(), parts: [],
+            minutesLeft: battery.minutesLeft
+        )]
     }
 
     // MARK: iOS 기기 (MobileDevice)

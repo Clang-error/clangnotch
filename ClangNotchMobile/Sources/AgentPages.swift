@@ -131,9 +131,15 @@ struct AgentLimits: View {
             }
             Spacer(minLength: 0)
         } content: {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)],
-                      alignment: .leading, spacing: 14) {
-                ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in cell(window) }
+            // Rows of two, tops in line: one cell may have a forecast line the other lacks.
+            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 14) {
+                ForEach(Array(stride(from: 0, to: usage.windows.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        ForEach(start..<min(start + 2, usage.windows.count), id: \.self) { index in
+                            cell(usage.windows[index]).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
             }
         }
     }

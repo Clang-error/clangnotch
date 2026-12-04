@@ -320,7 +320,8 @@ final class MobileLink: ObservableObject {
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
-                                battery: settings.enableBattery))
+                                battery: settings.enableBattery),
+                            power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
     /// nil with both switches off.

@@ -135,7 +135,8 @@ final class LiveActivityLink {
                      since: since.map { Int($0.timeIntervalSince1970) },
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
-                     claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini))
+                     claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
+                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn)
     }
 
     func redraw() {
