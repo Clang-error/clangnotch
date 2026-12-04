@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
+/// 에이전트: what every agent shares. Each agent has a page of its own (2026-12-04: the four on one
+/// page, under a header listing them, was the settings window's most cluttered page).
 struct AgentsSettingsTab: View {
     @ObservedObject var settings: AppSettings
-    @ObservedObject private var remote = RemoteClaudeManager.shared
-    @ObservedObject private var remoteCodex = RemoteCodexManager.shared
-
-    private var claudeEnabled: Binding<Bool> { $settings.showSourceClaudeCode }
-    private var codexEnabled: Binding<Bool> { $settings.showSourceCodex }
+    let open: (SettingsPage) -> Void
 
     var body: some View {
         Form {
@@ -31,76 +29,164 @@ struct AgentsSettingsTab: View {
                 .disabled(!settings.notchSoundsEnabled)
                 Toggle(L("화면이 잠겨 있으면 소리 끄기", "Mute while the screen is locked"), isOn: $settings.muteSoundsWhenLocked)
                     .disabled(!settings.notchSoundsEnabled)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent(L("쉬는 세션이 목록에 남는 시간", "How long a quiet session stays listed")) {
-                        HStack(alignment: .center, spacing: 6) {
-                            let range = SessionRetention.minutesRange
-                            TextField("", value: Binding(get: { settings.sessionKeepMinutes },
-                                                         set: { settings.sessionKeepMinutes = min(range.upperBound, max(range.lowerBound, $0)) }),
-                                      format: .number)
-                                .labelsHidden()
-                                .textFieldStyle(.roundedBorder)
-                                .multilineTextAlignment(.trailing)
-                                .monospacedDigit()
-                                .frame(width: 46)
-                            Text(L("분", "min"))
-                                .foregroundColor(.secondary)
-                            Stepper("", value: $settings.sessionKeepMinutes, in: range)
-                                .labelsHidden()
-                        }
-                    }
-                    Text(L("마지막 활동 뒤, 설정 시간이 지나면 세션이 목록에서 제외(1~240분). 작업 중인 세션 및 고정된 세션은 유지.",
-                           "A session leaves the list this long after its last activity (1–240 min). Working and pinned sessions stay."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            } header: {
+                Text(L("소리", "Sound"))
+            }
+
+            Section {
+                SessionKeepRow(settings: settings)
                 ShellWaitTimeRow(settings: settings)
-                    .disabled(!(claudeEnabled.wrappedValue && settings.showClaudeBackgroundShells)
-                        && !(codexEnabled.wrappedValue && settings.showCodexBackgroundShells)
+                    .disabled(!(settings.showSourceClaudeCode && settings.showClaudeBackgroundShells)
+                        && !(settings.showSourceCodex && settings.showCodexBackgroundShells)
                         && !(settings.showSourceGemini && settings.showGeminiBackgroundShells))
-                SettingToggle(L("사용량 추정", "Usage forecast"),
-                              L("지금 속도로 쓰면 리셋 시 몇 %일지 예측.",
-                                "Predicts the % at reset at the current pace."),
-                              isOn: $settings.usagePaceEnabled)
                 SettingToggle(L("컨텍스트 막대 표시", "Show context bar"),
                               L("세션 화면 맨 위에 컨텍스트 사용량 표시.",
                                 "Context usage atop the session view."),
                               isOn: $settings.showContextProgress)
-                // Covers Codex approvals too, so it isn't under Claude Code.
+                // Covers Codex approvals too, so it isn't on Claude Code's page.
                 Toggle(L("권한 대기 표시 (날개의 Needs OK)", "Show permission indicator (Needs OK on the wing)"), isOn: $settings.showPermissionIndicator)
-                    .disabled(!claudeEnabled.wrappedValue && !codexEnabled.wrappedValue)
+                    .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex)
             } header: {
-                Text(L("공통, Claude Code, Codex", "Shared, Claude Code, Codex"))
+                Text(L("세션", "Sessions"))
             }
 
             Section {
+                SettingToggle(L("사용량 추정", "Usage forecast"),
+                              L("지금 속도로 쓰면 리셋 시 몇 %일지 예측.",
+                                "Predicts the % at reset at the current pace."),
+                              isOn: $settings.usagePaceEnabled)
+            } header: {
+                Text(L("사용량", "Usage"))
+            }
+
+            Section {
+                SettingsLinkRow(title: SettingsPage.agentsCards.title,
+                                detail: L("카드 순서, 세션 카드 페이지, 기록, 터미널 앱.",
+                                          "Card order, Sessions card pages, history, terminal app.")) { open(.agentsCards) }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// The Agents tab's cards, opened from 에이전트.
+struct AgentsCardsSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        Form {
+            Section {
                 AgentsCardOrderView(settings: settings)
                 SessionCardPageOrderView(settings: settings)
+            }
+            Section {
                 SessionCardHistoryReset()
                 VStack(alignment: .leading, spacing: 2) {
                     Picker(L("터미널 앱", "Terminal app"), selection: $settings.preferredTerminal) {
                         Text(L("자동", "Automatic")).tag("")
                         ForEach(KnownTerminals.installed, id: \.bundleID) { Text($0.name).tag($0.bundleID) }
                     }
-                    Text(L("Sessions 카드의 시작에서 여는 터미널. 자동은 세션이 마지막으로 돌던 터미널.",
+                    Text(L("세션 카드의 시작에서 여는 터미널. 자동은 세션이 마지막으로 돌던 터미널.",
                            "The terminal the Sessions card's Start opens. Automatic: the one your sessions last ran in."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } header: {
-                Text(L("Agents 탭 카드", "Agents tab cards"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// An agent page's first card: its logo, name and state, and the one switch that turns it on.
+private struct AgentIdentityRow: View {
+    let agent: MobileAgent
+    let name: String
+    let status: String
+    var info: String? = nil
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AgentMark(agent: agent, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 14, weight: .semibold))
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let info { InfoButton(text: info) }
+            Toggle(name, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Under the identity: the agent's limits as the notch's 한도 card reads them, and its ↻.
+private struct AgentUsageRow: View {
+    let agent: MobileAgent
+    @ObservedObject private var claude = ClaudeUsageManager.shared
+    @ObservedObject private var codex = CodexManager.shared
+    @ObservedObject private var gemini = GeminiManager.shared
+
+    var body: some View {
+        if let line = AgentLimits.current().first(where: { $0.agent == agent }), !line.windows.isEmpty {
+            LabeledContent {
+                Button(L("새로고침", "Refresh")) { LimitsSource.refresh(agent) }
+                    .disabled(LimitsSource.loading(agent))
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("사용량", "Usage"))
+                    Text(Self.summary(line))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    /// "Max 5x, 5시간 6%, 주간 58%".
+    static func summary(_ line: MobileUsage) -> String {
+        let windows = line.windows.map { "\(AgentLimitsCard.label(minutes: $0.minutes ?? 0)) \(Int($0.usedPercent.rounded()))%" }
+        return ([line.plan].compactMap { $0 } + windows).joined(separator: ", ")
+    }
+}
+
+private func sessionCount(_ count: Int, on: Bool) -> String {
+    on ? L("세션 \(count)개", "\(count) sessions") : L("꺼짐", "Off")
+}
+
+private func detected(_ yes: Bool, _ what: String) -> String {
+    yes ? L("\(what) 감지됨", "\(what) detected") : L("\(what) 감지 안 됨", "\(what) not detected")
+}
+
+struct ClaudeSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    let open: (SettingsPage) -> Void
+    @ObservedObject private var manager = ClaudeCodeManager.shared
+
+    private var enabled: Bool { settings.showSourceClaudeCode }
+
+    var body: some View {
+        Form {
+            Section {
+                AgentIdentityRow(agent: .claude, name: "Claude Code",
+                                 status: sessionCount(manager.availableSessions.count, on: enabled),
+                                 isOn: $settings.showSourceClaudeCode)
+                if enabled && settings.enableClaudeUsage { AgentUsageRow(agent: .claude) }
             }
 
             Section {
-                Toggle(L("사용", "Enabled"), isOn: claudeEnabled)
-                Toggle(L("할 일 목록 표시 (Current Tasks 카드)", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
-                    .disabled(!claudeEnabled.wrappedValue)
+                Toggle(L("할 일 카드 표시", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
                 SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
                               L("Claude가 백그라운드에서 돌리는 셸, Monitor를 세션 아래 줄로 표시. 셸 종료까지 완료 보류, 실패 시 드롭다운.",
                                 "Shells and Monitors Claude runs in the background, as rows under the session. Done waits for them; a failure drops down."),
                               isOn: $settings.showClaudeBackgroundShells)
-                    .disabled(!claudeEnabled.wrappedValue)
+            } header: {
+                Text(L("노치에 표시", "In the notch"))
+            }
+            .disabled(!enabled)
+
+            Section {
                 SettingToggle(L("사용량 한도 추적", "Enable usage quota tracking"),
                               L("Claude Code 로그인 정보의 한도 확인. 키체인 확인 창이 한 번 뜰 수 있음.",
                                 "Checks the limits with Claude Code's sign-in. Keychain may ask once."),
@@ -108,12 +194,145 @@ struct AgentsSettingsTab: View {
                 ClaudeUsageSettingsView()
                     .disabled(!settings.enableClaudeUsage)
                 Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showClaudePlan)
-                    .disabled(!claudeEnabled.wrappedValue || !settings.enableClaudeUsage)
+                    .disabled(!enabled || !settings.enableClaudeUsage)
+            } header: {
+                Text(L("사용량", "Usage"))
+            }
+
+            Section {
+                SettingsLinkRow(title: SettingsPage.claudeRemote.title,
+                                detail: remoteDetail(on: settings.remoteClaudeEnabled, hosts: settings.remoteClaudeHosts)) {
+                    open(.claudeRemote)
+                }
+                .disabled(!enabled)
+            } header: {
+                Text(L("원격", "Remote"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct CodexSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    let open: (SettingsPage) -> Void
+    @ObservedObject private var manager = CodexManager.shared
+
+    private var enabled: Bool { settings.showSourceCodex }
+    private var signedIn: Bool { FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.codex/auth.json") }
+
+    var body: some View {
+        Form {
+            Section {
+                AgentIdentityRow(agent: .codex, name: "Codex",
+                                 status: enabled
+                                    ? sessionCount(manager.availableSessions.count, on: true) + ", " + detected(signedIn, L("계정", "account"))
+                                    : sessionCount(0, on: false),
+                                 info: L("Codex가 이 맥에 남긴 로그인 확인. 감지 안 되면 Codex에서 로그인.",
+                                         "Checks the sign-in Codex left on this Mac. Sign in with Codex if not detected."),
+                                 isOn: $settings.showSourceCodex)
+                    .onChange(of: settings.showSourceCodex) { SettingEffects.codexChanged() }
+                if enabled && settings.showCodexUsage { AgentUsageRow(agent: .codex) }
+            }
+
+            Section {
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showCodexBackgroundShells)
+                    .onChange(of: settings.showCodexBackgroundShells) { CodexManager.shared.refreshBackgroundShells() }
+            } header: {
+                Text(L("노치에 표시", "In the notch"))
+            }
+            .disabled(!enabled)
+
+            Section {
+                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
+                              L("Codex의 한도를 사용량 카드에 표시. 따로 로그인 없이 세션 기록과 해당 맥의 Codex에서 읽음.",
+                                "Shows Codex's limits in the usage card, read from its session logs and the Codex on this Mac. No extra sign-in."),
+                              isOn: $settings.showCodexUsage)
+                    .onChange(of: settings.showCodexUsage) { _, on in if on { CodexManager.shared.refresh() } }
+                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
+                    .disabled(!settings.showCodexUsage)
+            } header: {
+                Text(L("사용량", "Usage"))
+            }
+            .disabled(!enabled)
+
+            Section {
+                SettingsLinkRow(title: SettingsPage.codexRemote.title,
+                                detail: remoteDetail(on: settings.remoteCodexEnabled, hosts: settings.remoteCodexHosts)) {
+                    open(.codexRemote)
+                }
+            } header: {
+                Text(L("원격", "Remote"))
+            }
+            .disabled(!enabled)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct GeminiSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject private var manager = GeminiManager.shared
+
+    private var enabled: Bool { settings.showSourceGemini }
+
+    var body: some View {
+        Form {
+            Section {
+                // agy keeps its sign-in in the Keychain, out of reach without a prompt.
+                AgentIdentityRow(agent: .gemini, name: "Gemini",
+                                 status: enabled
+                                    ? sessionCount(manager.availableSessions.count, on: true) + ", "
+                                        + detected(GeminiManager.agyExecutable != nil, "Antigravity CLI")
+                                    : sessionCount(0, on: false),
+                                 info: L("사용량을 읽을 agy 확인. 감지 안 되면 Antigravity CLI 설치.",
+                                         "Checks for the agy the usage is read from. Install Antigravity CLI if not detected."),
+                                 isOn: $settings.showSourceGemini)
+                if enabled && settings.showGeminiUsage { AgentUsageRow(agent: .gemini) }
+            }
+
+            Section {
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showGeminiBackgroundShells)
+            } header: {
+                Text(L("노치에 표시", "In the notch"))
+            }
+            .disabled(!enabled)
+
+            Section {
+                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
+                              L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",
+                                "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),
+                              isOn: $settings.showGeminiUsage)
+                    .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
+                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
+                    .disabled(!settings.showGeminiUsage)
+            } header: {
+                Text(L("사용량", "Usage"))
+            }
+            .disabled(!enabled)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// "호스트 2개" under the 원격 row, or 꺼짐.
+private func remoteDetail(on: Bool, hosts: String) -> String {
+    let count = SSHHost.list(hosts).count
+    return on ? L("호스트 \(count)개", "\(count) hosts") : L("꺼짐", "Off")
+}
+
+/// Claude Code's SSH hosts, opened from its page.
+struct ClaudeRemoteSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject private var remote = RemoteClaudeManager.shared
+
+    var body: some View {
+        Form {
+            Section {
                 SettingToggle(L("SSH 원격 세션", "Remote sessions over SSH"),
                               L("SSH로 접속되는 다른 컴퓨터에서 도는 Claude Code 세션도 이 노치에 표시.",
                                 "Also shows Claude Code sessions running on other computers you reach over SSH."),
                               isOn: $settings.remoteClaudeEnabled)
-                    .disabled(!claudeEnabled.wrappedValue)
                     .onChange(of: settings.remoteClaudeEnabled) { remote.sync() }
                 if settings.remoteClaudeEnabled {
                     RemoteHostsEditor(
@@ -129,36 +348,27 @@ struct AgentsSettingsTab: View {
                               "One SSH connection stays open while this Mac is on."),
                         ],
                         sync: { remote.sync(asking: $0) }, reconnect: remote.reconnect)
-                        .disabled(!claudeEnabled.wrappedValue)
                 }
-            } header: {
-                Text("Claude Code")
             }
+            .disabled(!settings.showSourceClaudeCode)
+        }
+        .formStyle(.grouped)
+    }
+}
 
+/// Codex's SSH hosts, opened from its page.
+struct CodexRemoteSettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject private var remoteCodex = RemoteCodexManager.shared
+
+    var body: some View {
+        Form {
             Section {
-                Toggle(L("사용", "Enabled"), isOn: codexEnabled)
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showCodexBackgroundShells)
-                    .disabled(!codexEnabled.wrappedValue)
-                    .onChange(of: settings.showCodexBackgroundShells) { CodexManager.shared.refreshBackgroundShells() }
-                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
-                              L("Codex의 한도를 사용량 카드에 표시. 따로 로그인 없이 세션 기록과 해당 맥의 Codex에서 읽음.",
-                                "Shows Codex's limits in the usage card, read from its session logs and the Codex on this Mac. No extra sign-in."),
-                              isOn: $settings.showCodexUsage)
-                    .disabled(!codexEnabled.wrappedValue)
-                    .onChange(of: settings.showCodexUsage) { _, on in if on { CodexManager.shared.refresh() } }
-                DetectedStatusRow(title: L("Codex 계정", "Codex Account"),
-                                  detected: FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.codex/auth.json"),
-                                  caption: L("Codex가 이 맥에 남긴 로그인 확인. 감지 안 되면 Codex에서 로그인.",
-                                             "Checks the sign-in Codex left on this Mac. Sign in with Codex if not detected."))
-                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
-                    .disabled(!codexEnabled.wrappedValue || !settings.showCodexUsage)
                 SettingToggle(L("SSH 원격 세션", "Remote sessions over SSH"),
                               L("SSH로 접속되는 다른 컴퓨터에서 도는 Codex 세션도 이 노치에 표시.",
                                 "Also shows Codex sessions running on other computers you reach over SSH."),
                               isOn: $settings.remoteCodexEnabled)
-                    .disabled(!codexEnabled.wrappedValue)
                     .onChange(of: settings.remoteCodexEnabled) { remoteCodex.sync() }
-                    .onChange(of: settings.showSourceCodex) { SettingEffects.codexChanged() }
                 if settings.remoteCodexEnabled {
                     RemoteHostsEditor(
                         hosts: $settings.remoteCodexHosts, statuses: remoteCodex.statuses,
@@ -173,34 +383,46 @@ struct AgentsSettingsTab: View {
                               "One SSH connection stays open while this Mac is on."),
                         ],
                         sync: { remoteCodex.sync(asking: $0) }, reconnect: remoteCodex.reconnect)
-                        .disabled(!codexEnabled.wrappedValue)
                 }
-            } header: {
-                Text("Codex")
             }
-
-            Section {
-                Toggle(L("사용", "Enabled"), isOn: $settings.showSourceGemini)
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showGeminiBackgroundShells)
-                    .disabled(!settings.showSourceGemini)
-                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
-                              L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",
-                                "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),
-                              isOn: $settings.showGeminiUsage)
-                    .disabled(!settings.showSourceGemini)
-                    .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
-                // agy keeps its sign-in in the Keychain, out of reach without a prompt.
-                DetectedStatusRow(title: "Antigravity CLI", detected: GeminiManager.agyExecutable != nil,
-                                  caption: L("사용량을 읽을 agy 확인. 감지 안 되면 Antigravity CLI 설치.",
-                                             "Checks for the agy the usage is read from. Install Antigravity CLI if not detected."))
-                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
-                    .disabled(!settings.showSourceGemini || !settings.showGeminiUsage)
-            } header: {
-                Text("Gemini")
-            }
+            .disabled(!settings.showSourceCodex)
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+    }
+}
+
+/// 쉬는 세션이 목록에 남는 시간, its explanation's second sentence behind ⓘ.
+private struct SessionKeepRow: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        let (line, more) = SettingCaption.split(L("마지막 활동 뒤, 설정 시간이 지나면 세션이 목록에서 제외(1~240분). 작업 중인 세션 및 고정된 세션은 유지.",
+                                                  "A session leaves the list this long after its last activity (1–240 min). Working and pinned sessions stay."))
+        LabeledContent {
+            HStack(alignment: .center, spacing: 6) {
+                if let more { InfoButton(text: more) }
+                let range = SessionRetention.minutesRange
+                TextField("", value: Binding(get: { settings.sessionKeepMinutes },
+                                             set: { settings.sessionKeepMinutes = min(range.upperBound, max(range.lowerBound, $0)) }),
+                          format: .number)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 46)
+                Text(L("분", "min"))
+                    .foregroundColor(.secondary)
+                Stepper("", value: $settings.sessionKeepMinutes, in: SessionRetention.minutesRange)
+                    .labelsHidden()
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("쉬는 세션이 목록에 남는 시간", "How long a quiet session stays listed"))
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -319,34 +541,6 @@ private struct RemoteHostsEditor: View {
     }
 }
 
-private struct DetectedStatusRow: View {
-    let title: String
-    let detected: Bool
-    let caption: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Spacer()
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(detected ? Color.green : Color.orange)
-                        .frame(width: 8, height: 8)
-                    Text(detected ? L("감지됨", "Detected") : L("감지 안 됨", "Not detected"))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            Text(caption)
-                .font(.caption2)
-                .foregroundColor(.secondary.opacity(0.7))
-        }
-    }
-}
-
 private struct SessionCardHistoryReset: View {
     @ObservedObject private var log = AgentActivityLog.shared
     @State private var confirming = false
@@ -354,7 +548,7 @@ private struct SessionCardHistoryReset: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(L("Sessions 카드 기록", "Sessions card history"))
+                Text(L("세션 카드 기록", "Sessions card history"))
                 Text(L("오늘, 7일, 전체 숫자와 완료 기록.", "The Today, 7 days and All numbers and Finished."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -363,7 +557,7 @@ private struct SessionCardHistoryReset: View {
             Button(L("초기화…", "Reset…")) { confirming = true }
                 .disabled(log.isEmpty)
         }
-        .confirmationDialog(L("Sessions 카드 기록을 모두 지울까요?", "Clear all Sessions card history?"),
+        .confirmationDialog(L("세션 카드 기록을 모두 지울까요?", "Clear all Sessions card history?"),
                             isPresented: $confirming) {
             Button(L("초기화", "Reset"), role: .destructive) { log.reset() }
             Button(L("취소", "Cancel"), role: .cancel) {}
@@ -378,7 +572,7 @@ private struct SessionCardPageOrderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L("Sessions 카드 페이지", "Sessions card pages"))
+            Text(L("세션 카드 페이지", "Sessions card pages"))
             List {
                 ForEach(pages) { page in
                     HStack(spacing: 8) {
@@ -442,8 +636,8 @@ private struct AgentsCardOrderView: View {
     private func title(_ card: AgentsCard) -> String {
         switch card {
         case .limits: return L("한도", "Limits")
-        case .tasks: return "Current Tasks"
-        case .sessions: return "Sessions"
+        case .tasks: return L("할 일", "Current Tasks")
+        case .sessions: return L("세션", "Sessions")
         }
     }
 
@@ -488,11 +682,15 @@ private struct ShellWaitTimeRow: View {
                     }
                 }
             }
-            Text(L("세션이 끝난 뒤 셸이 도는 동안 날개 표시, 완료 보류. 기본은 출력 없이 10분 또는 총 30분.",
-                   "After a session ends, the wing stays and Done waits while its shells run. Default: 10 min without output or 30 min in all."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            let (line, more) = SettingCaption.split(L("세션이 끝난 뒤 셸이 도는 동안 날개 표시, 완료 보류. 기본은 출력 없이 10분 또는 총 30분.",
+                                                      "After a session ends, the wing stays and Done waits while its shells run. Default: 10 min without output or 30 min in all."))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let more { InfoButton(text: more) }
+            }
         }
     }
 }

@@ -2,6 +2,37 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
+/// 모바일 (2026-12-04, out of 실험 기능 into a page of its own). ClangNotch Mobile isn't out yet:
+/// the page shows in a development build, or where it was turned on; read once a run, so turning
+/// it off here doesn't take the page away at once.
+struct MobileSettingsTab: View {
+    @ObservedObject var settings: AppSettings
+
+    @MainActor static let shows: Bool = {
+        #if DEBUG
+        true
+        #else
+        AppSettings.shared.experimentalMobileLink
+        #endif
+    }()
+
+    var body: some View {
+        Form {
+            Section {
+                SettingToggle(L("모바일 앱 연결", "Mobile app"),
+                              L("Tailscale로 연결한 아이폰, 아이패드의 ClangNotch 앱에 세션과 사용량을 표시.",
+                                "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
+                              isOn: $settings.experimentalMobileLink)
+                    .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
+                if settings.experimentalMobileLink {
+                    MobileLinkSettingsRows()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 struct MobileLinkSettingsRows: View {
     @ObservedObject private var link = MobileLink.shared
 

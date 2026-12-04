@@ -56,11 +56,14 @@ struct AgentMark: View {
     var size: CGFloat = 12
 
     var body: some View {
+        // The wing's icons are drawn for 12 pt (24 px at most); larger (settings' 30 pt) takes
+        // the 96 px logos, or it came out blurred (2026-12-04).
+        let large = size > 13
         Group {
             switch agent {
-            case .claude: Image("ClaudeIcon").resizable()
-            case .codex: Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
-            case .gemini: Image("GeminiIcon").resizable()
+            case .claude: Image(large ? "ClaudeLogo" : "ClaudeIcon").resizable()
+            case .codex: Image(large ? "ChatGPTLogo" : "ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
+            case .gemini: Image(large ? "GeminiLogo" : "GeminiIcon").resizable()
             }
         }
         .frame(width: size, height: size)

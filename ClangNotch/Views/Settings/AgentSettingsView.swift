@@ -10,15 +10,39 @@ private let toolbarItemsStart: CGFloat = 96
 private let navControlWidth: CGFloat = 73
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case about, general, notch, notchTabs, hud, batteryAlerts, media, network, agents, security, experimental
+    case about, general, notch, notchTabs, hud, batteryAlerts, media, network, agents, claude, codex, gemini,
+         mobile, security, experimental
+    /// Opened from a row on their parent's page, not from the sidebar.
+    case agentsCards, claudeRemote, codexRemote
 
     var id: String { rawValue }
 
-    static let groups: [[SettingsPage]] = [[.general, .notch], [.notchTabs, .hud, .batteryAlerts, .media, .network],
-                                           [.agents, .security], [.experimental]]
+    /// Flat groups, set apart by space (2026-12-04, after Rex: 기능 with its pages indented under
+    /// it read as clutter). 모바일 shows as `ExperimentalSettingsTab` shows its switch.
+    @MainActor static var groups: [[SettingsPage]] {
+        [[.general, .notch], [.notchTabs, .hud, .batteryAlerts, .media, .network],
+         [.agents, .claude, .codex, .gemini], (MobileSettingsTab.shows ? [.mobile] : []) + [.security], [.experimental]]
+    }
 
-    static let features: [SettingsPage] = [.notchTabs, .hud, .batteryAlerts, .media]
-    var isFeature: Bool { Self.features.contains(self) }
+    /// The page whose row opens this one, which the sidebar marks while it shows.
+    var parent: SettingsPage? {
+        switch self {
+        case .agentsCards: return .agents
+        case .claudeRemote: return .claude
+        case .codexRemote: return .codex
+        default: return nil
+        }
+    }
+
+    /// The agent a page is about, for its logo.
+    var agent: MobileAgent? {
+        switch self {
+        case .claude: return .claude
+        case .codex: return .codex
+        case .gemini: return .gemini
+        default: return nil
+        }
+    }
 
     var title: String {
         switch self {
@@ -31,6 +55,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media:    return L("미디어", "Media")
         case .network:  return L("네트워크", "Network")
         case .agents:   return L("에이전트", "Agents")
+        case .claude:   return "Claude Code"
+        case .codex:    return "Codex"
+        case .gemini:   return "Gemini"
+        case .mobile:   return L("모바일", "Mobile")
+        case .agentsCards: return L("Agents 탭 카드", "Agents tab cards")
+        case .claudeRemote, .codexRemote: return L("SSH 원격 세션", "Remote sessions over SSH")
         case .security: return L("보안", "Security")
         case .experimental: return L("실험 기능", "Experimental")
         }
@@ -47,6 +77,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media:    return "play.fill"
         case .network:  return "wifi"
         case .agents:   return "sparkles"
+        case .claude, .codex, .gemini: return "sparkles"
+        case .mobile:   return "iphone"
+        case .agentsCards: return "rectangle.stack.fill"
+        case .claudeRemote, .codexRemote: return "network"
         case .security: return "lock.shield.fill"
         case .experimental: return "flask.fill"
         }
@@ -63,6 +97,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media:    return .pink
         case .network:  return .teal
         case .agents:   return .orange
+        case .claude, .codex, .gemini: return Color(white: 0.2)
+        case .mobile:   return .cyan
+        case .agentsCards: return .orange
+        case .claudeRemote, .codexRemote: return .gray
         case .security: return .red
         case .experimental: return .purple
         }
@@ -85,8 +123,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                                      "features", "battery alerts", "airpods", "dropdown", "wings", "headset", "macbook", "battery"]
         case .media:    return ["기능", "음악", "재생", "영상", "features", "music", "now playing"]
         case .network:  return ["wi-fi", "위치", "skt", "t world", "테더링", "핫스팟", "location", "tethering", "hotspot"]
-        case .agents:   return ["claude", "codex", "효과음", "알림", "사용량", "컨텍스트", "ssh", "원격", "카드", "순서", "터미널",
-                                "sounds", "remind", "usage", "context", "remote"]
+        case .agents:   return ["효과음", "알림", "사용량", "추정", "컨텍스트", "셸", "권한", "세션", "카드", "순서", "터미널",
+                                "sounds", "remind", "usage", "forecast", "context", "shell", "permission", "sessions", "cards", "order", "terminal"]
+        case .claude:   return ["claude", "할 일", "셸", "사용량", "한도", "플랜", "ssh", "원격",
+                                "todo", "shells", "usage", "limits", "plan", "remote"]
+        case .codex:    return ["codex", "셸", "사용량", "한도", "플랜", "계정", "ssh", "원격",
+                                "shells", "usage", "limits", "plan", "account", "remote"]
+        case .gemini:   return ["gemini", "antigravity", "agy", "셸", "사용량", "한도", "플랜",
+                                "shells", "usage", "limits", "plan"]
+        case .mobile:   return ["모바일", "아이폰", "아이패드", "tailscale", "라이브 액티비티", "알림", "mobile", "iphone", "ipad", "live activity"]
+        case .agentsCards: return ["카드", "순서", "세션 카드", "페이지", "기록", "터미널", "cards", "order", "pages", "history", "terminal"]
+        case .claudeRemote, .codexRemote: return ["ssh", "원격", "호스트", "remote", "hosts"]
         case .security: return ["보안", "권한", "허용", "위험", "승인", "security", "permission", "allow", "danger", "approve"]
         case .experimental: return ["실험", "codex", "claude", "질문", "답하기", "다음 단계", "모자", "효과음", "입력", "소리", "크기", "헤드폰", "이어폰", "블루투스", "단축키",
                                      "experimental", "question", "answer", "next step", "hat", "typing", "sound", "volume",
@@ -211,8 +258,11 @@ public struct AgentSettingsView: View {
                            maxHeight: settingsTitleBarHeight, alignment: .leading)
                 pageContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Every page's Form, so the window's colour shows behind the cards.
+                    .scrollContentBackground(.hidden)
             }
         }
+        .background(SettingsPalette.window)
         // Rebuilds every page when the language changes.
         .id(settings.settingsLanguage)
         .background {
@@ -237,7 +287,14 @@ public struct AgentSettingsView: View {
         case .notch:    NotchSettingsTab(settings: settings)
         case .notchTabs, .hud, .batteryAlerts, .media: FeaturesSettingsTab(settings: settings, page: page)
         case .network:  NetworkSettingsTab(settings: settings)
-        case .agents:   AgentsSettingsTab(settings: settings)
+        case .agents:   AgentsSettingsTab(settings: settings, open: navigator.open)
+        case .claude:   ClaudeSettingsPage(settings: settings, open: navigator.open)
+        case .codex:    CodexSettingsPage(settings: settings, open: navigator.open)
+        case .gemini:   GeminiSettingsPage(settings: settings)
+        case .mobile:   MobileSettingsTab(settings: settings)
+        case .agentsCards: AgentsCardsSettingsPage(settings: settings)
+        case .claudeRemote: ClaudeRemoteSettingsPage(settings: settings)
+        case .codexRemote: CodexRemoteSettingsPage(settings: settings)
         case .security: SecuritySettingsTab(settings: settings)
         case .experimental: ExperimentalSettingsTab(settings: settings)
         }
@@ -264,17 +321,24 @@ private struct SettingsSidebar: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 aboutCard
                     .padding(.bottom, 12)
-                ForEach(SettingsPage.groups.indices, id: \.self) { index in
-                    VStack(spacing: 2) {
-                        ForEach(SettingsPage.groups[index]) { page in
-                            if page == SettingsPage.features.first { featuresRow }
-                            row(page)
+                // Scrolls rather than setting the window's height: sixteen rows and the update
+                // button asked for more than the 600 points the window had.
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(SettingsPage.groups.indices, id: \.self) { index in
+                            VStack(spacing: 2) {
+                                ForEach(SettingsPage.groups[index]) { row($0) }
+                            }
+                            .padding(.bottom, 12)
                         }
                     }
-                    .padding(.bottom, 12)
                 }
+                .scrollIndicators(.never)
             } else {
-                let found = SettingsPage.allCases.filter { $0.matches(query) }
+                // A page opened from another page's row is found through that page.
+                let found = SettingsPage.allCases.filter {
+                    $0.parent == nil && $0.matches(query) && ($0 != .mobile || MobileSettingsTab.shows)
+                }
                 VStack(spacing: 2) {
                     ForEach(found) { row($0) }
                 }
@@ -293,7 +357,6 @@ private struct SettingsSidebar: View {
         }
         .padding(.horizontal, 10)
         .frame(width: settingsSidebarWidth)
-        .background(Color.primary.opacity(0.025))
     }
 
     private var searchField: some View {
@@ -328,7 +391,7 @@ private struct SettingsSidebar: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("ClangNotch")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(L("버전 \(version)", "Version \(version)"))
+                    Text(updateState)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -340,6 +403,13 @@ private struct SettingsSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// The about card's second line: where updates stand, then the version (as Rex's "Running").
+    private var updateState: String {
+        if updates.readyVersion != nil { return L("업데이트 준비됨, 버전 \(version)", "Update ready, version \(version)") }
+        if updates.availableVersion != nil { return L("새 버전 있음, 버전 \(version)", "Update available, version \(version)") }
+        return L("버전 \(version)", "Version \(version)")
     }
 
     private func updateButton(_ version: String) -> some View {
@@ -366,38 +436,22 @@ private struct SettingsSidebar: View {
         .disabled(updates.isInstalling)
     }
 
-    private var featuresRow: some View {
-        Button { open(SettingsPage.features[0]) } label: {
+    private func row(_ page: SettingsPage) -> some View {
+        // A page opened from another page's row marks that page.
+        let selected = (selection.parent ?? selection) == page
+        return Button { open(page) } label: {
             HStack(spacing: 10) {
-                SettingsPageIcon(symbol: "square.grid.2x2.fill", tint: .blue)
-                Text(L("기능", "Features"))
-                    .font(.system(size: 13, weight: selection.isFeature ? .semibold : .regular))
+                SettingsPageIcon(page: page)
+                Text(page.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
             .frame(height: 32)
+            .background(selectionBackground(selected))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func row(_ page: SettingsPage) -> some View {
-        // Indented under 기능, except in search results, which have no 기능 row.
-        let indented = page.isFeature && query.trimmingCharacters(in: .whitespaces).isEmpty
-        return Button { open(page) } label: {
-            HStack(spacing: 10) {
-                SettingsPageIcon(page: page, size: indented ? 18 : 22)
-                Text(page.title)
-                    .font(.system(size: indented ? 12 : 13, weight: selection == page ? .semibold : .regular))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: indented ? 28 : 32)
-            .background(selectionBackground(selection == page))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.leading, indented ? 22 : 0)
     }
 
     private func selectionBackground(_ selected: Bool) -> some View {
@@ -410,22 +464,23 @@ private struct SettingsPageIcon: View {
     private let symbol: String?
     private let tint: Color
     private let size: CGFloat
+    private let agent: MobileAgent?
 
-    /// `.about` is the app icon.
+    /// `.about` is the app icon; an agent's page its logo on a dark tile.
     init(page: SettingsPage, size: CGFloat = 22) {
         symbol = page == .about ? nil : page.symbol
         tint = page.tint
-        self.size = size
-    }
-
-    init(symbol: String, tint: Color, size: CGFloat = 22) {
-        self.symbol = symbol
-        self.tint = tint
+        agent = page.agent
         self.size = size
     }
 
     var body: some View {
-        if let symbol {
+        if let agent {
+            RoundedRectangle(cornerRadius: size * 6 / 22, style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+                .frame(width: size, height: size)
+                .overlay(AgentMark(agent: agent, size: size * 0.6))
+        } else if let symbol {
             RoundedRectangle(cornerRadius: size * 6 / 22, style: .continuous)
                 .fill(tint.gradient)
                 .frame(width: size, height: size)

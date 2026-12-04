@@ -40,12 +40,11 @@ struct FeaturesSettingsTab: View {
                             "Recently copied text, images and files. Files by their location; images leave the history when the app quits."),
                           isOn: $settings.enableClipboardHistory)
                 .onChange(of: settings.enableClipboardHistory) { SettingEffects.clipboardHistoryChanged() }
-            if settings.enableClipboardHistory {
-                CopyDropdownPicker(settings: settings)
-                    .padding(.leading, 20)
-            }
+            // A dependent row sits under its switch and dims while it is off (2026-12-04: no indents).
+            CopyDropdownPicker(settings: settings)
+                .disabled(!settings.enableClipboardHistory)
             SettingToggle(L("앱별 볼륨 믹서", "Per-app volume mixer"),
-                          L("앱마다 소리 크기 조절.", "Volume per app.") + needsAudioCapture,
+                          L("앱마다 소리 크기 조절.", "Volume per app."), note: needsAudioCapture,
                           isOn: $settings.enableAudioMixer)
                 .onChange(of: settings.enableAudioMixer) { _, on in SettingEffects.audioMixerChanged(on) }
             SettingToggle(L("Sidecar 빠른 연결", "Sidecar quick-connect"),
@@ -57,7 +56,6 @@ struct FeaturesSettingsTab: View {
                           isOn: $settings.enableBattery)
                 .onChange(of: settings.enableBattery) { _, on in SettingEffects.batteryChanged(on) }
             EnergyHelperRow()
-                .padding(.leading, 20)
             SettingToggle(L("인터넷 속도 측정", "Internet speed test"),
                           L("측정 시에 네트워크 사용.", "Uses the network while testing."),
                           isOn: $settings.enableSpeedTest)
@@ -67,7 +65,7 @@ struct FeaturesSettingsTab: View {
                                                 "Without Accessibility, Keyboard lock below does nothing."))
             }
             SettingToggle(L("키보드 잠금", "Keyboard lock"),
-                          L("키보드 입력 잠금.", "Locks keyboard input.") + needsAccessibility,
+                          L("키보드 입력 잠금.", "Locks keyboard input."), note: needsAccessibility,
                           isOn: $settings.enableKeyboardLock)
                 .onChange(of: settings.enableKeyboardLock) { _, on in askForAccessibility(on) }
         }
@@ -83,32 +81,29 @@ struct FeaturesSettingsTab: View {
             }
             SettingToggle(L("볼륨, 밝기 표시 바꾸기", "Replace volume and brightness HUD"),
                           L("기존의 macOS 표시 대신, 메뉴 막대 아래에 조절창을 표시. 에어팟, 에어팟 맥스에서 크라운, 제스처에서 조작 시엔 기존 방식으로도 함께 표시.",
-                            "A HUD under the menu bar in place of macOS's display. Volume changed on AirPods or AirPods Max (crown, gestures) shows macOS's display too.") + needsAccessibility,
+                            "A HUD under the menu bar in place of macOS's display. Volume changed on AirPods or AirPods Max (crown, gestures) shows macOS's display too."), note: needsAccessibility,
                           isOn: $settings.centerSystemBanners)
                 .onChange(of: settings.centerSystemBanners) { _, on in SettingEffects.systemBannersChanged(on) }
-            if settings.centerSystemBanners {
+            Group {
                 Picker(L("조절창 위치", "HUD position"), selection: $settings.osdPosition) {
                     Text(L("왼쪽", "Left")).tag("left")
                     Text(L("가운데", "Center")).tag("center")
                     Text(L("오른쪽", "Right")).tag("right")
                 }
                 .pickerStyle(.segmented)
-                .padding(.leading, 20)
                 SettingToggle(L("밝기 조절키를 다른 앱에 넘기기", "Leave the brightness keys to other apps"),
                               L("MonitorControl, Lunar, BetterDisplay로 외부 모니터 밝기까지 조절. 단, 외부 모니터 연결 시에만 넘김.",
                                 "For MonitorControl, Lunar or BetterDisplay setting external displays too. Only while an external display is connected."),
                               isOn: $settings.passBrightnessKeys)
-                    .padding(.leading, 20)
-                if settings.passBrightnessKeys {
-                    SettingToggle(L("노치앱의 밝기 조절창 보이기", "Show the notch app's brightness HUD"),
-                                  isOn: $settings.showPassedBrightnessHUD)
-                        .padding(.leading, 40)
-                }
+                SettingToggle(L("노치앱의 밝기 조절창 보이기", "Show the notch app's brightness HUD"),
+                              isOn: $settings.showPassedBrightnessHUD)
+                    .disabled(!settings.passBrightnessKeys)
             }
+            .disabled(!settings.centerSystemBanners)
             // Its own switch: it keeps the volume key tap up even with the HUD switch off.
             SettingToggle(L("볼륨 조절 안 되는 모니터 소리 줄이기", "Volume for monitors without volume control"),
                           L("HDMI, DisplayPort 스피커로 가는 소리를 가로채, 줄여서 다시 재생.",
-                            "Intercepts sound headed to HDMI or DisplayPort speakers and replays it quieter.") + needsAccessibility,
+                            "Intercepts sound headed to HDMI or DisplayPort speakers and replays it quieter."), note: needsAccessibility,
                           isOn: $settings.enableSoftwareVolume)
                 .onChange(of: settings.enableSoftwareVolume) { _, on in
                     SoftwareVolume.shared.syncWithSettings()
@@ -133,24 +128,18 @@ struct FeaturesSettingsTab: View {
                             "Battery levels when AirPods or a Bluetooth headset connect. Only with Battery levels on."),
                           isOn: $settings.enableAirPodsDropdown)
                 .disabled(!settings.enableBattery)
-            if settings.enableAirPodsDropdown {
-                SettingToggle(L("에어팟 연결 알림 자동으로 접기", "Fold the AirPods dropdown by itself"),
-                              isOn: $settings.airPodsDropdownAutoHide)
-                    .padding(.leading, 20)
-                    .disabled(!settings.enableBattery)
-            }
+            SettingToggle(L("에어팟 연결 알림 자동으로 접기", "Fold the AirPods dropdown by itself"),
+                          isOn: $settings.airPodsDropdownAutoHide)
+                .disabled(!settings.enableBattery || !settings.enableAirPodsDropdown)
             SettingToggle(L("에어팟, 헤드셋 배터리 부족 시 드롭다운 표시", "Show a dropdown when AirPods or a headset run low"),
                           L("에어팟, 에어팟 맥스, 헤드셋이 20%, 10%마다 한 번씩. 30% 이상으로 충전될 때까지 다시 안 뜸.",
                             "Once at 20% and once at 10% for AirPods, AirPods Max and headsets. Not again until charged back to 30%."),
                           isOn: $settings.airPodsLowBatteryDropdown)
                 .disabled(!settings.enableBattery)
-            if settings.airPodsLowBatteryDropdown {
-                SettingToggle(L("알림센터로 보내기", "Send to Notification Center"),
-                              L("알림센터로 표시.", "Shows in Notification Center."),
-                              isOn: $settings.airPodsLowBatteryNotification)
-                    .padding(.leading, 20)
-                    .disabled(!settings.enableBattery)
-            }
+            SettingToggle(L("알림센터로 보내기", "Send to Notification Center"),
+                          L("알림센터로 표시.", "Shows in Notification Center."),
+                          isOn: $settings.airPodsLowBatteryNotification)
+                .disabled(!settings.enableBattery || !settings.airPodsLowBatteryDropdown)
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("맥 배터리 부족 시 드롭다운", "Dropdown when this Mac runs low"))
@@ -164,12 +153,9 @@ struct FeaturesSettingsTab: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .disabled(!settings.enableBattery)
-            if settings.macLowBatteryDropdown {
-                SettingToggle(L("맥 배터리 부족 드롭다운 자동으로 접기", "Fold this Mac's dropdown by itself"),
-                              isOn: $settings.macLowBatteryAutoHide)
-                    .padding(.leading, 20)
-                    .disabled(!settings.enableBattery)
-            }
+            SettingToggle(L("맥 배터리 부족 드롭다운 자동으로 접기", "Fold this Mac's dropdown by itself"),
+                          isOn: $settings.macLowBatteryAutoHide)
+                .disabled(!settings.enableBattery || !settings.macLowBatteryDropdown)
         }
     }
 
@@ -180,18 +166,17 @@ struct FeaturesSettingsTab: View {
                             "While music or a video plays, the closed notch shows the album cover on the left and bars on the right. While the agents work or you tether, just small bars at the right edge. Reads macOS's Now Playing."),
                           isOn: $settings.enableNowPlaying)
                 .onChange(of: settings.enableNowPlaying) { NowPlayingMonitor.shared.sync() }
-            if settings.enableNowPlaying {
+            Group {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("미디어 드롭다운 표시", "Show the media dropdown"))
                     MediaDropdownStylePicker(settings: settings)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.leading, 20)
                 SettingToggle(L("소리에 맞춰 음파 움직이기", "Move the bars with the sound"),
                               L("재생 중인 앱의 소리를 읽어 음파를 표시.", "Reads the playing app's sound to draw the bars.")
-                                + needsAudioCapture + L(" 소리를 녹음하거나 저장하지 않음.", " Nothing is recorded or saved."),
+                                + L(" 소리를 녹음하거나 저장하지 않음.", " Nothing is recorded or saved."),
+                              note: needsAudioCapture,
                               isOn: $settings.enableNowPlayingLevels)
-                    .padding(.leading, 20)
                     .onChange(of: settings.enableNowPlayingLevels) {
                         NowPlayingLevels.shared.follow(NowPlayingMonitor.shared.nowPlaying)
                     }
@@ -199,18 +184,16 @@ struct FeaturesSettingsTab: View {
                               L("에이전트가 일하거나 테더링 중이면 날개 오른쪽 끝에 작은 음파를 표시.",
                                 "While the agents work or you tether, small bars show at the right wing's edge."),
                               isOn: $settings.nowPlayingMiniWhileWorking)
-                    .padding(.leading, 20)
                 Picker(L("재생을 멈추면 날개 숨기기", "When playback stops, hide the wings"), selection: $settings.nowPlayingHideAfterStop) {
                     Text(L("즉시", "Immediately")).tag("now")
                     Text(L("잠시 뒤 (1.5초)", "After a moment (1.5 s)")).tag("later")
                 }
                 .pickerStyle(.segmented)
-                .padding(.leading, 20)
                 SecondsRow(title: L("멈춘 곡이 펼친 노치에 남는 시간", "How long a paused track stays in the open notch"),
                            seconds: $settings.nowPlayingBandPausedSeconds, range: 1...600)
-                    .padding(.leading, 20)
                     .onChange(of: settings.nowPlayingBandPausedSeconds) { NowPlayingMonitor.shared.pausedLimitChanged() }
             }
+            .disabled(!settings.enableNowPlaying)
         }
     }
 }

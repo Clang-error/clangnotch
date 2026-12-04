@@ -80,12 +80,10 @@ struct NotchSettingsTab: View {
                                 : L("보고자 하는 부분이 노치로 인해 가려졌을 시, 커서를 통해 메뉴 막대 조작. 노치는 가운데에 올려 펼침.",
                                     "Where the notch covers what you want, the cursor works the menu bar behind it. Rest the cursor on the notch's middle to open it."),
                               isOn: $settings.wingStepAside)
-                if settings.wingStepAside {
-                    SettingToggle(L("툴팁 표시", "Show the tooltip"),
-                                  L("날개가 옆으로 비켜 있는 동안, 노치 아래에 툴팁 표시.", "While a wing is aside, a tooltip shows under the notch."),
-                                  isOn: $settings.wingOpenHint)
-                        .padding(.leading, 20)
-                }
+                SettingToggle(L("툴팁 표시", "Show the tooltip"),
+                              L("날개가 옆으로 비켜 있는 동안, 노치 아래에 툴팁 표시.", "While a wing is aside, a tooltip shows under the notch."),
+                              isOn: $settings.wingOpenHint)
+                    .disabled(!settings.wingStepAside)
                 // With 눌러서 열기 the click is the feedback, so the haptic switch would do nothing.
                 if !settings.notchOpensOnClick {
                     SettingToggle(L("열릴 때 햅틱", "Haptic on open"),

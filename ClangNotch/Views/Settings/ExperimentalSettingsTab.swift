@@ -4,15 +4,6 @@ import SwiftUI
 struct ExperimentalSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var typingSounds = TypingSounds.shared
-    /// ClangNotch Mobile isn't out yet: its section shows in a development build, or where it was
-    /// turned on; read once, so turning it off here doesn't take the switch away at once.
-    @State private var showsMobile: Bool = {
-        #if DEBUG
-        true
-        #else
-        AppSettings.shared.experimentalMobileLink
-        #endif
-    }()
 
     var body: some View {
         Form {
@@ -59,29 +50,12 @@ struct ExperimentalSettingsTab: View {
                                 "On an external display, the notch takes the OLED MacBook Pro's Dynamic Island shape and size."),
                               isOn: $settings.experimentalExternalIsland)
                     .onChange(of: settings.experimentalExternalIsland) { _, _ in NotchDetector.displayChoiceChanged() }
-                if settings.experimentalExternalIsland {
-                    SettingToggle(L("쉴 때도 표시", "Show while idle"),
-                                  L("아무 일도 없을 때도 검은 알약 표시.", "The black pill stays with nothing going on."),
-                                  isOn: $settings.experimentalExternalIslandIdle)
-                        .padding(.leading, 20)
-                }
+                SettingToggle(L("쉴 때도 표시", "Show while idle"),
+                              L("아무 일도 없을 때도 검은 알약 표시.", "The black pill stays with nothing going on."),
+                              isOn: $settings.experimentalExternalIslandIdle)
+                    .disabled(!settings.experimentalExternalIsland)
             } header: {
                 Text(L("노치", "Notch"))
-            }
-
-            if showsMobile {
-                Section {
-                    SettingToggle(L("모바일 앱 연결", "Mobile app"),
-                                  L("Tailscale로 연결한 아이폰, 아이패드의 ClangNotch 앱에 세션과 사용량을 표시.",
-                                    "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
-                                  isOn: $settings.experimentalMobileLink)
-                        .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
-                    if settings.experimentalMobileLink {
-                        MobileLinkSettingsRows()
-                    }
-                } header: {
-                    Text(L("모바일", "Mobile"))
-                }
             }
 
             Section {
