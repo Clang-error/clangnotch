@@ -5,7 +5,7 @@ struct SidecarView: View {
     @State private var displays = ArrangedDisplay.current()
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(spacing: 10) {
                 if let error = manager.errorMessage {
                     Text(error)
@@ -32,6 +32,7 @@ struct SidecarView: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             manager.start()

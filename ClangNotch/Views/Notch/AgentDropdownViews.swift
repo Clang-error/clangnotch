@@ -327,7 +327,7 @@ struct PermissionDropdownView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .coordinateSpace(name: PermissionEndKey.space)
             .frame(height: expandedHeight)
             .onPreferenceChange(PermissionEndKey.self) { bottom in

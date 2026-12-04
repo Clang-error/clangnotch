@@ -406,7 +406,7 @@ struct SessionDetailView: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             } else if let step = shownStep {
                 HStack(spacing: 6) {
                     Text(step.name)
@@ -451,7 +451,7 @@ struct SessionDetailView: View {
                     .padding(.bottom, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             } else {
                 Spacer(minLength: 0)
             }

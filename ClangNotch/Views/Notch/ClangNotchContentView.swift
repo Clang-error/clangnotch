@@ -1560,12 +1560,12 @@ struct ClangNotchContentView: View {
             SidecarView(manager: sidecarManager)
         } else if activeMode == .keyboardLock, hasKeyboardLock {
             ScrollView(.vertical) { KeyboardLockView(manager: keyboardLockManager) }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
         } else if activeMode == .battery, hasBattery {
             BatteryView(manager: batteryManager)
         } else if activeMode == .speed, hasSpeedTest {
             ScrollView(.vertical) { SpeedTestView(manager: speedTest) }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
         } else if let sessionDetail {
             SessionDetailView(
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
@@ -1932,7 +1932,7 @@ struct ClangNotchContentView: View {
             .padding(.top, 1)
             .padding(.bottom, 8)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
     }
 
     @ViewBuilder
@@ -2155,7 +2155,7 @@ struct ClangNotchContentView: View {
                                         onStep: { questionStep = $0 })
                         .id(request.id)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             } else if let request = claudeInputRequest {
                 ScrollView(.vertical) {
                     QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
@@ -2164,7 +2164,7 @@ struct ClangNotchContentView: View {
                                         onStep: { questionStep = $0 }, allowsCustom: true)
                         .id(request.id)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             }
         }
         .padding(.top, 4)

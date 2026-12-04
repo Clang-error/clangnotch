@@ -6,7 +6,7 @@ struct AudioMixerView: View {
     private let pending = Color(red: 1.0, green: 0.78, blue: 0.3)
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(spacing: 8) {
                 if let holder = manager.micHolder { micWarningBanner(holder) }
                 if manager.apps.isEmpty {
@@ -23,6 +23,7 @@ struct AudioMixerView: View {
             }
             .padding(.vertical, 4)
         }
+        .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

@@ -6,7 +6,7 @@ struct BatteryView: View {
     @State private var macOpen = false
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(spacing: 6) {
                 ForEach(manager.lowPriorityDevices) { low in
                     lowBatteryBadgeRow(low)
@@ -56,6 +56,7 @@ struct BatteryView: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { manager.start() }
         .onDisappear { macOpen = false; manager.stop() }

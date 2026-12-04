@@ -22,7 +22,7 @@ struct ClipboardHistoryView: View {
                 }
                 Spacer(minLength: 0)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                ScrollView(.vertical) {
                     VStack(spacing: 4) {
                         ForEach(orderedItems) { item in
                             ClipboardRowView(item: item, manager: manager) {
@@ -33,6 +33,7 @@ struct ClipboardHistoryView: View {
                     .padding(.vertical, 4)
                     .animation(.spring(response: 0.3, dampingFraction: 0.85), value: manager.items)
                 }
+                .scrollIndicators(.never)
                 footer
             }
         }

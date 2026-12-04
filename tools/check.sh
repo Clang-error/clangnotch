@@ -72,6 +72,11 @@ report error 'App text: write 세션 ("세션이 작업을 끝내면", "끝낸 �
 report error 'Settings text: call it a 드롭다운 (복사 드롭다운), not 방울.' \
     "$(lines "ClangNotch/Views/Settings" 'L\("[^"]*방울')"
 
+# .hidden (and showsIndicators: false) still lets macOS bring a scroller back, as when a playing
+# track grew the open notch past its height (2026-12-04).
+report error 'Notch views: hide scroll bars with .scrollIndicators(.never), not .hidden or showsIndicators: false.' \
+    "$(lines "$(ls -d ClangNotch/Views/*/ | grep -v '/Settings/$' | tr '\n' ' ')" '(scrollIndicators\(\.hidden|showsIndicators: *false)')"
+
 # Other sessions run test copies of the app; killing by name takes those down too.
 report error 'Scripts: kill the one instance by its pid (pgrep -f "^/Applications/ClangNotch.app/..."), never pkill or killall.' \
     "$(lines "tools" '(^|[;&|])[[:space:]]*(pkill|killall)([[:space:]]|$)')"
