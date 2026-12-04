@@ -40,9 +40,9 @@ struct AgentPageBar: View {
 
 // MARK: - 전체's 한도
 
-/// One line an agent: its 5-hour or weekly bar with the hatched forecast, percent and 사용량 추정,
-/// the forecast's words under the bar. No time to the reset here: its ↻ read as a refresh button
-/// (the agent's page has it). A reached limit says so.
+/// One line an agent, as the notch's (2026-12-04): its 5-hour or weekly bar with the hatched
+/// forecast and its percent, the pace word leading the forecast under the bar, and the time to the
+/// reset alone at the right (no ↻: it read as a refresh button). A reached limit says so.
 struct OverviewLimits: View {
     let usage: [MobileUsage]
     @Binding var window: String
@@ -71,6 +71,8 @@ struct OverviewLimits: View {
         let shown = picked(line)
         let percent = shown?.usedPercent ?? 0
         let blocked = line.limitReached
+        // Reached: when the window that blocks lifts.
+        let reset = blocked ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
         let tier = shown?.pace?.tier
         let color: Color = blocked || percent >= 100 ? .red : Pace.color(tier)
         let forecast = blocked ? nil : shown?.pace.flatMap(Pace.forecast)
@@ -83,10 +85,16 @@ struct OverviewLimits: View {
             VStack(alignment: .leading, spacing: 4) {
                 LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected)
                     .frame(height: Self.line)
-                if let forecast {
-                    Text(forecast.text)
-                        .font(.caption2.weight(forecast.warns ? .semibold : .regular))
-                        .foregroundStyle(forecast.warns ? Color.orange : Color.secondary)
+                if blocked {
+                    Text(L("한도 도달", "Limit reached"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.red)
+                } else if let tier {
+                    (Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.color(tier))
+                        + Text(forecast.map { " · \($0.text)" } ?? "")
+                            .fontWeight(forecast?.warns == true ? .semibold : .regular)
+                            .foregroundStyle(forecast?.warns == true ? Color.orange : Color.secondary))
+                        .font(.caption2)
                         .lineLimit(1)
                 }
             }
@@ -97,10 +105,10 @@ struct OverviewLimits: View {
                 .frame(height: Self.line)
                 .gridColumnAlignment(.trailing)
             Group {
-                if blocked {
-                    Text(L("한도 도달", "Limit reached")).foregroundStyle(.red)
-                } else if let tier {
-                    Text(Pace.label(tier)).foregroundStyle(Pace.color(tier))
+                if let reset {
+                    ResetTime(date: reset, strong: blocked, worded: false)
+                } else {
+                    Color.clear.frame(width: 0)
                 }
             }
             .font(.caption.weight(.medium))
@@ -122,12 +130,14 @@ struct AgentLimits: View {
     var body: some View {
         DesignSection(title: L("한도", "Limits")) {
             if let plan = usage.plan {
+                let stops = usage.agent.stops.count > 1 ? usage.agent.stops : [usage.agent.color, usage.agent.color]
                 Text(plan)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(usage.agent.color)
+                    .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(usage.agent.color.opacity(0.18)))
+                    .background(Capsule().fill(LinearGradient(colors: stops.map { $0.opacity(0.18) },
+                                                              startPoint: .leading, endPoint: .trailing)))
             }
             Spacer(minLength: 0)
         } content: {
@@ -274,7 +284,7 @@ struct AgentActivity: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         let value = totals[column]
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? Color.primary.opacity(0.07) : agent.color.opacity(0.85))
+                            .fill(value == 0 ? Color.primary.opacity(0.07) : agent.color(at: along(column, of: weeks.count)).opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
                     }
@@ -295,7 +305,8 @@ struct AgentActivity: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         VStack(spacing: Self.gap) {
                             ForEach(weeks[column], id: \.self) { day in
-                                square(level: Self.level(tokens(day), top: top), future: day > today)
+                                square(level: Self.level(tokens(day), top: top), future: day > today,
+                                       along: along(column, of: weeks.count))
                             }
                         }
                     }
@@ -309,17 +320,24 @@ struct AgentActivity: View {
         HStack(spacing: Self.gap) {
             Spacer(minLength: 0)
             Text(L("적음", "Less")).padding(.trailing, 2)
-            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { square(level: $0, future: false) }
+            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { square(level: $0, future: false, along: nil) }
             Text(L("많음", "More")).padding(.leading, 2)
         }
         .font(.system(size: 9.5))
         .foregroundStyle(.secondary)
     }
 
-    private func square(level: Double, future: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.07) : agent.color.opacity(0.2 + 0.8 * level))
+    /// `along`: the cell's week, 0 oldest to 1 newest; nil for the legend, which shows only how
+    /// strong (in the text colour when the colour changes along the chart).
+    private func square(level: Double, future: Bool, along: Double?) -> some View {
+        let tint = along.map { agent.color(at: $0) } ?? (agent.stops.count > 1 ? Color.primary : agent.color)
+        return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)
+    }
+
+    private func along(_ column: Int, of count: Int) -> Double {
+        count > 1 ? Double(column) / Double(count - 1) : 1
     }
 
     /// Square root: one heavy day doesn't wash the rest out.

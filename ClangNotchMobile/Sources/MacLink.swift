@@ -105,7 +105,13 @@ final class MacLink {
             }
             days[agent] = byDay
         }
-        return MobileActivity(days: days, reading: false)
+        let now = Date()
+        return MobileActivity(days: days, reading: false, finished: [
+            MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api", headline: "라우터 테스트 14개 모두 통과했어요",
+                         finished: now.addingTimeInterval(-180)),
+            MobileFinish(session: "codex:8", agent: .codex, title: "atlas-cli", headline: "4xx는 재시도하지 않게 했어요",
+                         finished: now.addingTimeInterval(-1260)),
+        ], today: MobileToday(sessions: 9, seconds: 18_720))
     }
 
     private func showDemo() {

@@ -373,7 +373,14 @@ final class MobileLink: ObservableObject {
                             (.gemini, settings.showSourceGemini)] where on {
             days[agent.rawValue] = store.days[agent] ?? [:]
         }
-        return MobileActivity(days: days, reading: store.isReading)
+        let log = AgentActivityLog.shared
+        let today = log.totals(.today)
+        let finished = log.finishes.prefix(4).map { entry in
+            MobileFinish(session: entry.sessionKey, agent: entry.agent == .claude ? .claude : .codex, title: entry.title,
+                         headline: entry.headline, finished: entry.finished)
+        }
+        return MobileActivity(days: days, reading: store.isReading, finished: Array(finished),
+                              today: MobileToday(sessions: today.sessions, seconds: today.seconds))
     }
 
     private func battery() -> MobileBattery? {

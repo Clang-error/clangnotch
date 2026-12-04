@@ -2291,7 +2291,7 @@ struct ClangNotchContentView: View {
                         .tracking(0.8)
                         .foregroundColor(NotchPalette.ink.opacity(0.4))
                     if showPlan, let plan = usage.plan {
-                        PlanBadge(text: plan, tint: GlowTone.gemini[0].glow)
+                        PlanBadge(text: plan, tint: GlowTone.gemini[0].glow, stops: MobileAgent.gemini.notchStops)
                     }
                     if [usage.fiveHour, usage.weekly].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
                         Text(L("한도 도달", "Limit reached"))

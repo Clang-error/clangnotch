@@ -32,7 +32,15 @@ struct ClaudeSessionListView: View {
         if only != nil {
             rowList(groups)
         } else {
-            SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups), openSession: { open($0) }) {
+            let rows = groups.flatMap { group in
+                group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
+                    + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
+                    + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
+            }
+            let asking = rows.filter(needsYou).count
+            SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups),
+                             working: rows.filter { isActive($0) && !needsYou($0) }.count, asking: asking,
+                             openSession: { open($0) }) {
                 rowList(groups)
             }
         }

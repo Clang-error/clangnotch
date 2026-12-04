@@ -571,13 +571,26 @@ struct ClaudeUsageSettingsView: View {
 struct PlanBadge: View {
     let text: String
     let tint: Color
+    /// More than one: the text and its capsule run through them (Gemini's).
+    var stops: [Color] = []
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundColor(tint)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(tint.opacity(0.18)))
+        let label = Text(text).font(.system(size: 9, weight: .semibold))
+        Group {
+            if stops.count > 1 {
+                label
+                    .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(LinearGradient(colors: stops.map { $0.opacity(0.2) },
+                                                              startPoint: .leading, endPoint: .trailing)))
+            } else {
+                label
+                    .foregroundColor(tint)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(tint.opacity(0.18)))
+            }
+        }
     }
 }

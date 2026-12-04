@@ -61,8 +61,8 @@ struct AgentsSettingsTab: View {
 
             Section {
                 SettingsLinkRow(title: SettingsPage.agentsCards.title,
-                                detail: L("카드 순서, 세션 카드 페이지, 기록, 터미널 앱.",
-                                          "Card order, Sessions card pages, history, terminal app.")) { open(.agentsCards) }
+                                detail: L("카드 순서, 세션 카드 탭, 기록, 터미널 앱.",
+                                          "Card order, Sessions card tabs, history, terminal app.")) { open(.agentsCards) }
             }
         }
         .formStyle(.grouped)
@@ -568,11 +568,12 @@ private struct SessionCardHistoryReset: View {
 private struct SessionCardPageOrderView: View {
     @ObservedObject var settings: AppSettings
 
-    private var pages: [SessionCardPage] { SessionCardPage.order(from: settings.sessionCardPageOrder) }
+    /// The session rows are no tab since 2026-12-04: they always come first.
+    private var pages: [SessionCardPage] { SessionCardPage.order(from: settings.sessionCardPageOrder).filter { $0 != .sessions } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L("세션 카드 페이지", "Sessions card pages"))
+            Text(L("세션 카드 탭", "Sessions card tabs"))
             List {
                 ForEach(pages) { page in
                     HStack(spacing: 8) {

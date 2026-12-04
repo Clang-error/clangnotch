@@ -251,6 +251,26 @@ struct MobilePairReply: Codable {
 struct MobileActivity: Codable, Equatable {
     var days: [String: [String: Int64]]
     var reading: Bool
+    /// The 세션 카드's latest finishes, newest first; nil from an older Mac.
+    var finished: [MobileFinish]?
+    /// Today's sessions and time at work; nil from an older Mac.
+    var today: MobileToday?
+}
+
+/// A session that finished its work (`AgentActivityLog.Finish`).
+struct MobileFinish: Codable, Equatable, Identifiable {
+    /// "<agent>:<the agent's session id>", as `MobileSession.id`.
+    var session: String
+    var agent: MobileAgent
+    var title: String
+    var headline: String?
+    var finished: Date
+    var id: String { "\(session)@\(finished.timeIntervalSince1970)" }
+}
+
+struct MobileToday: Codable, Equatable {
+    var sessions: Int
+    var seconds: Double
 }
 
 /// 한도 초기화 알림, one per window and the same from both ends: the Mac pushes it once its

@@ -38,8 +38,8 @@ struct StatusView: View {
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
             .refreshable { await link.refresh() }
+            // 전체 reads it too: the latest finishes, today and the week's tokens.
             .task(id: page) {
-                guard page != nil else { return }
                 while !Task.isCancelled {
                     await link.refreshActivity()
                     try? await Task.sleep(for: .seconds(link.activity?.reading == true ? 5 : 60))
@@ -74,6 +74,9 @@ struct StatusView: View {
             }
         }
         SessionsSections(sessions: status.sessions)
+        if let activity = link.activity {
+            RecentAndToday(activity: activity, listed: Set(status.sessions.map(\.id)))
+        }
     }
 
     @ViewBuilder
@@ -143,13 +146,27 @@ private struct SessionBlock: View {
     var body: some View {
         VStack(spacing: 10) {
             SessionRow(session: session)
-            ForEach(session.subagentList ?? []) { subagent in
+            // Two at most; the rest as "+N" (a card holding six of them pushed the next session
+            // under the tab bar, 2026-12-04 review).
+            let subagents = session.subagentList ?? [], shells = session.shells ?? []
+            let shownSubagents = Array(subagents.prefix(2))
+            let shownShells = Array(shells.prefix(max(0, 2 - shownSubagents.count)))
+            ForEach(shownSubagents) { subagent in
                 Divider().padding(.leading, 16)
                 SubagentRow(subagent: subagent, color: session.agent.color)
             }
-            ForEach(session.shells ?? []) { shell in
+            ForEach(shownShells) { shell in
                 Divider().padding(.leading, 16)
                 ShellRow(shell: shell)
+            }
+            let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
+            if hidden > 0 {
+                Divider().padding(.leading, 16)
+                Text("+\(hidden)")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -175,10 +192,23 @@ private struct GlowCard<Content: View>: View {
 private struct SessionsSections: View {
     let sessions: [MobileSession]
 
+    /// "일함 2 · 답 대기 1", as the notch's.
+    static func counts(working: Int, asking: Int) -> String {
+        var parts: [String] = []
+        if working > 0 { parts.append(L("일함 \(working)", "\(working) working")) }
+        if asking > 0 { parts.append(L("답 대기 \(asking)", "\(asking) waiting")) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         let busy = sessions.filter { $0.state != .idle }
         let idle = sessions.filter { $0.state == .idle }
+        let asking = busy.filter { $0.state == .asking }.count
         DesignSection(title: L("세션", "Sessions")) {
+            Text(Self.counts(working: busy.count - asking, asking: asking))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } content: {
             if busy.isEmpty {
                 Text(L("일하는 세션 없음", "Nothing running"))
                     .foregroundStyle(.secondary)
@@ -446,5 +476,280 @@ extension MobileAgent {
         case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
         case .gemini: Color(red: 0.0, green: 0.66, blue: 0.36)
         }
+    }
+
+    /// The plan badge and the 작업량 chart's colours, oldest week to newest: Gemini's are the 2024
+    /// Gemini star's blue, violet and pink, as on the notch (2026-12-04, 시안 B).
+    var stops: [Color] {
+        switch self {
+        case .gemini: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.61, green: 0.45, blue: 0.80),
+                       Color(red: 0.85, green: 0.40, blue: 0.44)]
+        default: [color]
+        }
+    }
+
+    /// `stops` at 0…1 along the chart.
+    func color(at x: Double) -> Color {
+        let stops = stops.map { UIColor($0) }
+        guard stops.count > 1 else { return color }
+        let place = min(max(x, 0), 1) * Double(stops.count - 1)
+        let index = min(Int(place), stops.count - 2)
+        let t = CGFloat(place - Double(index))
+        var a = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), b = a
+        stops[index].getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
+        stops[index + 1].getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)
+        return Color(red: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t)
+    }
+}
+
+
+/// Under the sessions on 전체 (2026-12-04): the latest two finishes not still listed above, then
+/// today's sessions and time and the last seven days' tokens, as the notch's 요약.
+private struct RecentAndToday: View {
+    let activity: MobileActivity
+    let listed: Set<String>
+    @AppStorage("summaryTokenSpan") private var span = "week"
+
+    var body: some View {
+        let recent = Array((activity.finished ?? []).filter { !listed.contains($0.session) }.prefix(2))
+        if !recent.isEmpty {
+            DesignSection(title: L("최근 끝남", "Just finished")) {
+                VStack(spacing: 10) {
+                    ForEach(recent) { finish in
+                        HStack(spacing: 8) {
+                            AgentMark(agent: finish.agent, size: 13)
+                            Text(finish.title).font(.subheadline.weight(.medium)).lineLimit(1).layoutPriority(1)
+                            if let headline = finish.headline {
+                                Text(headline).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 6)
+                            Text(finish.finished.formatted(.relative(presentation: .named)))
+                                .font(.caption).foregroundStyle(.tertiary).layoutPriority(1)
+                        }
+                    }
+                }
+            }
+        }
+        DesignSection(title: L("요약", "Summary")) {
+            if let today = activity.today, today.sessions > 0 {
+                Text(L("오늘 \(today.sessions)세션 · \(Self.duration(today.seconds))", "Today \(today.sessions) sessions · \(Self.duration(today.seconds))"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            ChoiceChips(options: [("week", L("7일", "7 days")), ("all", L("전체", "All"))], selection: $span)
+        } content: {
+            WeekTokens(days: activity.days, all: span == "all")
+        }
+    }
+
+    static func duration(_ seconds: Double) -> String {
+        let minutes = Int(seconds / 60), hours = minutes / 60
+        return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
+    }
+}
+
+/// The last seven days' tokens, a bar a day with the agents stacked flush from the bottom and the
+/// top rounded (Screen Time's bars), today strong and the other days faded in light, the average
+/// as a line labelled with its value; above, the daily average against the seven days before.
+struct WeekTokens: View {
+    let days: [String: [String: Int64]]
+    /// 전체: every day on record, as the notch's (`history`).
+    var all = false
+    @Environment(\.colorScheme) private var scheme
+
+    private static let height: CGFloat = 120
+    private static let agents: [MobileAgent] = [.claude, .codex, .gemini]
+
+    private struct Day {
+        var parts: [Int64]
+        var label: String
+        var isToday: Bool
+        var total: Int64 { parts.reduce(0, +) }
+    }
+
+    var body: some View {
+        let history = all ? Self.history(days) : nil
+        let week = history?.bars ?? Self.days(days, from: -6, to: 0)
+        // Whole days only, as the notch's: today isn't over, and counted in it the average
+        // always read lower than the week before. 전체 averages its finished weeks or months.
+        let finished = week.filter { !$0.isToday }
+        let averaged = history == nil ? Self.days(days, from: -7, to: -1) : finished.isEmpty ? week : finished
+        let average = averaged.isEmpty ? 0 : Double(averaged.reduce(Int64(0)) { $0 + $1.total }) / Double(averaged.count)
+        let previous = history == nil ? Double(Self.days(days, from: -14, to: -8).reduce(Int64(0)) { $0 + $1.total }) / 7 : 0
+        let top = Self.niceTop(max(Double(week.map(\.total).max() ?? 0), average, 1))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline(monthly: history?.monthly == true)).font(.footnote).foregroundStyle(.secondary)
+                    Text(AgentTokens.short(Int64(average))).font(.title.weight(.bold)).monospacedDigit()
+                }
+                Spacer(minLength: 8)
+                if previous > 0 {
+                    let percent = Int(((average - previous) / previous * 100).rounded())
+                    HStack(spacing: 4) {
+                        Image(systemName: percent >= 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
+                        Text(L("이전 7일 대비 \(percent > 0 ? "+" : percent < 0 ? "−" : "")\(abs(percent))%",
+                               "\(percent > 0 ? "+" : percent < 0 ? "−" : "")\(abs(percent))% vs the 7 days before"))
+                            .monospacedDigit()
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            if average > 0 {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(spacing: 6) {
+                        ZStack(alignment: .bottom) {
+                            GeometryReader { geometry in
+                                ForEach([0.0, 0.5, 1.0], id: \.self) { fraction in
+                                    Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 1)
+                                        .position(x: geometry.size.width / 2, y: geometry.size.height * (1 - fraction))
+                                }
+                                Rectangle().fill(Color.primary.opacity(0.3)).frame(height: 1)
+                                    .position(x: geometry.size.width / 2, y: geometry.size.height * (1 - average / top))
+                            }
+                            HStack(alignment: .bottom, spacing: 0) {
+                                ForEach(week.indices, id: \.self) { index in
+                                    column(week[index], top: top).frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+                        .frame(height: Self.height)
+                        HStack(spacing: 0) {
+                            ForEach(week.indices, id: \.self) { index in
+                                Text(week[index].label)
+                                    .font(.caption2.weight(week[index].isToday ? .semibold : .regular))
+                                    .foregroundStyle(week[index].isToday ? Color.primary : Color.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                    }
+                    GeometryReader { geometry in
+                        axis(AgentTokens.short(Int64(top)), at: 1, geometry.size, strong: false)
+                        axis(L("평균 \(AgentTokens.short(Int64(average)))", "avg \(AgentTokens.short(Int64(average)))"),
+                             at: average / top, geometry.size, strong: true)
+                        axis("0", at: 0, geometry.size, strong: false)
+                    }
+                    .frame(width: 70, height: Self.height)
+                }
+                HStack(spacing: 12) {
+                    ForEach(Self.agents, id: \.self) { agent in
+                        HStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 2).fill(Self.color(agent)).frame(width: 8, height: 8)
+                            Text(agent.name).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func headline(monthly: Bool) -> String {
+        guard all else { return L("일일 평균 토큰", "Daily average") }
+        return monthly ? L("월 평균 토큰", "Monthly average") : L("주 평균 토큰", "Weekly average")
+    }
+
+    private func axis(_ text: String, at fraction: Double, _ size: CGSize, strong: Bool) -> some View {
+        Text(text)
+            .font(.caption2.weight(strong ? .semibold : .regular))
+            .monospacedDigit()
+            .foregroundStyle(strong ? Color.secondary : Color(.tertiaryLabel))
+            .fixedSize()
+            .position(x: size.width / 2, y: size.height * (1 - fraction))
+    }
+
+    /// Faded days only in light: on a dark background they turned muddy (시안, 2026-12-04).
+    /// 전체: the bars narrow as the weeks add up, and only the one still running is faded.
+    private func column(_ day: Day, top: Double) -> some View {
+        let faded = all ? day.isToday : scheme == .light && !day.isToday
+        return VStack(spacing: 0) {
+            ForEach(Array(Self.agents.indices.reversed()), id: \.self) { index in
+                if day.parts[index] > 0 {
+                    Rectangle()
+                        .fill(Self.color(Self.agents[index]).opacity(faded ? 0.5 : 1))
+                        .frame(height: Self.height * CGFloat(Double(day.parts[index]) / top))
+                }
+            }
+        }
+        .frame(maxWidth: all ? 20 : 30)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: all ? 3 : 5, topTrailingRadius: all ? 3 : 5))
+        .padding(.horizontal, 1.5)
+    }
+
+    private static func color(_ agent: MobileAgent) -> Color {
+        agent == .gemini ? agent.color(at: 0.5) : agent.color
+    }
+
+    private static func days(_ days: [String: [String: Int64]], from: Int, to: Int) -> [Day] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let symbols = calendar.veryShortWeekdaySymbols
+        return (from...to).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
+            let key = DayKey.of(day)
+            return Day(parts: agents.map { days[$0.rawValue]?[key] ?? 0 },
+                       label: symbols[calendar.component(.weekday, from: day) - 1], isToday: offset == 0)
+        }
+    }
+
+    /// The notch's `TokenWeekChart.history`: calendar weeks while they number under 26, months
+    /// past that; a week is labelled with the month whose 1st it holds.
+    private static func history(_ days: [String: [String: Int64]]) -> (bars: [Day], monthly: Bool) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        guard let first = firstDay(days, calendar: calendar),
+              let firstWeek = calendar.dateInterval(of: .weekOfYear, for: first)?.start,
+              let thisWeek = calendar.dateInterval(of: .weekOfYear, for: today)?.start else { return ([], false) }
+        let weeks = calendar.dateComponents([.weekOfYear], from: firstWeek, to: thisWeek).weekOfYear ?? 0
+        let monthly = weeks >= 26
+        let unit: Calendar.Component = monthly ? .month : .weekOfYear
+        guard var start = calendar.dateInterval(of: unit, for: first)?.start else { return ([], monthly) }
+        let months = calendar.dateComponents([.month], from: start, to: today).month ?? 0
+        var bars: [Day] = []
+        while start <= today, let end = calendar.date(byAdding: unit, value: 1, to: start) {
+            var parts = [Int64](repeating: 0, count: agents.count)
+            var day = start
+            while day < end, day <= today {
+                let key = DayKey.of(day)
+                for index in parts.indices { parts[index] += days[agents[index].rawValue]?[key] ?? 0 }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+                day = next
+            }
+            var label = ""
+            if monthly {
+                let month = calendar.component(.month, from: start)
+                if months < 12 || month % 3 == 1 { label = monthName(month) }
+            } else if let last = calendar.date(byAdding: .day, value: -1, to: end),
+                      let firstOfMonth = calendar.dateInterval(of: .month, for: last)?.start, firstOfMonth >= start {
+                label = monthName(calendar.component(.month, from: firstOfMonth))
+            }
+            bars.append(Day(parts: parts, label: label, isToday: end > today))
+            start = end
+        }
+        return (bars, monthly)
+    }
+
+    private static func firstDay(_ days: [String: [String: Int64]], calendar: Calendar) -> Date? {
+        let keys = agents.flatMap { agent -> [String] in (days[agent.rawValue] ?? [:]).compactMap { $0.value > 0 ? $0.key : nil } }
+        guard let key = keys.min() else { return nil }
+        let numbers = key.split(separator: "-").compactMap { Int($0) }
+        guard numbers.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: numbers[0], month: numbers[1], day: numbers[2]))
+    }
+
+    private static func monthName(_ month: Int) -> String {
+        var english = Calendar(identifier: .gregorian)
+        english.locale = Locale(identifier: "en_US")
+        return L("\(month)월", english.shortMonthSymbols[month - 1])
+    }
+
+    private static func niceTop(_ value: Double) -> Double {
+        let power = pow(10, floor(log10(value)))
+        for step in [1.0, 2.0, 5.0, 10.0] where step * power >= value { return step * power }
+        return 10 * power
     }
 }

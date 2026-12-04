@@ -208,13 +208,15 @@ enum Pace {
 struct ResetTime: View {
     let date: Date
     var strong = false
+    /// "뒤 리셋" after the time (an agent's page); 전체's column is the time alone.
+    var worded = true
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let left = date.timeIntervalSince(context.date)
             if left > 0 {
                 // Words, not a ↻: the arrow read as a refresh button (2026-12-04).
-                Text(L("\(Pace.duration(left)) 뒤 리셋", "resets in \(Pace.duration(left))")).monospacedDigit()
+                Text(worded ? L("\(Pace.duration(left)) 뒤 리셋", "resets in \(Pace.duration(left))") : Pace.duration(left)).monospacedDigit()
                     .foregroundStyle(strong ? Color.primary : Color.secondary)
                     .fontWeight(strong ? .semibold : .medium)
             }
