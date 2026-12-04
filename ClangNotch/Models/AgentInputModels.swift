@@ -99,15 +99,39 @@ struct ToolChange: Equatable {
         return make(file: file, lines: lines)
     }
 
+    /// Claude quotes unchanged lines around a change to place it: they are left out, so only the
+    /// lines that differ count (2026-12-05: counted whole, an edit read 1.4 to 1.7 times its size).
     private static func edit(_ old: String?, _ new: String?) -> [Line] {
-        split(old, .removed) + split(new, .added)
+        var before = old.map { $0.isEmpty ? [] : $0.components(separatedBy: "\n") } ?? []
+        var after = new.map { $0.isEmpty ? [] : $0.components(separatedBy: "\n") } ?? []
+        while let a = before.first, let b = after.first, a == b { before.removeFirst(); after.removeFirst() }
+        while let a = before.last, let b = after.last, a == b { before.removeLast(); after.removeLast() }
+        return lines(before, .removed) + lines(after, .added)
+    }
+
+    /// Claude Code's own diff of a finished Edit or Write (`structuredPatch` in the transcript's
+    /// `toolUseResult` or a hook's `tool_response`): the lines that really changed, a replace-all's
+    /// every place and an overwritten file's old lines included. Unchanged without one (a
+    /// subagent's transcript has none) and for a new file, whose patch is empty.
+    func counted(by result: Any?) -> ToolChange {
+        guard let result = result as? [String: Any], let hunks = result["structuredPatch"] as? [[String: Any]],
+              !(hunks.isEmpty && result["type"] as? String == "create") else { return self }
+        var added = 0, removed = 0
+        for hunk in hunks {
+            for case let line as String in hunk["lines"] as? [Any] ?? [] {
+                if line.hasPrefix("+") { added += 1 } else if line.hasPrefix("-") { removed += 1 }
+            }
+        }
+        return ToolChange(file: file, lines: lines, added: added, removed: removed)
     }
 
     private static func split(_ text: String?, _ kind: Kind) -> [Line] {
         guard let text, !text.isEmpty else { return [] }
-        return text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            Line(kind: kind, text: String($0.prefix(maxLineLength)))
-        }
+        return lines(text.components(separatedBy: "\n"), kind)
+    }
+
+    private static func lines(_ texts: [String], _ kind: Kind) -> [Line] {
+        texts.map { Line(kind: kind, text: String($0.prefix(maxLineLength))) }
     }
 
     private static func make(file: String, lines: [Line]) -> ToolChange? {

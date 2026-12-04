@@ -27,6 +27,44 @@ struct ActivityUsageChecks {
         precondition(usage.added == 100 && usage.removed == 2, "changed lines are counted before the 세션 화면's cap")
         precondition(log.totals(.week).usage == usage && log.totals(.all).usage == usage)
         log.reset()
+
+        // The unchanged lines Claude quotes around an edit to place it aren't changes.
+        let edit = ToolChange.claude(toolName: "Edit", input: ["file_path": "/a", "old_string": "top\nold\nbottom",
+                                                                "new_string": "top\nnew\nnewer\nbottom"])
+        precondition(edit?.added == 2 && edit?.removed == 1, "an edit counts only the lines between the quoted ones")
+        // Claude Code's own diff wins: a replace-all's every place, an overwritten file's old lines.
+        let patch: [String: Any] = ["type": "update", "structuredPatch": [
+            ["lines": [" top", "-old", "+new", " bottom"]], ["lines": ["-old", "+new"]]]]
+        precondition(edit?.counted(by: patch).added == 2 && edit?.counted(by: patch).removed == 2, "the patch's +/- lines")
+        let write = ToolChange.claude(toolName: "Write", input: ["file_path": "/b", "content": "a\nb\nc"])
+        precondition(write?.counted(by: ["type": "create", "structuredPatch": [Any]()]).added == 3,
+                     "a new file's empty patch keeps its lines")
+        precondition(write?.counted(by: nil).added == 3, "no result, no change")
+
+        // A subagent's transcript: read on from where it stood, results paired with their calls.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("subagent-changes-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let transcript = folder.appendingPathComponent("agent-a.jsonl")
+        let use = #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/a","old_string":"x\ny","new_string":"x\nz"}}]}}"#
+        let done = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]},"toolUseResult":{"type":"update","structuredPatch":[{"lines":["-y","+z","+w"]}]}}"#
+        // One there before the app started is history.
+        let before = folder.appendingPathComponent("agent-old.jsonl")
+        try Data((use + "\n" + done + "\n").utf8).write(to: before)
+        Thread.sleep(forTimeInterval: 0.01)
+        var subagents = ClaudeSubagentChanges()
+        try Data((use + "\n").utf8).write(to: transcript)
+        precondition(subagents.read(folder).isEmpty, "a call without its result yet counts nothing")
+        try FileManager.default.removeItem(at: before)
+        let handle = try FileHandle(forWritingTo: transcript)
+        handle.seekToEndOfFile()
+        handle.write(Data(done.utf8))
+        precondition(subagents.read(folder).isEmpty, "half a line waits")
+        handle.write(Data("\n".utf8))
+        try handle.close()
+        let counted = subagents.read(folder)
+        precondition(counted.count == 1 && counted[0].added == 2 && counted[0].removed == 1, "the result's patch is counted once")
+        precondition(subagents.read(folder).isEmpty, "and not again")
         print("ActivityUsageChecks: all passed")
     }
 }

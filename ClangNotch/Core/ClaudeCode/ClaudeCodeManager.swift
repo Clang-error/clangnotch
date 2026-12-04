@@ -133,6 +133,8 @@ final class ClaudeCodeManager: ObservableObject {
     /// The end_turn message last announced per session; its lines all repeat the stop reason.
     private var completedTurnMessageIDs: [String: String] = [:]
     private var heldCompletions: [String: CompletedTurn] = [:]
+    /// 고친 줄 from the subagents' own transcripts.
+    private var subagentChanges = ClaudeSubagentChanges()
     /// One message is written as several lines, each repeating its usage so far.
     private var countedUsage: [String: (message: String, tokens: Int)] = [:]
     /// Transcripts that ended with "continued-in" (the conversation went on in another
@@ -380,6 +382,7 @@ final class ClaudeCodeManager: ObservableObject {
         var changed = false
         for (sessionId, path) in sessionJSONLPaths {
             guard let state = sessionStates[sessionId] else { continue }
+            logSubagentChanges(transcript: path)
             let shown = state.subagents
             var running = subagents(inTranscriptAt: path, waitingOn: state.activeTools)
             let held = heldCompletions[sessionId]
@@ -530,6 +533,12 @@ final class ClaudeCodeManager: ObservableObject {
             changed = true
         }
         if changed { objectWillChange.send() }
+    }
+
+    /// 고친 줄 made by the session's subagents, read from their own transcripts.
+    private func logSubagentChanges(transcript path: String) {
+        let folder = URL(fileURLWithPath: path).deletingPathExtension().appendingPathComponent("subagents")
+        for change in subagentChanges.read(folder) { AgentActivityLog.shared.addChange(change) }
     }
 
     /// A subagent the session waits on runs only as long as its Agent tool call (`activeTools`):
@@ -1088,8 +1097,10 @@ final class ClaudeCodeManager: ObservableObject {
             return
         }
 
-        if let toolUseResult = json["toolUseResult"] {
-            let resultStr = "\(toolUseResult)"
+        // Only a result in words: an Edit's holds the whole file it changed, and a file with these
+        // words in it ended the turn's tools (its change went uncounted), at the cost of printing
+        // the file on every edit.
+        if let resultStr = json["toolUseResult"] as? String {
             if resultStr.contains("interrupted by user") || resultStr.contains("Request interrupted") {
                 debugLog("[ClaudeCode] Detected user interruption in toolUseResult for session \(sessionId.prefix(8))...")
                 if var sessionState = sessionStates[sessionId] {
@@ -1138,7 +1149,7 @@ final class ClaudeCodeManager: ObservableObject {
 
         if let message = json["message"] as? [String: Any] {
             parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate,
-                                   source: ClaudeUserLineSource(line: json))
+                                   source: ClaudeUserLineSource(line: json), toolResult: json["toolUseResult"])
         }
         trackBackgroundShells(json, sessionId: sessionId, lineDate: lineDate)
     }
@@ -1204,8 +1215,9 @@ final class ClaudeCodeManager: ObservableObject {
         AgentActivityLog.shared.addChange(change)
     }
 
+    /// `toolResult`: the line's `toolUseResult`, which holds an Edit's or Write's real diff.
     private func parseMessageForSession(_ message: [String: Any], sessionId: String, lineDate: Date? = nil,
-                                        source: ClaudeUserLineSource = .person) {
+                                        source: ClaudeUserLineSource = .person, toolResult: Any? = nil) {
         guard var sessionState = sessionStates[sessionId] else { return }
 
         // "<synthetic>" marks Claude Code's own messages (an API error): keep the session's real model.
@@ -1335,7 +1347,7 @@ final class ClaudeCodeManager: ObservableObject {
                     if let index = sessionState.activeTools.firstIndex(where: { $0.id == toolUseId }) {
                         var tool = sessionState.activeTools.remove(at: index)
                         tool.endTime = max(lineDate ?? Date(), tool.startTime)
-                        if item["is_error"] as? Bool != true { logChange(tool.change, sessionId: sessionId) }
+                        if item["is_error"] as? Bool != true { logChange(tool.change?.counted(by: toolResult), sessionId: sessionId) }
                         debugLog("[ClaudeCode] Tool completed: \(tool.toolName) (id: \(toolUseId.prefix(8))...)")
                         sessionState.recentTools.insert(tool, at: 0)
                         if sessionState.recentTools.count > 10 {
@@ -1811,7 +1823,7 @@ final class ClaudeCodeManager: ObservableObject {
                 var tool = sessionState.activeTools.remove(at: index)
                 sessionState.pendingInputRequests.removeAll { $0.id == tool.id }
                 tool.endTime = now
-                if event == "PostToolUse" { logChange(tool.change, sessionId: session.id) }
+                if event == "PostToolUse" { logChange(tool.change?.counted(by: json["tool_response"]), sessionId: session.id) }
                 sessionState.recentTools.insert(tool, at: 0)
                 if sessionState.recentTools.count > 10 { sessionState.recentTools.removeLast() }
             }

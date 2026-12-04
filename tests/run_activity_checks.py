@@ -76,6 +76,7 @@ final class ClaudeFixture {
     func holdsWrapUpForStopHook(_ sessionId: String) -> Bool { false }
     func logUsage(_ message: [String: Any], sessionId: String) {}
     func logChange(_ change: ToolChange?, sessionId: String) {}
+    func logSubagentChanges(transcript: String) {}
     func updateSessionsNeedingPermission() {}
     func captureConversation(from: [String: Any], into: inout ClaudeCodeState) {}
     func scanForSessions() { availableSessions = Array(remoteSessions.values) }

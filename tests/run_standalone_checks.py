@@ -39,7 +39,7 @@ checks = [
     ("SessionOfferChecks", ["ClangNotch/Core/Permission/SessionOffer.swift", "ClangNotch/Core/Permission/NextStepHooks.swift",
                             "ClangNotch/Core/Hooks/HookSocket.swift"], ""),
     ("ActivityUsageChecks", ["ClangNotch/Core/AgentActivity/AgentActivityLog.swift", "ClangNotch/Models/AgentInputModels.swift",
-                             "ClangNotch/Models/ModelName.swift"], L + DEMO),
+                             "ClangNotch/Models/ModelName.swift", "ClangNotch/Core/ClaudeCode/ClaudeSubagentChanges.swift"], L + DEMO),
     ("WingFadeChecks", ["ClangNotch/Views/Notch/WingFade.swift"], ""),
     ("IdleLandingFadeChecks", ["ClangNotch/Views/Notch/IdleLandingFade.swift"], ""),
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
