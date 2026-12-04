@@ -178,8 +178,8 @@ struct ClaudeSettingsPage: View {
             Section {
                 Toggle(L("할 일 카드 표시", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
                 SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
-                              L("Claude가 백그라운드에서 돌리는 셸, Monitor를 세션 아래 줄로 표시. 셸 종료까지 완료 보류, 실패 시 드롭다운.",
-                                "Shells and Monitors Claude runs in the background, as rows under the session. Done waits for them; a failure drops down."),
+                              L("Claude가 백그라운드에서 돌리는 셸을 표시.",
+                                "Shows the shells Claude runs in the background."),
                               isOn: $settings.showClaudeBackgroundShells)
             } header: {
                 Text(L("노치에 표시", "In the notch"))
