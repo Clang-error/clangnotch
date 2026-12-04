@@ -132,7 +132,7 @@ enum UsagePace {
         return .atReset(min(100, Int((percent + rate * remaining).rounded())))
     }
 
-    nonisolated fileprivate static func duration(_ seconds: TimeInterval) -> String {
+    nonisolated static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int(seconds / 60))
         if minutes < 60 { return L("\(minutes)분", "\(minutes)m") }
         if minutes < 1_440 { return L("\(minutes / 60)시간 \(minutes % 60)분", "\(minutes / 60)h \(minutes % 60)m") }

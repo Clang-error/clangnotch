@@ -1,0 +1,291 @@
+import Foundation
+
+/// 토큰 and 작업량: tokens by day for each agent, read from the agents' own transcripts and kept in
+/// a ledger, so days stay after their files go and each later read takes only what was added.
+///
+/// - Claude: an assistant line's `message.usage` (input, output, cache read, cache write). One
+///   message is written once per content block, and resumed or forked sessions carry earlier
+///   messages into new files: counted once by `message.id` + `requestId` across all files
+///   (measured 2026-12-04: half the usage lines repeat one, a third of messages are in several files).
+/// - Codex: each thread's `tokens_used` in `state_5.sqlite` (its rollout's last `total_tokens`,
+///   cached input included), spread over the days its turns started (`thread_history_1.sqlite`);
+///   a thread with no turns on the day it was last updated. Most rollouts are zstd-compressed
+///   (`.jsonl.zst`, 682 of 706 on 2026-12-04), which macOS can't read.
+/// - Gemini: a `PLANNER_RESPONSE` step's input, cache read and output (input leaves the cache
+///   out), once per conversation and step.
+/// - A day is the local calendar day of the line's own time.
+struct TokenLedger: Codable, Equatable {
+    static let version = 1
+
+    struct Count: Codable, Equatable {
+        var input: Int64 = 0
+        var output: Int64 = 0
+        var cacheRead: Int64 = 0
+        var cacheWrite: Int64 = 0
+
+        /// Everything the model read and wrote.
+        var total: Int64 { input + output + cacheRead + cacheWrite }
+
+        static func += (lhs: inout Count, rhs: Count) {
+            lhs.input += rhs.input
+            lhs.output += rhs.output
+            lhs.cacheRead += rhs.cacheRead
+            lhs.cacheWrite += rhs.cacheWrite
+        }
+    }
+
+    struct Mark: Codable, Equatable {
+        /// Bytes read: the end of the last whole line.
+        var offset: Int64 = 0
+        /// Codex: the thread's tokens and how they were spread, replaced as the thread grows.
+        var tokens: Int64?
+        var days: [String: Int64]?
+    }
+
+    struct Book: Codable, Equatable {
+        /// "yyyy-MM-dd", local.
+        var days: [String: Count] = [:]
+        /// By path (Claude, Gemini) or thread id (Codex).
+        var marks: [String: Mark] = [:]
+    }
+
+    var version = TokenLedger.version
+    var claude = Book()
+    var codex = Book()
+    var gemini = Book()
+}
+
+// MARK: - Reading
+
+enum TokenLedgerReader {
+    /// Message keys already counted (Claude's message and request ids, Gemini's conversation and
+    /// step), hashed.
+    typealias Seen = Set<UInt64>
+
+    enum Agent { case claude, gemini }
+
+    /// Reads `path` from `mark.offset` to its last whole line, adding to `book`; returns the new mark.
+    /// A file shorter than its mark was rewritten and is read again from the start (already
+    /// counted messages stay counted once).
+    static func read(_ agent: Agent, path: String, key: String, into book: inout TokenLedger.Book,
+                     seen: inout Seen, calendar: DayKeys) -> Bool {
+        var mark = book.marks[key] ?? TokenLedger.Mark()
+        guard let handle = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()).map(Int64.init) ?? 0
+        if size == mark.offset { return false }
+        if size < mark.offset { mark = TokenLedger.Mark() }
+        try? handle.seek(toOffset: UInt64(mark.offset))
+
+        let needle = Array((agent == .claude ? #""usage":{"# : #""PLANNER_RESPONSE""#).utf8)
+        var pending = Data()
+        var read = mark.offset
+        // Each chunk's Data and the lines' parses are autoreleased: without a pool per chunk a
+        // 9 GB first read held all of it.
+        while autoreleasepool(invoking: { () -> Bool in
+            let chunk = (try? handle.read(upToCount: 4 << 20)) ?? Data()
+            if chunk.isEmpty { return false }
+            pending.append(chunk)
+            let consumed = pending.withUnsafeBytes { raw -> Int in
+                guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+                var start = 0
+                while start < raw.count, let hit = memchr(base + start, 0x0A, raw.count - start) {
+                    let end = UnsafePointer<UInt8>(hit.assumingMemoryBound(to: UInt8.self)) - base
+                    let line = UnsafeBufferPointer(start: base + start, count: end - start)
+                    if contains(line, needle) {
+                        switch agent {
+                        case .claude: addClaude(line, book: &book, seen: &seen, calendar: calendar)
+                        case .gemini: addGemini(line, conversation: key, book: &book, seen: &seen, calendar: calendar)
+                        }
+                    }
+                    start = end + 1
+                }
+                return start
+            }
+            read += Int64(consumed)
+            if consumed > 0 { pending = Data(pending.dropFirst(consumed)) }
+            return true
+        }) {}
+        mark.offset = read
+        book.marks[key] = mark
+        return true
+    }
+
+    // MARK: Lines
+
+    static func addClaude(_ line: UnsafeBufferPointer<UInt8>, book: inout TokenLedger.Book, seen: inout Seen,
+                          calendar: DayKeys) {
+        guard contains(line, Array(#""type":"assistant""#.utf8)),
+              let usageAt = lastIndex(of: Array(#""usage":{"#.utf8), in: line),
+              let usage = object(in: line, from: usageAt + 8),
+              let id = string(after: #""id":"msg_"#, in: line, keepPrefix: "msg_"),
+              let time = string(after: #""timestamp":""#, in: line),
+              let day = calendar.day(iso: time) else { return }
+        let request = string(after: #""requestId":""#, in: line) ?? ""
+        guard seen.insert(hash(id + ":" + request)).inserted else { return }
+        var count = TokenLedger.Count()
+        count.input = number(usage["input_tokens"])
+        count.output = number(usage["output_tokens"])
+        count.cacheRead = number(usage["cache_read_input_tokens"])
+        count.cacheWrite = number(usage["cache_creation_input_tokens"])
+        book.days[day, default: .init()] += count
+    }
+
+    static func addGemini(_ line: UnsafeBufferPointer<UInt8>, conversation: String, book: inout TokenLedger.Book,
+                          seen: inout Seen, calendar: DayKeys) {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(buffer: line)) as? [String: Any],
+              object["type"] as? String == "PLANNER_RESPONSE",
+              let step = object["step_index"] as? Int,
+              let time = object["created_at"] as? String, let day = calendar.day(iso: time) else { return }
+        var count = TokenLedger.Count()
+        count.input = number(object["input_tokens"])
+        count.cacheRead = number(object["cache_read_tokens"])
+        count.output = number(object["output_tokens"])
+        guard count.total > 0, seen.insert(hash("gemini:\(conversation):\(step)")).inserted else { return }
+        book.days[day, default: .init()] += count
+    }
+
+    // MARK: Codex
+
+    struct CodexThread {
+        let id: String
+        let tokens: Int64
+        let updatedAt: TimeInterval
+    }
+
+    /// Replaces each grown thread's share of `book` and adds new threads; a thread no longer
+    /// listed keeps what it had.
+    static func spreadCodex(_ threads: [CodexThread], turnStarts: [String: [TimeInterval]],
+                            into book: inout TokenLedger.Book, calendar: DayKeys) {
+        for thread in threads where thread.tokens > 0 {
+            let old = book.marks[thread.id]
+            guard old?.tokens != thread.tokens else { continue }
+            var days: [String: Int64] = [:]
+            let starts = turnStarts[thread.id] ?? []
+            if starts.isEmpty {
+                days[calendar.day(seconds: thread.updatedAt)] = thread.tokens
+            } else {
+                var turns: [String: Int] = [:]
+                for start in starts { turns[calendar.day(seconds: start), default: 0] += 1 }
+                var given: Int64 = 0
+                let ordered = turns.keys.sorted()
+                for (index, day) in ordered.enumerated() {
+                    // The last day takes the rounding.
+                    let share = index == ordered.count - 1 ? thread.tokens - given
+                        : thread.tokens * Int64(turns[day]!) / Int64(starts.count)
+                    days[day] = share
+                    given += share
+                }
+            }
+            // Codex gives one total: it goes in `input`.
+            for (day, tokens) in old?.days ?? [:] { book.days[day]?.input -= tokens }
+            for (day, tokens) in days { book.days[day, default: .init()].input += tokens }
+            book.marks[thread.id] = TokenLedger.Mark(offset: 0, tokens: thread.tokens, days: days)
+        }
+    }
+
+    // MARK: Bytes
+
+    static func contains(_ line: UnsafeBufferPointer<UInt8>, _ needle: [UInt8]) -> Bool {
+        guard let base = line.baseAddress, line.count >= needle.count else { return false }
+        return needle.withUnsafeBytes { memmem(base, line.count, $0.baseAddress, needle.count) } != nil
+    }
+
+    static func lastIndex(of needle: [UInt8], in line: UnsafeBufferPointer<UInt8>) -> Int? {
+        guard line.count >= needle.count else { return nil }
+        var at = line.count - needle.count
+        while at >= 0 {
+            if line[at] == needle[0], (0..<needle.count).allSatisfy({ line[at + $0] == needle[$0] }) { return at }
+            at -= 1
+        }
+        return nil
+    }
+
+    /// The JSON object starting at `start` (a "{"), parsed on its own.
+    static func object(in line: UnsafeBufferPointer<UInt8>, from start: Int) -> [String: Any]? {
+        guard start < line.count, line[start] == UInt8(ascii: "{") else { return nil }
+        var depth = 0, inString = false, escaped = false
+        for at in start..<line.count {
+            let byte = line[at]
+            if inString {
+                if escaped { escaped = false } else if byte == UInt8(ascii: "\\") { escaped = true } else if byte == UInt8(ascii: "\"") { inString = false }
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""): inString = true
+            case UInt8(ascii: "{"): depth += 1
+            case UInt8(ascii: "}"):
+                depth -= 1
+                if depth == 0 {
+                    let slice = UnsafeBufferPointer(rebasing: line[start...at])
+                    return try? JSONSerialization.jsonObject(with: Data(buffer: slice)) as? [String: Any]
+                }
+            default: break
+            }
+        }
+        return nil
+    }
+
+    /// The string value after the first `key` (which ends with its opening quote).
+    static func string(after key: String, in line: UnsafeBufferPointer<UInt8>, keepPrefix: String = "") -> String? {
+        let needle = Array(key.utf8)
+        guard let base = line.baseAddress,
+              let hit = needle.withUnsafeBytes({ memmem(base, line.count, $0.baseAddress, needle.count) }) else { return nil }
+        var at = UnsafeRawPointer(hit).assumingMemoryBound(to: UInt8.self) - base + needle.count
+        let start = at
+        while at < line.count, line[at] != UInt8(ascii: "\"") { at += 1 }
+        guard at < line.count else { return nil }
+        return keepPrefix + String(decoding: UnsafeBufferPointer(rebasing: line[start..<at]), as: UTF8.self)
+    }
+
+    static func number(_ value: Any?) -> Int64 {
+        (value as? NSNumber)?.int64Value ?? 0
+    }
+
+    /// FNV-1a.
+    static func hash(_ text: String) -> UInt64 {
+        var value: UInt64 = 0xcbf29ce484222325
+        for byte in text.utf8 {
+            value ^= UInt64(byte)
+            value = value &* 0x100000001b3
+        }
+        return value
+    }
+}
+
+/// ISO times to local "yyyy-MM-dd" without a formatter per line.
+struct DayKeys {
+    var timeZone = TimeZone.current
+
+    func day(seconds: TimeInterval) -> String {
+        var flat = Int(seconds) + timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: seconds))
+        var local = tm()
+        gmtime_r(&flat, &local)
+        return String(format: "%04d-%02d-%02d", Int(local.tm_year) + 1900, Int(local.tm_mon) + 1, Int(local.tm_mday))
+    }
+
+    func day(iso: String) -> String? {
+        let bytes = Array(iso.utf8)
+        guard bytes.count >= 19 else { return nil }
+        func digits(_ from: Int, _ count: Int) -> Int? {
+            var value = 0
+            for at in from..<from + count {
+                let byte = bytes[at]
+                guard byte >= 48, byte <= 57 else { return nil }
+                value = value * 10 + Int(byte - 48)
+            }
+            return value
+        }
+        guard let year = digits(0, 4), let month = digits(5, 2), let dayOfMonth = digits(8, 2),
+              let hour = digits(11, 2), let minute = digits(14, 2), let second = digits(17, 2) else { return nil }
+        var parts = tm()
+        parts.tm_year = Int32(year - 1900)
+        parts.tm_mon = Int32(month - 1)
+        parts.tm_mday = Int32(dayOfMonth)
+        parts.tm_hour = Int32(hour)
+        parts.tm_min = Int32(minute)
+        parts.tm_sec = Int32(second)
+        // The times are UTC ("Z").
+        return day(seconds: TimeInterval(timegm(&parts)))
+    }
+}

@@ -80,6 +80,8 @@ struct ClangNotchContentView: View {
     @State private var answeredClaudeQuestions: Set<String> = []
     @State private var questionStep = 0
     @State private var commandHeld = false
+    /// The Agents tab's page; 전체 again each time the notch opens.
+    @State private var agentsPagePicked = AgentsPage.all
     @State private var notchPresence = false
     @State private var presenceTask: Task<Void, Never>?
     @State private var doneFlash: DoneFlash?
@@ -606,6 +608,7 @@ struct ClangNotchContentView: View {
                                       // The island is still there when it lands.
                                       isLanding: notchVM.isSettlingClosed && !baseNotchActive && !islandStands))
             .onChange(of: notchVM.notchState) { oldState, newState in
+                if newState == .closed { agentsPagePicked = .all }
                 // Dropdown <-> open panel keeps the same outline-tracing glow, which resizes
                 // with the surface; hiding it there only blinked it out for half a second.
                 guard (oldState == .closed) != (newState == .closed) else { return }
@@ -1732,12 +1735,56 @@ struct ClangNotchContentView: View {
         return GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [claude])
     }
 
+    /// The page picked, or 전체 once its agent is turned off.
+    private var agentsPage: AgentsPage {
+        AgentsPage.shown(settings).contains(agentsPagePicked) ? agentsPagePicked : .all
+    }
+
+    /// An agent's page: its limits card, its sessions, its plan or tasks, then 토큰 and 작업량.
+    @ViewBuilder
+    private func agentPage(_ agent: MobileAgent) -> some View {
+        AgentLimitsSection(agent: agent) {
+            // No windows yet: the agent's own card, which says why (sign in, usage off, loading).
+            switch agent {
+            case .claude: claudeUsageCard
+            case .codex: codexUsageCard
+            case .gemini: geminiUsageCard
+            }
+        }
+        if ClaudeSessionListView.hasLive(agent, claude: claudeCodeManager, codex: codexManager, gemini: geminiManager) {
+            NotchSection(title: "Sessions") {
+                ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agent,
+                                      onSelect: { showSessionDetail($0) })
+            }
+        }
+        switch agent {
+        case .claude:
+            if settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
+                NotchSection(title: claudeCodeManager.selectedSession.map { "Current Tasks · \($0.displayName)" } ?? "Current Tasks") {
+                    TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
+                }
+            }
+        case .gemini:
+            if let (session, steps) = geminiPlan {
+                NotchSection(title: "Current Tasks · \(session.displayName)") {
+                    TodoListView(todos: steps, maxItems: 4)
+                }
+            }
+        case .codex:
+            EmptyView()
+        }
+        AgentLedgerCards(agent: agent)
+    }
+
     @ViewBuilder
     private func agentsCard(_ card: AgentsCard) -> some View {
         switch card {
-        case .claudeUsage: claudeUsageCard
-        case .codexUsage: codexUsageCard
-        case .geminiUsage: geminiUsageCard
+        case .limits:
+            OverviewLimitsSection { agent in
+                withAnimation(modeSwitchAnimation) {
+                    agentsPagePicked = AgentsPage(rawValue: agent.rawValue) ?? .all
+                }
+            }
         case .tasks:
             if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
                 NotchSection(title: claudeCodeManager.selectedSession.map { "Current Tasks · \($0.displayName)" } ?? "Current Tasks") {
@@ -1808,6 +1855,9 @@ struct ClangNotchContentView: View {
     private var aiExpandedContent: some View {
         ScrollView(.vertical) {
             VStack(spacing: 12) {
+                AgentsPageBar(pages: AgentsPage.shown(settings), selection: agentsPage) { page in
+                    withAnimation(modeSwitchAnimation) { agentsPagePicked = page }
+                }
                 if settings.showSourceCodex, let request = codexManager.pendingInputRequests.first {
                     let sessionId = codexManager.sessionStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
                     NotchSection(title: "NEEDS YOU · Codex", rail: codexGlowColor, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
@@ -1872,7 +1922,11 @@ struct ClangNotchContentView: View {
                     }
                 }
 
-                ForEach(AgentsCard.order(from: settings.agentsCardOrder)) { agentsCard($0) }
+                if let agent = agentsPage.agent {
+                    agentPage(agent)
+                } else {
+                    ForEach(AgentsCard.order(from: settings.agentsCardOrder)) { agentsCard($0) }
+                }
             }
             .padding(.horizontal, 1)
             .padding(.top, 1)

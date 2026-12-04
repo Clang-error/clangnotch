@@ -71,6 +71,9 @@ struct AgentsSettingsTab: View {
             }
 
             Section {
+                AgentsCardOrderView(settings: settings)
+                SessionCardPageOrderView(settings: settings)
+                SessionCardHistoryReset()
                 VStack(alignment: .leading, spacing: 2) {
                     Picker(L("터미널 앱", "Terminal app"), selection: $settings.preferredTerminal) {
                         Text(L("자동", "Automatic")).tag("")
@@ -81,9 +84,6 @@ struct AgentsSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                AgentsCardOrderView(settings: settings)
-                SessionCardPageOrderView(settings: settings)
-                SessionCardHistoryReset()
             } header: {
                 Text(L("Agents 탭 카드", "Agents tab cards"))
             }
@@ -406,7 +406,7 @@ private struct SessionCardPageOrderView: View {
     }
 }
 
-/// The Agents tab's cards under NEEDS YOU, which stays on top. A card that wouldn't show is dimmed.
+/// The Agents tab's 전체 cards under NEEDS YOU, which stays on top. A card that wouldn't show is dimmed.
 private struct AgentsCardOrderView: View {
     @ObservedObject var settings: AppSettings
 
@@ -445,9 +445,7 @@ private struct AgentsCardOrderView: View {
 
     private func title(_ card: AgentsCard) -> String {
         switch card {
-        case .claudeUsage: return L("Claude 사용량", "Claude usage")
-        case .codexUsage: return L("Codex 사용량", "Codex usage")
-        case .geminiUsage: return L("Gemini 사용량", "Gemini usage")
+        case .limits: return L("한도", "Limits")
         case .tasks: return "Current Tasks"
         case .sessions: return "Sessions"
         }
@@ -456,9 +454,8 @@ private struct AgentsCardOrderView: View {
     /// Must agree with `ClangNotchContentView.agentsCard`.
     private func shows(_ card: AgentsCard) -> Bool {
         switch card {
-        case .claudeUsage: return settings.showSourceClaudeCode
-        case .codexUsage: return settings.showSourceCodex && settings.showCodexUsage
-        case .geminiUsage: return settings.showSourceGemini && settings.showGeminiUsage
+        case .limits: return settings.showSourceClaudeCode || (settings.showSourceCodex && settings.showCodexUsage)
+            || (settings.showSourceGemini && settings.showGeminiUsage)
         case .tasks: return (settings.showSourceClaudeCode && settings.showTodoList) || settings.showSourceGemini
         case .sessions: return true
         }

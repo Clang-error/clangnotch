@@ -16,6 +16,9 @@ struct ClaudeSessionListView: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
+    /// An agent page in the Agents tab: that agent's working and waiting sessions only, the rows
+    /// alone without the card's pages (오늘, 완료 기록, 시작).
+    var only: MobileAgent? = nil
     let onSelect: (SessionDetailTarget) -> Void
     /// nil while the rows aren't on show, so rows coming back with the page don't count as new
     /// sessions.
@@ -26,63 +29,72 @@ struct ClaudeSessionListView: View {
     var body: some View {
         let groups = unifiedGroups
 
-        SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups), openSession: { open($0) }) {
-            if !groups.isEmpty {
-                let rows = frozen(groups.flatMap { group in
-                    group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
-                        + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
-                        + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
-                })
-                VStack(spacing: 8) {
-                    ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
-                        VStack(spacing: 3) {
-                            UnifiedWorkspaceSessionRow(
-                                group: row,
-                                onSelect: onSelect, manager: manager, codexManager: codexManager,
-                                geminiManager: geminiManager
-                            )
-                            if let session = row.gemini.first {
-                                SubagentRows(subagents: [],
-                                             shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
-                                             showsShells: AppSettings.shared.showGeminiBackgroundShells,
-                                             openShell: { shell in
-                                                 onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
-                                             })
-                            } else if let session = row.codex.first {
-                                SubagentRows(subagents: [],
-                                             shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
-                                             showsShells: AppSettings.shared.showCodexBackgroundShells,
-                                             openShell: { shell in
-                                                 onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id, step: shell.id))
-                                             })
-                            } else {
-                                SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
-                                             shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
-                                             showsShells: AppSettings.shared.showClaudeBackgroundShells,
-                                             openShell: { shell in
-                                                 guard let session = row.claude.first else { return }
-                                                 manager.selectSession(session)
-                                                 onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
-                                             })
-                            }
+        if only != nil {
+            rowList(groups)
+        } else {
+            SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups), openSession: { open($0) }) {
+                rowList(groups)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rowList(_ groups: [UnifiedWorkspaceGroup]) -> some View {
+        if !groups.isEmpty {
+            let rows = frozen(groups.flatMap { group in
+                group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
+                    + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
+                    + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
+            })
+            VStack(spacing: 8) {
+                ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
+                    VStack(spacing: 3) {
+                        UnifiedWorkspaceSessionRow(
+                            group: row,
+                            onSelect: onSelect, manager: manager, codexManager: codexManager,
+                            geminiManager: geminiManager
+                        )
+                        if let session = row.gemini.first {
+                            SubagentRows(subagents: [],
+                                         shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                         showsShells: AppSettings.shared.showGeminiBackgroundShells,
+                                         openShell: { shell in
+                                             onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
+                                         })
+                        } else if let session = row.codex.first {
+                            SubagentRows(subagents: [],
+                                         shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                         showsShells: AppSettings.shared.showCodexBackgroundShells,
+                                         openShell: { shell in
+                                             onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id, step: shell.id))
+                                         })
+                        } else {
+                            SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
+                                         shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
+                                         showsShells: AppSettings.shared.showClaudeBackgroundShells,
+                                         openShell: { shell in
+                                             guard let session = row.claude.first else { return }
+                                             manager.selectSession(session)
+                                             onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
+                                         })
                         }
-                        // Only the first eight are staggered; past that the wait would be noticeable.
-                        .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
-                        .newHighlight(cornerRadius: 9, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                     }
+                    // Only the first eight are staggered; past that the wait would be noticeable.
+                    .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
+                    .newHighlight(cornerRadius: 9, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                 }
-                .onAppear { listAppearedAt = Date() }
-                // Opening a 세션 화면 removes the list without a hover-exit.
-                .onDisappear {
-                    frozenOrder = nil
-                    listAppearedAt = nil
-                }
-                .onHover { inside in
-                    if inside {
-                        frozenOrder = rows.map(\.rowID)
-                    } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { frozenOrder = nil }
-                    }
+            }
+            .onAppear { listAppearedAt = Date() }
+            // Opening a 세션 화면 removes the list without a hover-exit.
+            .onDisappear {
+                frozenOrder = nil
+                listAppearedAt = nil
+            }
+            .onHover { inside in
+                if inside {
+                    frozenOrder = rows.map(\.rowID)
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { frozenOrder = nil }
                 }
             }
         }
@@ -107,28 +119,29 @@ struct ClaudeSessionListView: View {
     private var unifiedGroups: [UnifiedWorkspaceGroup] {
         var grouped: [String: UnifiedWorkspaceGroup] = [:]
 
-        for session in manager.availableSessions where AppSettings.shared.showSourceClaudeCode {
+        for session in manager.availableSessions where AppSettings.shared.showSourceClaudeCode && only ?? .claude == .claude {
             let path = normalizedPath(session.workspacePath ?? "")
             grouped[path, default: UnifiedWorkspaceGroup(path: path)].claude.append(session)
         }
 
-        if AppSettings.shared.showSourceCodex {
+        if AppSettings.shared.showSourceCodex, only ?? .codex == .codex {
             for session in codexManager.availableSessions {
                 let path = normalizedPath(session.cwd)
                 grouped[path, default: UnifiedWorkspaceGroup(path: path)].codex.append(session)
             }
         }
 
-        if AppSettings.shared.showSourceGemini {
+        if AppSettings.shared.showSourceGemini, only ?? .gemini == .gemini {
             for session in geminiManager.availableSessions {
                 let path = normalizedPath(session.cwd)
                 grouped[path, default: UnifiedWorkspaceGroup(path: path)].gemini.append(session)
             }
         }
 
+        let groups = only == nil ? Array(grouped.values) : grouped.values.filter { isActive($0) || needsYou($0) }
         // Working folders go in name order: sorting them by last activity swapped two busy rows
         // every time either wrote a line. Idle ones keep most recent first.
-        return grouped.values.sorted { lhs, rhs in
+        return groups.sorted { lhs, rhs in
             let lhsWaiting = needsYou(lhs), rhsWaiting = needsYou(rhs)
             if lhsWaiting != rhsWaiting { return lhsWaiting }
             let lhsActive = isActive(lhs), rhsActive = isActive(rhs)
@@ -157,6 +170,26 @@ struct ClaudeSessionListView: View {
     }
 
     /// A permission or a real question waiting (a lingering next-step box doesn't count).
+    /// Whether `only: agent` has a row: a session of it at work or waiting on the user.
+    @MainActor
+    static func hasLive(_ agent: MobileAgent, claude: ClaudeCodeManager, codex: CodexManager, gemini: GeminiManager) -> Bool {
+        switch agent {
+        case .claude:
+            AppSettings.shared.showSourceClaudeCode && claude.availableSessions.contains { session in
+                claude.sessionStates[session.id]?.isActive == true
+                    || claude.sessionsNeedingPermission.contains { $0.id == session.id }
+                    || claude.sessionStates[session.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true
+            }
+        case .codex:
+            AppSettings.shared.showSourceCodex && codex.availableSessions.contains { session in
+                codex.sessionStates[session.id]?.isActive == true || codex.sessionStates[session.id]?.pendingInputRequest != nil
+            }
+        case .gemini:
+            AppSettings.shared.showSourceGemini
+                && gemini.availableSessions.contains { gemini.sessionStates[$0.id]?.isActive == true }
+        }
+    }
+
     private func needsYou(_ group: UnifiedWorkspaceGroup) -> Bool {
         group.claude.contains { session in
             manager.sessionsNeedingPermission.contains { $0.id == session.id }
