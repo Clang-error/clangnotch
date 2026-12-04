@@ -37,10 +37,6 @@ final class AirPodsDropdownContainer: NSView {
     private let keepalive = StageSwitchKeepalive(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
     private var geometry: AirPodsBlobGeometry?
     private var settled = false
-    /// 리퀴드 글래스: the settled card is glass tinted with the notch colour in place of the shape,
-    /// which keeps the drop and the rise. Out of the view while the card isn't settled.
-    private var glass: NSView?
-    private var surfaceColor: CGColor?
     private var keepalivePresented = false
     /// The hosting view keeps this height, hung from the top, so the volume row coming or going
     /// never resizes the SwiftUI root: resized under the row's animation, the card drops by half
@@ -74,8 +70,6 @@ final class AirPodsDropdownContainer: NSView {
         }
         self.geometry = geometry
         settled = false
-        surfaceColor = color
-        dropGlass()
         cardLayer.fillColor = color
         neckLayer.fillColor = color
         animate(from: 0, to: 1, duration: AirPodsDropdown.dropDuration, easeOut: false)
@@ -89,7 +83,6 @@ final class AirPodsDropdownContainer: NSView {
         fitSettled()
         needsLayout = true
         layoutSubtreeIfNeeded()
-        raiseGlass()
     }
 
     /// The settled panel has just grown by `extra` at the bottom (the 미디어 드롭다운's volume row).
@@ -97,34 +90,6 @@ final class AirPodsDropdownContainer: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
         animateCard(from: cardRect(top: extra), to: cardRect(top: 0), completion: nil)
-    }
-
-    private func raiseGlass() {
-        guard #available(macOS 26, *), AppSettings.shared.notchLiquidGlass, glass == nil,
-              let surfaceColor, let tint = NSColor(cgColor: surfaceColor) else { return }
-        let view = NSGlassEffectView(frame: cardRect(top: 0))
-        view.cornerRadius = Self.corner
-        view.tintColor = tint.withAlphaComponent(NotchGlass.cardTint)
-        view.alphaValue = 0
-        addSubview(view, positioned: .below, relativeTo: hosting)
-        glass = view
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
-            view.animator().alphaValue = 1
-        }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.duration = 0.25
-        cardLayer.opacity = 0
-        cardLayer.add(fade, forKey: "glass")
-    }
-
-    /// The shape again before it moves: the drop and the rise come out of the notch.
-    private func dropGlass() {
-        glass?.removeFromSuperview()
-        glass = nil
-        cardLayer.removeAnimation(forKey: "glass")
-        cardLayer.opacity = 1
     }
 
     /// The shape comes back up by `extra`; only then may the panel shrink.
@@ -152,14 +117,6 @@ final class AirPodsDropdownContainer: NSView {
         cardLayer.path = path(to)
         cardLayer.add(animation, forKey: "volumeRow")
         CATransaction.commit()
-        if let glass {
-            glass.frame = from
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.0, 0.4, 1)
-                glass.animator().frame = to
-            }
-        }
     }
 
     private func fitSettled() {
@@ -180,7 +137,6 @@ final class AirPodsDropdownContainer: NSView {
     func rise(_ geometry: AirPodsBlobGeometry, from: Double) {
         self.geometry = geometry
         settled = false
-        dropGlass()
         animate(from: from, to: 0, duration: AirPodsDropdown.riseDuration * from, easeOut: true)
         needsLayout = true
         layoutSubtreeIfNeeded()
@@ -192,7 +148,6 @@ final class AirPodsDropdownContainer: NSView {
             // AppKit's origin is bottom-left: the extra height hangs below the panel, out of sight.
             let height = settled ? max(bounds.height, settledContentHeight) : bounds.height
             hosting.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
-            if settled { glass?.frame = cardRect(top: 0) }
             if settled { fitSettled() }
         } else if let g = geometry {
             hosting.frame = NSRect(x: (bounds.width - g.card.width) / 2, y: bounds.height - g.cardTop - g.card.height,
@@ -308,7 +263,7 @@ private struct MediaCloseOrb: View {
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(theme.scheme == .light ? Color.black.opacity(0.7) : Color.white.opacity(0.8))
                 .frame(width: 26, height: 26)
-                .notchPiece(Circle(), fill: theme.surface ?? .black)
+                .background(Circle().fill(theme.surface ?? .black))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -364,7 +319,7 @@ struct AirPodsDropdownContent: View {
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 22, height: 22)
-                                    .notchPiece(Circle(), fill: .primary.opacity(0.12))
+                                    .background(Circle().fill(.primary.opacity(0.12)))
                             }
                             .buttonStyle(.plain)
                         }
@@ -432,7 +387,6 @@ struct AirPodsDropdownContent: View {
             .onEnded { _ in model.drag(ended: true) })
         .onHover { model.setHovering($0) }
         .environment(\.colorScheme, appearance.theme(settings).scheme)
-        .environment(\.notchGlass, settings.notchLiquidGlass && NotchGlass.available)
     }
 
     private static let artBox: CGFloat = 100

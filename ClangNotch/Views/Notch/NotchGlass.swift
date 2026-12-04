@@ -9,8 +9,6 @@ enum NotchGlass {
         return false
     }
 
-    /// A detached dropdown card's tint: no notch above it to fade from, so darker all over.
-    static let cardTint = 0.55
     /// Buttons and chips on the glass surface: a light layer of glass, dark under light ink.
     static let pieceTint = NotchPalette.inkInverse.opacity(0.25)
     /// Cards and choices: a dark slab of glass the text reads on.
