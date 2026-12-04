@@ -1752,7 +1752,7 @@ struct ClangNotchContentView: View {
             }
         }
         if ClaudeSessionListView.hasLive(agent, claude: claudeCodeManager, codex: codexManager, gemini: geminiManager) {
-            NotchSection(title: "Sessions") {
+            NotchSection(title: L("세션", "SESSIONS")) {
                 ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agent,
                                       onSelect: { showSessionDetail($0) })
             }
@@ -1760,13 +1760,13 @@ struct ClangNotchContentView: View {
         switch agent {
         case .claude:
             if settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
-                NotchSection(title: claudeCodeManager.selectedSession.map { "Current Tasks · \($0.displayName)" } ?? "Current Tasks") {
+                NotchSection(title: claudeCodeManager.selectedSession.map { L("할 일 · \($0.displayName)", "CURRENT TASKS · \($0.displayName)") } ?? L("할 일", "CURRENT TASKS")) {
                     TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
                 }
             }
         case .gemini:
             if let (session, steps) = geminiPlan {
-                NotchSection(title: "Current Tasks · \(session.displayName)") {
+                NotchSection(title: L("할 일 · \(session.displayName)", "CURRENT TASKS · \(session.displayName)")) {
                     TodoListView(todos: steps, maxItems: 4)
                 }
             }
@@ -1787,19 +1787,19 @@ struct ClangNotchContentView: View {
             }
         case .tasks:
             if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
-                NotchSection(title: claudeCodeManager.selectedSession.map { "Current Tasks · \($0.displayName)" } ?? "Current Tasks") {
+                NotchSection(title: claudeCodeManager.selectedSession.map { L("할 일 · \($0.displayName)", "CURRENT TASKS · \($0.displayName)") } ?? L("할 일", "CURRENT TASKS")) {
                     TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
                 }
             }
             // Gemini's plan: its switch is Gemini's own; 할 일 목록 표시 is Claude Code's.
             if settings.showSourceGemini, let (session, steps) = geminiPlan {
-                NotchSection(title: "Current Tasks · \(session.displayName)") {
+                NotchSection(title: L("할 일 · \(session.displayName)", "CURRENT TASKS · \(session.displayName)")) {
                     TodoListView(todos: steps, maxItems: 4)
                 }
             }
         case .sessions:
             // The outer AI scroll view owns scrolling, so the session list renders all rows.
-            NotchSection(title: "Sessions") {
+            NotchSection(title: L("세션", "SESSIONS")) {
                 ClaudeSessionListView(
                     manager: claudeCodeManager,
                     codexManager: codexManager,
@@ -2269,10 +2269,10 @@ struct ClangNotchContentView: View {
                     .disabled(codexManager.isRefreshingRateLimits)
                 }
                 if let primary = rateLimits.primary {
-                    UsageWindowRow(minutes: primary.windowMinutes, usedPercent: primary.usedPercent, resetsAt: primary.resetsAt)
+                    UsageWindowRow(series: "codex.\(primary.windowMinutes)", minutes: primary.windowMinutes, usedPercent: primary.usedPercent, resetsAt: primary.resetsAt)
                 }
                 if let secondary = rateLimits.secondary {
-                    UsageWindowRow(minutes: secondary.windowMinutes, usedPercent: secondary.usedPercent, resetsAt: secondary.resetsAt)
+                    UsageWindowRow(series: "codex.\(secondary.windowMinutes)", minutes: secondary.windowMinutes, usedPercent: secondary.usedPercent, resetsAt: secondary.resetsAt)
                 }
             }
         }
@@ -2339,10 +2339,10 @@ struct ClangNotchContentView: View {
                     .disabled(geminiManager.isRefreshingUsage)
                 }
                 if let window = usage.fiveHour {
-                    UsageWindowRow(minutes: 300, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
+                    UsageWindowRow(series: "gemini.300", minutes: 300, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
                 }
                 if let window = usage.weekly {
-                    UsageWindowRow(minutes: 10_080, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
+                    UsageWindowRow(series: "gemini.10080", minutes: 10_080, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
                 }
             }
         }

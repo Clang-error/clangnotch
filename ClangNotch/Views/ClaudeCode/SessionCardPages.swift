@@ -12,6 +12,9 @@ struct SessionCardPages<Sessions: View>: View {
     @ViewBuilder let sessions: () -> Sessions
 
     @ObservedObject private var log = AgentActivityLog.shared
+    /// 토큰 comes from the ledger the agent pages read: every agent, every message, not only what
+    /// came in while the app ran.
+    @ObservedObject private var ledger = TokenLedgerStore.shared
     @ObservedObject private var settings = AppSettings.shared
     /// Empty until a page has been turned to.
     @AppStorage("idleSessionsPage") private var savedPage = ""
@@ -148,12 +151,31 @@ struct SessionCardPages<Sessions: View>: View {
                 stat(Text(totals.topFolder ?? "-"), L("가장 많이 쓴 폴더", "Busiest folder"))
             }
             HStack(alignment: .top, spacing: 0) {
-                stat(Text(Self.count(totals.usage.tokens)), L("토큰", "Tokens"))
+                stat(Text(ledgerTokens(span).map { Self.count(Int($0)) } ?? "-"), L("토큰", "Tokens"))
                 stat(lines(totals.usage), L("고친 줄", "Lines changed"))
                 stat(Text(totals.usage.topModel ?? "-"), L("가장 많이 쓴 모델", "Top model"))
             }
         }
         .padding(.vertical, 4)
+        .task {
+            while !Task.isCancelled {
+                ledger.refresh()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    /// All agents' tokens over the span (오늘, the last 7 days, all); nil while the first read runs.
+    private func ledgerTokens(_ span: AgentActivityLog.Span) -> Int64? {
+        let days = ledger.days.values.reduce(into: [String: Int64]()) { all, agent in
+            all.merge(agent, uniquingKeysWith: +)
+        }
+        if days.isEmpty && ledger.isReading { return nil }
+        switch span {
+        case .today: return AgentTokensCard.sum(days, last: 1)
+        case .week: return AgentTokensCard.sum(days, last: 7)
+        case .all: return days.values.reduce(0, +)
+        }
     }
 
     private func spanBar(_ selected: AgentActivityLog.Span) -> some View {

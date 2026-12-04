@@ -1,6 +1,9 @@
 import SwiftUI
 
 /// The rate blends the window's average with its recent readings (the last 15% of the window).
+/// Readings are kept per series (agent and limit, "claude.10080", "claude.Fable"): Claude's weekly
+/// limit and its per-model ones share a length and a reset, and keyed by those alone their readings
+/// interleaved (58, 28, 58, 28…), so the recent rate read 30 points a day too fast (2026-12-04).
 /// In a window of a day or less, a percentage that hasn't moved for 10 minutes means nothing is
 /// using it; a weekly window moves a point an hour even in steady use, so it doesn't get that rule.
 @MainActor
@@ -8,7 +11,9 @@ enum UsagePace {
     private static let recentShare = 0.15
     private static let minimumSpan: TimeInterval = 10 * 60
     private static let recentWeight = 0.7
-    private static let storageKey = "usagePaceHistory"
+    private static let storageKey = "usagePaceHistory2"
+    /// The history before series, mixed beyond repair.
+    private static let oldStorageKey = "usagePaceHistory"
 
     private struct Reading: Codable {
         let at: Date
@@ -18,6 +23,7 @@ enum UsagePace {
     /// Readings per window (its length and reset), kept only when the percentage moved.
     /// A demo keeps its made-up windows to itself: saved, they pushed real ones out.
     private static var history: [String: [Reading]] = {
+        UserDefaults.standard.removeObject(forKey: oldStorageKey)
         guard !DemoMode.isActive, let data = UserDefaults.standard.data(forKey: storageKey) else { return [:] }
         return (try? JSONDecoder().decode([String: [Reading]].self, from: data)) ?? [:]
     }()
@@ -27,7 +33,7 @@ enum UsagePace {
     /// dropping one still on screen loses its readings and it is added again on the next redraw.
     private static func prune(keeping key: String, now: Date) {
         for other in history.keys where other != key {
-            // "<window>-<reset / 300>": gone once the reset is behind by a bucket.
+            // "<series>|<window>-<reset / 300>": gone once the reset is behind by a bucket.
             guard let bucket = other.split(separator: "-").last.flatMap({ Double($0) }) else { continue }
             if (bucket + 1) * 300 < now.timeIntervalSince1970 { history[other] = nil }
         }
@@ -39,11 +45,11 @@ enum UsagePace {
     }
 
     /// Percent per second.
-    private static func rate(percent: Double, resetsAt: Date, window: TimeInterval, elapsed: TimeInterval) -> Double {
+    private static func rate(series: String, percent: Double, resetsAt: Date, window: TimeInterval, elapsed: TimeInterval) -> Double {
         let average = percent / elapsed
         // Resets drift by a few seconds between readings; five minutes still tells windows apart.
         // Rounded, not truncated: Claude's weekly reset reads 23:59:59.5 one time, 00:00:00 the next.
-        let key = "\(Int(window))-\(Int((resetsAt.timeIntervalSince1970 / 300).rounded()))"
+        let key = "\(series)|\(Int(window))-\(Int((resetsAt.timeIntervalSince1970 / 300).rounded()))"
         let now = Date()
         var readings = history[key] ?? []
         if readings.last?.percent != percent {
@@ -67,10 +73,10 @@ enum UsagePace {
     }
 
     /// 0–1 spot on the bar where usage lands at reset; nil until there is a prediction.
-    static func projectedFraction(percent: Double, resetsAt: Date?, window: TimeInterval) -> Double? {
-        guard let resetsAt, summary(percent: percent, resetsAt: resetsAt, window: window) != nil else { return nil }
+    static func projectedFraction(series: String, percent: Double, resetsAt: Date?, window: TimeInterval) -> Double? {
+        guard let resetsAt, summary(series: series, percent: percent, resetsAt: resetsAt, window: window) != nil else { return nil }
         let remaining = resetsAt.timeIntervalSinceNow
-        let rate = rate(percent: percent, resetsAt: resetsAt, window: window, elapsed: window - remaining)
+        let rate = rate(series: series, percent: percent, resetsAt: resetsAt, window: window, elapsed: window - remaining)
         return min(percent + rate * remaining, 100) / 100
     }
 
@@ -113,17 +119,17 @@ enum UsagePace {
         }
     }
 
-    static func summary(percent: Double, resetsAt: Date?, window: TimeInterval) -> (tier: Tier, detail: String)? {
-        forecast(percent: percent, resetsAt: resetsAt, window: window).map { ($0.tier, $0.detail) }
+    static func summary(series: String, percent: Double, resetsAt: Date?, window: TimeInterval) -> (tier: Tier, detail: String)? {
+        forecast(series: series, percent: percent, resetsAt: resetsAt, window: window).map { ($0.tier, $0.detail) }
     }
 
-    static func forecast(percent: Double, resetsAt: Date?, window: TimeInterval) -> Forecast? {
+    static func forecast(series: String, percent: Double, resetsAt: Date?, window: TimeInterval) -> Forecast? {
         guard let resetsAt, percent >= 1, percent < 100 else { return nil }
         let remaining = resetsAt.timeIntervalSinceNow
         let elapsed = window - remaining
         // Too early in the window, the rate is noise.
         guard remaining > 0, elapsed > window * 0.05 else { return nil }
-        let rate = rate(percent: percent, resetsAt: resetsAt, window: window, elapsed: elapsed)
+        let rate = rate(series: series, percent: percent, resetsAt: resetsAt, window: window, elapsed: elapsed)
         // Hitting the cap only just before the reset is "about 100% at reset", not a warning:
         // it has to come at least 5% of the window early.
         if rate > 0, (100 - percent) / rate < remaining - window * 0.05 {
@@ -170,12 +176,13 @@ struct UsageBar: View {
 }
 
 struct UsagePaceLine: View {
+    let series: String
     let percent: Double
     let resetsAt: Date?
     let window: TimeInterval
 
     var body: some View {
-        if let pace = UsagePace.summary(percent: percent, resetsAt: resetsAt, window: window) {
+        if let pace = UsagePace.summary(series: series, percent: percent, resetsAt: resetsAt, window: window) {
             (Text(pace.tier.label).foregroundColor(pace.tier.color)
                 + Text(" · \(pace.detail)").foregroundColor(pace.tier == .fast ? .orange : NotchPalette.ink.opacity(0.4)))
                 .font(.system(size: 10, weight: pace.tier == .fast ? .semibold : .regular))
@@ -184,6 +191,8 @@ struct UsagePaceLine: View {
 }
 
 struct UsageWindowRow: View {
+    /// `UsagePace`'s series: the agent and the minutes, "codex.300".
+    let series: String
     let minutes: Int
     /// 0…100.
     let usedPercent: Double
@@ -214,9 +223,9 @@ struct UsageWindowRow: View {
             let length = TimeInterval(minutes * 60)
             UsageBar(percent: usedPercent, color: levelColor,
                      projectedFraction: paceEnabled
-                        ? UsagePace.projectedFraction(percent: usedPercent, resetsAt: resetsAt, window: length) : nil)
+                        ? UsagePace.projectedFraction(series: series, percent: usedPercent, resetsAt: resetsAt, window: length) : nil)
             if paceEnabled {
-                UsagePaceLine(percent: usedPercent, resetsAt: resetsAt, window: length)
+                UsagePaceLine(series: series, percent: usedPercent, resetsAt: resetsAt, window: length)
             }
         }
     }
@@ -246,6 +255,8 @@ struct UsageWindowRow: View {
 }
 
 struct UsageBarRow: View {
+    /// `UsagePace`'s series, "claude.10080" or "claude.Fable".
+    let series: String
     let label: String
     let data: ClaudeUsageData.LimitData
     let icon: String
@@ -280,9 +291,9 @@ struct UsageBarRow: View {
 
             UsageBar(percent: data.percentage, color: colorForLevel(data.usageLevel),
                      projectedFraction: paceEnabled
-                        ? UsagePace.projectedFraction(percent: data.percentage, resetsAt: data.resetsAt, window: window) : nil)
+                        ? UsagePace.projectedFraction(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window) : nil)
             if paceEnabled {
-                UsagePaceLine(percent: data.percentage, resetsAt: data.resetsAt, window: window)
+                UsagePaceLine(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window)
             }
         }
     }
@@ -406,23 +417,23 @@ struct ClaudeUsageNotchSection: View {
         VStack(alignment: .leading, spacing: 8) {
             if hasData {
                 if let fiveHour = usageManager.usageData.fiveHour {
-                    UsageBarRow(label: L("5시간", "5h"), data: fiveHour, icon: "clock", window: 5 * 3_600)
+                    UsageBarRow(series: "claude.300", label: L("5시간", "5h"), data: fiveHour, icon: "clock", window: 5 * 3_600)
                 }
                 if let sevenDay = usageManager.usageData.sevenDay {
-                    UsageBarRow(label: L("7일", "7d"), data: sevenDay, icon: "calendar")
+                    UsageBarRow(series: "claude.10080", label: L("7일", "7d"), data: sevenDay, icon: "calendar")
                 }
                 // Per-model weekly caps block on their own: Opus can be spent
                 // while the overall 7-day window still reads low.
                 if let opus = usageManager.usageData.opus {
-                    UsageBarRow(label: "Opus", data: opus, icon: "sparkles")
+                    UsageBarRow(series: "claude.Opus", label: "Opus", data: opus, icon: "sparkles")
                 }
                 if let sonnet = usageManager.usageData.sonnet {
-                    UsageBarRow(label: "Sonnet", data: sonnet, icon: "wand.and.stars")
+                    UsageBarRow(series: "claude.Sonnet", label: "Sonnet", data: sonnet, icon: "wand.and.stars")
                 }
                 // The plan can't be read off the response (a Max 5x account still gets the per-model
                 // windows null), so the credential blob's `subscriptionType` is the only signal.
                 if usageManager.isMaxPlan, let fable = usageManager.usageData.fable {
-                    UsageBarRow(label: "Fable", data: fable, icon: "book.pages")
+                    UsageBarRow(series: "claude.Fable", label: "Fable", data: fable, icon: "book.pages")
                 }
             } else {
                 Button(action: refreshNow) {

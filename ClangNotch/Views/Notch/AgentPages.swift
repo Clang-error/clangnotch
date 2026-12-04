@@ -146,12 +146,19 @@ struct OverviewLimitsCard: View {
     let window: String
     let pickWindow: (String) -> Void
     let open: (MobileAgent) -> Void
+    /// Reads one agent's limits again, and whether that is under way.
+    let refresh: (MobileAgent) -> Void
+    let loading: (MobileAgent) -> Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 NotchCardTitle(text: L("한도", "LIMITS"))
                 Spacer(minLength: 0)
+                // One for all, before the window choice: a ↻ a line read like part of the reset time (2026-12-04).
+                LimitsRefreshButton(loading: usage.contains { loading($0.agent) }) {
+                    for line in usage where !loading(line.agent) { refresh(line.agent) }
+                }
                 NotchChoice(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))],
                             selection: window, pick: pickWindow)
             }
@@ -194,10 +201,18 @@ struct OverviewLimitsCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected)
                     .frame(height: Self.lineHeight)
-                if let forecast {
-                    Text(forecast.text)
-                        .font(.system(size: 9.5, weight: forecast.warns ? .semibold : .regular))
-                        .foregroundStyle(forecast.warns ? Color.orange : NotchPalette.ink.opacity(0.4))
+                // The pace word leads the forecast under the bar, as on the agent page (2026-12-04:
+                // a column of its own beside the time read ragged).
+                if blocked {
+                    Text(L("한도 도달", "Limit reached"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.red.opacity(0.9))
+                } else if let tier {
+                    (Text(Self.label(tier)).fontWeight(.semibold).foregroundStyle(Self.color(tier).opacity(0.9))
+                        + Text(forecast.map { " · \($0.text)" } ?? "")
+                            .fontWeight(forecast?.warns == true ? .semibold : .regular)
+                            .foregroundStyle(forecast?.warns == true ? Color.orange : NotchPalette.ink.opacity(0.4)))
+                        .font(.system(size: 9.5))
                         .lineLimit(1)
                 }
             }
@@ -207,14 +222,11 @@ struct OverviewLimitsCard: View {
                 .foregroundStyle(blocked ? Color.red : NotchPalette.ink)
                 .frame(height: Self.lineHeight)
                 .gridColumnAlignment(.trailing)
-            HStack(spacing: 8) {
-                if blocked {
-                    Text(L("한도 도달", "Limit reached")).foregroundStyle(Color.red.opacity(0.9))
-                } else if let tier {
-                    Text(Self.label(tier)).foregroundStyle(Self.color(tier).opacity(0.9))
-                }
+            Group {
                 if let reset {
-                    ResetTime(date: reset, strong: blocked)
+                    ResetTime(date: reset, strong: blocked, worded: false)
+                } else {
+                    Color.clear.frame(width: 0)
                 }
             }
             .font(.system(size: 10, weight: .medium))
@@ -298,20 +310,64 @@ struct LimitBar: View {
     }
 }
 
-/// ↻ and the time left to a reset; `strong` once a limit is reached, as that is when work resumes.
+/// The time left to a reset; `strong` once a limit is reached, as that is when work resumes.
+/// `worded` says "뒤 리셋" after it (the agent page; 전체's column is the time alone). With
+/// `refresh`, a tap on or around it reads that agent's limits again, dimmed while they are read.
 struct ResetTime: View {
     let date: Date
     var strong = false
+    var worded = true
+    var refresh: (() -> Void)? = nil
+    var loading = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { _ in
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.clockwise").font(.system(size: 8, weight: .semibold))
-                Text(UsagePace.duration(max(0, date.timeIntervalSinceNow))).monospacedDigit()
-                    .fontWeight(strong ? .semibold : .regular)
+        if let refresh {
+            Button(action: refresh) {
+                time.opacity(loading ? 0.4 : 1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.45))
+            .buttonStyle(.plain)
+            .disabled(loading)
+            // Roughly there is enough: the hit area reaches past the words without moving them.
+            .padding(.horizontal, -10)
+            .padding(.vertical, -8)
+        } else {
+            time
         }
+    }
+
+    private var time: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            let left = UsagePace.duration(max(0, date.timeIntervalSinceNow))
+            Text(worded ? L("\(left) 뒤 리셋", "resets in \(left)") : left).monospacedDigit()
+                .fontWeight(strong ? .semibold : .regular)
+                .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.45))
+        }
+    }
+}
+
+/// The ↻ at a 한도 card's top right: reads the limits again, turning while it does.
+struct LimitsRefreshButton: View {
+    let loading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 10))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                .rotationEffect(.degrees(loading ? 360 : 0))
+                .animation(loading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: loading)
+                .frame(width: 18, height: 18)
+                // Roughly there is enough: the hit area reaches past the arrow without moving it.
+                .padding(8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .padding(-8)
     }
 }
 
@@ -322,6 +378,8 @@ struct ResetTime: View {
 /// its percent above and 사용량 추정 and the time to its reset below.
 struct AgentLimitsCard: View {
     struct Cell: Identifiable {
+        /// `UsagePace`'s series, as `AgentLimits` names it ("claude.10080", "claude.Fable").
+        let series: String
         let label: String
         let percent: Double
         let resetsAt: Date?
@@ -333,9 +391,12 @@ struct AgentLimitsCard: View {
     let plan: String?
     let cells: [Cell]
     let reached: Bool
-    /// Claude's: its usage is fetched, the others' read from files as they change.
+    /// Reads the agent's limits again now (Claude's API, Codex's app server, Gemini's agy).
     var refresh: (() -> Void)? = nil
     var loading = false
+    /// When the agent's own poll reads them next, counted down beside the ↻ as the old usage
+    /// cards did.
+    var nextRefresh: Date? = nil
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
@@ -344,23 +405,30 @@ struct AgentLimitsCard: View {
                 NotchCardTitle(text: L("한도", "LIMITS"))
                 if let plan { PlanBadge(text: plan, tint: agent.notchTint) }
                 Spacer(minLength: 0)
-                if let refresh {
-                    Button(action: refresh) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10))
-                            .foregroundColor(NotchPalette.ink.opacity(0.5))
-                            .rotationEffect(.degrees(loading ? 360 : 0))
-                            .animation(loading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: loading)
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
+                if loading {
+                    Text(L("갱신 중", "Refreshing"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
+                } else if let nextRefresh {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let remaining = max(0, nextRefresh.timeIntervalSince(context.date))
+                        HStack(spacing: 3) {
+                            Image(systemName: "timer")
+                            Text(remaining >= 1 ? ClaudeUsageNotchSection.formatCountdown(remaining) : L("곧", "soon"))
+                        }
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(loading)
                 }
+                if let refresh { LimitsRefreshButton(loading: loading, action: refresh) }
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)],
-                      alignment: .leading, spacing: 12) {
-                ForEach(cells) { cell($0) }
+            // Rows of two, tops in line: one cell may have a forecast line the other lacks.
+            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 12) {
+                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        ForEach(cells[start..<min(start + 2, cells.count)]) { cell($0).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                }
             }
         }
         .padding(.vertical, 12)
@@ -370,7 +438,7 @@ struct AgentLimitsCard: View {
 
     private func cell(_ cell: Cell) -> some View {
         let full = cell.percent >= 100
-        let pace = settings.usagePaceEnabled ? UsagePace.summary(percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length) : nil
+        let pace = settings.usagePaceEnabled ? UsagePace.summary(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length) : nil
         let color: Color = full ? .red : pace?.tier.color ?? .green
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
@@ -385,7 +453,7 @@ struct AgentLimitsCard: View {
             }
             LimitBar(fraction: cell.percent / 100, color: color,
                      projected: full || pace == nil ? nil
-                        : UsagePace.projectedFraction(percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length))
+                        : UsagePace.projectedFraction(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length))
             HStack(spacing: 6) {
                 if full && reached {
                     Text(L("한도 도달", "Limit reached")).foregroundStyle(Color.red.opacity(0.9))
@@ -395,7 +463,7 @@ struct AgentLimitsCard: View {
                 }
                 Spacer(minLength: 0)
                 if let resetsAt = cell.resetsAt {
-                    ResetTime(date: resetsAt, strong: full)
+                    ResetTime(date: resetsAt, strong: full, refresh: refresh, loading: loading)
                 }
             }
             .font(.system(size: 9.5, weight: .medium))
@@ -421,13 +489,17 @@ struct AgentLimitsCard: View {
 struct OverviewLimitsSection: View {
     let open: (MobileAgent) -> Void
     @ObservedObject private var claudeUsage = ClaudeUsageManager.shared
+    // Their refresh turns while they read.
+    @ObservedObject private var codex = CodexManager.shared
+    @ObservedObject private var gemini = GeminiManager.shared
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         let usage = LimitsSource.lines(settings)
         if !usage.isEmpty {
             OverviewLimitsCard(usage: usage, window: settings.agentsLimitWindow,
-                               pickWindow: { settings.agentsLimitWindow = $0 }, open: open)
+                               pickWindow: { settings.agentsLimitWindow = $0 }, open: open,
+                               refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) })
         }
     }
 }
@@ -436,6 +508,9 @@ struct AgentLimitsSection<Fallback: View>: View {
     let agent: MobileAgent
     @ViewBuilder let fallback: Fallback
     @ObservedObject private var claudeUsage = ClaudeUsageManager.shared
+    // Their refresh buttons turn while they read.
+    @ObservedObject private var codex = CodexManager.shared
+    @ObservedObject private var gemini = GeminiManager.shared
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
@@ -464,7 +539,8 @@ enum LimitsSource {
     static func card(_ agent: MobileAgent, settings: AppSettings, claude: ClaudeUsageManager) -> AgentLimitsCard? {
         guard let line = lines(settings).first(where: { $0.agent == agent }), !line.windows.isEmpty else { return nil }
         var cells = line.windows.map { window in
-            AgentLimitsCard.Cell(label: AgentLimitsCard.label(minutes: window.minutes ?? 0), percent: window.usedPercent,
+            AgentLimitsCard.Cell(series: "\(agent.rawValue).\(window.minutes ?? 0)",
+                                 label: AgentLimitsCard.label(minutes: window.minutes ?? 0), percent: window.usedPercent,
                                  resetsAt: window.resetsAt, length: TimeInterval((window.minutes ?? 0) * 60))
         }
         let showsPlan: Bool
@@ -475,15 +551,39 @@ enum LimitsSource {
                                                                    ("Fable", claude.isMaxPlan ? claude.usageData.fable : nil)]
             for (name, limit) in models {
                 guard let limit else { continue }
-                cells.append(.init(label: name, percent: limit.percentage, resetsAt: limit.resetsAt, length: 7 * 86_400))
+                cells.append(.init(series: "claude.\(name)", label: name, percent: limit.percentage, resetsAt: limit.resetsAt, length: 7 * 86_400))
             }
             showsPlan = UserDefaults.standard.object(forKey: "showClaudePlan") as? Bool ?? true
         case .codex: showsPlan = UserDefaults.standard.object(forKey: "showCodexPlan") as? Bool ?? true
         case .gemini: showsPlan = settings.showGeminiPlan
         }
         return AgentLimitsCard(agent: agent, plan: showsPlan ? line.plan : nil, cells: cells, reached: line.limitReached,
-                               refresh: agent == .claude ? { Task { await claude.manualRefresh() } } : nil,
-                               loading: agent == .claude && claude.isLoading)
+                               refresh: { refresh(agent) }, loading: loading(agent), nextRefresh: nextRefresh(agent))
+    }
+
+    /// Reads the agent's limits again now: Claude's API, Codex's app server, Gemini's agy.
+    static func refresh(_ agent: MobileAgent) {
+        switch agent {
+        case .claude: Task { await ClaudeUsageManager.shared.manualRefresh() }
+        case .codex: CodexManager.shared.refresh()
+        case .gemini: GeminiManager.shared.refreshUsage()
+        }
+    }
+
+    static func nextRefresh(_ agent: MobileAgent) -> Date? {
+        switch agent {
+        case .claude: ClaudeUsageManager.shared.nextRefreshAt
+        case .codex: CodexManager.shared.nextRateLimitRefreshAt
+        case .gemini: GeminiManager.shared.nextUsageRefreshAt
+        }
+    }
+
+    static func loading(_ agent: MobileAgent) -> Bool {
+        switch agent {
+        case .claude: ClaudeUsageManager.shared.isLoading
+        case .codex: CodexManager.shared.isRefreshingRateLimits
+        case .gemini: GeminiManager.shared.isRefreshingUsage
+        }
     }
 }
 
