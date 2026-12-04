@@ -144,6 +144,8 @@ final class CodexManager: ObservableObject {
     /// Each shell process seen (`CodexShells.Shell.key`): the session whose rollout names its
     /// command, or "" once given up on.
     private var shellOwners: [String: String] = [:]
+    /// Done held while a turn's shells run (`CodexState.shellWaitSince`), by session.
+    private var heldDone: [String: CompletedTurn] = [:]
     private static let shellRefreshEvery: TimeInterval = 3
     /// A shell no listed rollout names by this age is left alone (another session, or a command
     /// the script built from pieces).
@@ -545,6 +547,32 @@ final class CodexManager: ObservableObject {
             states[id] = state
         }
         if states != sessionStates { sessionStates = states }
+        releaseHeldDone()
+    }
+
+    /// A held Done goes once the shells running when its turn ended are gone, or at the
+    /// 셸 기다리는 시간 limits.
+    private func releaseHeldDone() {
+        guard !heldDone.isEmpty else { return }
+        let now = Date()
+        var states = sessionStates
+        for (id, turn) in heldDone {
+            guard var state = states[id], let since = state.shellWaitSince, !state.isTurnInProgress else {
+                heldDone[id] = nil
+                continue
+            }
+            let holding = state.backgroundShells.filter { $0.startTime <= since }
+            guard ClaudeBackgroundShells.releasesWait(since: since, holding: holding, now: now,
+                                                      limits: ShellWaitTime.limits) else { continue }
+            heldDone[id] = nil
+            state.shellWaitSince = nil
+            if !state.isActive { state.turnStartTime = nil }
+            states[id] = state
+            lastCompletedTurn = turn
+        }
+        guard states != sessionStates else { return }
+        sessionStates = states
+        if let id = selectedSession?.id, let selected = states[id] { state = selected }
     }
 
     private func owner(of shell: CodexShells.Shell, among sessions: [CodexSession], tails: inout [String: String]) -> String? {
@@ -1057,6 +1085,9 @@ final class CodexManager: ObservableObject {
             externalImportSessions.remove(sessionId)
             sessionState.isThinking = true
             sessionState.isTurnInProgress = true
+            // A new turn has its own Done.
+            sessionState.shellWaitSince = nil
+            heldDone[sessionId] = nil
 
         case "task_complete", "turn_aborted":
             sessionState.isTurnInProgress = false
@@ -1075,8 +1106,17 @@ final class CodexManager: ObservableObject {
             if eventType == "task_complete", payload["error"] == nil,
                isLoadingHistoryBySession[sessionId] != true {
                 let started = payload["started_at"] as? Double, completed = payload["completed_at"] as? Double
-                lastCompletedTurn = CompletedTurn(sessionId: sessionId, answer: payload["last_agent_message"] as? String ?? "",
-                                                  elapsed: started.flatMap { start in completed.map { $0 - start } })
+                let turn = CompletedTurn(sessionId: sessionId, answer: payload["last_agent_message"] as? String ?? "",
+                                         elapsed: started.flatMap { start in completed.map { $0 - start } })
+                if sessionState.backgroundShells.isEmpty {
+                    lastCompletedTurn = turn
+                } else {
+                    sessionState.shellWaitSince = Date()
+                    heldDone[sessionId] = turn
+                }
+            } else {
+                sessionState.shellWaitSince = nil
+                heldDone[sessionId] = nil
             }
 
         case "token_count":

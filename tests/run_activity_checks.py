@@ -107,6 +107,7 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     var sessionActivityCache: [URL: (modifiedAt: Date, fileSize: UInt64, activity: Date?)] = [:]
     var rateLimits = CodexRateLimits()
     var lastCompletedTurn: CompletedTurn?
+    var heldDone: [String: CompletedTurn] = [:]
     func clearEndedSessions() {}
     func loadThreadNames(for sessionIDs: [String]) {}
     func loadLatestRateLimits(from: URL) {}
@@ -616,6 +617,15 @@ swift += '''}
         x.parseEventMsg(["type":"turn_aborted"], sessionState:&aborted, sessionId:"s", rateLimitTimestamp:Date())
         x.parseEventMsg(["type":"task_complete", "error":["codex_error_info":"usage_limit_exceeded"]], sessionState:&aborted, sessionId:"s", rateLimitTimestamp:Date())
         precondition(x.lastCompletedTurn == nil, "Aborted or rejected turns are not Done")
+        var shelled = CodexState()
+        shelled.backgroundShells = [ClaudeBackgroundShell(id: "codex:1:1", isMonitor: false, title: "npm run dev", startTime: Date(),
+                                                          outputFile: nil, command: "npm run dev", holdsDone: false)]
+        x.parseEventMsg(["type":"task_started"], sessionState:&shelled, sessionId:"w", rateLimitTimestamp:Date())
+        x.parseEventMsg(["type":"task_complete"], sessionState:&shelled, sessionId:"w", rateLimitTimestamp:Date())
+        precondition(x.lastCompletedTurn == nil && x.heldDone["w"] != nil && shelled.shellWaitSince != nil && shelled.isActive,
+                     "A turn ending with shells running holds its Done and stays active")
+        x.parseEventMsg(["type":"task_started"], sessionState:&shelled, sessionId:"w", rateLimitTimestamp:Date())
+        precondition(x.heldDone["w"] == nil && shelled.shellWaitSince == nil, "A new turn drops the held Done")
         func reply(_ call: String, indices: [Int]) throws -> [String: Any] {
             let answers: [[String: Any]] = try indices.map { index in
                 let key = String(data: try JSONSerialization.data(withJSONObject: ["request_user_input_async", call, index]), encoding: .utf8)!

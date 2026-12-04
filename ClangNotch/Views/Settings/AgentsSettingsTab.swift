@@ -55,6 +55,10 @@ struct AgentsSettingsTab: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                ShellWaitTimeRow(settings: settings)
+                    .disabled(!(claudeEnabled.wrappedValue && settings.showClaudeBackgroundShells)
+                        && !(codexEnabled.wrappedValue && settings.showCodexBackgroundShells)
+                        && !(settings.showSourceGemini && settings.showGeminiBackgroundShells))
                 SettingToggle(L("사용량 추정", "Usage forecast"),
                               L("지금 속도로 쓰면 리셋 시 몇 %일지 예측.",
                                 "Predicts the % at reset at the current pace."),
@@ -97,8 +101,6 @@ struct AgentsSettingsTab: View {
                                 "Shells and Monitors Claude runs in the background, as rows under the session. Done waits for them; a failure drops down."),
                               isOn: $settings.showClaudeBackgroundShells)
                     .disabled(!claudeEnabled.wrappedValue)
-                ShellWaitTimeRow(settings: settings)
-                    .disabled(!claudeEnabled.wrappedValue || !settings.showClaudeBackgroundShells)
                 SettingToggle(L("사용량 한도 추적", "Enable usage quota tracking"),
                               L("Claude Code 로그인 정보의 한도 확인. 키체인 확인 창이 한 번 뜰 수 있음.",
                                 "Checks the limits with Claude Code's sign-in. Keychain may ask once."),
@@ -135,10 +137,7 @@ struct AgentsSettingsTab: View {
 
             Section {
                 Toggle(L("사용", "Enabled"), isOn: codexEnabled)
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
-                              L("Codex가 백그라운드로 넘긴 명령을 세션 아래 줄로 표시. 명령이 끝나면 줄도 사라짐.",
-                                "Commands Codex sends to the background, as rows under the session. A row goes when its command ends."),
-                              isOn: $settings.showCodexBackgroundShells)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showCodexBackgroundShells)
                     .disabled(!codexEnabled.wrappedValue)
                     .onChange(of: settings.showCodexBackgroundShells) { CodexManager.shared.refreshBackgroundShells() }
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
@@ -182,10 +181,7 @@ struct AgentsSettingsTab: View {
 
             Section {
                 Toggle(L("사용", "Enabled"), isOn: $settings.showSourceGemini)
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
-                              L("Gemini가 백그라운드에서 돌리는 명령을 세션 아래 줄로 표시. 명령 종료까지 완료 보류, 실패 시 드롭다운.",
-                                "Commands Gemini runs in the background, as rows under the session. Done waits for them; a failure drops down."),
-                              isOn: $settings.showGeminiBackgroundShells)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showGeminiBackgroundShells)
                     .disabled(!settings.showSourceGemini)
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
                               L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",

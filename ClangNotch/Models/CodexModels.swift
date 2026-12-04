@@ -130,11 +130,14 @@ struct CodexState: Equatable {
 
     var lastUserPrompt: String?
 
-    /// They hold no Done: unlike Claude and Gemini, Codex isn't woken when one ends.
     var backgroundShells: [ClaudeBackgroundShell] = []
+    /// A turn ended with shells running: its Done waits for them (셸 기다리는 시간), as Claude's
+    /// and Gemini's, released by the shell check (`CodexManager.releaseHeldDone`). Codex isn't
+    /// woken when one ends, so nothing in the rollout says so.
+    var shellWaitSince: Date?
 
     var hasActiveTools: Bool { !activeTools.isEmpty }
     var currentToolName: String? { activeTools.first?.toolName }
 
-    var isActive: Bool { isTurnInProgress || isThinking || hasActiveTools }
+    var isActive: Bool { isTurnInProgress || isThinking || hasActiveTools || shellWaitSince != nil }
 }
