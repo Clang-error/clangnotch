@@ -4,6 +4,15 @@ import SwiftUI
 struct ExperimentalSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var typingSounds = TypingSounds.shared
+    /// ClangNotch Mobile isn't out yet: its section shows in a development build, or where it was
+    /// turned on; read once, so turning it off here doesn't take the switch away at once.
+    @State private var showsMobile: Bool = {
+        #if DEBUG
+        true
+        #else
+        AppSettings.shared.experimentalMobileLink
+        #endif
+    }()
 
     var body: some View {
         Form {
@@ -60,17 +69,19 @@ struct ExperimentalSettingsTab: View {
                 Text(L("노치", "Notch"))
             }
 
-            Section {
-                SettingToggle(L("모바일 앱 연결", "Mobile app"),
-                              L("Tailscale로 연결한 아이폰, 아이패드의 ClangNotch 앱에 세션과 사용량을 표시.",
-                                "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
-                              isOn: $settings.experimentalMobileLink)
-                    .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
-                if settings.experimentalMobileLink {
-                    MobileLinkSettingsRows()
+            if showsMobile {
+                Section {
+                    SettingToggle(L("모바일 앱 연결", "Mobile app"),
+                                  L("Tailscale로 연결한 아이폰, 아이패드의 ClangNotch 앱에 세션과 사용량을 표시.",
+                                    "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
+                                  isOn: $settings.experimentalMobileLink)
+                        .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
+                    if settings.experimentalMobileLink {
+                        MobileLinkSettingsRows()
+                    }
+                } header: {
+                    Text(L("모바일", "Mobile"))
                 }
-            } header: {
-                Text(L("모바일", "Mobile"))
             }
 
             Section {
