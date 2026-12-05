@@ -158,7 +158,7 @@ struct BatteryView: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.55))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Capsule().fill(NotchPalette.ink.opacity(0.06)))
+                .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.06))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -419,7 +419,8 @@ private struct MacEnergyPanel: View {
                             }
                             .foregroundColor(selected ? .black.opacity(0.8) : NotchPalette.ink.opacity(0.75))
                             .frame(maxWidth: .infinity, minHeight: 26)
-                            .background(Capsule().fill(selected ? mode.tint : NotchPalette.ink.opacity(0.08)))
+                            .notchPiece(Capsule(), fill: selected ? mode.tint : NotchPalette.ink.opacity(0.08),
+                                        tint: selected ? mode.tint : nil)
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)

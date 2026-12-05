@@ -100,15 +100,14 @@ public final class UICoordinator: ObservableObject {
             }
         }
         NotificationCenter.default.addObserver(forName: .notchDisplayChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleScreenChange()
-                NotchAppearance.shared.refreshWallpaper()
-            }
+            Task { @MainActor in self?.handleScreenChange() }
         }
     }
 
     private func handleScreenChange() {
         NotchDetector.refreshChosenDisplay()
+        // Each display has its own 노치 색.
+        NotchAppearance.shared.screenChanged()
         if notchPanel == nil {
             setupNotchPanel()
         } else {

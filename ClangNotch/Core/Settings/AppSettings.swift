@@ -167,6 +167,15 @@ public final class AppSettings: ObservableObject {
     /// colour, macOS 26+, `NotchGlass`) or 틴트 (the notch colour solid). The closed notch and its
     /// wings stay solid either way.
     @AppStorage("notchLiquidGlass") public var notchLiquidGlass: Bool = true
+    /// 노치 색 per display since 2026-12-06: `[display UUID: NotchLook]` as JSON. A display
+    /// without a look of its own wears the four settings above, and the three `notchGlass…` below.
+    @AppStorage("notchLooks") public var notchLooks: String = ""
+    /// 리퀴드 글래스 투명도 (`NotchGlassSurface.clarity`), the fifth of those settings.
+    @AppStorage("notchGlassClarity") public var notchGlassClarity: Double = NotchGlass.defaultClarity
+    /// 리퀴드 글래스 위쪽 띠 (`NotchGlassSurface.topBand`), the sixth.
+    @AppStorage("notchGlassTopBand") public var notchGlassTopBand: Bool = true
+    /// 리퀴드 글래스 버튼 모양 (`NotchGlassButtonStyle`), the seventh.
+    @AppStorage("notchGlassButtonStyle") public var notchGlassButtonStyle: String = "clear"
     @AppStorage("notchHapticsEnabled") public var notchHapticsEnabled: Bool = true
     @AppStorage("doneHapticsEnabled") public var doneHapticsEnabled: Bool = true
     /// 1 (lightest) … 8 (firmest); 7 and 8 repeat the firmest tap.
@@ -215,6 +224,30 @@ public final class AppSettings: ObservableObject {
     func migrateHeaderDevices() {
         let ids = headerBatteryDeviceIDs.split(separator: "\n")
         if ids.count > 1 { headerBatteryDeviceIDs = String(ids[0]) }
+    }
+
+    func notchLook(for display: String?) -> NotchLook {
+        if let display, let look = decodedNotchLooks[display] { return look }
+        return NotchLook(appearance: notchAppearance, wallpaperSource: notchWallpaperSource,
+                         customColor: notchCustomColor, liquidGlass: notchLiquidGlass, glassClarity: notchGlassClarity,
+                         glassTopBand: notchGlassTopBand, buttonStyle: notchGlassButtonStyle)
+    }
+
+    func setNotchLook(_ look: NotchLook, for display: String) {
+        var looks = decodedNotchLooks
+        looks[display] = look
+        guard let data = try? JSONEncoder().encode(looks) else { return }
+        notchLooks = String(decoding: data, as: UTF8.self)
+    }
+
+    /// The notch's body reads its look on every pass, so the JSON is decoded once per change.
+    private var notchLooksCache: (raw: String, looks: [String: NotchLook]) = ("", [:])
+    private var decodedNotchLooks: [String: NotchLook] {
+        if notchLooksCache.raw != notchLooks {
+            let looks = (try? JSONDecoder().decode([String: NotchLook].self, from: Data(notchLooks.utf8))) ?? [:]
+            notchLooksCache = (notchLooks, looks)
+        }
+        return notchLooksCache.looks
     }
 
     /// 리퀴드 글래스 became the default with the notch's redesign (2026-12-04): turned on once for

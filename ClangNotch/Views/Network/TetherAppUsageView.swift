@@ -97,7 +97,7 @@ struct TetherAppUsageView: View {
             }
         }
         .padding(2)
-        .background(Capsule().fill(NotchPalette.ink.opacity(0.07)))
+        .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.07))
     }
 
     private func row(_ app: TetherAppUsage.App, share: Double) -> some View {

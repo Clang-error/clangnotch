@@ -154,7 +154,7 @@ struct SessionDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 24, height: 24)
-                    .background(Circle().fill(NotchPalette.ink.opacity(0.08)))
+                    .notchPiece(Circle(), fill: NotchPalette.ink.opacity(0.08))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)

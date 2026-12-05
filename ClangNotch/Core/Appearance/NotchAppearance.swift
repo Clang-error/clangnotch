@@ -15,6 +15,51 @@ struct NotchTheme: Equatable {
     static let light = NotchTheme(surface: Color(white: 0.96), scheme: .light)
 }
 
+/// 노치 색 for one display (`AppSettings.notchLooks`): its tile, where 배경 따라 takes its colour,
+/// the picked colour, 바탕 and 투명도. The raw values are those of the settings of the same names.
+struct NotchLook: Codable, Equatable {
+    var appearance: String
+    var wallpaperSource: String
+    var customColor: String
+    var liquidGlass: Bool
+    /// 투명도 of 리퀴드 글래스, 0…1 (`NotchGlassSurface.clarity`).
+    var glassClarity: Double
+    /// 위쪽 띠 of 리퀴드 글래스 (`NotchGlassSurface.topBand`).
+    var glassTopBand: Bool
+    /// 버튼 모양 of 리퀴드 글래스 (`NotchGlassButtonStyle` raw value).
+    var buttonStyle: String
+
+    init(appearance: String, wallpaperSource: String, customColor: String, liquidGlass: Bool,
+         glassClarity: Double, glassTopBand: Bool, buttonStyle: String) {
+        self.appearance = appearance
+        self.wallpaperSource = wallpaperSource
+        self.customColor = customColor
+        self.liquidGlass = liquidGlass
+        self.glassClarity = glassClarity
+        self.glassTopBand = glassTopBand
+        self.buttonStyle = buttonStyle
+    }
+
+    /// Looks saved before 투명도, 위쪽 띠 and 버튼 모양 existed get their defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        appearance = try c.decode(String.self, forKey: .appearance)
+        wallpaperSource = try c.decode(String.self, forKey: .wallpaperSource)
+        customColor = try c.decode(String.self, forKey: .customColor)
+        liquidGlass = try c.decode(Bool.self, forKey: .liquidGlass)
+        glassClarity = try c.decodeIfPresent(Double.self, forKey: .glassClarity) ?? NotchGlass.defaultClarity
+        glassTopBand = try c.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true
+        buttonStyle = try c.decodeIfPresent(String.self, forKey: .buttonStyle) ?? NotchGlassButtonStyle.clear.rawValue
+    }
+
+    var glassButtons: NotchGlassButtonStyle { NotchGlassButtonStyle(rawValue: buttonStyle) ?? .clear }
+}
+
+extension Notification.Name {
+    /// 설정 changed the look of the display the notch is on: the notch opens to show it.
+    static let notchLookPreview = Notification.Name("notchLookPreview")
+}
+
 @MainActor
 final class NotchAppearance: ObservableObject {
     static let shared = NotchAppearance()
@@ -24,6 +69,8 @@ final class NotchAppearance: ObservableObject {
     /// A rotating folder (or something without a file): macOS records only the folder, not
     /// the picture on screen.
     @Published private(set) var wallpaperUnreadable = false
+    /// The UUID of the display the notch is on, whose look it wears.
+    @Published private(set) var displayID = NotchDetector.notchScreen.flatMap(NotchDetector.uuid(of:))
     private var sampledKey: String?
 
     private init() {
@@ -42,14 +89,30 @@ final class NotchAppearance: ObservableObject {
         }
     }
 
+    func look(_ settings: AppSettings) -> NotchLook {
+        settings.notchLook(for: displayID)
+    }
+
+    /// The notch moved to another display, or the displays changed under it.
+    func screenChanged() {
+        let id = NotchDetector.notchScreen.flatMap(NotchDetector.uuid(of:))
+        if id != displayID { displayID = id }
+        refreshWallpaper()
+    }
+
     func theme(_ settings: AppSettings) -> NotchTheme {
-        switch NotchAppearanceMode(rawValue: settings.notchAppearance) ?? .dark {
+        theme(look(settings), wallpaper: wallpaperColor)
+    }
+
+    /// `wallpaper`: the colour read from the wallpaper of the display `look` is for.
+    func theme(_ look: NotchLook, wallpaper: NSColor?) -> NotchTheme {
+        switch NotchAppearanceMode(rawValue: look.appearance) ?? .dark {
         case .dark: return .dark
         case .light: return .light
         case .auto: return systemIsDark ? .dark : .light
         case .wallpaper:
-            let color = settings.notchWallpaperSource == "custom"
-                ? Self.color(hex: settings.notchCustomColor) : wallpaperColor
+            let color = look.wallpaperSource == "custom"
+                ? Self.color(hex: look.customColor) : wallpaper
             guard let color = color?.usingColorSpace(.sRGB) else { return .dark }
             // Relative luminance: dark ink on a light colour, white ink on a dark one.
             let luminance = 0.2126 * color.redComponent + 0.7152 * color.greenComponent
@@ -59,9 +122,9 @@ final class NotchAppearance: ObservableObject {
     }
 
     func refreshWallpaper() {
-        let settings = AppSettings.shared
-        guard settings.notchAppearance == NotchAppearanceMode.wallpaper.rawValue,
-              settings.notchWallpaperSource != "custom",
+        let current = look(AppSettings.shared)
+        guard current.appearance == NotchAppearanceMode.wallpaper.rawValue,
+              current.wallpaperSource != "custom",
               let screen = NotchDetector.notchScreen else { return }
         let url = NSWorkspace.shared.desktopImageURL(for: screen)
         let values = try? url?.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
@@ -111,7 +174,7 @@ final class NotchAppearance: ObservableObject {
     /// of `screenSize` with "Fill Screen" (scaled to cover, overflow cropped evenly).
     /// The wallpaper window itself can't be captured: on 27.2 it reads back as flat grey,
     /// with or without Screen Recording permission.
-    nonisolated private static func sampleTopCentre(of url: URL, screenSize: CGSize) -> NSColor? {
+    nonisolated static func sampleTopCentre(of url: URL, screenSize: CGSize) -> NSColor? {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,
                        kCGImageSourceThumbnailMaxPixelSize: 512] as CFDictionary

@@ -110,7 +110,7 @@ struct DismissPill: View {
                         .frame(width: 1, height: 12 * scale)
                     DismissPillOption(title: L("창만 닫기", "Close only"), scale: scale, action: onCollapse)
                 }
-                .background(NotchPalette.ink.opacity(0.09))
+                .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.09))
                 .clipShape(Capsule())
                 .onHover { inside in
                     guard !inside else { return }
@@ -645,8 +645,9 @@ struct PeekBarButton: View {
     @State private var hovering = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 5) {
+            let label = HStack(spacing: 5) {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
                 Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             }
@@ -654,16 +655,26 @@ struct PeekBarButton: View {
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
-            .overlay {
+            Group {
+                // An outline only, so no glass under it.
                 if case .ghost = style {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(NotchPalette.ink.opacity(0.22))
+                    label
+                        .background(shape.fill(fill))
+                        .overlay(shape.stroke(NotchPalette.ink.opacity(0.22)))
+                } else {
+                    label.notchPiece(shape, fill: fill, tint: glassTint)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+
+    /// A tinted button stays its colour on glass; the others take the usual piece of glass.
+    private var glassTint: Color? {
+        if case .tint(let color) = style { return color.opacity(hovering ? 0.45 : 0.35) }
+        return nil
     }
 
     private var foreground: Color {

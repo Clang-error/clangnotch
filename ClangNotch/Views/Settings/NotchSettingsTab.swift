@@ -4,6 +4,27 @@ import SwiftUI
 struct NotchSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @State private var displays = NotchDetector.displays
+    /// The display whose 노치 색 the section shows: the one the notch is on, until another is picked.
+    @State private var lookDisplay = NotchAppearance.shared.displayID ?? ""
+
+    private var look: Binding<NotchLook> {
+        Binding(get: { settings.notchLook(for: lookDisplay) },
+                set: { look in
+                    settings.setNotchLook(look, for: lookDisplay)
+                    if lookDisplay == NotchAppearance.shared.displayID {
+                        NotificationCenter.default.post(name: .notchLookPreview, object: nil)
+                    }
+                    // With one display, its look is also where a display plugged in later starts.
+                    guard displays.count <= 1 else { return }
+                    settings.notchAppearance = look.appearance
+                    settings.notchWallpaperSource = look.wallpaperSource
+                    settings.notchCustomColor = look.customColor
+                    settings.notchLiquidGlass = look.liquidGlass
+                    settings.notchGlassClarity = look.glassClarity
+                    settings.notchGlassTopBand = look.glassTopBand
+                    settings.notchGlassButtonStyle = look.buttonStyle
+                })
+    }
 
     /// LabeledContent, not a bare HStack: in a grouped Form an HStack with a text field becomes
     /// a label column with the field dropped below it.
@@ -13,24 +34,11 @@ struct NotchSettingsTab: View {
 
     var body: some View {
         Form {
+            // Which display the 노치 색 below is for, next to where the notch shows: the tile
+            // marked "노치 표시 중" moves with this picker.
             Section {
-                NotchAppearancePicker(selection: $settings.notchAppearance)
-                if settings.notchAppearance == NotchAppearanceMode.wallpaper.rawValue {
-                    WallpaperColorSource(settings: settings)
-                }
-                if NotchGlass.available {
-                    Picker(L("바탕", "Surface"), selection: $settings.notchLiquidGlass) {
-                        Text(L("리퀴드 글래스", "Liquid Glass")).tag(true)
-                        Text(L("틴트", "Tint")).tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                }
-            } header: {
-                Text(L("노치 색", "Notch color"))
-            }
-
-            Section {
-                Picker(L("표시할 디스플레이", "Display"), selection: $settings.notchDisplay) {
+                DisplayLookPicker(selection: $lookDisplay, displays: displays, settings: settings)
+                Picker(L("노치를 표시할 디스플레이", "Show the notch on"), selection: $settings.notchDisplay) {
                     Text(L("주 디스플레이", "Main display")).tag(NotchDetector.mainDisplay)
                     // The main display is the row above; by name only once it was picked by name.
                     ForEach(displays.filter { !$0.isMain || $0.uuid == settings.notchDisplay }, id: \.uuid) { display in
@@ -45,7 +53,54 @@ struct NotchSettingsTab: View {
                 .onChange(of: settings.notchDisplay) { _, _ in NotchDetector.displayChoiceChanged() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
                     displays = NotchDetector.displays
+                    if !displays.contains(where: { $0.uuid == lookDisplay }) {
+                        lookDisplay = NotchDetector.notchScreen.flatMap(NotchDetector.uuid(of:)) ?? ""
+                    }
                 }
+            } header: {
+                Text(L("디스플레이", "Displays"))
+            }
+
+            Section {
+                NotchAppearancePicker(selection: look.appearance)
+                if look.wrappedValue.appearance == NotchAppearanceMode.wallpaper.rawValue {
+                    WallpaperColorSource(look: look, onNotchDisplay: lookDisplay == NotchAppearance.shared.displayID)
+                }
+                if NotchGlass.available {
+                    Picker(L("바탕", "Surface"), selection: look.liquidGlass) {
+                        Text(L("리퀴드 글래스", "Liquid Glass")).tag(true)
+                        Text(L("틴트", "Tint")).tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    if look.wrappedValue.liquidGlass {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(L("투명도", "Clarity"))
+                                Spacer()
+                                Text("\(Int((look.wrappedValue.glassClarity * 100).rounded()))%")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Slider(value: look.glassClarity, in: 0...1)
+                        }
+                        Picker(L("버튼 모양", "Buttons"), selection: look.buttonStyle) {
+                            Text(L("맑은 유리", "Clear glass")).tag(NotchGlassButtonStyle.clear.rawValue)
+                            Text(L("진한 유리", "Dark glass")).tag(NotchGlassButtonStyle.dark.rawValue)
+                            Text(L("단색", "Solid")).tag(NotchGlassButtonStyle.flat.rawValue)
+                            Text(L("광택", "Glossy")).tag(NotchGlassButtonStyle.glossy.rawValue)
+                        }
+                        .pickerStyle(.segmented)
+                        SettingToggle(L("위쪽 띠", "Top band"),
+                                      L("펼친 노치 위쪽을 노치 색 단색으로 채움.", "Fills the top of the open notch with the notch colour."),
+                                      isOn: look.glassTopBand)
+                    }
+                }
+            } header: {
+                let name = displays.first { $0.uuid == lookDisplay }?.name
+                Text(name.map { L("\($0) 노치 색", "Notch color on \($0)") } ?? L("노치 색", "Notch color"))
+            }
+
+            Section {
                 SettingToggle(L("전체 화면에서도 표시", "Show in full screen"),
                               L("전체 화면 앱 위에도 노치 유지.", "Keeps the notch over full-screen apps."),
                               isOn: $settings.keepNotchInFullScreen)
@@ -139,6 +194,8 @@ struct NotchSettingsTab: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        // The notch may have moved since the tab was last open.
+        .onAppear { lookDisplay = NotchAppearance.shared.displayID ?? "" }
     }
 }
 
@@ -179,38 +236,148 @@ private struct NotchAppearancePicker: View {
     }
 }
 
-private struct WallpaperColorSource: View {
+/// Which display the 노치 색 below is for: each connected display drawn with its own wallpaper
+/// and its notch in the colour picked for it, the one the notch is on marked.
+private struct DisplayLookPicker: View {
+    @Binding var selection: String
+    let displays: [(uuid: String, name: String, isMain: Bool)]
     @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(displays, id: \.uuid) { display in
+                Button { selection = display.uuid } label: {
+                    DisplayLookTile(uuid: display.uuid, name: display.name,
+                                    look: settings.notchLook(for: display.uuid), selected: selection == display.uuid)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct DisplayLookTile: View {
+    let uuid: String
+    let name: String
+    let look: NotchLook
+    let selected: Bool
+    @ObservedObject private var appearance = NotchAppearance.shared
+    @State private var wallpaper: NSImage?
+    @State private var wallpaperColor: NSColor?
+
+    private var screen: NSScreen? { NSScreen.screens.first { NotchDetector.uuid(of: $0) == uuid } }
+
+    private var builtIn: Bool {
+        guard let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { return false }
+        return CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0
+    }
+
+    var body: some View {
+        let surface = appearance.theme(look, wallpaper: wallpaperColor).surface ?? .black
+        VStack(spacing: 6) {
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    if let wallpaper {
+                        Image(nsImage: wallpaper).resizable().scaledToFill()
+                    } else {
+                        LinearGradient(colors: [Color(red: 0.2, green: 0.45, blue: 0.85), Color(red: 0.08, green: 0.2, blue: 0.5)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                    UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4, style: .continuous)
+                        .fill(surface)
+                        .frame(width: 30, height: 8)
+                }
+                .frame(width: 112, height: 70)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .padding(3)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black))
+                if builtIn {
+                    UnevenRoundedRectangle(bottomLeadingRadius: 3, bottomTrailingRadius: 3, style: .continuous)
+                        .fill(Color.secondary.opacity(0.5))
+                        .frame(width: 136, height: 5)
+                } else {
+                    Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 14, height: 7)
+                    Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 44, height: 3)
+                }
+            }
+            .frame(height: 92, alignment: .top)
+            .padding(5)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
+            Text(name)
+                .font(.callout.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .lineLimit(1)
+                .frame(maxWidth: 140)
+            if appearance.displayID == uuid {
+                Text(L("노치 표시 중", "Notch here"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.accentColor))
+            }
+        }
+        .contentShape(Rectangle())
+        .task(id: uuid) { await loadWallpaper() }
+    }
+
+    /// The picture and the colour 배경 따라 would read from it; a rotating folder gives neither.
+    private func loadWallpaper() async {
+        guard let screen, let url = NSWorkspace.shared.desktopImageURL(for: screen),
+              (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false else { return }
+        let size = screen.frame.size
+        let (image, color) = await Task.detached(priority: .utility) { () -> (CGImage?, NSColor?) in
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: 320] as CFDictionary
+            let image = CGImageSourceCreateWithURL(url as CFURL, nil)
+                .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+            return (image, NotchAppearance.sampleTopCentre(of: url, screenSize: size))
+        }.value
+        wallpaper = image.map { NSImage(cgImage: $0, size: .zero) }
+        wallpaperColor = color
+    }
+}
+
+private struct WallpaperColorSource: View {
+    @Binding var look: NotchLook
+    /// The notch is on the display being set: only its wallpaper has been read.
+    let onNotchDisplay: Bool
     @ObservedObject private var appearance = NotchAppearance.shared
 
     var body: some View {
-        Picker(L("색 가져오기", "Colour from"), selection: $settings.notchWallpaperSource) {
+        Picker(L("색 가져오기", "Colour from"), selection: $look.wallpaperSource) {
             Text(L("바탕화면에서", "Wallpaper")).tag("wallpaper")
             Text(L("직접 지정", "Custom")).tag("custom")
         }
         .pickerStyle(.segmented)
 
-        if settings.notchWallpaperSource == "custom" {
+        if look.wallpaperSource == "custom" {
             HStack {
                 Text(L("스포이드", "Eyedropper"))
                 Spacer()
-                if let color = NotchAppearance.color(hex: settings.notchCustomColor) {
+                if let color = NotchAppearance.color(hex: look.customColor) {
                     Circle()
                         .fill(Color(nsColor: color))
                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
                         .frame(width: 20, height: 20)
-                        .help(settings.notchCustomColor)
+                        .help(look.customColor)
                 }
                 Button {
+                    let binding = $look
                     NSColorSampler().show { picked in
                         guard let picked else { return }
-                        Task { @MainActor in settings.notchCustomColor = NotchAppearance.hex(picked) }
+                        Task { @MainActor in binding.wrappedValue.customColor = NotchAppearance.hex(picked) }
                     }
                 } label: {
                     Label(L("색 찍기", "Pick"), systemImage: "eyedropper")
                 }
             }
-        } else if appearance.wallpaperUnreadable {
+        } else if onNotchDisplay, appearance.wallpaperUnreadable {
             Text(L("폴더로 바뀌는 바탕화면은 지금 사진을 알 수 없어 다크로 표시. 직접 지정 권장.",
                    "A rotating wallpaper folder doesn't say which picture is showing, so the notch stays dark. Use Custom."))
                 .font(.caption)
