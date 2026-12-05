@@ -304,6 +304,9 @@ struct ClaudeCodeState: Equatable {
     var recentMessages: [ClaudeMessage] = []
 
     var todos: [ClaudeTodoItem] = []
+    /// `todos` is the Claude app's plan (`update_plan`), which the app checks off when the turn
+    /// ends normally: agents leave its last step under way, or skip the advances altogether.
+    var todosArePlan = false
 
     var lastUpdateTime: Date?
 

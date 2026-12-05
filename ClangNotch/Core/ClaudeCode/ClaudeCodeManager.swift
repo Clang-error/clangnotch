@@ -1374,6 +1374,10 @@ final class ClaudeCodeManager: ObservableObject {
             let turnStart = sessionState.turnStartTime
             sessionState.turnStartTime = nil
             sessionState.peerTurn = false
+            // A turn that ends normally checks off the app's plan, as the app does.
+            if stopReason == "end_turn", hasAnswerText, sessionState.todosArePlan {
+                for index in sessionState.todos.indices { sessionState.todos[index].status = .completed }
+            }
             // The closing message is out: the app draws the next-step box now, and so does the
             // notch, unless it waits a moment for the hook that lights the box's buttons.
             if hasAnswerText, sessionState.stagedWrapUp != nil,
@@ -1420,6 +1424,7 @@ final class ClaudeCodeManager: ObservableObject {
         switch toolName {
         case "TodoWrite":
             guard let todos = input["todos"] as? [[String: Any]] else { return }
+            sessionState.todosArePlan = false
             sessionState.todos = todos.compactMap { todo in
                 guard let content = todo["content"] as? String else { return nil }
                 return ClaudeTodoItem(content: content,
@@ -1446,6 +1451,7 @@ final class ClaudeCodeManager: ObservableObject {
             // The Claude app's plan: "items" rewrites it like TodoWrite; "done" and "start" are step
             // numbers from 1; "advance" finishes the step under way and starts the next.
             if let items = input["items"] as? [[String: Any]] {
+                sessionState.todosArePlan = true
                 sessionState.todos = items.compactMap { item in
                     guard let content = item["content"] as? String else { return nil }
                     return ClaudeTodoItem(content: content,
