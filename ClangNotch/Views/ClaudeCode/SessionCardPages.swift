@@ -116,7 +116,8 @@ struct SessionCardPages<Sessions: View>: View {
                         .frame(height: 18)
                         .background {
                             if on {
-                                Capsule().fill(NotchPalette.ink.opacity(0.12)).matchedGeometryEffect(id: "tab", in: tabPill)
+                                Color.clear.notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.12))
+                                    .matchedGeometryEffect(id: "tab", in: tabPill)
                             }
                         }
                         .contentShape(Capsule())
@@ -257,7 +258,7 @@ struct SessionCardPages<Sessions: View>: View {
             }
         }
         .padding(2)
-        .background(Capsule().fill(NotchPalette.ink.opacity(0.07)))
+        .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.07))
     }
 
     private func stat(_ value: Text, _ name: String) -> some View {
@@ -421,7 +422,7 @@ struct SessionCardPages<Sessions: View>: View {
             .foregroundStyle(NotchPalette.ink.opacity(0.85))
             .frame(maxWidth: .infinity)
             .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(NotchPalette.ink.opacity(0.08)))
+            .notchPiece(RoundedRectangle(cornerRadius: 9, style: .continuous), fill: NotchPalette.ink.opacity(0.08))
             .contentShape(Rectangle())
         }
         .buttonStyle(NotchPressButtonStyle())
@@ -509,8 +510,30 @@ struct TokenWeekChart: View {
         var parts: [Int64]
         var label: String
         var isNow: Bool
+        /// The day, week or month it stands for, named when the cursor is on it.
+        var start: Date
+        var unit: Calendar.Component = .day
         var total: Int64 { parts.reduce(0, +) }
+
+        var title: String {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: L("ko_KR", "en_US"))
+            switch unit {
+            case .month:
+                formatter.setLocalizedDateFormatFromTemplate(L("M월", "MMM"))
+                return formatter.string(from: start)
+            case .weekOfYear:
+                formatter.setLocalizedDateFormatFromTemplate(L("M월 d일", "MMM d"))
+                return L("\(formatter.string(from: start)) 주", "Week of \(formatter.string(from: start))")
+            default:
+                formatter.dateFormat = L("M월 d일 (E)", "EEE, MMM d")
+                return formatter.string(from: start)
+            }
+        }
     }
+
+    /// The bar under the cursor: the figure above names its tokens (user, 2026-12-06).
+    @State private var hovered: Int?
 
     var body: some View {
         let history = span == .all ? Self.history(days) : nil
@@ -523,19 +546,20 @@ struct TokenWeekChart: View {
         let averaged = history == nil ? Self.daily(days, from: -7, to: -1) : finished.isEmpty ? bars : finished
         let average = averaged.isEmpty ? 0 : Double(averaged.reduce(Int64(0)) { $0 + $1.total }) / Double(averaged.count)
         let top = Self.niceTop(max(Double(bars.map(\.total).max() ?? 0), average, 1))
+        let pointed = hovered.flatMap { bars.indices.contains($0) ? bars[$0] : nil }
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(headline(monthly: history?.monthly == true))
+                    Text(pointed.map { L("\($0.title) 토큰", "Tokens, \($0.title)") } ?? headline(monthly: history?.monthly == true))
                         .font(.system(size: 10))
                         .foregroundStyle(NotchPalette.ink.opacity(0.45))
-                    Text(SessionCardPages<EmptyView>.count(Int(figure(bars, average: average))))
+                    Text(SessionCardPages<EmptyView>.count(Int(pointed.map { Double($0.total) } ?? figure(bars, average: average))))
                         .font(.system(size: 22, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(NotchPalette.ink)
                 }
                 Spacer(minLength: 8)
-                if let change = change(bars) {
+                if pointed == nil, let change = change(bars) {
                     HStack(spacing: 4) {
                         Image(systemName: change.up ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
                             .font(.system(size: 11))
@@ -595,9 +619,16 @@ struct TokenWeekChart: View {
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(bars.indices, id: \.self) { index in
                             column(bars[index], top: top)
-                                .frame(maxWidth: .infinity)
+                                .opacity(hovered == nil || hovered == index ? 1 : 0.35)
+                                // The whole column's height answers the cursor, not only the bar.
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                                .contentShape(Rectangle())
+                                .onHover { inside in
+                                    if inside { hovered = index } else if hovered == index { hovered = nil }
+                                }
                         }
                     }
+                    .animation(.easeOut(duration: 0.12), value: hovered)
                 }
                 .frame(height: Self.height)
                 HStack(spacing: 0) {
@@ -678,7 +709,7 @@ struct TokenWeekChart: View {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
             let key = keys.day(seconds: day.timeIntervalSince1970)
             let weekday = calendar.component(.weekday, from: day) - 1
-            return Bar(parts: agents.map { days[$0]?[key] ?? 0 }, label: symbols[weekday], isNow: offset == 0)
+            return Bar(parts: agents.map { days[$0]?[key] ?? 0 }, label: symbols[weekday], isNow: offset == 0, start: day)
         }
     }
 
@@ -715,7 +746,7 @@ struct TokenWeekChart: View {
                       let firstOfMonth = calendar.dateInterval(of: .month, for: last)?.start, firstOfMonth >= start {
                 label = monthName(calendar.component(.month, from: firstOfMonth))
             }
-            bars.append(Bar(parts: parts, label: label, isNow: end > today))
+            bars.append(Bar(parts: parts, label: label, isNow: end > today, start: start, unit: unit))
             start = end
         }
         return (bars, monthly)
