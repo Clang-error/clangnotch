@@ -32,6 +32,18 @@ final class RemoteSessionFollower {
         fill(shTemplate, with: source)
     }
 
+    /// The PowerShell follower with only the lines its source uses: `~S` ones with a state
+    /// folder, `~D` ones without.
+    nonisolated static func powerShellScript(for source: Source) -> String {
+        let keep = source.stateSubfolder.isEmpty ? "~D" : "~S", drop = source.stateSubfolder.isEmpty ? "~S" : "~D"
+        return fill(powerShellTemplate, with: source)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .compactMap { line in
+                line.hasPrefix(drop) ? nil : line.hasPrefix(keep) ? String(line.dropFirst(2)) : String(line)
+            }
+            .joined(separator: "\n")
+    }
+
     enum Sink: Sendable {
         case files(URL)
         /// `history`: what the file already held when the connection opened.
@@ -104,9 +116,11 @@ final class RemoteSessionFollower {
             process.arguments = SSHHost.arguments(host, interactive: interactive) + ["sh"]
         case .powershell:
             // -EncodedCommand reads the same from cmd.exe and from PowerShell as the default shell.
-            let encoded = script(Self.powerShellTemplate).data(using: .utf16LittleEndian)!.base64EncodedString()
+            let encoded = Self.powerShellScript(for: source).data(using: .utf16LittleEndian)!.base64EncodedString()
             // cmd.exe, the usual default shell there, takes 8191 characters (short flags save room).
-            let command = "powershell -NoP -NonI -Ex Bypass -e \(encoded)"
+            // No `-ExecutionPolicy`: the policy is about script files, and this one comes on the
+            // command line (ran under Restricted and AllSigned, 2026-12-06). Until then `Bypass`.
+            let command = "powershell -NoP -NonI -e \(encoded)"
             assert(command.count < 8150, "the PowerShell follower no longer fits cmd.exe's command line")
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = ["-c", Self.sshWatch, "sh"] + SSHHost.arguments(host, interactive: interactive) + [command]
@@ -336,20 +350,29 @@ final class RemoteSessionFollower {
     private static let sshWatch =
         #"exec 3<&0; /usr/bin/ssh "$@" </dev/null 3<&- & s=$!; (cat <&3; kill $s) >/dev/null 2>&1 & exec 3<&-; wait $s"#
 
-    /// Windows' sshd leaves the command running when the connection goes and its writes keep
-    /// succeeding, so a second runspace ends the process once the sshd above is gone (matched by
-    /// start time too: Windows reuses process ids); in the main loop that check never ran once a
-    /// write blocked. Kept short to fit cmd.exe's 8191 characters: aliases and enum numbers.
+    /// Windows' sshd leaves the command running when the connection goes, and its writes can go
+    /// on succeeding or block instead of failing (both seen under a default shell that is
+    /// PowerShell, for two days). So a second runspace ends the process once the sshd above is gone (matched by
+    /// start time too: Windows reuses process ids). It is started before the first write and
+    /// finds that sshd itself: an ancestor already gone, or a "parent" younger than its child (a
+    /// reused id), ends the process at once; while WMI gives nothing it looks again every 15 s.
+    /// 2026-12-06: 45 followers were found on a Windows host, about 4 GB between them. The app
+    /// had been started and ended every 4 s for a while two days before, so each connection went
+    /// within a second or two. Until then the main script walked up to sshd once, before starting
+    /// the watch: with sshd already gone the walk came back empty and no watch was started at all
+    /// (dropping the connection 0.7 or 1.2 s after its start left the pair behind 6 times of 6;
+    /// with the watch as it is now, 0 of 6, and 0 of 27 over every way a connection ends).
+    /// Kept short to fit cmd.exe's 8191 characters: aliases and enum numbers, and lines marked
+    /// `~S` (the state folder's) or `~D` (the dated session folder's, when there is no state
+    /// folder) go only to the source that uses them (`powerShellScript`).
     /// A pass a second apart costs ten times the same code run back to back, so the process listing
     /// runs every 15 s and the tree walk as often as its own time allows (about 1% of a core).
     /// `GetFiles` gives up on a folder it may not read, hence the `gci -Recurse` fallback.
-    private static let powerShellTemplate = #"""
+    private nonisolated static let powerShellTemplate = #"""
         $h=$env:__ENV__;if(!$h){$h=Join-Path $env:USERPROFILE '__HOME__'}
         $d=Join-Path $h '__SUB__'
         $o=[Console]::OpenStandardOutput()
-        $z=$PID;for($y=0;$y -lt 4;$y++){$c=gcim Win32_Process -F "ProcessId=$z";if(!$c -or $c.Name -eq 'sshd.exe'){break};$z=$c.ParentProcessId}
-        if(!$c -or $y -ge 4){$z=0}
-        if($z){$s=(ps -Id $z).StartTime.Ticks;$null=[powershell]::Create().AddScript("for(;;){sleep 15;if((ps -Id $z -EA 0).StartTime.Ticks -ne $s){[Environment]::Exit(0)}}").BeginInvoke()}
+        $null=[powershell]::Create().AddScript('param($p)$z=0;for(;;){if(!$z){$q=$p;for($y=0;$y -lt 4;$y++){$c=gcim Win32_Process -F "ProcessId=$q";if(!$c){if($y -and !(ps -Id $q -EA 0)){$z=-1};break};if($y -and $c.CreationDate -gt $t){$z=-1;break};$t=$c.CreationDate;if($c.Name -eq ''sshd.exe''){$z=$q;$s=(ps -Id $q).StartTime;break};$q=$c.ParentProcessId};if($y -ge 4){$z=-2}};$x=if($z -gt 0){ps -Id $z -EA 0};if($z -eq -1 -or ($z -gt 0 -and (!$x -or $x.StartTime -ne $s))){[Environment]::Exit(0)};sleep 15}').AddArgument($PID).BeginInvoke()
         function W($s){try{$b=[Text.Encoding]::ASCII.GetBytes($s+"`n");$o.Write($b,0,$b.Length);$o.Flush()}catch{exit}}
         function F($p){[IO.FileStream]::new($p,3,1,7)}
         function L($p){try{$f=F $p;$l=$f.Length;$f.Close();$l}catch{-1}}
@@ -361,7 +384,7 @@ final class RemoteSessionFollower {
         $t=@{};$g=@{};$m=(Get-Date).AddMinutes(-5);$n=0;$i=0;$e=15;$sd=Join-Path $h '__STATE__';$st=@{};$v=0;$nx=$m;$nf=$m
         for(;;){
         $w=Get-Date;$y=($w -ge $nx -or ($v -and $w -ge $nf))
-        if(!'__STATE__'){foreach($q in @(gci (Join-Path $d $w.ToString('yyyy\\MM\\dd')) -Filter '__FILTER__' -EA 0|?{$_.LastWriteTime -gt $m -or $_.CreationTime -gt $m})){N $q}}
+        ~Dforeach($q in @(gci (Join-Path $d $w.ToString('yyyy\\MM\\dd')) -Filter '__FILTER__' -EA 0|?{$_.LastWriteTime -gt $m -or $_.CreationTime -gt $m})){N $q}
         if($y){$v=0;$x=$w.AddSeconds(-120);$c=$w.AddDays(-30)
         try{$fs=[IO.DirectoryInfo]::new($d).GetFiles('__FILTER__','AllDirectories')}catch{$fs=@(gci $d -Recurse -Filter '__FILTER__' -EA 0)}
         foreach($q in $fs){if($q.LastWriteTime -gt $m -or $q.CreationTime -gt $m -or ($q.CreationTime -gt $c -and [IO.File]::GetLastWriteTime($q.FullName) -gt $x)){N $q}}
@@ -373,14 +396,14 @@ final class RemoteSessionFollower {
         if($a -lt 0){$c=0;$b=0;try{$f=F $p;while(($c=$f.ReadByte()) -ge 0){$b++;if($c -eq 10){break}};$f.Close()}catch{}
         S $k meta $p 0 $b;$a=$s-262144;if($a -gt $b){S $k part $p $a $s}else{S $k tail $p $b $s};$t[$p]=$s;$g[$p]=$w;$i=0}
         elseif($s -gt $a){S $k data $p $a $s;$t[$p]=$s;$g[$p]=$w;$i=0}}
-        if('__STATE__'){$sn=@{};gci $sd -Filter '*.json' -EA 0|%{$k=$_.Name;if($_.Extension -ne '.json'){return};$sn[$k]=1
-        try{$b=[IO.File]::ReadAllBytes($_.FullName)}catch{return};$q=[Convert]::ToBase64String($b)
-        if($st[$k] -ne $q){$st[$k]=$q;W "@S $k $($b.Length)";try{$o.Write($b,0,$b.Length);$o.Flush()}catch{exit};$i=0;$v=1}}
-        foreach($k in @($st.Keys)){if(!$sn[$k]){$st.Remove($k);W "@X $k"}}}
+        ~S$sn=@{};gci $sd -Filter '*.json' -EA 0|%{$k=$_.Name;if($_.Extension -ne '.json'){return};$sn[$k]=1
+        ~Stry{$b=[IO.File]::ReadAllBytes($_.FullName)}catch{return};$q=[Convert]::ToBase64String($b)
+        ~Sif($st[$k] -ne $q){$st[$k]=$q;W "@S $k $($b.Length)";try{$o.Write($b,0,$b.Length);$o.Flush()}catch{exit};$i=0;$v=1}}
+        ~Sforeach($k in @($st.Keys)){if(!$sn[$k]){$st.Remove($k);W "@X $k"}}
         $n++;$i++
-        if($e -ge 15){$e=0;$u=0;foreach($q in [Diagnostics.Process]::GetProcesses()){if($q.ProcessName -like '*__WORD__*'){$u=1}};W "@H $u"}
+        if($e -ge 15){$e=0;$u=[int]!!(ps *__WORD__* -EA 0);W "@H $u"}
         $j=1;if($i -ge 60){$j=3};$e+=$j
-        Start-Sleep $j}
+        sleep $j}
         """#
 }
 
@@ -410,11 +433,11 @@ final class RemoteFollowerStream: @unchecked Sendable {
     private var buffer = Data()
     private var stateBody = Data()
     private var frame: Frame?
-    private var files: [String: FileHandle] = [:]
     /// Files this connection has had the first line of.
     private var known: Set<String> = []
     /// The unfinished last line of each file.
     private var carries: [String: Data] = [:]
+    private var carried = 0
     /// Files that have their first line and wait for the rest.
     private var fresh: Set<String> = []
     /// Files whose next bytes start mid-line: dropped up to the first line break.
@@ -428,6 +451,10 @@ final class RemoteFollowerStream: @unchecked Sendable {
     /// line break would otherwise grow the carry without end. Codex lines of 46 MB exist.
     private static let maxLine = 64 * 1024 * 1024
     private static let maxState = 256 * 1024
+    /// What one connection may make this Mac hold: a host sending file names without end, or
+    /// lines that never end in many files at once, is cut off (`failed`) instead.
+    static let maxFiles = 2048
+    static let maxCarried = 256 * 1024 * 1024
     private static let timestampPrefix = Data(#"{"timestamp":""#.utf8)
     private let formatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -453,8 +480,6 @@ final class RemoteFollowerStream: @unchecked Sendable {
     func stop() {
         queue.sync {
             stopped = true
-            files.values.forEach { try? $0.close() }
-            files = [:]
             buffer = Data()
         }
     }
@@ -469,6 +494,8 @@ final class RemoteFollowerStream: @unchecked Sendable {
                     stateBody.append(buffer.subdata(in: range))
                 } else if !current.discard {
                     append(buffer.subdata(in: range), to: current.name, history: current.kind != "data")
+                    // Cut off for holding too much: the buffer is gone.
+                    if stopped { return }
                 }
                 buffer.removeSubrange(range)
                 current.remaining -= count
@@ -521,7 +548,10 @@ final class RemoteFollowerStream: @unchecked Sendable {
             switch kind {
             case "meta":
                 discard = known.contains(name)
-                if !discard, !unwanted { open(name) }
+                if !discard, !unwanted {
+                    guard known.count < Self.maxFiles else { return fail() }
+                    open(name)
+                }
             case "tail", "part":
                 discard = !fresh.contains(name)
                 if kind == "part", !discard { midLine.insert(name) }
@@ -560,44 +590,49 @@ final class RemoteFollowerStream: @unchecked Sendable {
             && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
     }
 
+    /// No file is held open: the app may have 256 at once, and a connection that lasts days
+    /// sees more session files than that.
     private func open(_ name: String) {
-        if case .files(let directory) = sink {
-            let url = directory.appendingPathComponent(name)
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-            guard let handle = try? FileHandle(forWritingTo: url) else { return }
-            files[name] = handle
-        }
+        if case .files(let directory) = sink,
+           !FileManager.default.createFile(atPath: directory.appendingPathComponent(name).path, contents: nil) { return }
         known.insert(name)
-        carries[name] = Data()
         fresh.insert(name)
     }
 
+    private func keep(_ rest: Data, for name: String) {
+        guard !rest.isEmpty else { return }
+        carries[name] = rest
+        carried += rest.count
+        if carried > Self.maxCarried { fail() }
+    }
+
+    /// A line of tens of megabytes comes in 64 KB pieces: only the new bytes are searched, and
+    /// the carry is taken out of the dictionary so it grows in place instead of being copied.
     private func append(_ data: Data, to name: String, history: Bool) {
         guard known.contains(name) else { return }
-        var carry = carries[name] ?? Data()
-        carry.append(data)
+        var data = data
         if midLine.contains(name) {
-            guard let newline = carry.firstIndex(of: 0x0A) else {
-                carries[name] = Data()
-                return
-            }
-            carry.removeSubrange(carry.startIndex...newline)
+            guard let newline = data.firstIndex(of: 0x0A) else { return }
+            data = data.subdata(in: data.index(after: newline)..<data.endIndex)
             midLine.remove(name)
         }
-        guard let last = carry.lastIndex(of: 0x0A) else {
-            if carry.count > Self.maxLine {
-                carries[name] = Data()
-                midLine.insert(name)
-            } else {
-                carries[name] = carry
-            }
+        var carry = carries.removeValue(forKey: name) ?? Data()
+        carried -= carry.count
+        guard let last = data.lastIndex(of: 0x0A) else {
+            carry.append(data)
+            if carry.count > Self.maxLine { midLine.insert(name) } else { keep(carry, for: name) }
             return
         }
-        let lines = carry.subdata(in: carry.startIndex..<carry.index(after: last))
-        carries[name] = carry.subdata(in: carry.index(after: last)..<carry.endIndex)
+        carry.append(data.subdata(in: data.startIndex..<data.index(after: last)))
+        let lines = carry
+        keep(data.subdata(in: data.index(after: last)..<data.endIndex), for: name)
         switch sink {
-        case .files:
-            try? files[name]?.write(contentsOf: skew == 0 ? lines : shifted(lines))
+        case .files(let directory):
+            // Gone when the mirror was emptied meanwhile: nothing to write to.
+            guard let file = try? FileHandle(forWritingTo: directory.appendingPathComponent(name)) else { return }
+            _ = try? file.seekToEnd()
+            try? file.write(contentsOf: skew == 0 ? lines : shifted(lines))
+            try? file.close()
         case .lines(let receive):
             receive(name, lines, skew, history)
         }

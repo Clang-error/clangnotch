@@ -51,6 +51,8 @@ checks = [
     ("PermissionRiskChecks", ["ClangNotch/Core/Permission/PermissionRisk.swift",
                               "ClangNotch/Core/Permission/PermissionText.swift"], L),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
+    ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
+                              "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("NotchDropdownModelChecks", ["ClangNotch/Models/DropdownNotices.swift"], ""),
     ("CodexActivityScanChecks", ["ClangNotch/Models/CodexActivityScan.swift", "ClangNotch/Models/JSONLLineBuffer.swift"], ""),
     ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift"], ""),

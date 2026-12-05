@@ -264,8 +264,10 @@ final class RemoteClaudeManager: ObservableObject {
         let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         // A dropped connection ends the remote `cat` like a normal EOF, so the byte count is what
         // proves the upload is whole. Copying into the file (not `mv`) keeps a dotfiles symlink.
+        // `umask`: the settings can hold keys (`env`), and the upload's copy would be readable by the
+        // host's other accounts while it lies there.
         _ = try await ssh(host, command: """
-            f=~/.claude/settings.json; t="$f.clangnotch-tmp"; cat > "$t"; \
+            umask 077; f=~/.claude/settings.json; t="$f.clangnotch-tmp"; cat > "$t"; \
             [ "$(wc -c < "$t")" -eq \(data.count) ] || { rm -f "$t"; echo '\(L("업로드가 중간에 끊겨 settings.json을 건드리지 않았습니다", "Upload was cut short; settings.json left untouched"))' >&2; exit 4; }; \
             cp "$f" "$f.clangnotch-bak" 2>/dev/null || true; cat "$t" > "$f"; rm -f "$t"
             """, input: data, interactive: interactive)
