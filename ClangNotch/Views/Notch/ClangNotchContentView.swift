@@ -62,6 +62,9 @@ struct ClangNotchContentView: View {
     @ObservedObject private var ui = UICoordinator.shared
     @State private var expandedMode: NotchMode = .ai
     @State private var hoverTask: Task<Void, Never>?
+    /// Open to show a 노치 색 change from 설정; closes a moment after the last one.
+    @State private var lookPreviewTask: Task<Void, Never>?
+    @State private var lookPreviewOpened = false
     @State private var headerPlacement: HeaderPlacement = .rows
     @State private var headerPlacementTask: Task<Void, Never>?
     @State private var hoverExitNotBefore = Date.distantPast
@@ -348,7 +351,7 @@ struct ClangNotchContentView: View {
     /// then drops it in one frame — it already sits under the camera housing, so no exit effect.
     /// 리퀴드 글래스: the open notch and the dropdowns, never the closed notch or its wings.
     private var surfaceIsGlass: Bool {
-        settings.notchLiquidGlass && NotchGlass.available && notchVM.notchState != .closed
+        appearance.look(settings).liquidGlass && NotchGlass.available && notchVM.notchState != .closed
     }
 
     private var notchBackground: Color {
@@ -565,7 +568,9 @@ struct ClangNotchContentView: View {
                     if surfaceIsGlass {
                         NotchGlassSurface(color: theme.surface ?? .black,
                                           shape: NotchShape(topCornerRadius: topCornerRadius,
-                                                            bottomCornerRadius: bottomCornerRadius, island: isIsland))
+                                                            bottomCornerRadius: bottomCornerRadius, island: isIsland),
+                                          clarity: appearance.look(settings).glassClarity,
+                                          topBand: appearance.look(settings).glassTopBand)
                             .transition(.opacity)
                     }
                 }
@@ -859,6 +864,7 @@ struct ClangNotchContentView: View {
         }
         .compositingGroup()
         .environment(\.notchGlass, surfaceIsGlass)
+        .environment(\.notchGlassButtons, appearance.look(settings).glassButtons)
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
@@ -879,7 +885,7 @@ struct ClangNotchContentView: View {
                 guard card != airPodsWingContent?.card else { return }
                 airPodsWingContent = card.map { ClosedAirPodsWings(card: $0, notchHeight: notchVM.closedNotchSize.height) }
             }
-        .onChange(of: settings.notchAppearance) { appearance.refreshWallpaper() }
+        .onChange(of: appearance.look(settings)) { appearance.refreshWallpaper() }
         // The 조절창 moves under the open notch instead of covering it.
         .onChange(of: notchVM.notchState == .open ? notchVM.notchSize.height + islandGap : 0, initial: true) { _, depth in
             SystemControlOSD.shared.openNotchDepth = depth
@@ -889,8 +895,8 @@ struct ClangNotchContentView: View {
             AirPodsDropdown.shared.peekDepth = depth
             AirPodsDropdown.media.peekDepth = depth
         }
-        .onChange(of: settings.notchWallpaperSource) { appearance.refreshWallpaper() }
         .onAppear { appearance.refreshWallpaper() }
+        .onReceive(NotificationCenter.default.publisher(for: .notchLookPreview)) { _ in previewLook() }
         .onReceive(NotificationCenter.default.publisher(for: .notchOpenBattery)) { _ in
             guard visibleModes.contains(.battery) else { return }
             expandedMode = .battery
@@ -1216,11 +1222,12 @@ struct ClangNotchContentView: View {
                 .lineLimit(1)
                 .fixedSize()
         case .answer(let agent):
+            // The header's 답 대기 bubble, in the asking agent's colour (2026-12-06, wing draft B).
             HStack(spacing: 4) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.system(size: 8))
+                Image(systemName: "bubble.left.fill")
+                    .font(.system(size: 9, weight: .semibold))
                 Text("Answer")
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 9, weight: .semibold))
             }
             .foregroundColor(agent == .codex ? .blue : .orange)
         case .needsOK:
@@ -1538,16 +1545,31 @@ struct ClangNotchContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// The tab dock floats over the bottom of the tab's content (2026-12-06, drafts D + C): the
+    /// content runs to the bottom and fades out under it, and every scroll view gets room at its
+    /// end to bring its last line above the dock. The dock's row used to keep 59 pt for itself.
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let docked = visibleModes.count > 1
+        return ZStack(alignment: .bottom) {
             selectedModeContent
                 .id(activeMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(modeContentTransition)
-            if visibleModes.count > 1 { modeSwitcher }
+                .contentMargins(.bottom, docked ? Self.dockHeight + 6 : 0, for: .scrollContent)
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(docked ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.dockHeight)
+                    }
+                }
+            if docked { modeSwitcher }
         }
         .padding(.top, 8)
     }
+
+    /// The dock's height: a 40 pt tab and 4 pt round it.
+    private static let dockHeight: CGFloat = 48
 
     @ViewBuilder
     private var selectedModeContent: some View {
@@ -1591,11 +1613,14 @@ struct ClangNotchContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .notchCommandHeld)) { note in
                 commandHeld = note.userInfo?["held"] as? Bool ?? false
             }
-            .padding(5)
-            // On glass the selected tab is the only piece of glass in the row.
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(NotchPalette.ink.opacity(surfaceIsGlass ? 0 : 0.06)))
-            .fixedSize(horizontal: false, vertical: true)
+            .padding(4)
+            // Solid, not see-through: content passes under it. On glass, a piece of glass,
+            // which frosts what passes under.
+            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.1))
+            .background { if !surfaceIsGlass { Capsule().fill(theme.surface ?? .black) } }
+            .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 1))
+            .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+            .fixedSize()
     }
 
     @Namespace private var chipNamespace
@@ -1603,7 +1628,7 @@ struct ClangNotchContentView: View {
 
     /// Each `ViewThatFits` branch gets its own capsule id, in case both get measured at once.
     private func modeChips(matchID: String) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(Array(visibleModes.enumerated()), id: \.element) { index, mode in
                 NotchNavigationButton(mode: mode, selected: activeMode == mode,
                                       needsAttention: mode == .ai && attentionCount > 0,
@@ -1613,7 +1638,6 @@ struct ClangNotchContentView: View {
                         expandedMode = mode
                     }
                 }
-                .frame(maxWidth: .infinity)
                 .id(mode)
             }
         }
@@ -1660,59 +1684,63 @@ struct ClangNotchContentView: View {
         func text(_ string: String) -> CGFloat {
             ceil((string as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)]).width)
         }
-        var parts: [CGFloat] = [compact ? 6 + StatusDotView.side + 6 : 10 + StatusDotView.side + 6 + text(overviewStatusText) + 10]
-        let claudeCount = settings.showSourceClaudeCode ? claudeCodeManager.availableSessions.count : 0
-        let codexCount = settings.showSourceCodex ? codexManager.availableSessions.count : 0
-        if claudeCount > 0 { parts.append(12 + 4 + text("\(claudeCount)")) }
-        if codexCount > 0 { parts.append(12 + 4 + text("\(codexCount)")) }
-        let geminiCount = settings.showSourceGemini ? geminiManager.availableSessions.count : 0
-        if geminiCount > 0 { parts.append(12 + 4 + text("\(geminiCount)")) }
-        // The bubble's symbol is about 20 pt wide at this size.
-        if attentionCount > 0 { parts.append(10 + 20 + 6 + text("\(attentionCount)") + 10) }
-        return parts.reduce(0, +) + CGFloat(parts.count - 1) * 12
+        // The dot at rest; at work the working agents' icons, 12 pt with 2 between.
+        let working = overviewWorkingAgents.count
+        let lead = working == 0 ? StatusDotView.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
+        var parts: [CGFloat] = [compact ? 6 + lead + 6 : 10 + lead + 6 + text(overviewStatusText) + 10]
+        for (_, count) in overviewSessionCounts { parts.append(12 + 4 + text("\(count)")) }
+        // The bubble's symbol is about 15 pt wide at this size.
+        if attentionCount > 0 { parts.append(10 + 15 + 6 + text(overviewAskingText) + 10) }
+        return parts.reduce(0, +) + CGFloat(parts.count - 1) * 8
     }
 
+    /// The header's left side (2026-12-06, draft C, like the dock's picked tab): at rest an
+    /// outlined capsule with a grey dot and 대기 중; at work a capsule filled with the ink, the
+    /// working agents' icons and 작업 중 N; then each agent's icon and session count, bare; answers
+    /// and approvals waiting, a red capsule.
     private func agentOverview(compact: Bool) -> some View {
-        HStack(spacing: 12) {
-            let glow = overviewGlow
+        HStack(spacing: 8) {
+            let agents = overviewWorkingAgents
             HStack(spacing: 6) {
-                StatusDot(active: overviewHasActivity, tones: glow.tones)
+                if agents.isEmpty {
+                    StatusDot(active: false, tones: overviewGlow.tones)
+                } else {
+                    HStack(spacing: 2) {
+                        ForEach(agents, id: \.self) { agent in
+                            overviewAgentIcon(agent, onFill: true).frame(width: 12, height: 12)
+                        }
+                    }
+                }
                 if !compact {
-                    SweptText(text: overviewStatusText, glow: glow)
-                        .foregroundStyle(NotchPalette.ink.opacity(0.55))
+                    Text(overviewStatusText)
+                        .foregroundStyle(agents.isEmpty ? NotchPalette.ink.opacity(0.6) : NotchPalette.inkInverse)
                 }
             }
             .padding(.horizontal, compact ? 6 : 10)
             .frame(height: HeaderChipMetrics.height)
-            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.08))
+            .background { if !agents.isEmpty { Capsule().fill(NotchPalette.ink.opacity(0.92)) } }
+            .overlay { if agents.isEmpty { Capsule().strokeBorder(NotchPalette.ink.opacity(0.18), lineWidth: 1) } }
             // Compact, the words are only here.
             .help(overviewStatusText)
-            let claudeCount = settings.showSourceClaudeCode ? claudeCodeManager.availableSessions.count : 0
-            if claudeCount > 0 {
-                let count = claudeCount
-                overviewAgentCount(Image("ClaudeIcon").resizable(), count)
-                    .help(L("Claude 세션 \(count)", "Claude sessions: \(count)"))
-            }
-            let codexCount = settings.showSourceCodex ? codexManager.availableSessions.count : 0
-            if codexCount > 0 {
-                let count = codexCount
-                overviewAgentCount(Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink), count)
-                    .help(L("Codex 세션 \(count)", "Codex sessions: \(count)"))
-            }
-            let geminiCount = settings.showSourceGemini ? geminiManager.availableSessions.count : 0
-            if geminiCount > 0 {
-                let count = geminiCount
-                overviewAgentCount(Image("GeminiIcon").resizable(), count)
-                    .help(L("Gemini 세션 \(count)", "Gemini sessions: \(count)"))
+            ForEach(overviewSessionCounts, id: \.agent) { agent, count in
+                HStack(spacing: 4) {
+                    overviewAgentIcon(agent, onFill: false).frame(width: 12, height: 12)
+                    Text("\(count)")
+                }
+                .help(L("\(agent.rawValue.capitalized) 세션 \(count)", "\(agent.rawValue.capitalized) sessions: \(count)"))
             }
             if attentionCount > 0 {
-                Label("\(attentionCount)", systemImage: "bubble.left.and.exclamationmark.bubble.right")
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 10)
-                    .frame(height: HeaderChipMetrics.height)
-                    .background(Capsule().fill(Color.red.opacity(0.18)))
-                    .modifier(Breathing(active: true))
-                    .help(L("답변·승인 대기", "Waiting for your response"))
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(overviewAskingText)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .frame(height: HeaderChipMetrics.height)
+                .background(Capsule().fill(Color.red.opacity(0.85)))
+                .modifier(Breathing(active: true))
+                .help(L("답변·승인 대기", "Waiting for your response"))
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -1722,10 +1750,32 @@ struct ClangNotchContentView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func overviewAgentCount(_ logo: some View, _ count: Int) -> some View {
-        HStack(spacing: 4) {
-            logo.frame(width: 12, height: 12)
-            Text("\(count)")
+    private var overviewAskingText: String { L("답 대기 \(attentionCount)", "\(attentionCount) waiting") }
+
+    /// The agents at work, in the wings' order.
+    private var overviewWorkingAgents: [MobileAgent] {
+        var agents: [MobileAgent] = []
+        if codexHasRealActivity { agents.append(.codex) }
+        if geminiHasRealActivity { agents.append(.gemini) }
+        if settings.showSourceClaudeCode && claudeHasRealActivity { agents.append(.claude) }
+        return agents
+    }
+
+    /// Each shown agent with sessions listed, and how many: Claude, Codex, Gemini.
+    private var overviewSessionCounts: [(agent: MobileAgent, count: Int)] {
+        [(MobileAgent.claude, settings.showSourceClaudeCode ? claudeCodeManager.availableSessions.count : 0),
+         (.codex, settings.showSourceCodex ? codexManager.availableSessions.count : 0),
+         (.gemini, settings.showSourceGemini ? geminiManager.availableSessions.count : 0)]
+            .filter { $0.1 > 0 }
+    }
+
+    /// `onFill`: on the ink-filled capsule, where Codex's template icon takes the inverse ink.
+    @ViewBuilder
+    private func overviewAgentIcon(_ agent: MobileAgent, onFill: Bool) -> some View {
+        switch agent {
+        case .claude: Image("ClaudeIcon").resizable()
+        case .codex: Image("ChatGPTIcon").resizable().foregroundColor(onFill ? NotchPalette.inkInverse : NotchPalette.ink)
+        case .gemini: Image("GeminiIcon").resizable()
         }
     }
 
@@ -2532,7 +2582,7 @@ struct ClangNotchContentView: View {
                             .foregroundColor(accentColor)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .background(NotchPalette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                            .notchPiece(RoundedRectangle(cornerRadius: 6), fill: NotchPalette.ink.opacity(0.06))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2564,7 +2614,9 @@ struct ClangNotchContentView: View {
                             .foregroundColor(ready ? .black : NotchPalette.ink.opacity(0.4))
                             .padding(.horizontal, 14)
                             .frame(height: 28 * scale)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ready ? accentColor : NotchPalette.ink.opacity(0.08)))
+                            .notchPiece(RoundedRectangle(cornerRadius: 10, style: .continuous),
+                                        fill: ready ? accentColor : NotchPalette.ink.opacity(0.08),
+                                        tint: ready ? accentColor : nil)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2728,6 +2780,8 @@ struct ClangNotchContentView: View {
             .padding(.horizontal, Self.inset)
             .frame(height: HeaderChipMetrics.height)
             .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.08))
+            // Edged as the dock is (header draft C).
+            .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 1))
         }
 
         private struct Cell: View {
@@ -3644,6 +3698,26 @@ struct ClangNotchContentView: View {
             mediaNoticeTask?.cancel()
             mediaNotice = nil
             openSelectedMode()
+        }
+    }
+
+    /// 설정 changed the 노치 색 of this display: a closed notch opens so the change shows as it is
+    /// made (리퀴드 글래스 is only on the open notch), and closes 2.5 s after the last change unless
+    /// the cursor is on it. A dropdown or a notch the person opened is left as it is.
+    private func previewLook() {
+        if notchVM.notchState == .closed {
+            openSelectedMode()
+            lookPreviewOpened = true
+        }
+        guard lookPreviewOpened else { return }
+        lookPreviewTask?.cancel()
+        lookPreviewTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            lookPreviewOpened = false
+            guard !notchHovered, notchVM.notchState == .open else { return }
+            notchVM.close()
+            updateInteractiveRegion()
         }
     }
 

@@ -62,7 +62,8 @@ struct HeaderStatusChips: View {
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
-        .modifier(HeaderChip())
+        // No capsule since 2026-12-06 (header draft C): a reading, not a button.
+        .modifier(HeaderChip(fill: .clear))
         .help(device.name)
     }
 

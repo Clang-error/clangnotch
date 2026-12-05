@@ -128,53 +128,42 @@ struct NotchNavigationButton: View {
     let action: () -> Void
     @State private var hovering = false
 
+    /// A tab of the floating dock (2026-12-06, drafts D + C): its icon over its name, the picked
+    /// one in an ink-filled capsule. ⌘ held puts the shortcut where the name is.
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            VStack(spacing: 3) {
                 Image(systemName: mode.icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 18)
-                    .scaleEffect(selected && !reduceMotion ? 1.08 : 1)
-                if selected {
-                    Text(mode.label)
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .move(edge: .leading)))
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .frame(height: 15)
+                    .overlay(alignment: .topTrailing) {
+                        if needsAttention {
+                            Circle().fill(.red).frame(width: 5, height: 5).offset(x: 5, y: -1)
+                        }
+                    }
+                Group {
+                    if let shortcut {
+                        Text("⌘\(shortcut)").monospacedDigit()
+                    } else {
+                        Text(mode.label)
+                    }
                 }
-                if needsAttention {
-                    Circle().fill(.red).frame(width: 5, height: 5)
-                }
+                .font(.system(size: 8.5, weight: selected ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize()
             }
-            .foregroundStyle(selected ? NotchPalette.ink : NotchPalette.ink.opacity(hovering ? 0.85 : 0.5))
-            .offset(y: shortcut == nil ? 0 : -5)
-            .padding(.horizontal, 10)
-            .frame(height: 37)
-            .overlay(alignment: .bottom) {
-                if let shortcut {
-                    Text("⌘\(shortcut)")
-                        .font(.system(size: 9, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.ink.opacity(0.6))
-                        .padding(.bottom, 2)
-                        .transition(.opacity)
-                }
-            }
+            .foregroundStyle(selected ? NotchPalette.inkInverse : NotchPalette.ink.opacity(hovering ? 0.85 : 0.5))
+            .frame(width: 56, height: 40)
             .animation(.easeOut(duration: 0.12), value: shortcut)
             .background {
                 if selected {
-                    Color.clear
-                        .notchPiece(RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                    fill: NotchPalette.ink.opacity(0.12), tint: NotchPalette.ink.opacity(0.12))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1))
+                    Capsule().fill(NotchPalette.ink.opacity(0.92))
                         .matchedGeometryEffect(id: matchID, in: namespace)
                 } else if hovering {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(NotchPalette.ink.opacity(0.06))
+                    Capsule().fill(NotchPalette.ink.opacity(0.08))
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
