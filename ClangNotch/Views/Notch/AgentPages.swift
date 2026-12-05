@@ -467,7 +467,10 @@ struct AgentLimitsCard: View {
 
     private func cell(_ cell: Cell) -> some View {
         let full = cell.percent >= 100
-        let pace = settings.usagePaceEnabled ? UsagePace.summary(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length) : nil
+        let pace = settings.usagePaceEnabled ? UsagePace.forecast(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length) : nil
+        // The limit coming at this pace warns in orange, as on 전체's 한도.
+        let warns: Bool
+        if case .limitIn = pace { warns = true } else { warns = false }
         let color: Color = full ? .red : pace?.tier.color ?? .green
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
@@ -487,8 +490,10 @@ struct AgentLimitsCard: View {
                 if full && reached {
                     Text(L("한도 도달", "Limit reached")).foregroundStyle(Color.red.opacity(0.9))
                 } else if let pace {
-                    Text(pace.tier.label).foregroundStyle(pace.tier.color.opacity(0.9))
-                        + Text(" · \(pace.detail)").foregroundStyle(NotchPalette.ink.opacity(0.4))
+                    Text(pace.tier.label).fontWeight(.semibold).foregroundStyle(pace.tier.color.opacity(0.9))
+                        + Text(" · \(pace.detail)")
+                            .fontWeight(warns ? .semibold : .medium)
+                            .foregroundStyle(warns ? Color.orange : NotchPalette.ink.opacity(0.4))
                 }
                 Spacer(minLength: 0)
                 if let resetsAt = cell.resetsAt {
