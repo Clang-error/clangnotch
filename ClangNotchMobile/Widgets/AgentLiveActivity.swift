@@ -42,16 +42,30 @@ struct AgentLiveActivity: Widget {
             } compactLeading: {
                 WorkingGlyphs(state: state)
             } compactTrailing: {
-                if state.working == 0, state.asking == 0 {
-                    UsageBars(lines: UsageLines.shown(state))
-                } else {
-                    Text("\(state.working)")
-                        .font(.subheadline.weight(.semibold))
+                // 2026-12-05, 시안 A (idle from C): a bare count didn't say what it counted, and
+                // a question only turned it orange.
+                if state.asking > 0 {
+                    WaitingPill(count: state.asking)
+                } else if state.working > 0, let since = state.sinceDate {
+                    Text(since, style: .timer)
+                        .font(.system(size: 14, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(state.asking > 0 ? Color.orange : AgentColor.leading(state))
+                        .multilineTextAlignment(.trailing)
+                        // A timer takes all the width it is offered: held to the island's side.
+                        .frame(width: 52, alignment: .trailing)
+                } else if state.working > 0 {
+                    Text("\(state.working)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                } else {
+                    UsageBars(lines: UsageLines.shown(state))
                 }
             } minimal: {
-                if let agent = WorkingGlyphs.agents(state).first {
+                if state.asking > 0 {
+                    Image(systemName: "bubble.left.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.orange)
+                } else if let agent = WorkingGlyphs.agents(state).first {
                     AgentGlyph(agent: agent, size: 16)
                 } else {
                     Logo(size: 18)
@@ -255,29 +269,52 @@ private struct Hatching: Shape {
     }
 }
 
-/// The compact island at rest: a bar for each agent shown, as tall as the share of its limit used.
+/// The compact island at rest: a bar for each agent shown, as tall as the share of its limit used,
+/// its icon under it so the bars can be told apart.
 private struct UsageBars: View {
     let lines: [UsageLines.Line]
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 3) {
+        HStack(alignment: .bottom, spacing: 5) {
             ForEach(lines, id: \.agent) { line in
                 let usage = line.usage
                 let useWeek = LiveActivityPrefs.window == .week || usage.five == nil
                 let percent = (useWeek ? usage.week : usage.five) ?? 0
-                ZStack(alignment: .bottom) {
-                    Capsule().fill(Color.white.opacity(0.18))
-                    Capsule()
-                        .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
-                        .frame(height: max(4, Self.height * CGFloat(min(percent, 100)) / 100))
+                VStack(spacing: 2) {
+                    ZStack(alignment: .bottom) {
+                        Capsule().fill(Color.white.opacity(0.18))
+                        Capsule()
+                            .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
+                            .frame(height: max(3, Self.height * CGFloat(min(percent, 100)) / 100))
+                    }
+                    .frame(width: 4, height: Self.height)
+                    AgentGlyph(agent: line.agent, size: 8, lit: false)
                 }
-                .frame(width: 4, height: Self.height)
             }
         }
         .padding(.trailing, 2)
     }
 
-    private static let height: CGFloat = 18
+    private static let height: CGFloat = 14
+}
+
+/// A question waiting: an orange pill with the count, in place of the timer.
+private struct WaitingPill: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "bubble.left.fill")
+                .font(.system(size: 10, weight: .bold))
+            Text("\(count)")
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(.black)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.orange))
+    }
 }
 
 private struct AskingTag: View {
@@ -348,8 +385,14 @@ private struct WorkingGlyphs: View {
         if agents.isEmpty {
             Logo(size: 18)
         } else {
-            HStack(spacing: 5) {
-                ForEach(agents, id: \.self) { AgentGlyph(agent: $0, size: 16) }
+            // Overlapping, as the notch's wing stack: three side by side ran to the island's edge.
+            HStack(spacing: -5) {
+                ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
+                    AgentGlyph(agent: agent, size: 16)
+                        .padding(2)
+                        .background(Circle().fill(Color.black))
+                        .zIndex(Double(agents.count - index))
+                }
             }
             .padding(.leading, 2)
         }
@@ -374,17 +417,6 @@ private extension AgentActivityAttributes.ContentState {
         case .codex: codex
         case .gemini: gemini
         }
-    }
-}
-
-private enum AgentColor {
-    static let claude = Color(red: 0.9, green: 0.4, blue: 0.1)
-    static let codex = Color(red: 0.2, green: 0.5, blue: 1.0)
-    static let gemini = Color(red: 0.0, green: 0.66, blue: 0.36)
-
-    static func leading(_ state: AgentActivityAttributes.ContentState) -> Color {
-        let counts = [(state.claude, claude), (state.codex, codex), (state.gemini, gemini)]
-        return counts.max { $0.0 < $1.0 }.map { $0.0 > 0 ? $0.1 : Color.secondary } ?? .secondary
     }
 }
 
