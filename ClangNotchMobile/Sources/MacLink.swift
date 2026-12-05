@@ -102,7 +102,8 @@ final class MacLink {
         for (agent, scale) in [("claude", Int64(300_000_000)), ("codex", 40_000_000), ("gemini", 8_000_000)] {
             var byDay: [String: Int64] = [:]
             for back in 0..<150 {
-                let seed = (back * 2654435761) % 97
+                // Today always has some, so the screenshots' "last day" isn't 0.
+                let seed = back == 0 ? 52 : (back * 2654435761) % 97
                 guard seed % 4 != 0 else { continue }
                 byDay[DayKey.of(Date().addingTimeInterval(-Double(back) * 86_400))] = scale * Int64(seed) / 97
             }
@@ -110,9 +111,11 @@ final class MacLink {
         }
         let now = Date()
         return MobileActivity(days: days, reading: false, finished: [
-            MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api", headline: "라우터 테스트 14개 모두 통과했어요",
+            MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
+                         headline: L("라우터 테스트 14개 모두 통과했어요", "All 14 router tests pass"),
                          finished: now.addingTimeInterval(-180)),
-            MobileFinish(session: "codex:8", agent: .codex, title: "atlas-cli", headline: "4xx는 재시도하지 않게 했어요",
+            MobileFinish(session: "codex:8", agent: .codex, title: "atlas-cli",
+                         headline: L("4xx는 재시도하지 않게 했어요", "4xx errors are no longer retried"),
                          finished: now.addingTimeInterval(-1260)),
         ], today: MobileToday(sessions: 9, seconds: 18_720))
     }
@@ -121,27 +124,28 @@ final class MacLink {
         let now = Date()
         mac = Mac(host: "100.64.0.1", port: MobileWire.port, name: "MacBook Pro")
         status = MobileStatus(macName: "MacBook Pro", sentAt: now, sessions: [
-            MobileSession(id: "1", agent: .claude, project: "clangnotch", title: "모바일 앱 만들기", state: .asking,
+            // The Mac demo's made-up projects (DemoDriver), so no real project or host is in a screenshot.
+            MobileSession(id: "1", agent: .claude, project: "lumen-web", title: L("다크 모드 토글", "Dark mode toggle"), state: .asking,
                           since: now.addingTimeInterval(-420), lastActivity: now, host: nil,
                           model: "Opus 5.5", environment: "Terminal"),
-            MobileSession(id: "2", agent: .claude, project: "UnturnedMods", title: "DeadCoast 맵 정리", state: .working,
-                          since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
-                            MobileShell(id: "b1", title: "맵 tar 전송", isMonitor: false, since: now.addingTimeInterval(-95)),
-                            MobileShell(id: "b2", title: "서버 로그", isMonitor: true, since: now.addingTimeInterval(-410),
-                                        lastEvent: "Loaded level DeadCoast"),
+            MobileSession(id: "2", agent: .claude, project: "orbit-api", title: L("인보이스에 지역 세금", "Regional tax on invoices"),
+                          state: .working, since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
+                            MobileShell(id: "b1", title: "pnpm test billing", isMonitor: false, since: now.addingTimeInterval(-95)),
+                            MobileShell(id: "b2", title: L("서버 로그", "Server log"), isMonitor: true, since: now.addingTimeInterval(-410),
+                                        lastEvent: "GET /invoices 200"),
                           ], subagents: 2, subagentList: [
-                            MobileSubagent(id: "a1", title: "차량 물리 코드 찾기", type: "Explore", tool: "Grep",
+                            MobileSubagent(id: "a1", title: L("세율 표 찾기", "Find the tax rates"), type: "Explore", tool: "Grep",
                                            since: now.addingTimeInterval(-64)),
-                            MobileSubagent(id: "a2", title: "맵 경계 검토", type: "general-purpose", tool: nil,
+                            MobileSubagent(id: "a2", title: L("반올림 검토", "Check the rounding"), type: "general-purpose", tool: nil,
                                            since: now.addingTimeInterval(-23)),
                           ], model: "Opus 5.5", environment: "Claude app"),
-            MobileSession(id: "3", agent: .codex, project: "ble-notes", title: nil, state: .working,
-                          since: now.addingTimeInterval(-41), lastActivity: now, host: "chomelab",
+            MobileSession(id: "3", agent: .codex, project: "atlas-cli", title: nil, state: .working,
+                          since: now.addingTimeInterval(-41), lastActivity: now, host: "build-box",
                           model: "GPT-5.5", environment: "SSH"),
-            MobileSession(id: "4", agent: .gemini, project: "guide-site", title: nil, state: .working,
+            MobileSession(id: "4", agent: .gemini, project: "nova-docs", title: nil, state: .working,
                           since: now.addingTimeInterval(-75), lastActivity: nil, host: nil,
                           model: "Gemini 3 Pro", environment: "Antigravity"),
-            MobileSession(id: "5", agent: .claude, project: "Architecture", title: "1.6.0 문서", state: .idle,
+            MobileSession(id: "5", agent: .claude, project: "pulse-ios", title: L("온보딩 화면", "Onboarding screens"), state: .idle,
                           since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil),
         ], usage: [
             MobileUsage(agent: .claude, plan: "Max 20x", windows: [
@@ -155,6 +159,11 @@ final class MacLink {
                 .init(minutes: 10_080, usedPercent: 64, resetsAt: now.addingTimeInterval(200_000),
                       pace: .init(tier: .fast, limitAt: now.addingTimeInterval(90_000), projected: 1)),
             ], limitReached: true),
+            MobileUsage(agent: .gemini, plan: "Ultra", windows: [
+                .init(minutes: 300, usedPercent: 23, resetsAt: now.addingTimeInterval(11_000),
+                      pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
+                .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
+            ], limitReached: false),
         ], features: MobileFeatures(network: true, battery: true), power: MobilePower(percent: 82, pluggedIn: false))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
@@ -181,7 +190,7 @@ final class MacLink {
             .init(id: "ipad", kind: .ios, name: "iPad mini", symbol: "ipad", percent: 54, charging: false, model: "iPad16,1"),
             .init(id: "pods", kind: .bluetooth, name: "AirPods Pro", symbol: "airpods.pro", percent: 81, charging: false,
                   parts: [.init(label: "L", percent: 81), .init(label: "R", percent: 79), .init(label: "case", percent: 45)]),
-            .init(id: "kb", kind: .bluetooth, name: "NuPhy Kick75", symbol: "keyboard", percent: 14, charging: false,
+            .init(id: "kb", kind: .bluetooth, name: "Magic Keyboard", symbol: "keyboard", percent: 14, charging: false,
                   seenAt: now.addingTimeInterval(-1_800)),
         ])
         batteryFetchedAt = now

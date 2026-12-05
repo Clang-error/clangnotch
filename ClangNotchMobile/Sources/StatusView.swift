@@ -192,10 +192,10 @@ private struct GlowCard<Content: View>: View {
 private struct SessionsSections: View {
     let sessions: [MobileSession]
 
-    /// "일함 2 · 답 대기 1", as the notch's.
+    /// "작업 중 2 · 답 대기 1", as the notch's.
     static func counts(working: Int, asking: Int) -> String {
         var parts: [String] = []
-        if working > 0 { parts.append(L("일함 \(working)", "\(working) working")) }
+        if working > 0 { parts.append(L("작업 중 \(working)", "\(working) working")) }
         if asking > 0 { parts.append(L("답 대기 \(asking)", "\(asking) waiting")) }
         return parts.joined(separator: " · ")
     }

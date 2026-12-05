@@ -137,7 +137,20 @@ private struct Details: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if state.asking > 0 { AskingTag(count: state.asking) }
+                // The expanded island has no room for a line under the usage: its rounded bottom
+                // cut "셸 1" off (user, 2026-12-06), so there it sits up here, beside the counts.
+                // Three agents and a question leave little: the whole line, else the shells alone, else nothing.
+                if tight, let extras = Self.extras(state) {
+                    ViewThatFits(in: .horizontal) {
+                        Text(extras)
+                        if let shells = Self.shellsOnly(state) { Text(shells) }
+                        Color.clear.frame(width: 0)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                if state.asking > 0 { AskingTag(count: state.asking).fixedSize() }
             }
             let lines = UsageLines.shown(state)
             if !lines.isEmpty {
@@ -145,7 +158,7 @@ private struct Details: View {
                     ForEach(lines, id: \.agent) { UsageLine(agent: $0.agent, usage: $0.usage) }
                 }
             }
-            if let extras = Self.extras(state) {
+            if !tight, let extras = Self.extras(state) {
                 Text(extras)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -156,9 +169,16 @@ private struct Details: View {
     private static func extras(_ state: AgentActivityAttributes.ContentState) -> String? {
         guard LiveActivityPrefs.shows(LiveActivityPrefs.extrasKey) else { return nil }
         var parts: [String] = []
-        if let shells = state.shells, shells > 0 { parts.append(L("셸 \(shells)", "\(shells) shells")) }
-        if let subagents = state.subagents, subagents > 0 { parts.append(L("서브에이전트 \(subagents)", "\(subagents) subagents")) }
+        if let shells = state.shells, shells > 0 { parts.append(L("셸 \(shells)", shells == 1 ? "1 shell" : "\(shells) shells")) }
+        if let subagents = state.subagents, subagents > 0 {
+            parts.append(L("서브에이전트 \(subagents)", subagents == 1 ? "1 subagent" : "\(subagents) subagents"))
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func shellsOnly(_ state: AgentActivityAttributes.ContentState) -> String? {
+        guard let shells = state.shells, shells > 0, state.subagents ?? 0 > 0 else { return nil }
+        return L("셸 \(shells)", shells == 1 ? "1 shell" : "\(shells) shells")
     }
 }
 
