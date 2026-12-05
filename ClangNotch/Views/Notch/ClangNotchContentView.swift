@@ -80,8 +80,8 @@ struct ClangNotchContentView: View {
     @State private var answeredClaudeQuestions: Set<String> = []
     @State private var questionStep = 0
     @State private var commandHeld = false
-    /// The Agents tab's page; 전체 again each time the notch opens.
-    @State private var agentsPagePicked = AgentsPage.all
+    /// The Agents tab's page, where the notch last left it (relaunches too).
+    @AppStorage("agentsPage") private var agentsPagePicked = AgentsPage.all
     @State private var notchPresence = false
     @State private var presenceTask: Task<Void, Never>?
     @State private var doneFlash: DoneFlash?
@@ -608,7 +608,6 @@ struct ClangNotchContentView: View {
                                       // The island is still there when it lands.
                                       isLanding: notchVM.isSettlingClosed && !baseNotchActive && !islandStands))
             .onChange(of: notchVM.notchState) { oldState, newState in
-                if newState == .closed { agentsPagePicked = .all }
                 // Dropdown <-> open panel keeps the same outline-tracing glow, which resizes
                 // with the surface; hiding it there only blinked it out for half a second.
                 guard (oldState == .closed) != (newState == .closed) else { return }
