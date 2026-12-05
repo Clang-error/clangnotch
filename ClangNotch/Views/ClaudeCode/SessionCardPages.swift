@@ -65,19 +65,9 @@ struct SessionCardPages<Sessions: View>: View {
                 Spacer(minLength: 0)
                 tabs
             }
+            // Live sessions only: finished ones are 기록's (user, 2026-12-06; a line of the latest
+            // finishes under the rows on 요약 and 시작 read as a session left behind).
             if hasSessions { sessions() }
-            // A session still listed has its row above; on 기록 the same finishes are the page.
-            let recent = current == .finished ? []
-                : Array(log.finishes.filter { !listed.contains($0.sessionKey) }.prefix(hasSessions ? 1 : 2))
-            if !recent.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(recent) { entry in
-                        let isListed = listed.contains(entry.sessionKey)
-                        Button { open(entry, listed: isListed) } label: { finishLine(entry) }
-                            .buttonStyle(NotchHoverButtonStyle())
-                    }
-                }
-            }
             Rectangle().fill(NotchPalette.ink.opacity(0.08)).frame(height: 1)
             content(current)
                 .id(current)
@@ -93,10 +83,10 @@ struct SessionCardPages<Sessions: View>: View {
         .onDisappear { swipe.stop() }
     }
 
-    /// "일함 2 · 답 대기 1".
+    /// "작업 중 2 · 답 대기 1", as the header says it.
     private var counts: String {
         var parts: [String] = []
-        if working > 0 { parts.append(L("일함 \(working)", "\(working) working")) }
+        if working > 0 { parts.append(L("작업 중 \(working)", "\(working) working")) }
         if asking > 0 { parts.append(L("답 대기 \(asking)", "\(asking) waiting")) }
         return parts.joined(separator: " · ")
     }
@@ -151,35 +141,6 @@ struct SessionCardPages<Sessions: View>: View {
     /// "8분 전" in the app's language, not the system's ("8 minutes ago" under a Korean notch).
     static func ago(_ date: Date) -> String {
         date.formatted(.relative(presentation: .named).locale(Locale(identifier: L("ko_KR", "en_US"))))
-    }
-
-    /// One line under the rows: icon, title, the answer's first line, how long ago.
-    private func finishLine(_ entry: AgentActivityLog.Finish) -> some View {
-        HStack(spacing: 7) {
-            Image(entry.agent == .claude ? "ClaudeIcon" : "ChatGPTIcon")
-                .resizable()
-                .foregroundColor(NotchPalette.ink)
-                .frame(width: 11, height: 11)
-                .opacity(0.7)
-            Text(entry.title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(NotchPalette.ink.opacity(0.65))
-                .lineLimit(1)
-                .layoutPriority(1)
-            if let headline = entry.headline {
-                Text(headline)
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.4))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            Text(copied == entry.id ? L("복사됨", "Copied") : Self.ago(entry.finished))
-                .font(.system(size: 10))
-                .foregroundStyle(copied == entry.id ? Color.green : NotchPalette.ink.opacity(0.35))
-                .layoutPriority(1)
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 22)
     }
 
     // MARK: 오늘
@@ -282,15 +243,17 @@ struct SessionCardPages<Sessions: View>: View {
             + Text(" −\(usage.removed.formatted())").foregroundColor(.red.opacity(0.8))
     }
 
-    /// "8,421", "3.4만", "340만", "1.2억"; in English "8,421", "34K", "3.4M", "1.2B".
+    /// Every token figure in the notch: "8,421", "3.41만", "34.5만", "340만", "1.09억"; in English
+    /// "8,421", "34.5K", "3.41M", "1.09B". Three significant digits, rounded: cut down to one
+    /// decimal, 1.09억 read as 1억 beside the agent page's 109M (user, 2026-12-06).
     static func count(_ value: Int) -> String {
         // Korean groups by 10,000.
         let korean = L("ko", "en") == "ko"
         let units: [(Double, String)] = korean ? [(1e8, "억"), (1e4, "만")] : [(1e9, "B"), (1e6, "M"), (1e3, "K")]
         guard let (size, unit) = units.first(where: { Double(value) >= $0.0 }) else { return value.formatted() }
         let scaled = Double(value) / size
-        let number = scaled < 10 ? (scaled * 10).rounded(.down) / 10 : scaled.rounded(.down)
-        return number.formatted(.number.precision(.fractionLength(0...1))) + unit
+        let digits = scaled < 10 ? 2 : scaled < 100 ? 1 : 0
+        return scaled.formatted(.number.precision(.fractionLength(0...digits))) + unit
     }
 
     /// "2시간 14분", "14분", "0분".
@@ -389,14 +352,14 @@ struct SessionCardPages<Sessions: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 if settings.showSourceClaudeCode, Self.installed("com.anthropic.claudefordesktop") {
-                    launch(Image("ClaudeIcon").resizable(), L("Claude 앱", "Claude app"), "com.anthropic.claudefordesktop")
+                    launch(Image("ClaudeIcon").resizable(), "Claude", "com.anthropic.claudefordesktop")
                 }
                 if let terminal = KnownTerminals.preferred {
                     launch(Image(systemName: "apple.terminal").resizable().foregroundColor(NotchPalette.accent),
                            L("터미널", "Terminal"), terminal)
                 }
                 if settings.showSourceCodex, Self.installed("com.openai.codex") {
-                    launch(Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink), L("Codex 앱", "Codex app"), "com.openai.codex")
+                    launch(Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink), "Codex", "com.openai.codex")
                 }
                 if settings.showSourceGemini, Self.installed(GeminiHost.appBundleIdentifier) {
                     launch(Image("GeminiIcon").resizable(), "Antigravity", GeminiHost.appBundleIdentifier)

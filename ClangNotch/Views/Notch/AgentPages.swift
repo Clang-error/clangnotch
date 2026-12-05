@@ -696,14 +696,9 @@ struct AgentTokensCard: View {
         }
     }
 
+    /// The 세션 카드's notation, so an agent page and 전체 give a figure alike (만 and 억 in Korean).
     static func short(_ value: Int64) -> String {
-        let number = Double(value)
-        switch value {
-        case 1_000_000_000...: return String(format: "%.2fB", number / 1e9)
-        case 1_000_000...: return String(format: number >= 1e8 ? "%.0fM" : "%.1fM", number / 1e6)
-        case 1_000...: return String(format: "%.0fK", number / 1e3)
-        default: return "\(value)"
-        }
+        SessionCardPages<EmptyView>.count(Int(value))
     }
 }
 
