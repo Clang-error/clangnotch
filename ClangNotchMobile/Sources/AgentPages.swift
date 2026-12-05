@@ -231,14 +231,15 @@ struct AgentTokens: View {
         (0..<last).reduce(0) { $0 + (days[DayKey.of(Date().addingTimeInterval(-Double($1) * 86_400))] ?? 0) }
     }
 
+    /// The notch's notation (`SessionCardPages.count` on the Mac, 2026-12-06): "8,421", "3.41만",
+    /// "1.09억"; in English "34.5K", "3.41M", "1.09B". Three significant digits, rounded.
     static func short(_ value: Int64) -> String {
-        let number = Double(value)
-        switch value {
-        case 1_000_000_000...: return String(format: "%.2fB", number / 1e9)
-        case 1_000_000...: return String(format: number >= 1e8 ? "%.0fM" : "%.1fM", number / 1e6)
-        case 1_000...: return String(format: "%.0fK", number / 1e3)
-        default: return "\(value)"
-        }
+        let korean = L("ko", "en") == "ko"
+        let units: [(Double, String)] = korean ? [(1e8, "억"), (1e4, "만")] : [(1e9, "B"), (1e6, "M"), (1e3, "K")]
+        guard let (size, unit) = units.first(where: { Double(value) >= $0.0 }) else { return value.formatted() }
+        let scaled = Double(value) / size
+        let digits = scaled < 10 ? 2 : scaled < 100 ? 1 : 0
+        return scaled.formatted(.number.precision(.fractionLength(0...digits))) + unit
     }
 }
 

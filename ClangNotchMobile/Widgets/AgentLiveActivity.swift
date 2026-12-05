@@ -283,9 +283,12 @@ private struct UsageBars: View {
                 VStack(spacing: 2) {
                     ZStack(alignment: .bottom) {
                         Capsule().fill(Color.white.opacity(0.18))
-                        Capsule()
-                            .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
-                            .frame(height: max(3, Self.height * CGFloat(min(percent, 100)) / 100))
+                        // Nothing used, nothing drawn: a 3 pt grey stub read as a little used (user, 2026-12-06).
+                        if percent > 0 {
+                            Capsule()
+                                .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
+                                .frame(height: max(3, Self.height * CGFloat(min(percent, 100)) / 100))
+                        }
                     }
                     .frame(width: 4, height: Self.height)
                     AgentGlyph(agent: line.agent, size: 8, lit: false)

@@ -55,7 +55,10 @@ final class MacLink {
             return
         }
         #endif
-        if mac != nil { liveActivity.start() }
+        if mac != nil {
+            restoreSnapshot()
+            liveActivity.start()
+        }
         ResetAlerts.tokenArrived = { [weak self] in
             guard let self, self.mac != nil else { return }
             Task { await self.liveActivity.resendTokens() }
@@ -234,11 +237,50 @@ final class MacLink {
             liveActivity.reflect(new)
             statusTag = tag
             fetchedAt = Date()
+            saveSnapshot()
         case .same:
             fetchedAt = Date()
         case .off, .failed:
             break
         }
+    }
+
+    // MARK: - The last reading, kept across launches
+
+    /// What the Mac last sent for the 에이전트 tab, drawn at launch until the Mac answers again
+    /// (user, 2026-12-06: after a relaunch the tokens took a while). Its ETags go with it, so an
+    /// unchanged Mac answers 304. `fetchedAt` comes back too: the 업데이트 line says how old it is.
+    private struct Snapshot: Codable {
+        var status: MobileStatus?
+        var statusTag: String?
+        var fetchedAt: Date?
+        var activity: MobileActivity?
+        var activityTag: String?
+    }
+
+    private static var snapshotURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("last-reading.json")
+    }
+
+    private func saveSnapshot() {
+        guard let url = Self.snapshotURL else { return }
+        let snapshot = Snapshot(status: status, statusTag: statusTag, fetchedAt: fetchedAt,
+                                activity: activity, activityTag: activityTag)
+        try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)
+    }
+
+    private func restoreSnapshot() {
+        guard let url = Self.snapshotURL, let data = try? Data(contentsOf: url),
+              let snapshot = try? MobileWire.decoder.decode(Snapshot.self, from: data) else { return }
+        status = snapshot.status
+        statusTag = snapshot.statusTag
+        fetchedAt = snapshot.fetchedAt
+        activity = snapshot.activity
+        activityTag = snapshot.activityTag
+    }
+
+    private func forgetSnapshot() {
+        if let url = Self.snapshotURL { try? FileManager.default.removeItem(at: url) }
     }
 
     func refreshNetwork() async {
@@ -268,6 +310,7 @@ final class MacLink {
         case .changed(let new, let tag):
             activity = new
             activityTag = tag
+            saveSnapshot()
         case .same, .off, .failed:
             break
         }
@@ -341,6 +384,7 @@ final class MacLink {
     }
 
     func forget() {
+        forgetSnapshot()
         activity = nil
         activityTag = nil
         liveActivity.endAll()

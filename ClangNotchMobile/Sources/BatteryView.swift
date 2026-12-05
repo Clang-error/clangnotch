@@ -75,7 +75,8 @@ private struct DeviceRow: View {
                         Capsule().fill(Color.primary.opacity(0.1))
                         labels(Color.primary)
                         Capsule().fill(tone).frame(width: fill)
-                        labels(Color.black.opacity(0.8))
+                        // White on the red of a low level: dark on it, the name's start couldn't be read.
+                        labels(low ? Color.white : Color.black.opacity(0.8))
                             .frame(width: geometry.size.width, alignment: .leading)
                             .frame(width: fill, alignment: .leading)
                             .clipped()
