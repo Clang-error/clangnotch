@@ -1,0 +1,52 @@
+<p align="center">
+  English · <a href="MOBILE.ko.md">한국어</a>
+</p>
+
+# ClangNotch Mobile (beta)
+
+The iPhone app for ClangNotch: what your Mac's Claude Code, Codex and Gemini sessions are doing, their limits and your tokens, on your iPhone.
+
+[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z)
+
+Needs ClangNotch 2.0.0 or later on the Mac, and [Tailscale](https://tailscale.com) on both the Mac and the iPhone. There is no account and no server: the iPhone talks to your Mac over your own Tailscale network.
+
+## Pairing
+
+On the Mac, open ClangNotch's **Settings -> Mobile -> Mobile app -> Add device**. A QR code shows; scan it with the iPhone app, or paste its link.
+
+<p align="center">
+  <img src="assets/mobile/en-0-pairing.webp" width="30%" alt="The iPhone app's pairing screen">
+</p>
+
+## Agents
+
+**All** puts every agent's limits on one page, with the 5-hour or weekly window, and lists the sessions at work: the ones waiting on you first, then each with its model, where it runs, its subagents and background shells.
+
+Each agent has its own page with its limits and where they're heading by the reset, its sessions, its tokens (last day, 30 days, all time) and its activity by day or week.
+
+<p align="center">
+  <img src="assets/mobile/en-1-overview.webp" width="30%" alt="All: three agents' limits and their sessions">
+  <img src="assets/mobile/en-2-claude.webp" width="30%" alt="The Claude page: limits, sessions, tokens">
+  <img src="assets/mobile/en-3-gemini.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+</p>
+
+The last reading stays on the iPhone, so the app shows it at once when it opens and updates as the Mac answers.
+
+## Network and Battery
+
+**Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards.
+
+<p align="center">
+  <img src="assets/mobile/en-4-network.webp" width="30%" alt="Network: data by app on Wi-Fi">
+  <img src="assets/mobile/en-5-battery.webp" width="30%" alt="Battery: the Mac and other devices">
+</p>
+
+## Dynamic Island and Lock Screen
+
+At rest the island shows each agent's limit; at work, who's working and for how long; and a count when questions wait for you. The Lock Screen shows the same with the Mac's battery.
+
+<p align="center">
+  <img src="assets/mobile/en-6-island.webp" width="90%" alt="The Dynamic Island at rest, at work and waiting, and the Lock Screen at work and idle">
+</p>
+
+For now the island and the Lock Screen keep up while the app is open. Updates with the app closed, alerts and the finished mark need a push service that comes in a later update.

@@ -9,23 +9,16 @@
 </p>
 
 <p align="center">
-  Claude Code와 Codex가 일하는 걸 맥 노치에서.
-</p>
-
-https://github.com/user-attachments/assets/1b434b70-7c75-45b8-865c-400d34873deb
-
-<p align="center">
-  <img src="assets/demo-both.webp" width="100%" alt="Claude Code와 Codex가 함께 작업: 질문에 노치에서 답하고 완료까지">
+  Claude Code, Codex, Gemini가 일하는 걸 맥 노치에서.
 </p>
 
 <p align="center">
-  <img src="assets/demo-claude.webp" width="49%" alt="Claude Code 작업 중 → 질문 → 완료">
-  <img src="assets/demo-codex.webp" width="49%" alt="Codex 작업 중 → 질문 → 완료">
+  <img src="assets/demo-gemini.webp" width="100%" alt="Claude Code와 Gemini가 함께 작업: 펼친 노치의 두 한도와 오늘 토큰, 날개의 에이전트, 이어서 완료">
 </p>
 
 ---
 
-ClangNotch는 노치에 붙어서 코딩 에이전트가 지금 무슨 도구를 돌리는지,응답이 끝났는지, 내 답을 기다리는지 보여 줍니다. Claude Code와 Codex가 원래 남기는 세션 파일을 읽기 때문에 따로 설정하지 않아도됩니다.
+ClangNotch는 노치에 붙어서 코딩 에이전트가 지금 무슨 도구를 돌리는지, 응답이 끝났는지, 내 답을 기다리는지 보여 줍니다. Claude Code와 Codex는 원래 남기는 세션 파일을 읽고, Gemini는 ClangNotch가 넣어 두는 훅으로 받기 때문에 따로 설정하지 않아도 됩니다.
 
 
 ## 설치
@@ -40,7 +33,7 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 
 **에이전트**
 
-- Claude Code(CLI, 데스크톱 앱, VS Code)와 Codex(CLI, 데스크톱 앱)의 실시간 상태. `~/.claude/projects`와 `~/.codex/sessions`를 읽음
+- Claude Code(CLI, 데스크톱 앱, VS Code), Codex(CLI, 데스크톱 앱), Gemini(Antigravity CLI, 앱)의 실시간 상태. `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini`를 읽음
 - 닫힌 노치에 지금 도는 도구 표시, 턴이 끝나면 체크 표시와 함께 Done
 - 끝나면 마지막 답변 첫 줄과 걸린 시간이 내려오고, 터미널 열기, GUI 열기로 그 세션이 도는 터미널 탭이나 앱으로 바로 이동
 - 권한 요청과 `AskUserQuestion` 질문에 노치에서 바로 답하기. Codex 질문은 노치에 띄우고 답은 Codex에서
@@ -49,7 +42,19 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 - 쉬는 세션이 목록에 남는 시간을 정할 수 있고(기본 5분), 세션 줄을 우클릭해 고정하면 시간이 지나도 남음
 - Claude가 띄운 서브에이전트도 세션 아래에 따로 보이고, 닫힌 노치에는 하나마다 Claude 아이콘이 하나씩 더 붙음. Codex 세션은 Codex 앱의 스레드 이름으로 보임
 - 세션 화면 위쪽에 컨텍스트 사용량 막대. 자동 압축이 가까우면 "곧 압축될 수 있음"을 표시
-- Claude와 Codex의 5시간, 주간 사용량
+
+<p align="center">
+  <img src="assets/demo-both.webp" width="80%" alt="세션 화면의 단계와 변경 내용, 이어서 Claude 질문과 Codex 질문에 노치에서 답하기">
+</p>
+
+- Claude, Codex, Gemini의 5시간, 주간 한도와 리셋 때까지의 예상 사용량
+- 에이전트 탭: 모든 에이전트의 한도와 세션을 한 페이지에, 에이전트마다 한도, 토큰(최근 1일, 30일, 누적), 날짜별 작업량 페이지
+- 세션 카드에 에이전트별 날짜별 토큰과 평균. 막대에 커서를 올리면 그날 토큰 수
+
+<p align="center">
+  <img src="assets/demo-agents.webp" width="80%" alt="에이전트 탭: 전체 한도, 이어서 Claude와 Gemini 페이지, 토큰 그래프의 날짜에 커서 올리기">
+</p>
+
 - SSH 호스트에서 도는 Claude Code 세션: 리눅스, 맥은 훅과 역방향 터널, 윈도우는 대화 기록을 읽어 옴
 - SSH 호스트에서 도는 Codex 세션: 리눅스, 맥, 윈도우 (호스트의 세션 기록을 읽어 옴, 호스트에 설치하는 것 없음)
 
@@ -71,15 +76,10 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 - 다중디스플레이 정렬 빠른접근
 - 맥, 블루투스 기기(서드파티 헤드셋, 키보드 포함), 아이폰, 아이패드 배터리. 기기 줄을 우클릭해 헤더에 표시하거나 닫힌 노치 순위를 정함
 - 순위를 정한 기기가 20% 아래로 떨어지면(충전 중이면 빼고) 닫힌 노치 날개에 표시. 왼쪽에 기기, 오른쪽에 배터리. 기기별로 끌 수 있음
-- 속도 측정(Cloudflare 서버)과 네트워크 정보
+- 속도 측정(Cloudflare 서버)과 네트워크 정보, Wi-Fi와 테더링에서 앱마다 쓴 데이터
 - 테더링: 집, 회사처럼 저장한 장소에서 맥이 아이폰 개인용 핫스팟에 붙어 있으면 노치가 Wi-Fi로 바꾸라고 알림. 통신사 상관없음
 - SKT 가입자 한정, 기본 꺼짐: 요금제에서 공유해 줄 수 있는 데이터(통합공유 데이터) 남은 양을 T world 계정에서 읽어 테더링 중에 표시
 - 키보드 잠금과 키 입력 테스트
-
-<p align="center">
-  <img src="assets/demo-lowbattery.webp" width="49%" alt="닫힌 노치 날개에 뜬 아이폰 12%, 이어서 배터리 탭">
-  <img src="assets/demo-tether.webp" width="49%" alt="집에서 테더링하면 노치가 알리고, 속도 탭에 SKT 데이터 잔량">
-</p>
 
 펼친 노치에서는 ⌘1~⌘7로 탭을 옮깁니다.
 
@@ -114,8 +114,8 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 
 - 닫힌 노치 날개에 커서를 올리면 날개가 메뉴 막대 쪽으로 옅어지고, 클릭은 그 아래 메뉴 막대로 감. 노치 아래에 "가운데에 올려서 펼치기" 툴팁이 뜸
 - 노치를 표시할 디스플레이 선택(주 디스플레이 또는 연결된 다른 디스플레이)
-- 노치 색: 배경 따라, 자동, 라이트, 다크, 바탕화면 사진에서 색 가져오기, 스포이드
-- 탭 순서 바꾸기, 숨기기
+- 디스플레이마다 노치 색: 배경 따라, 자동, 라이트, 다크, 바탕화면 사진에서 색 가져오기, 스포이드, 리퀴드 글래스(투명도, 버튼 모양). 바꾸는 동안 노치가 펼쳐져 바로 보여 줌
+- 떠 있는 탭 막대의 탭 순서 바꾸기, 숨기기
 - 열리기까지 기다리는 시간, 열릴 때, 끝날 때 햅틱, 전체 화면에서도 표시
 - 배터리로 쓸 때 글로우를 줄이는 배터리 절약 모드
 - 메뉴 막대 아이콘(세션 수, 키보드 잠금, 설정)
@@ -124,6 +124,17 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 <p align="center">
   <img src="assets/demo-wings.webp" width="60%" alt="닫힌 노치 날개에 커서를 올리면 날개가 옅어지며 가려졌던 메뉴바 아이콘이 보이고, 노치 아래에 툴팁이 뜸">
 </p>
+
+## ClangNotch Mobile (베타)
+
+맥의 세션, 한도, 토큰을 아이폰에서 봅니다. Tailscale 위에서 QR로 맥과 짝짓고, 맥에 ClangNotch 2.0.0 이상이 있어야 합니다.
+
+<p align="center">
+  <img src="assets/mobile/ko-1-overview.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
+  <img src="assets/mobile/ko-3-gemini.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
+</p>
+
+[TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 더 보기](MOBILE.ko.md)
 
 ## 성능
 
@@ -152,7 +163,7 @@ M5 Pro, 배터리 전원, 릴리스 빌드에서 `top`으로 잰 1분 평균. �
 | 오디오 캡처 | 앱별 볼륨 |
 | 자동화(Terminal) | 세션이 도는 탭으로 이동. Terminal에서 도는 세션일 때만 |
 
-노치에서 승인하기를 쓰면 `~/.claude/settings.json`과 `~/.codex/hooks.json`에 훅이 추가되고, 원래 파일은 백업해 둡니다. 훅은 이 계정만 열 수 있는 `~/Library/Application Support/ClangNotch` 폴더의 소켓으로 보냅니다. Codex는 새 훅을 `/hooks`에서 한 번 신뢰해야 실행합니다.
+노치에서 승인하기를 쓰면 `~/.claude/settings.json`과 `~/.codex/hooks.json`에 훅이 추가되고, 원래 파일은 백업해 둡니다. 훅은 이 계정만 열 수 있는 `~/Library/Application Support/ClangNotch` 폴더의 소켓으로 보냅니다. Codex는 새 훅을 `/hooks`에서 한 번 신뢰해야 실행합니다. Gemini는 `~/.gemini/config/hooks.json`에 항목 하나를 넣고, Gemini를 끄면 뺍니다.
 
 ## 빌드
 

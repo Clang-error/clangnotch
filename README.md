@@ -9,23 +9,16 @@
 </p>
 
 <p align="center">
-  Watch Claude Code and Codex work, right in your Mac's notch.
-</p>
-
-https://github.com/user-attachments/assets/ebf8a9fd-c5c3-4229-9d4b-ad6334a392b5
-
-<p align="center">
-  <img src="assets/demo-both.webp" width="100%" alt="Claude Code and Codex working together: answering a question from the notch, then done">
+  Watch Claude Code, Codex and Gemini work, right in your Mac's notch.
 </p>
 
 <p align="center">
-  <img src="assets/demo-claude.webp" width="49%" alt="Claude Code working → question → done">
-  <img src="assets/demo-codex.webp" width="49%" alt="Codex working → question → done">
+  <img src="assets/demo-gemini.webp" width="100%" alt="Claude Code and Gemini working at once: the open notch with both limits and today's tokens, the agents in the wings, then done">
 </p>
 
 ---
 
-ClangNotch sits in the notch and shows what your coding agents are doing: which tool is running, whether a reply has finished, and whether one is waiting on you. It reads the session files Claude Code and Codex already write, so there's nothing to set up.
+ClangNotch sits in the notch and shows what your coding agents are doing: which tool is running, whether a reply has finished, and whether one is waiting on you. It reads the session files Claude Code and Codex already write, and Gemini reports through a hook ClangNotch adds for it, so there's nothing to set up.
 
 
 ## Install
@@ -40,7 +33,7 @@ Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same s
 
 **Agents**
 
-- Live status for Claude Code (CLI, desktop app, VS Code) and Codex (CLI, desktop app), read from `~/.claude/projects` and `~/.codex/sessions`
+- Live status for Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app), read from `~/.claude/projects`, `~/.codex/sessions` and `~/.gemini`
 - The closed notch shows the tool that's running, then Done with a checkmark when a turn ends
 - When a turn ends, the first line of the reply and how long it took drop down, with Open terminal / Open app to jump to the terminal tab or app the session runs in
 - Answer permission requests and `AskUserQuestion` questions from the notch. Codex questions show in the notch and are answered in Codex
@@ -49,7 +42,19 @@ Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same s
 - Quiet sessions stay listed for a time you set (five minutes by default). Pin a session from its right-click menu and it stays
 - Subagents Claude starts show under their session, and as one more Claude icon each in the closed notch. Codex sessions go by their thread names from the Codex app
 - A context bar at the top of the session view, with a note when the session is about to compact
-- 5-hour and weekly usage for Claude and Codex
+
+<p align="center">
+  <img src="assets/demo-both.webp" width="80%" alt="A session's steps and diffs, then a Claude question and a Codex question answered from the notch">
+</p>
+
+- 5-hour and weekly limits for Claude, Codex and Gemini, with where each is heading by its reset
+- The Agents tab: every agent's limits and sessions on one page, and a page for each agent with its limits, tokens (last day, 30 days, all time) and daily activity
+- Tokens by day for every agent on the Sessions card, with the average. Point at a day for its count
+
+<p align="center">
+  <img src="assets/demo-agents.webp" width="80%" alt="The Agents tab: all limits, then the Claude and Gemini pages, then pointing at days on the token chart">
+</p>
+
 - Claude Code sessions running on an SSH host: hooks over a reverse tunnel on Linux and macOS, the transcripts read on Windows
 - Codex sessions running on an SSH host: Linux, macOS or Windows (reads the host's session logs, installs nothing there)
 
@@ -71,15 +76,10 @@ Each one is a tab in the open notch, and each can be turned off in Settings.
 - Quick access to multi-display arrangement
 - Battery for your Mac, Bluetooth devices (third-party headsets and keyboards too), iPhone and iPad. Right-click a device to show it in the header or rank it for the closed notch
 - A ranked device below 20% (and not charging) shows in the closed notch's wings: the device on the left, its battery on the right. Each one can be turned off
-- Speed test (Cloudflare's servers) and network info
+- Speed test (Cloudflare's servers) and network info, and how much data each app used on Wi-Fi and on tethering
 - Tethering: while the Mac is on your iPhone's Personal Hotspot at a saved place (home, office), the notch suggests switching to Wi-Fi. Any carrier
 - SKT (Korea) subscribers only, off by default: how much of the data your plan lets you share (통합공유 데이터) is left, read from your T world account and shown while you tether
 - Keyboard lock and key test
-
-<p align="center">
-  <img src="assets/demo-lowbattery.webp" width="49%" alt="An iPhone at 12% in the closed notch's wings, then the Battery tab">
-  <img src="assets/demo-tether.webp" width="49%" alt="Tethering at home: the notch says so, then SKT shared data in the Speed tab">
-</p>
 
 In the open notch, ⌘1–⌘7 switch tabs.
 
@@ -114,8 +114,8 @@ When your Mac runs low, the same dropdown comes down at 20% and again at 10%, dr
 
 - The closed notch's wings step aside when you point at one: it fades into the menu bar and the click goes to the menu bar under it. A small tab under the notch says where to point to open it
 - Pick the display the notch shows on: the main display or another connected one
-- Notch colour: follow the wallpaper, auto, light or dark, a colour taken from a wallpaper photo, or an eyedropper
-- Reorder or hide tabs
+- Notch colour for each display: follow the wallpaper, auto, light or dark, a colour taken from a wallpaper photo, an eyedropper, or Liquid Glass with its clarity and button style. The notch opens to show a change as you make it
+- Reorder or hide tabs in the floating tab bar
 - How long to wait before opening, haptics on open and on finish, show over full-screen apps
 - Battery saver mode with less glow on battery
 - Menu bar icon (session count, keyboard lock, settings)
@@ -126,6 +126,17 @@ When your Mac runs low, the same dropdown comes down at 20% and again at 10%, dr
 </p>
 
 The app's interface follows your system language: Korean on a Korean system, English on any other. To pick one yourself, use **Settings -> General -> Display language**.
+
+## ClangNotch Mobile (beta)
+
+Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code over Tailscale. Needs ClangNotch 2.0.0 or later on the Mac.
+
+<p align="center">
+  <img src="assets/mobile/en-1-overview.webp" width="30%" alt="The iPhone app's All page: three agents' limits and their sessions">
+  <img src="assets/mobile/en-3-gemini.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+</p>
+
+[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md)
 
 ## Performance
 
@@ -154,7 +165,7 @@ Measured on an M5 Pro, on battery, release build, a one-minute `top` average. Wh
 | Audio capture | Per-app volume |
 | Automation (Terminal) | Going to a session's tab, only if the session runs in Terminal |
 
-Approving from the notch adds hooks to `~/.claude/settings.json` and `~/.codex/hooks.json`, and backs up the original files first. The hooks post to a socket in `~/Library/Application Support/ClangNotch`, a folder only your account can open. Codex only runs a new hook after you trust it once in `/hooks`.
+Approving from the notch adds hooks to `~/.claude/settings.json` and `~/.codex/hooks.json`, and backs up the original files first. The hooks post to a socket in `~/Library/Application Support/ClangNotch`, a folder only your account can open. Codex only runs a new hook after you trust it once in `/hooks`. For Gemini, ClangNotch adds one entry to `~/.gemini/config/hooks.json` and takes it out when you turn Gemini off.
 
 ## Build
 
