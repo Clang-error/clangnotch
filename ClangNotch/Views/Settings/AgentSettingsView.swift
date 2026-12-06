@@ -21,7 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// it read as clutter). 모바일 shows as `ExperimentalSettingsTab` shows its switch.
     @MainActor static var groups: [[SettingsPage]] {
         [[.general, .notch], [.notchTabs, .hud, .batteryAlerts, .media, .network],
-         [.agents, .claude, .codex, .gemini], (MobileSettingsTab.shows ? [.mobile] : []) + [.security], [.experimental]]
+         [.agents, .claude, .codex, .gemini], [.mobile, .security], [.experimental]]
     }
 
     /// The page whose row opens this one, which the sidebar marks while it shows.
@@ -337,7 +337,7 @@ private struct SettingsSidebar: View {
             } else {
                 // A page opened from another page's row is found through that page.
                 let found = SettingsPage.allCases.filter {
-                    $0.parent == nil && $0.matches(query) && ($0 != .mobile || MobileSettingsTab.shows)
+                    $0.parent == nil && $0.matches(query)
                 }
                 VStack(spacing: 2) {
                     ForEach(found) { row($0) }

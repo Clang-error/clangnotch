@@ -2,19 +2,8 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// 모바일 (2026-12-04, out of 실험 기능 into a page of its own). ClangNotch Mobile isn't out yet:
-/// the page shows in a development build, or where it was turned on; read once a run, so turning
-/// it off here doesn't take the page away at once.
 struct MobileSettingsTab: View {
     @ObservedObject var settings: AppSettings
-
-    @MainActor static let shows: Bool = {
-        #if DEBUG
-        true
-        #else
-        AppSettings.shared.experimentalMobileLink
-        #endif
-    }()
 
     var body: some View {
         Form {
