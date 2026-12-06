@@ -5,7 +5,7 @@ import AppKit
 enum DemoMode {
     static let isActive = CommandLine.arguments.contains("--demo")
 
-    enum Scene: String { case claude, codex, both, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle }
+    enum Scene: String { case claude, codex, both, gemini, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle }
 
     /// Seconds after launch, once the launch announcement and the startup glow are gone.
     /// docs/demo-pipeline/record.sh reads this literal, so keep it a plain number.
@@ -72,6 +72,10 @@ final class DemoDriver {
         // idle: the bare notch. A demo runs none of the app's own monitors, so its cost is a
         // floor, not what the app uses when it is quiet.
         if DemoMode.scene == .idle { return }
+        switch DemoMode.scene {
+        case .claude, .codex, .both, .gemini, .ssh, .many: applyUtilityTabs()
+        default: break
+        }
         if DemoMode.scene == .tools {
             applyTools()
             // ClipboardManager doesn't run in a demo, so the item and the drop are sent here.
@@ -241,6 +245,7 @@ final class DemoDriver {
     private enum Agent {
         case claude(ClaudeEntrypoint)
         case codex
+        case gemini
     }
 
     private struct Step {
@@ -282,8 +287,11 @@ final class DemoDriver {
         /// Seconds the box is up, unless a button is picked in the notch first.
         var offers: ClosedRange<TimeInterval> = 30.5...46
         var id: String {
-            if case .codex = agent { return "demo-\(name)" }
-            return "Claude:/Users/demo/Projects/\(name)"
+            switch agent {
+            case .codex: return "demo-\(name)"
+            case .gemini: return "demo-gemini-\(name)"
+            case .claude: return "Claude:/Users/demo/Projects/\(name)"
+            }
         }
         var path: String { "/Users/demo/Projects/\(name)" }
     }
@@ -354,6 +362,18 @@ final class DemoDriver {
                           ("Not yet", "Leave it on the branch for now")])
             return [desktop, lumen]
         case .codex: return [atlas, prism]
+        case .gemini:
+            let nova = Script(
+                name: "nova-docs", agent: .gemini,
+                prompt: "Write the API reference for the billing module",
+                answer: "API reference written for 12 billing endpoints, with request and response examples.",
+                start: 9, end: 38, steps: [
+                    Step(after: 1.5, tool: "list_dir", argument: "src/billing"),
+                    Step(after: 4, tool: "view_file", argument: "src/billing/invoice.ts"),
+                    Step(after: 9, tool: "write_to_file", argument: "docs/api/billing.md"),
+                    Step(after: 18, tool: "run_command", argument: "pnpm docs:check"),
+                ])
+            return [orbit, nova]
         case .tools, .airpods, .airpodslid, .airpodslow, .media, .osd, .hud, .lowbattery, .tether, .macbattery, .idle: return []
 
         case .ssh:
@@ -411,6 +431,9 @@ final class DemoDriver {
         var codexSessions: [CodexSession] = []
         var codexStates: [String: CodexState] = [:]
         var codexProgress: TimeInterval = 0
+        var geminiSessions: [GeminiSession] = []
+        var geminiStates: [String: GeminiState] = [:]
+        var geminiProgress: TimeInterval = 0
 
         for script in scripts {
             let progress = max(0, min(t, script.end) - script.start)
@@ -515,8 +538,39 @@ final class DemoDriver {
                     CodexManager.shared.demoComplete(CompletedTurn(sessionId: session.id, answer: script.answer,
                                                                    elapsed: script.end - script.start))
                 }
+
+            case .gemini:
+                let session = GeminiSession(id: script.id, host: .cli, cwd: script.path,
+                                            transcript: URL(fileURLWithPath: "/dev/null"), timestamp: time(0))
+                var state = GeminiState()
+                state.model = "gemini-4-neon"
+                state.lastUpdateTime = now
+                state.lastUserPrompt = script.prompt
+                state.inputTokens = 18_000 + Int(progress * 1_400)
+                func tool(_ index: Int, _ step: Step, _ begin: TimeInterval) -> GeminiToolExecution {
+                    GeminiToolExecution(id: "demo-\(loop)-\(script.name)-\(index)", name: step.tool,
+                                        argument: step.argument, startTime: time(begin))
+                }
+                state.recentTools = finished.map { var done = tool($0.0, $0.1, $0.2); done.endTime = time($0.3); return done }
+                if working {
+                    state.isTurnInProgress = true
+                    state.turnStartTime = time(script.start)
+                    if let (index, step, begin) = active { state.activeTool = tool(index, step, begin) }
+                }
+                geminiSessions.append(session)
+                geminiStates[session.id] = state
+                geminiProgress = max(geminiProgress, progress)
+                if t >= script.end, completed.insert(script.id).inserted {
+                    GeminiManager.shared.demoComplete(CompletedTurn(sessionId: session.id, answer: script.answer,
+                                                                    elapsed: script.end - script.start))
+                }
             }
         }
+        GeminiManager.shared.demoApply(sessions: geminiSessions, states: geminiStates, usage: geminiSessions.isEmpty ? nil : GeminiUsage(
+            plan: "Ultra",
+            fiveHour: .init(usedPercent: 18 + geminiProgress * 0.4, resetsAt: now.addingTimeInterval(3 * 3600 + 40 * 60)),
+            weekly: .init(usedPercent: 12, resetsAt: now.addingTimeInterval(5 * 86_400 + 2 * 3600)),
+            updatedAt: now))
 
         ClaudeCodeManager.shared.demoApply(sessions: claudeSessions, states: claudeStates)
         PermissionRequestCenter.shared.demoSetAnswerable(
@@ -565,6 +619,11 @@ final class DemoDriver {
             fiveHour: .init(percentage: 46, resetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60)),
             sevenDay: .init(percentage: 31, resetsAt: now.addingTimeInterval(3 * 86_400 + 9 * 3600)),
             opus: nil, sonnet: nil, fable: nil))
+        applyUtilityTabs(iPhonePercent: iPhonePercent)
+    }
+
+    private func applyUtilityTabs(iPhonePercent: Int = 64) {
+        let now = Date()
         ClipboardManager.shared.demoApply([
             ClipboardItem(text: "npm run build && npm run preview", copiedAt: now.addingTimeInterval(-3 * 3600), isPinned: true),
             ClipboardItem(text: "git checkout -b feat/billing-tax", copiedAt: now.addingTimeInterval(-40)),

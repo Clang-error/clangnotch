@@ -667,3 +667,17 @@ final class GeminiManager: ObservableObject {
         return historyWorkspaces[id] ?? ""
     }
 }
+
+// MARK: - Demo
+
+extension GeminiManager {
+    func demoApply(sessions: [GeminiSession], states: [String: GeminiState], usage: GeminiUsage?) {
+        availableSessions = sessions
+        sessionStates = states
+        self.usage = usage
+    }
+
+    func demoComplete(_ turn: CompletedTurn) {
+        lastCompletedTurn = turn
+    }
+}

@@ -73,7 +73,8 @@ final class BatteryManager: ObservableObject {
     private var bluetoothEvents: BluetoothEvents?
 
     private init() {
-        lastSeen = Self.loadCache()
+        // The cache holds this Mac's real devices.
+        lastSeen = DemoMode.isActive ? [:] : Self.loadCache()
         // 첫 수집은 몇 초 걸리고, 그때 폰이 절전이면 아예 못 잡는다(실측 68초 뒤 등장).
         if !lastSeen.isEmpty { merge([]) }
     }

@@ -102,9 +102,9 @@ final class MacLink {
         for (agent, scale) in [("claude", Int64(300_000_000)), ("codex", 40_000_000), ("gemini", 8_000_000)] {
             var byDay: [String: Int64] = [:]
             for back in 0..<150 {
-                // Today always has some, so the screenshots' "last day" isn't 0.
-                let seed = back == 0 ? 52 : (back * 2654435761) % 97
-                guard seed % 4 != 0 else { continue }
+                let step = (back * 37 + 11) % 67
+                guard back < 7 || step % 9 != 0 else { continue }
+                let seed = 30 + step
                 byDay[DayKey.of(Date().addingTimeInterval(-Double(back) * 86_400))] = scale * Int64(seed) / 97
             }
             days[agent] = byDay
@@ -144,7 +144,7 @@ final class MacLink {
                           model: "GPT-5.5", environment: "SSH"),
             MobileSession(id: "4", agent: .gemini, project: "nova-docs", title: nil, state: .working,
                           since: now.addingTimeInterval(-75), lastActivity: nil, host: nil,
-                          model: "Gemini 3 Pro", environment: "Antigravity"),
+                          model: "Gemini 4 Neon", environment: "Antigravity"),
             MobileSession(id: "5", agent: .claude, project: "pulse-ios", title: L("온보딩 화면", "Onboarding screens"), state: .idle,
                           since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil),
         ], usage: [

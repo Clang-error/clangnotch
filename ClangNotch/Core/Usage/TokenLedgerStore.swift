@@ -156,8 +156,9 @@ final class TokenLedgerStore: ObservableObject {
         for (agent, scale) in [(MobileAgent.claude, Int64(300_000_000)), (.codex, 40_000_000), (.gemini, 8_000_000)] {
             var days: [String: Int64] = [:]
             for back in 0..<150 {
-                let seed = (back * 2654435761) % 97
-                guard seed % 4 != 0 else { continue }
+                let step = (back * 37 + 11) % 67
+                guard back < 7 || step % 9 != 0 else { continue }
+                let seed = 30 + step
                 days[calendar.day(seconds: Date().timeIntervalSince1970 - Double(back) * 86_400)] = scale * Int64(seed) / 97
             }
             result[agent] = days

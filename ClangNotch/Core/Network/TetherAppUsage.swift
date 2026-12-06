@@ -68,6 +68,11 @@ final class TetherAppUsage: ObservableObject {
     private static let keptDays = Period.month.days
 
     private init() {
+        // The saved counts are this Mac's real apps.
+        if DemoMode.isActive {
+            days = Self.demoDays()
+            return
+        }
         for network in Network.allCases {
             if let data = UserDefaults.standard.data(forKey: network.savedKey),
                let saved = try? JSONDecoder().decode([String: [String: App]].self, from: data) {
@@ -121,6 +126,7 @@ final class TetherAppUsage: ObservableObject {
     /// nil off Wi-Fi, and while the SSID can't be read (no location access): hotspot and Wi-Fi
     /// can't be told apart then.
     static func network(ssid: String?) -> Network? {
+        if DemoMode.isActive { return DemoMode.scene == .tether ? .tether : .wifi }
         guard let ssid, !ssid.isEmpty else { return nil }
         let settings = AppSettings.shared
         if settings.isTetherHotspot(ssid) { return settings.experimentalTetherAppUsage ? .tether : nil }
@@ -128,6 +134,7 @@ final class TetherAppUsage: ObservableObject {
     }
 
     func check() {
+        guard !DemoMode.isActive else { return }
         let wanted = Self.network(ssid: CWWiFiClient.shared().interface()?.ssid())
         guard wanted != counting else { return }
         if let running = counter {
@@ -599,5 +606,34 @@ final class NetworkStatisticsAPI {
 
     func externalBytes(_ dictionary: NSDictionary) -> Int64 {
         byteKeys.reduce(0) { $0 + max(0, (dictionary[$1] as? NSNumber)?.int64Value ?? 0) }
+    }
+}
+
+extension TetherAppUsage {
+    fileprivate static func demoDays() -> [Network: [String: [String: App]]] {
+        let apps: [(String, String?, wifi: Int64, tether: Int64)] = [
+            ("Safari", "/Applications/Safari.app", 1_840_000_000, 412_000_000),
+            ("softwareupdated", nil, 1_210_000_000, 0),
+            ("Music", "/System/Applications/Music.app", 640_000_000, 118_000_000),
+            ("FaceTime", "/System/Applications/FaceTime.app", 420_000_000, 64_000_000),
+            ("App Store", "/System/Applications/App Store.app", 310_000_000, 0),
+            ("Mail", "/System/Applications/Mail.app", 85_000_000, 22_000_000),
+        ]
+        var result: [Network: [String: [String: App]]] = [:]
+        for back in 0..<Period.month.days {
+            guard let key = dayKeys(back: back + 1).last else { continue }
+            let scale = Int64(60 + (back * 37 + 11) % 67)
+            for network in Network.allCases {
+                var day: [String: App] = [:]
+                for (name, path, wifi, tether) in apps {
+                    let bytes = (network == .wifi ? wifi : tether) * scale / 100
+                    guard bytes > 0 else { continue }
+                    let id = path ?? "process:\(name)"
+                    day[id] = App(id: id, name: name, bundlePath: path, bytes: bytes)
+                }
+                result[network, default: [:]][key] = day
+            }
+        }
+        return result
     }
 }

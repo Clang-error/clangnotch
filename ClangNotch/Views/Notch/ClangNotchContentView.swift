@@ -1882,9 +1882,8 @@ struct ClangNotchContentView: View {
 
     @ViewBuilder
     private var codexUsageCard: some View {
-        // The demo's Claude-only scenes have no Codex card at all.
         if settings.showSourceCodex && settings.showCodexUsage, codexManager.rateLimits.hasData,
-           !(DemoMode.isActive && (DemoMode.scene == .claude || DemoMode.scene == .ssh)) {
+           !(DemoMode.isActive && [.claude, .ssh, .gemini].contains(DemoMode.scene)) {
             NotchSection {
                 CodexUsageNotchSection(rateLimits: codexManager.rateLimits)
             }

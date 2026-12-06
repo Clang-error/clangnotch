@@ -564,8 +564,8 @@ enum LimitsSource {
             // The demo's scenes leave out what their old usage cards did.
             switch line.agent {
             case .claude: settings.enableClaudeUsage && !(DemoMode.isActive && DemoMode.scene == .codex)
-            case .codex: settings.showCodexUsage && !(DemoMode.isActive && (DemoMode.scene == .claude || DemoMode.scene == .ssh))
-            case .gemini: settings.showGeminiUsage && !DemoMode.isActive
+            case .codex: settings.showCodexUsage && !(DemoMode.isActive && [.claude, .ssh, .gemini].contains(DemoMode.scene))
+            case .gemini: settings.showGeminiUsage && (!DemoMode.isActive || DemoMode.scene == .gemini)
             }
         }
     }
