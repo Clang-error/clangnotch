@@ -33,6 +33,9 @@ final class MobileLiveActivity {
         /// The Mac's battery percent and whether it is on the adapter; nil on a Mac without one.
         var macBattery: Int?
         var macPlugged: Bool?
+        /// The agent (`MobileAgent.rawValue`) whose session just finished its work normally, for
+        /// `doneFor`: the island shows its icon and the notch's Done check. Which agent only.
+        var done: String?
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
         /// What decides a push: the battery only in steps of 5 (20% stays a step's edge), so a
@@ -77,10 +80,15 @@ final class MobileLiveActivity {
     private static let startWait: TimeInterval = 90
     /// An activity may run 8 hours.
     private static let restartAfter: TimeInterval = 7.5 * 3600
+    /// The island's Done: longer than the notch's 3 seconds, a phone is glanced at less often.
+    private static let doneFor: TimeInterval = 10
 
     private var sent: [UUID: Sent] = [:]
     private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
     private var watch: AnyCancellable?
+    private var finishes: AnyCancellable?
+    private var done: MobileAgent?
+    private var doneEnd: Timer?
     private var tick: Timer?
     private var signer: Signer?
     private var resets = MobileResetAlerts()
@@ -98,6 +106,18 @@ final class MobileLiveActivity {
         watch = Publishers.MergeMany(changes)
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
             .sink { _ in MobileLiveActivity.shared.check() }
+        // The same turns the notch shows Done for, with the same agent switches.
+        let settings = AppSettings.shared
+        let turns: [AnyPublisher<MobileAgent, Never>] = [
+            ClaudeCodeManager.shared.$lastCompletedTurn.compactMap { $0 }
+                .filter { _ in settings.showSourceClaudeCode }.map { _ in .claude }.eraseToAnyPublisher(),
+            CodexManager.shared.$lastCompletedTurn.compactMap { $0 }
+                .filter { _ in settings.showSourceCodex }.map { _ in .codex }.eraseToAnyPublisher(),
+            GeminiManager.shared.$lastCompletedTurn.compactMap { $0 }
+                .filter { _ in settings.showSourceGemini }.map { _ in .gemini }.eraseToAnyPublisher(),
+        ]
+        finishes = Publishers.MergeMany(turns)
+            .sink { agent in MobileLiveActivity.shared.finished(agent) }
         // The quiet minute and the stale-date refresh pass with nothing changing.
         tick = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { MobileLiveActivity.shared.check() }
@@ -107,6 +127,10 @@ final class MobileLiveActivity {
 
     func stop() {
         watch = nil
+        finishes = nil
+        doneEnd?.invalidate()
+        doneEnd = nil
+        done = nil
         tick?.invalidate()
         tick = nil
         for device in MobileLink.shared.devices { end(device) }
@@ -118,10 +142,23 @@ final class MobileLiveActivity {
         sent[device.id] = nil
     }
 
+    /// Goes with the counts' own change, which the debounce sends a moment later.
+    private func finished(_ agent: MobileAgent) {
+        done = agent
+        doneEnd?.invalidate()
+        doneEnd = Timer.scheduledTimer(withTimeInterval: Self.doneFor, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                MobileLiveActivity.shared.done = nil
+                MobileLiveActivity.shared.check()
+            }
+        }
+    }
+
     func check() {
         guard signer != nil else { return }
         let status = MobileLink.shared.status()
-        let state = Self.state(status)
+        var state = Self.state(status)
+        state.done = done?.rawValue
         let now = Date()
         alertResets(status.usage, now: now)
         for device in MobileLink.shared.devices {
@@ -134,10 +171,12 @@ final class MobileLiveActivity {
                 if now.timeIntervalSince(record.quietSince!) >= Self.endAfterQuiet {
                     end(device)
                     record.state = nil
-                } else if record.state?.isQuiet == false {
+                } else if record.state?.isQuiet == false || record.state?.done != state.done {
                     // The work just ended: say so now, not only at the end a minute on, or the
-                    // Lock Screen goes on saying "작업 중".
-                    push(update: state, alerting: false, urgent: true, to: token, device: device)
+                    // Lock Screen goes on saying "작업 중". The Done going off can wait for the
+                    // phone to wake.
+                    let urgent = record.state?.isQuiet == false || state.done != nil
+                    push(update: state, alerting: false, urgent: urgent, to: token, device: device)
                     record.state = state
                     record.at = now
                 }
@@ -168,6 +207,7 @@ final class MobileLiveActivity {
             // Priority 5 waits for the phone to wake; the counts shouldn't, so they go at 10 (a
             // few an hour, inside Apple's budget, raised by the app's frequent-updates key).
             let urgent = state.counts != (record.state ?? .quiet).counts
+                || (state.done != nil && state.done != record.state?.done)
             push(update: state, alerting: newAsking, urgent: urgent, to: token, device: device)
             record.state = state
             record.at = now

@@ -22,6 +22,9 @@ struct AgentActivityAttributes: ActivityAttributes {
         /// or from an older Mac.
         var macBattery: Int?
         var macPlugged: Bool?
+        /// "claude", "codex" or "gemini" for a few seconds after that agent's session finished
+        /// its work; nil otherwise and from an older Mac. Only the Mac's push sets it.
+        var done: String?
 
         var working: Int { claude + codex + gemini }
         var sinceDate: Date? { since.map { Date(timeIntervalSince1970: TimeInterval($0)) } }

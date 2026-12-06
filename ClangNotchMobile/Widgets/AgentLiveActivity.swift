@@ -40,12 +40,20 @@ struct AgentLiveActivity: Widget {
                         .padding(.bottom, 6)
                 }
             } compactLeading: {
-                WorkingGlyphs(state: state)
+                // A question hides the Done, as on the notch's wings.
+                if state.asking == 0, let done = state.doneAgent {
+                    AgentGlyph(agent: done, size: 16)
+                        .padding(.leading, 2)
+                } else {
+                    WorkingGlyphs(state: state)
+                }
             } compactTrailing: {
                 // 2026-12-05, 시안 A (idle from C): a bare count didn't say what it counted, and
                 // a question only turned it orange.
                 if state.asking > 0 {
                     WaitingPill(count: state.asking)
+                } else if state.doneAgent != nil {
+                    DoneCheck(size: 17)
                 } else if state.working > 0, let since = state.sinceDate {
                     Text(since, style: .timer)
                         .font(.system(size: 14, weight: .semibold))
@@ -65,6 +73,8 @@ struct AgentLiveActivity: Widget {
                     Image(systemName: "bubble.left.fill")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.orange)
+                } else if state.doneAgent != nil {
+                    DoneCheck(size: 16)
                 } else if let agent = WorkingGlyphs.agents(state).first {
                     AgentGlyph(agent: agent, size: 16)
                 } else {
@@ -340,6 +350,34 @@ private struct WaitingPill: View {
     }
 }
 
+/// The notch's Done check (`DoneCheckmarkView`), drawn whole: an island can't play its stroke.
+private struct DoneCheck: View {
+    static let blue = Color(red: 0.04, green: 0.52, blue: 1.0)
+    let size: CGFloat
+
+    var body: some View {
+        let unit = size / 14
+        ZStack {
+            Circle()
+                .stroke(Self.blue, lineWidth: 1.6 * unit)
+            Checkmark()
+                .stroke(Self.blue, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
+                .padding(3.5 * unit)
+        }
+        .frame(width: size, height: size)
+    }
+
+    private struct Checkmark: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.55))
+            path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.minY + rect.height * 0.88))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.15))
+            return path
+        }
+    }
+}
+
 private struct AskingTag: View {
     let count: Int
 
@@ -434,6 +472,15 @@ private struct Logo: View {
 }
 
 private extension AgentActivityAttributes.ContentState {
+    var doneAgent: AgentGlyph.Agent? {
+        switch done {
+        case "claude": .claude
+        case "codex": .codex
+        case "gemini": .gemini
+        default: nil
+        }
+    }
+
     func count(_ agent: AgentGlyph.Agent) -> Int {
         switch agent {
         case .claude: claude

@@ -83,12 +83,14 @@ final class LiveActivityLink {
     /// The Mac does the same by push; whichever comes first.
     func reflect(_ status: MobileStatus) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let state = Self.state(status)
+        var state = Self.state(status)
+        let current = Activity<AgentActivityAttributes>.activities.last
+        // The Mac's push brings the Done and takes it off; the app's reading knows nothing of it.
+        state.done = current?.content.state.done
         let quiet = state.working == 0 && state.asking == 0
         let alwaysOn = LiveActivityPrefs.alwaysOn
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(quiet ? 45 * 60 : 15 * 60))
-        let current = Activity<AgentActivityAttributes>.activities.last
-        if quiet, !alwaysOn {
+        if quiet, !alwaysOn, state.done == nil {
             if let current { Task { await current.end(content, dismissalPolicy: .immediate) } }
         } else if let current {
             if alwaysOn, let began = startedAt[current.id], Date().timeIntervalSince(began) > Self.renewAfter {
