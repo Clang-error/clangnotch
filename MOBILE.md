@@ -49,6 +49,6 @@ At rest the island shows each agent's limit; at work, who's working and for how 
   <img src="assets/mobile/en-6-island.webp" width="90%" alt="The Dynamic Island at rest, at work and waiting, and the Lock Screen at work and idle">
 </p>
 
-For now the island and the Lock Screen keep up while the app is open. Updates with the app closed, alerts and the finished mark need a push service that comes in a later update.
+When a session finishes, the island shows that agent and a check. With ClangNotch 2.0.1 or later on the Mac, the island, the Lock Screen and limit reset alerts keep up with the app closed too: the pushes pass through a relay that stores nothing, which the Mac asks you to allow when you add the device.
 
 [Privacy Policy](PRIVACY.md)
