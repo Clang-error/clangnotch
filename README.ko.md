@@ -127,7 +127,7 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 
 ## ClangNotch Mobile (베타)
 
-맥의 세션, 한도, 토큰을 아이폰에서 봅니다. Tailscale 위에서 QR로 맥과 짝짓고, 맥에 ClangNotch 2.0.0 이상이 있어야 합니다.
+맥의 세션, 한도, 토큰을 아이폰에서 봅니다. Tailscale 위에서 QR로 맥과 짝짓고, 맥에 ClangNotch 2.0.2 이상이 있어야 합니다.
 
 <p align="center">
   <img src="assets/mobile/ko-1-overview.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">

@@ -8,7 +8,7 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 
 [TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z)
 
-맥에 ClangNotch 2.0.0 이상이 있어야 하고, 맥과 아이폰 모두 [Tailscale](https://tailscale.com)에 연결돼 있어야 합니다. 계정도 서버도 없이, 아이폰이 내 Tailscale 네트워크로 맥과 통신합니다
+맥에 ClangNotch 2.0.2 이상이 있어야 하고, 맥과 아이폰 모두 [Tailscale](https://tailscale.com)에 연결돼 있어야 합니다. 계정도 서버도 없이, 아이폰이 내 Tailscale 네트워크로 맥과 통신합니다
 
 ## 짝짓기
 
@@ -49,6 +49,6 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
   <img src="assets/mobile/ko-6-island.webp" width="90%" alt="쉬는 중, 작업 중, 답 대기의 다이내믹 아일랜드와 작업 중, 쉬는 중의 잠금화면">
 </p>
 
-세션이 끝나면 다이내믹 아일랜드에 끝난 에이전트와 체크가 뜹니다. 맥에 ClangNotch 2.0.1 이상이 있으면 앱을 닫아 둬도 다이내믹 아일랜드, 잠금화면, 한도 초기화 알림이 따라옵니다. 이 알림은 아무것도 저장하지 않는 중계 서버를 거치고, 기기를 추가할 때 맥이 허용할지 묻습니다.
+세션이 끝나면 다이내믹 아일랜드에 끝난 에이전트와 체크가 뜹니다. 앱을 닫아 둬도 다이내믹 아일랜드, 잠금화면, 한도 초기화 알림이 따라옵니다. 이 알림은 아무것도 저장하지 않는 중계 서버를 거치고, 기기를 추가할 때 맥이 허용할지 묻습니다.
 
 [개인정보처리방침](PRIVACY.ko.md)

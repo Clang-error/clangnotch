@@ -8,7 +8,7 @@ The iPhone app for ClangNotch: what your Mac's Claude Code, Codex and Gemini ses
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z)
 
-Needs ClangNotch 2.0.0 or later on the Mac, and [Tailscale](https://tailscale.com) on both the Mac and the iPhone. There is no account and no server: the iPhone talks to your Mac over your own Tailscale network.
+Needs ClangNotch 2.0.2 or later on the Mac, and [Tailscale](https://tailscale.com) on both the Mac and the iPhone. There is no account and no server: the iPhone talks to your Mac over your own Tailscale network.
 
 ## Pairing
 
@@ -49,6 +49,6 @@ At rest the island shows each agent's limit; at work, who's working and for how 
   <img src="assets/mobile/en-6-island.webp" width="90%" alt="The Dynamic Island at rest, at work and waiting, and the Lock Screen at work and idle">
 </p>
 
-When a session finishes, the island shows that agent and a check. With ClangNotch 2.0.1 or later on the Mac, the island, the Lock Screen and limit reset alerts keep up with the app closed too: the pushes pass through a relay that stores nothing, which the Mac asks you to allow when you add the device.
+When a session finishes, the island shows that agent and a check. The island, the Lock Screen and limit reset alerts keep up with the app closed too: the pushes pass through a relay that stores nothing, which the Mac asks you to allow when you add the device.
 
 [Privacy Policy](PRIVACY.md)

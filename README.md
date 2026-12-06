@@ -129,7 +129,7 @@ The app's interface follows your system language: Korean on a Korean system, Eng
 
 ## ClangNotch Mobile (beta)
 
-Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code over Tailscale. Needs ClangNotch 2.0.0 or later on the Mac.
+Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code over Tailscale. Needs ClangNotch 2.0.2 or later on the Mac.
 
 <p align="center">
   <img src="assets/mobile/en-1-overview.webp" width="30%" alt="The iPhone app's All page: three agents' limits and their sessions">
