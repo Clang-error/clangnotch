@@ -8,7 +8,7 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 
 [TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z)
 
-맥에 ClangNotch 2.0.0 이상이 있어야 하고, 맥과 아이폰 모두 [Tailscale](https://tailscale.com)에 연결돼 있어야 합니다. 계정도 서버도 없이, 아이폰이 내 Tailscale 네트워크로 맥과 바로 이야기합니다.
+맥에 ClangNotch 2.0.0 이상이 있어야 하고, 맥과 아이폰 모두 [Tailscale](https://tailscale.com)에 연결돼 있어야 합니다. 계정도 서버도 없이, 아이폰이 내 Tailscale 네트워크로 맥과 통신합니다
 
 ## 짝짓기
 
