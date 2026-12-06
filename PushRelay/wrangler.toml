@@ -1,0 +1,29 @@
+name = "clangnotch-push"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+  [observability.logs]
+  invocation_logs = false
+
+[vars]
+TEAM_ID = "TMWDQG6WXQ"
+
+[[ratelimits]]
+name = "PER_TOKEN"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[[ratelimits]]
+name = "PER_IP"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60

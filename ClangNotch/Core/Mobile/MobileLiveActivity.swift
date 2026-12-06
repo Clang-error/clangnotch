@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import CryptoKit
 import Foundation
@@ -71,6 +72,8 @@ final class MobileLiveActivity {
     private static let teamID = "TMWDQG6WXQ"
     private static let appTopic = "com.clangerror.ClangNotchMobile"
     private static let topic = appTopic + ".push-type.liveactivity"
+    private static let relayURL = URL(string: "https://clangnotch-push.clangnotch.workers.dev/push")
+    private static let forgetReasons: Set<String> = ["BadDeviceToken", "Unregistered", "ExpiredToken", "DeviceTokenNotForTopic"]
     private static let staleAfter: TimeInterval = 15 * 60
     private static let refreshEvery: TimeInterval = 10 * 60
     private static let quietStaleAfter: TimeInterval = 45 * 60
@@ -80,8 +83,7 @@ final class MobileLiveActivity {
     private static let startWait: TimeInterval = 90
     /// An activity may run 8 hours.
     private static let restartAfter: TimeInterval = 7.5 * 3600
-    /// The island's Done: longer than the notch's 3 seconds, a phone is glanced at less often.
-    private static let doneFor: TimeInterval = 10
+    private static let doneFor: TimeInterval = 4
 
     private var sent: [UUID: Sent] = [:]
     private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
@@ -96,7 +98,10 @@ final class MobileLiveActivity {
     func start() {
         guard watch == nil, !DemoMode.isActive else { return }
         signer = Signer.load()
-        guard signer != nil else { return }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "mobilePushViaRelay") { signer = nil }
+        #endif
+        guard signer != nil || Self.relayURL != nil else { return }
         let changes: [AnyPublisher<Void, Never>] = [
             ClaudeCodeManager.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             CodexManager.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -123,6 +128,7 @@ final class MobileLiveActivity {
             MainActor.assumeIsolated { MobileLiveActivity.shared.check() }
         }
         check()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MobileLiveActivity.shared.askPaired() }
     }
 
     func stop() {
@@ -137,14 +143,64 @@ final class MobileLiveActivity {
         sent = [:]
     }
 
+    var relayHost: String? { watch != nil && signer == nil ? Self.relayURL?.host : nil }
+
+    /// The mobile link can't be used without it: pairing doesn't start, a paired Mac turns it off.
+    func relayAllowed() -> Bool {
+        guard let host = relayHost, !AppSettings.shared.mobileRelayAllowed else { return true }
+        NSApp.activate(ignoringOtherApps: true)
+        guard Self.relayAlert(host: host).runModal() == .alertFirstButtonReturn else { return false }
+        AppSettings.shared.mobileRelayAllowed = true
+        check()
+        return true
+    }
+
+    private func askPaired() {
+        guard !MobileLink.shared.devices.isEmpty, !relayAllowed() else { return }
+        AppSettings.shared.experimentalMobileLink = false
+        MobileLink.shared.syncWithSettings()
+    }
+
+    static func relayAlert(host: String) -> NSAlert {
+        let alert = NSAlert()
+        if let shield = NSImage(systemSymbolName: "checkmark.shield.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 56, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [.white, .systemBlue]))) {
+            alert.icon = shield
+        }
+        alert.messageText = L("아이폰 알림을 중계 서버로 보낼까요?", "Send iPhone alerts through the relay?")
+        alert.informativeText = [
+            L("앱 안의 세션, 한도, 토큰은 Tailscale로 아이폰과 바로 주고받고, 어떤 서버도 거치지 않습니다.",
+              "In the app, sessions, limits and tokens go straight between this Mac and the iPhone over Tailscale, through no server."),
+            L("앱이 꺼져 있을 때 잠금화면, 다이내믹 아일랜드, 알림을 바꾸는 건 Apple 푸시 서버만 할 수 있고, 앱 개발자의 서명이 필요합니다. 그래서 이 Mac이 보내는 알림은 중계 서버에서 서명된 뒤 Apple로 갑니다.",
+              "With the app closed, only Apple's push service can change the Lock Screen, the Dynamic Island and alerts, and it needs the app developer's signature. So this Mac's pushes are signed by a relay on their way to Apple."),
+            L("중계 서버: \(host) (Cloudflare)", "Relay: \(host) (Cloudflare)"),
+            L("지나가는 것: 작업 중, 답 대기 세션 수, 한도 %, Mac 배터리, Mac 이름. 폴더와 세션 이름, 질문, 코드는 지나가지 않습니다.",
+              "What passes through: counts of sessions at work and waiting, limit percentages, the Mac's battery and its name. No folder or session names, questions or code."),
+            L("받은 내용은 Apple로 넘기는 즉시 지우고, 요청 종류와 결과만 3일 동안 기록에 남습니다. 모든 전달은 암호화된 연결로 이루어지며, 데이터는 안전하게 처리됩니다.",
+              "What it gets is deleted as soon as it goes to Apple; only each request's kind and result stay in its log, for 3 days. Everything travels over encrypted connections, and your data is handled safely."),
+            L("허용하지 않으면 모바일 앱을 쓸 수 없습니다.", "Without it, the mobile app can't be used."),
+        ].joined(separator: "\n\n")
+        alert.addButton(withTitle: L("허용", "Allow"))
+        alert.addButton(withTitle: L("허용 안 함", "Don't Allow"))
+        let policy = NSButton(title: L("개인정보처리방침", "Privacy Policy"), target: PrivacyPolicyLink.shared,
+                              action: #selector(PrivacyPolicyLink.open))
+        policy.isBordered = false
+        policy.contentTintColor = .linkColor
+        policy.sizeToFit()
+        alert.accessoryView = policy
+        return alert
+    }
+
     func forget(_ device: MobileLink.Device) {
         end(device)
         sent[device.id] = nil
     }
 
-    /// Goes with the counts' own change, which the debounce sends a moment later.
     private func finished(_ agent: MobileAgent) {
         done = agent
+        // Not behind the 2 s debounce, which other sessions' changes keep restarting.
+        DispatchQueue.main.async { MobileLiveActivity.shared.check() }
         doneEnd?.invalidate()
         doneEnd = Timer.scheduledTimer(withTimeInterval: Self.doneFor, repeats: false) { _ in
             MainActor.assumeIsolated {
@@ -155,7 +211,9 @@ final class MobileLiveActivity {
     }
 
     func check() {
-        guard signer != nil else { return }
+        guard watch != nil,
+              MobileLink.shared.devices.contains(where: { $0.activityToken != nil || $0.pushToStartToken != nil || $0.alertToken != nil })
+        else { return }
         let status = MobileLink.shared.status()
         var state = Self.state(status)
         state.done = done?.rawValue
@@ -173,10 +231,8 @@ final class MobileLiveActivity {
                     record.state = nil
                 } else if record.state?.isQuiet == false || record.state?.done != state.done {
                     // The work just ended: say so now, not only at the end a minute on, or the
-                    // Lock Screen goes on saying "작업 중". The Done going off can wait for the
-                    // phone to wake.
-                    let urgent = record.state?.isQuiet == false || state.done != nil
-                    push(update: state, alerting: false, urgent: urgent, to: token, device: device)
+                    // Lock Screen goes on saying "작업 중". At priority 5 the Done's end came late.
+                    push(update: state, alerting: false, urgent: true, to: token, device: device)
                     record.state = state
                     record.at = now
                 }
@@ -207,7 +263,7 @@ final class MobileLiveActivity {
             // Priority 5 waits for the phone to wake; the counts shouldn't, so they go at 10 (a
             // few an hour, inside Apple's budget, raised by the app's frequent-updates key).
             let urgent = state.counts != (record.state ?? .quiet).counts
-                || (state.done != nil && state.done != record.state?.done)
+                || state.done != record.state?.done
             push(update: state, alerting: newAsking, urgent: urgent, to: token, device: device)
             record.state = state
             record.at = now
@@ -254,8 +310,9 @@ final class MobileLiveActivity {
                 let aps: [String: Any] = ["alert": ["title": MobileResetAlert.title(window.agent),
                                                     "body": MobileResetAlert.body(minutes: window.minutes)],
                                           "sound": "default", "content-available": 1]
-                send(aps, extra: [MobileResetAlert.idKey: id], collapseID: id, to: token, priority: 10,
-                     device: device, kind: .alert)
+                send(aps, extra: [MobileResetAlert.idKey: id], collapseID: id,
+                     relay: ["kind": "reset", "agent": window.agent.rawValue, "minutes": window.minutes],
+                     to: token, priority: 10, device: device, kind: .alert)
             }
         }
     }
@@ -264,16 +321,19 @@ final class MobileLiveActivity {
 
     private func push(start state: State, to token: String, device: MobileLink.Device) {
         let now = Int(Date().timeIntervalSince1970)
+        let macName = Host.current().localizedName ?? "Mac"
+        let staleDate = now + Int(state.isQuiet ? Self.quietStaleAfter : Self.staleAfter)
         var aps = Self.aps(state, event: "start")
         aps["attributes-type"] = "AgentActivityAttributes"
-        aps["attributes"] = ["macName": Host.current().localizedName ?? "Mac"]
+        aps["attributes"] = ["macName": macName]
         // Apple requires an alert on a start, so the person isn't surprised by it. No sound.
         aps["alert"] = ["title": "ClangNotch",
                         "body": state.isQuiet ? L("사용량 표시 중", "Showing usage") : L("에이전트가 일하는 중", "Agents at work")]
         // So the new activity gets a token of its own for its updates (iOS 18+).
         aps["input-push-token"] = 1
-        aps["stale-date"] = now + Int(state.isQuiet ? Self.quietStaleAfter : Self.staleAfter)
-        send(aps, to: token, priority: 10, device: device, kind: .start)
+        aps["stale-date"] = staleDate
+        send(aps, relay: ["kind": "start", "state": aps["content-state"] ?? [:], "macName": macName, "staleDate": staleDate],
+             to: token, priority: 10, device: device, kind: .start)
     }
 
     private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device) {
@@ -285,14 +345,15 @@ final class MobileLiveActivity {
                             "body": L("답을 기다리는 세션 \(state.asking)개", "\(state.asking) waiting for you"),
                             "sound": "default"]
         }
-        send(aps, to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update)
+        send(aps, relay: ["kind": "update", "state": aps["content-state"] ?? [:], "staleDate": aps["stale-date"] ?? 0, "alerting": alerting],
+             to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update)
     }
 
     private func end(_ device: MobileLink.Device) {
         guard let token = device.activityToken else { return }
         var aps = Self.aps(.quiet, event: "end")
         aps["dismissal-date"] = Int(Date().timeIntervalSince1970)
-        send(aps, to: token, priority: 10, device: device, kind: .end)
+        send(aps, relay: ["kind": "end", "state": aps["content-state"] ?? [:]], to: token, priority: 10, device: device, kind: .end)
         MobileLink.shared.setActivityToken(nil, for: device.id)
     }
 
@@ -305,33 +366,51 @@ final class MobileLiveActivity {
 
     private enum Kind { case start, update, end, alert }
 
-    private func send(_ aps: [String: Any], extra: [String: Any] = [:], collapseID: String? = nil, to token: String,
-                      priority: Int, device: MobileLink.Device, kind: Kind) {
-        guard let signer, let jwt = signer.token(),
-              let body = try? JSONSerialization.data(withJSONObject: extra.merging(["aps": aps]) { $1 }) else { return }
-        let host = device.sandbox == false ? "api.push.apple.com" : "api.sandbox.push.apple.com"
-        guard let url = URL(string: "https://\(host)/3/device/\(token)") else { return }
-        var request = URLRequest(url: url)
+    /// Without the APNs key (every Mac but the developer's) the push goes through `PushRelay`, which
+    /// builds the same payload from `relay` and signs it.
+    private func send(_ aps: [String: Any], extra: [String: Any] = [:], collapseID: String? = nil, relay: [String: Any],
+                      to token: String, priority: Int, device: MobileLink.Device, kind: Kind) {
+        let viaRelay = signer == nil
+        guard !viaRelay || AppSettings.shared.mobileRelayAllowed else { return }
+        var request: URLRequest
+        if let signer {
+            guard let jwt = signer.token(),
+                  let body = try? JSONSerialization.data(withJSONObject: extra.merging(["aps": aps]) { $1 }) else { return }
+            let host = device.sandbox == false ? "api.push.apple.com" : "api.sandbox.push.apple.com"
+            guard let url = URL(string: "https://\(host)/3/device/\(token)") else { return }
+            request = URLRequest(url: url)
+            request.httpBody = body
+            request.setValue("bearer \(jwt)", forHTTPHeaderField: "authorization")
+            request.setValue(kind == .alert ? Self.appTopic : Self.topic, forHTTPHeaderField: "apns-topic")
+            request.setValue(kind == .alert ? "alert" : "liveactivity", forHTTPHeaderField: "apns-push-type")
+            request.setValue(String(priority), forHTTPHeaderField: "apns-priority")
+            if let collapseID { request.setValue(collapseID, forHTTPHeaderField: "apns-collapse-id") }
+        } else {
+            let fields = relay.merging(["token": token, "sandbox": device.sandbox != false, "priority": priority,
+                                        "lang": L("ko", "en")]) { $1 }
+            guard let body = try? JSONSerialization.data(withJSONObject: fields) else { return }
+            guard let relayURL = Self.relayURL else { return }
+            request = URLRequest(url: relayURL)
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+        }
         request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("bearer \(jwt)", forHTTPHeaderField: "authorization")
-        request.setValue(kind == .alert ? Self.appTopic : Self.topic, forHTTPHeaderField: "apns-topic")
-        request.setValue(kind == .alert ? "alert" : "liveactivity", forHTTPHeaderField: "apns-push-type")
-        request.setValue(String(priority), forHTTPHeaderField: "apns-priority")
-        if let collapseID { request.setValue(collapseID, forHTTPHeaderField: "apns-collapse-id") }
         let deviceID = device.id
         let deviceName = device.name
         let sandbox = device.sandbox != false
         let counts = "\(aps["content-state"].map { "\($0)" } ?? "")".replacingOccurrences(of: "\n", with: " ")
         URLSession.shared.dataTask(with: request) { data, response, error in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let reason = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["reason"] as? String
+            let http = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let reply = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let reason = reply?["reason"] as? String
+            // From the relay only its 200 carries APNs' status; any other is the relay's own refusal.
+            let status = viaRelay ? (http == 200 ? reply?["status"] as? Int ?? -1 : http < 0 ? -1 : -http) : http
             Self.logger.notice("""
-                APNs \(String(describing: kind), privacy: .public) p\(priority) to \(deviceName, privacy: .public) \
+                APNs\(viaRelay ? " via relay" : "", privacy: .public) \(String(describing: kind), privacy: .public) p\(priority) to \(deviceName, privacy: .public) \
                 (\(sandbox ? "sandbox" : "production", privacy: .public)) -> \(status) \(reason ?? error?.localizedDescription ?? "", privacy: .public) \
                 \(counts, privacy: .public)
                 """)
-            guard status == 400 || status == 410 else { return }
+            guard status == 400 || status == 410, let reason, Self.forgetReasons.contains(reason) else { return }
             // The token is no good any more (the activity was dismissed, the app reinstalled):
             // forget it, so a start comes next rather than updates nobody gets.
             Task { @MainActor in
@@ -382,5 +461,14 @@ final class MobileLiveActivity {
             cached = (token, Date())
             return token
         }
+    }
+}
+
+private final class PrivacyPolicyLink: NSObject {
+    static let shared = PrivacyPolicyLink()
+
+    @objc func open() {
+        let file = L("PRIVACY.ko.md", "PRIVACY.md")
+        if let url = URL(string: "https://github.com/Clang-error/clangnotch/blob/main/\(file)") { NSWorkspace.shared.open(url) }
     }
 }

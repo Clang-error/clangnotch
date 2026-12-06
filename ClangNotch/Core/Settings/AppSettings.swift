@@ -138,6 +138,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("experimentalTetherAppUsage") public var experimentalTetherAppUsage: Bool = false
     @AppStorage("experimentalWifiAppUsage") public var experimentalWifiAppUsage: Bool = false
     @AppStorage("experimentalMobileLink") public var experimentalMobileLink: Bool = false
+    @AppStorage("mobileRelayAllowed") public var mobileRelayAllowed: Bool = false
     @AppStorage("experimentalTypingSounds") public var experimentalTypingSounds: Bool = false
     // An output that doesn't tell what it is (USB) plays when its UID is among the allowed
     // ones, newline-separated.

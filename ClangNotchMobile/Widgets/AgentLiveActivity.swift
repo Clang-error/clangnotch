@@ -53,7 +53,7 @@ struct AgentLiveActivity: Widget {
                 if state.asking > 0 {
                     WaitingPill(count: state.asking)
                 } else if state.doneAgent != nil {
-                    DoneCheck(size: 17)
+                    DoneCheck(largest: 18)
                 } else if state.working > 0, let since = state.sinceDate {
                     Text(since, style: .timer)
                         .font(.system(size: 14, weight: .semibold))
@@ -74,7 +74,7 @@ struct AgentLiveActivity: Widget {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.orange)
                 } else if state.doneAgent != nil {
-                    DoneCheck(size: 16)
+                    DoneCheck(largest: 18)
                 } else if let agent = WorkingGlyphs.agents(state).first {
                     AgentGlyph(agent: agent, size: 16)
                 } else {
@@ -353,18 +353,25 @@ private struct WaitingPill: View {
 /// The notch's Done check (`DoneCheckmarkView`), drawn whole: an island can't play its stroke.
 private struct DoneCheck: View {
     static let blue = Color(red: 0.04, green: 0.52, blue: 1.0)
-    let size: CGFloat
+    let largest: CGFloat
 
     var body: some View {
-        let unit = size / 14
-        ZStack {
-            Circle()
-                .stroke(Self.blue, lineWidth: 1.6 * unit)
-            Checkmark()
-                .stroke(Self.blue, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
-                .padding(3.5 * unit)
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let unit = side / 14
+            ZStack {
+                Circle()
+                    .inset(by: 0.8 * unit)
+                    .stroke(Self.blue, lineWidth: 1.6 * unit)
+                Checkmark()
+                    .stroke(Self.blue, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
+                    .padding(3.8 * unit)
+            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: size, height: size)
+        .aspectRatio(1, contentMode: .fit)
+        .frame(idealWidth: largest, maxWidth: largest, idealHeight: largest, maxHeight: largest)
     }
 
     private struct Checkmark: Shape {

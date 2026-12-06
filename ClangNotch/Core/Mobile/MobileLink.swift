@@ -100,7 +100,7 @@ final class MobileLink: ObservableObject {
     // MARK: Pairing
 
     func beginPairing() {
-        guard let address else { return }
+        guard let address, MobileLiveActivity.shared.relayAllowed() else { return }
         let code = String(format: "%06d", Int.random(in: 0..<1_000_000))
         guard let link = MobileWire.pairLink(host: address, port: MobileWire.port, code: code) else { return }
         pairing = Pairing(code: code, expires: Date().addingTimeInterval(Self.pairingLife), link: link)
