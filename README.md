@@ -136,7 +136,7 @@ Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code ove
   <img src="assets/mobile/en-3-gemini.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
 </p>
 
-[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md)
+[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)
 
 ## Performance
 

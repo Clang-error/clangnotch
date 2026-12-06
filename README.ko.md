@@ -134,7 +134,7 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
   <img src="assets/mobile/ko-3-gemini.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
 </p>
 
-[TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 더 보기](MOBILE.ko.md)
+[TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 더 보기](MOBILE.ko.md) · [개인정보처리방침](PRIVACY.ko.md)
 
 ## 성능
 

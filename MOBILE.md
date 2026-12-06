@@ -50,3 +50,5 @@ At rest the island shows each agent's limit; at work, who's working and for how 
 </p>
 
 For now the island and the Lock Screen keep up while the app is open. Updates with the app closed, alerts and the finished mark need a push service that comes in a later update.
+
+[Privacy Policy](PRIVACY.md)
