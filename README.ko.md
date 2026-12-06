@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Claude Code, Codex, Gemini가 일하는 걸 맥 노치에서.
+  내 코딩 에이전트를 맥 노치에서.
 </p>
 
 <p align="center">

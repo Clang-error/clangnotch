@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Watch Claude Code, Codex and Gemini work, right in your Mac's notch.
+  Your coding agents, live in your Mac's notch.
 </p>
 
 <p align="center">
