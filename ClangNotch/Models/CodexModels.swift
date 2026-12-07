@@ -3,7 +3,8 @@ import Foundation
 // MARK: - Session Discovery
 
 struct CodexSession: Identifiable, Equatable {
-    let id: String  // session_id from session_meta
+    /// The thread's id, as its rollout's first record gives it.
+    let id: String
     let cwd: String
     let timestamp: Date
     let jsonlFile: URL
@@ -41,7 +42,8 @@ struct CodexTokenUsage: Equatable {
 // MARK: - Tool Execution
 
 struct CodexToolExecution: Identifiable, Equatable {
-    let id: String  // call_id from function_call
+    /// The call's id, which its output line repeats.
+    let id: String
     let toolName: String
     let argument: String?
     let startTime: Date
@@ -51,31 +53,7 @@ struct CodexToolExecution: Identifiable, Equatable {
     var change: ToolChange?
     var exitCode: Int?
 
-    var durationMs: Int? {
-        guard let end = endTime else { return nil }
-        return Int(end.timeIntervalSince(startTime) * 1000)
-    }
-
-    var formattedDuration: String {
-        guard let ms = durationMs else {
-            let elapsed = Int(Date().timeIntervalSince(startTime) * 1000)
-            return formatMs(elapsed)
-        }
-        return formatMs(ms)
-    }
-
-    private func formatMs(_ ms: Int) -> String {
-        if ms < 1000 {
-            return "\(ms)ms"
-        } else if ms < 60000 {
-            return String(format: "%.1fs", Double(ms) / 1000.0)
-        } else {
-            let seconds = ms / 1000
-            let minutes = seconds / 60
-            let remainingSeconds = seconds % 60
-            return "\(minutes)m \(remainingSeconds)s"
-        }
-    }
+    var formattedDuration: String { ToolDuration.text(from: startTime, to: endTime) }
 }
 
 // MARK: - Interactive Input

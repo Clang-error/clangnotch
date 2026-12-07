@@ -140,3 +140,17 @@ struct ToolChange: Equatable {
                           added: lines.filter { $0.kind == .added }.count, removed: lines.filter { $0.kind == .removed }.count)
     }
 }
+
+/// How long a tool ran, or has run so far: "850ms", "4.2s", "3m 5s".
+enum ToolDuration {
+    static func text(from start: Date, to end: Date?) -> String {
+        let milliseconds = Int((end ?? Date()).timeIntervalSince(start) * 1000)
+        switch milliseconds {
+        case ..<1000: return "\(milliseconds)ms"
+        case ..<60_000: return String(format: "%.1fs", Double(milliseconds) / 1000)
+        default:
+            let seconds = milliseconds / 1000
+            return "\(seconds / 60)m \(seconds % 60)s"
+        }
+    }
+}

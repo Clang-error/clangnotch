@@ -75,41 +75,20 @@ struct ClaudeToolExecution: Identifiable, Equatable {
         return String(toolName[cut.upperBound...])
     }
 
-    var durationMs: Int? {
-        guard let end = endTime else { return nil }
-        return Int(end.timeIntervalSince(startTime) * 1000)
-    }
+    var formattedDuration: String { ToolDuration.text(from: startTime, to: endTime) }
 
-    var formattedDuration: String {
-        guard let ms = durationMs else {
-            let elapsed = Int(Date().timeIntervalSince(startTime) * 1000)
-            return formatMs(elapsed)
-        }
-        return formatMs(ms)
-    }
-
-    private func formatMs(_ ms: Int) -> String {
-        if ms < 1000 {
-            return "\(ms)ms"
-        } else if ms < 60000 {
-            return String(format: "%.1fs", Double(ms) / 1000.0)
-        } else {
-            let seconds = ms / 1000
-            let minutes = seconds / 60
-            let remainingSeconds = seconds % 60
-            return "\(minutes)m \(remainingSeconds)s"
-        }
-    }
-
+    /// What the lists show beside the tool's name: the first of its search pattern (whole), its
+    /// command, its file's name, its query or its prompt (50 characters of those).
     static func argument(from input: Any?) -> String? {
-        guard let input = input as? [String: Any] else { return nil }
-
-        if let pattern = input["pattern"] as? String { return pattern }
-        if let command = input["command"] as? String { return String(command.prefix(50)) }
-        if let filePath = input["file_path"] as? String { return URL(fileURLWithPath: filePath).lastPathComponent }
-        if let query = input["query"] as? String { return String(query.prefix(50)) }
-        if let prompt = input["prompt"] as? String { return String(prompt.prefix(50)) }
-
+        guard let fields = input as? [String: Any] else { return nil }
+        for key in ["pattern", "command", "file_path", "query", "prompt"] {
+            guard let text = fields[key] as? String else { continue }
+            switch key {
+            case "pattern": return text
+            case "file_path": return URL(fileURLWithPath: text).lastPathComponent
+            default: return String(text.prefix(50))
+            }
+        }
         return nil
     }
 

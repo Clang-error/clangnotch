@@ -81,12 +81,7 @@ struct GeminiToolExecution: Identifiable, Equatable {
         return Int(endTime.timeIntervalSince(startTime) * 1000)
     }
 
-    var formattedDuration: String {
-        let ms = durationMs ?? Int(Date().timeIntervalSince(startTime) * 1000)
-        if ms < 1000 { return "\(ms)ms" }
-        if ms < 60000 { return String(format: "%.1fs", Double(ms) / 1000.0) }
-        return "\(ms / 60000)m \(ms / 1000 % 60)s"
-    }
+    var formattedDuration: String { ToolDuration.text(from: startTime, to: endTime) }
 }
 
 struct GeminiState: Equatable {
