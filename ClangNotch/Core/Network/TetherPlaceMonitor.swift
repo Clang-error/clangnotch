@@ -63,6 +63,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     private var awaitingCheck = false
     private var pendingPlaceName: String?
     private var fixTimeoutTask: Task<Void, Never>?
+    private var askedForAccess = false
 
     private override init() {
         super.init()
@@ -132,7 +133,17 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     }
 
     private func tick() {
-        guard !places.isEmpty, NetworkInfoManager.shared.hasLocationAccess else {
+        guard !places.isEmpty else {
+            setActivePlace(nil)
+            return
+        }
+        guard NetworkInfoManager.shared.hasLocationAccess else {
+            // Places were saved with access, so "not asked" means it was lost (a copy signed
+            // anew starts over): ask once a run rather than stop checking without a word.
+            if !askedForAccess, location.authorizationStatus == .notDetermined {
+                askedForAccess = true
+                NetworkInfoManager.shared.requestAccess()
+            }
             setActivePlace(nil)
             return
         }
