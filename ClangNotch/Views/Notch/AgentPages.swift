@@ -165,11 +165,11 @@ struct NotchCardTitle: View {
 
 // MARK: - 전체's 한도
 
-/// One line an agent: its 5-hour or weekly bar, percent, 사용량 추정 and the time to its reset;
-/// a reached limit (the agent's own flag, whichever window) says so and when it lifts.
+/// The overview shows the selected limit or both windows for each agent.
 struct OverviewLimitsCard: View {
     let usage: [MobileUsage]
     let window: String
+    let showsBothWindows: Bool
     let pickWindow: (String) -> Void
     let open: (MobileAgent) -> Void
     /// Reads one agent's limits again, and whether that is under way.
@@ -185,12 +185,28 @@ struct OverviewLimitsCard: View {
                 LimitsRefreshButton(loading: usage.contains { loading($0.agent) }) {
                     for line in usage where !loading(line.agent) { refresh(line.agent) }
                 }
-                NotchChoice(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))],
-                            selection: window, pick: pickWindow)
+                if !showsBothWindows {
+                    NotchChoice(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))],
+                                selection: window, pick: pickWindow)
+                }
             }
             Grid(horizontalSpacing: 10, verticalSpacing: 9) {
                 ForEach(usage, id: \.agent) { line in
-                    row(line)
+                    if showsBothWindows {
+                        let short = picked(line, week: false)
+                        let long = picked(line, week: true)
+                        let reached = line.windows.first { $0.usedPercent >= 100 }
+                        row(line, shown: short, period: period(short, week: false), showAgent: true,
+                            blocked: (short?.usedPercent ?? 0) >= 100 || (line.limitReached && reached == nil),
+                            reset: short?.resetsAt)
+                        row(line, shown: long, period: period(long, week: true), showAgent: false,
+                            blocked: (long?.usedPercent ?? 0) >= 100, reset: long?.resetsAt)
+                    } else {
+                        let shown = picked(line, week: window == "week")
+                        let blockingWindow = line.windows.first { $0.usedPercent >= 100 }
+                        row(line, shown: shown, blocked: line.limitReached,
+                            reset: (line.limitReached ? blockingWindow ?? shown : shown)?.resetsAt)
+                    }
                 }
             }
         }
@@ -200,18 +216,22 @@ struct OverviewLimitsCard: View {
     }
 
     /// 5시간: the 5-hour window, else one under a day; 주간: the week, else one of a day or more.
-    private func picked(_ line: MobileUsage) -> MobileUsage.Window? {
-        let week = window == "week"
+    private func picked(_ line: MobileUsage, week: Bool) -> MobileUsage.Window? {
         return line.windows.first { $0.minutes == (week ? 10_080 : 300) }
             ?? line.windows.first { ($0.minutes ?? 0) >= 1_440 ? week : !week && $0.minutes != nil }
     }
 
-    private func row(_ line: MobileUsage) -> some View {
-        let shown = picked(line)
+    private func period(_ shown: MobileUsage.Window?, week: Bool) -> String {
+        switch shown?.minutes ?? (week ? 10_080 : 300) {
+        case 300: L("5시간", "5h")
+        case 10_080: L("주간", "Weekly")
+        case let minutes: AgentLimitsCard.label(minutes: minutes)
+        }
+    }
+
+    private func row(_ line: MobileUsage, shown: MobileUsage.Window?, period: String? = nil,
+                     showAgent: Bool = true, blocked: Bool, reset: Date?) -> some View {
         let percent = shown?.usedPercent ?? 0
-        let blocked = line.limitReached
-        // Reached: when the window that blocks lifts.
-        let reset = blocked ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
         let tier = shown?.pace?.tier
         let color: Color = blocked || percent >= 100 ? .red : Self.color(tier)
         let forecast = blocked ? nil : shown?.pace.flatMap(Self.forecast)
@@ -219,11 +239,23 @@ struct OverviewLimitsCard: View {
         return GridRow(alignment: .top) {
             AgentMark(agent: line.agent, size: 13)
                 .frame(height: Self.lineHeight)
+                .opacity(showAgent ? 1 : 0)
+                .accessibilityHidden(!showAgent)
             Text(line.agent.notchName)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(NotchPalette.ink)
                 .frame(height: Self.lineHeight)
                 .gridColumnAlignment(.leading)
+                .opacity(showAgent ? 1 : 0)
+                .accessibilityHidden(!showAgent)
+            if let period {
+                Text(period)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.65))
+                    .lineLimit(1)
+                    .frame(height: Self.lineHeight)
+                    .gridColumnAlignment(.leading)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected)
                     .frame(height: Self.lineHeight)
@@ -532,6 +564,7 @@ struct OverviewLimitsSection: View {
         let usage = LimitsSource.lines(settings)
         if !usage.isEmpty {
             OverviewLimitsCard(usage: usage, window: settings.agentsLimitWindow,
+                               showsBothWindows: settings.agentsShowBothLimitWindows,
                                pickWindow: { settings.agentsLimitWindow = $0 }, open: open,
                                refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) })
         }

@@ -100,6 +100,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("agentsCardOrder") public var agentsCardOrder: String = ""
     /// 전체's 한도 card: "five" (the shortest window) or "week" (the longest).
     @AppStorage("agentsLimitWindow") public var agentsLimitWindow: String = "five"
+    @AppStorage("agentsShowBothLimitWindows") public var agentsShowBothLimitWindows = false
     /// 작업량: "day" (일별, a cell a day) or "week" (주별, a bar a week).
     @AppStorage("agentsActivityUnit") public var agentsActivityUnit: String = "day"
     // Comma-joined SessionCardPage rawValues. Empty: sessions, 오늘, 완료 기록, 시작.
