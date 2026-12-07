@@ -230,12 +230,15 @@ struct OverviewLimitsCard: View {
         return Grid(horizontalSpacing: 8, verticalSpacing: 4) {
             GridRow {
                 ForEach(groups, id: \.agent) { group in
-                    Text(group.agent.notchName)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(NotchPalette.ink)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .gridCellColumns(group.gauges.count)
+                    HStack(spacing: 5) {
+                        AgentMark(agent: group.agent, size: 13)
+                        Text(group.agent.notchName)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(NotchPalette.ink)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .gridCellColumns(group.gauges.count)
                 }
             }
             GridRow(alignment: .top) {
