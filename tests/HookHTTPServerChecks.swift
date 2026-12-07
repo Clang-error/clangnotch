@@ -57,6 +57,23 @@ struct HookHTTPServerChecks {
                      "Only the exact loopback names")
         precondition(!accepts(head("GET /permission-hook HTTP/1.1", "Host: 127.0.0.1:4318")),
                      "Only POST, the hooks' method")
+        // Reading a request as its bytes come.
+        let request = Data("POST /claude-hook HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello".utf8)
+        var reader = HookRequestReader()
+        var outcomes: [HookRequestReader.Outcome] = []
+        for byte in request { outcomes.append(reader.take(Data([byte]))) }
+        precondition(outcomes.dropLast().allSatisfy { $0 == .waiting }, "Waits until the body is whole")
+        precondition(outcomes.last == .complete(route: .claudeHook, body: Data("hello".utf8)), "A request split byte by byte comes out whole")
+        precondition(reader.take(request) == .waiting, "After a request the rest of the connection is ignored")
+        var empty = HookRequestReader()
+        precondition(empty.take(Data("POST /claude-hook HTTP/1.1\r\nHost: localhost\r\n\r\nextra".utf8)) == .complete(route: .claudeHook, body: Data()),
+                     "No Content-Length is an empty body; bytes after it are not part of it")
+        var refused = HookRequestReader()
+        precondition(refused.take(Data("POST /claude-hook HTTP/1.1\r\nHost: evil.example\r\n\r\n".utf8)) == .refused(status: 403), "A refused header is answered 403")
+        precondition(refused.take(request) == .waiting, "After a refusal the rest is ignored")
+        var huge = HookRequestReader()
+        precondition(huge.take(Data(repeating: 0x41, count: HookHTTPServer.maxHeaderBytes)) == .waiting, "A header up to the limit may still end")
+        precondition(huge.take(Data([0x41])) == .refused(status: 431), "A header past the limit is answered 431")
         print("HookHTTPServerChecks: all passed")
     }
 }

@@ -85,7 +85,7 @@ final class HookHTTPServer {
 
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.hook.server", qos: .userInitiated)
-    private var activeHandlers: [ObjectIdentifier: HTTPConnectionHandler] = [:]
+    private var activeHandlers: [ObjectIdentifier: HookConnection] = [:]
 
     struct InUse: Error {}
 
@@ -106,7 +106,7 @@ final class HookHTTPServer {
             if case .failed(let error) = state { self?.onError?("listener failed: \(error)") }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            self?.handleConnection(connection)
+            self?.accept(connection)
         }
         listener.start(queue: queue)
         self.listener = listener
@@ -136,141 +136,131 @@ final class HookHTTPServer {
         } == 0
     }
 
-    private func handleConnection(_ connection: NWConnection) {
-        let handler = HTTPConnectionHandler(connection: connection) { [weak self] request in
+    private func accept(_ connection: NWConnection) {
+        let conversation = HookConnection(connection, deliver: { [weak self] request in
             debugLog("[Hooks] Received request: \(request.route), body size: \(request.body.count)")
             self?.onRequest?(request)
-        } onError: { [weak self] message in
+        }, report: { [weak self] message in
             self?.onError?(message)
-        } onComplete: { [weak self] handler in
-            self?.queue.async {
-                self?.activeHandlers.removeValue(forKey: ObjectIdentifier(handler))
-            }
-        }
-
-        activeHandlers[ObjectIdentifier(handler)] = handler
-        handler.start()
+        }, ended: { [weak self] done in
+            self?.queue.async { self?.activeHandlers[ObjectIdentifier(done)] = nil }
+        })
+        activeHandlers[ObjectIdentifier(conversation)] = conversation
+        conversation.start()
     }
 }
 
-private final class HTTPConnectionHandler {
-    private let connection: NWConnection
-    private let onRequest: (HookHTTPServer.Request) -> Void
-    private let onError: (String) -> Void
-    private let onComplete: (HTTPConnectionHandler) -> Void
+/// One request's bytes as they arrive: the header is judged as soon as it is whole, the body taken
+/// once all of it is in. After an answer (a request or a refusal) the rest of the connection is
+/// ignored, so a held request can't be delivered twice.
+struct HookRequestReader {
+    enum Outcome: Equatable {
+        case waiting
+        case refused(status: Int)
+        case complete(route: HookHTTPServer.Route, body: Data)
+    }
 
-    private var buffer = Data()
-    private var headerParsed = false
-    private var contentLength: Int = 0
-    private var route: HookHTTPServer.Route = .other
-    private var didFinish = false
-    /// A refusal is on its way out; later bytes on the connection are ignored.
-    private var refused = false
+    private var pending = Data()
+    private var header: (route: HookHTTPServer.Route, length: Int)?
+    private var answered = false
+
+    mutating func take(_ bytes: Data) -> Outcome {
+        guard !answered else { return .waiting }
+        pending.append(bytes)
+        if header == nil {
+            guard let end = pending.range(of: Data("\r\n\r\n".utf8)) else {
+                return pending.count > HookHTTPServer.maxHeaderBytes ? settle(.refused(status: 431)) : .waiting
+            }
+            // A refused permission request gets no decision, so the agent asks in its own prompt.
+            guard case .accept(let route, let length) =
+                    HookHTTPServer.verdict(forHeader: String(decoding: pending[..<end.lowerBound], as: UTF8.self)) else {
+                return settle(.refused(status: 403))
+            }
+            header = (route, length)
+            pending = Data(pending[end.upperBound...])
+        }
+        guard let header, pending.count >= header.length else { return .waiting }
+        return settle(.complete(route: header.route, body: Data(pending.prefix(header.length))))
+    }
+
+    private mutating func settle(_ outcome: Outcome) -> Outcome {
+        answered = true
+        pending = Data()
+        return outcome
+    }
+}
+
+/// A connection: its bytes go through a `HookRequestReader` and its outcome is answered here. The
+/// permission, next-step and session-offer requests are held until the notch decides.
+private final class HookConnection {
+    private let connection: NWConnection
+    private let deliver: (HookHTTPServer.Request) -> Void
+    private let report: (String) -> Void
+    private let ended: (HookConnection) -> Void
+    private var reader = HookRequestReader()
+    private var closed = false
     private var heldReply: HookReply?
 
-    init(
-        connection: NWConnection,
-        onRequest: @escaping (HookHTTPServer.Request) -> Void,
-        onError: @escaping (String) -> Void,
-        onComplete: @escaping (HTTPConnectionHandler) -> Void
-    ) {
+    init(_ connection: NWConnection, deliver: @escaping (HookHTTPServer.Request) -> Void,
+         report: @escaping (String) -> Void, ended: @escaping (HookConnection) -> Void) {
         self.connection = connection
-        self.onRequest = onRequest
-        self.onError = onError
-        self.onComplete = onComplete
+        self.deliver = deliver
+        self.report = report
+        self.ended = ended
     }
 
     func start() {
         connection.start(queue: .global())
-        receiveNext()
+        listen()
     }
 
-    private func receiveNext() {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self = self else { return }
-            if let data {
-                self.buffer.append(data)
-                self.processBuffer()
+    private func listen() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] bytes, _, atEnd, failure in
+            guard let self else { return }
+            if let bytes { self.handle(self.reader.take(bytes)) }
+            if let failure {
+                self.report("Hook HTTP receive error: \(failure)")
+                self.close()
+            } else if atEnd {
+                self.close()
+            } else {
+                self.listen()
             }
-
-            if let error {
-                self.onError("Hook HTTP receive error: \(error)")
-                self.finish()
-                return
-            }
-
-            if isComplete {
-                self.finish()
-                return
-            }
-
-            self.receiveNext()
         }
     }
 
-    private func processBuffer() {
-        guard !didFinish, !refused else { return }
-        if !headerParsed {
-            guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) else {
-                if buffer.count > HookHTTPServer.maxHeaderBytes { refuse(status: 431) }
-                return
-            }
-            let headerData = buffer.subdata(in: 0..<headerRange.lowerBound)
-            guard case .accept(let route, let contentLength) =
-                    HookHTTPServer.verdict(forHeader: String(decoding: headerData, as: UTF8.self)) else {
-                // A refused permission request gets no decision, so the agent asks in its own prompt.
-                refuse(status: 403)
-                return
-            }
-            self.route = route
-            self.contentLength = contentLength
-            buffer.removeSubrange(0..<headerRange.upperBound)
-            headerParsed = true
-        }
-
-        guard headerParsed else { return }
-        guard buffer.count >= contentLength else { return }
-
-        let body = Data(buffer.prefix(contentLength))
-        buffer.removeSubrange(0..<contentLength)
-        if [.permissionHook, .nextStepHook, .sessionOfferHook].contains(route) {
-            let reply = HookReply { [weak self] body in self?.sendResponseAndFinish(status: 200, body: body) }
+    private func handle(_ outcome: HookRequestReader.Outcome) {
+        guard !closed else { return }
+        switch outcome {
+        case .waiting:
+            break
+        case .refused(let status):
+            respond(status)
+        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook].contains(route):
+            let reply = HookReply { [weak self] answer in self?.respond(200, body: answer) }
             heldReply = reply
-            onRequest(.init(route: route, body: body, reply: reply))
-            return
+            deliver(.init(route: route, body: body, reply: reply))
+        case .complete(let route, let body):
+            deliver(.init(route: route, body: body))
+            respond(200)
         }
-        onRequest(.init(route: route, body: body))
-        sendResponseAndFinish(status: 200)
     }
 
-    private func finish() {
-        guard !didFinish else { return }
-        didFinish = true
+    private func close() {
+        guard !closed else { return }
+        closed = true
         connection.cancel()
         // The hook gave up first (agent timeout, interrupted turn): drop the request.
         heldReply?.connectionClosed()
-        onComplete(self)
+        ended(self)
     }
 
-    private func refuse(status: Int) {
-        refused = true
-        buffer.removeAll()
-        sendResponseAndFinish(status: status)
-    }
-
-    private func sendResponseAndFinish(status: Int, body: Data? = nil) {
-        var response = Data("HTTP/1.1 \(status) OK\r\n".utf8)
-        if let body {
-            response += Data("Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
-            response += body
-        } else {
-            response += Data("Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
-        }
-        connection.send(content: response, completion: .contentProcessed { [weak self] error in
-            if let error {
-                self?.onError("Hook HTTP send error: \(error)")
-            }
-            self?.finish()
+    private func respond(_ status: Int, body: Data? = nil) {
+        let headers = body.map { "Content-Type: application/json\r\nContent-Length: \($0.count)" } ?? "Content-Length: 0"
+        let message = Data("HTTP/1.1 \(status) OK\r\n\(headers)\r\nConnection: close\r\n\r\n".utf8) + (body ?? Data())
+        connection.send(content: message, completion: .contentProcessed { [weak self] failure in
+            if let failure { self?.report("Hook HTTP send error: \(failure)") }
+            self?.close()
         })
     }
 }
