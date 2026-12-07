@@ -414,10 +414,18 @@ private struct OverviewLimitGauge: View {
 
     var body: some View {
         let fraction = min(1, max(0, limit.usedPercent / 100))
+        let projected = accountBlocked ? fraction : min(1, limit.pace?.projected ?? fraction)
         VStack(spacing: 2) {
             ZStack(alignment: .bottom) {
                 Arc(fraction: 1)
                     .stroke(NotchPalette.ink.opacity(0.12), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                if projected > fraction {
+                    LimitHatching(color: color.opacity(0.75))
+                        .mask {
+                            Arc(fraction: projected, start: fraction)
+                                .stroke(lineWidth: 4)
+                        }
+                }
                 if fraction > 0 {
                     Arc(fraction: fraction)
                         .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -448,12 +456,13 @@ private struct OverviewLimitGauge: View {
 
     private struct Arc: Shape {
         let fraction: Double
+        var start: Double = 0
 
         func path(in rect: CGRect) -> Path {
             let radius = rect.width / 2 - 3
             let center = CGPoint(x: rect.midX, y: rect.minY + radius + 2)
             return Path { path in
-                path.addArc(center: center, radius: radius, startAngle: .degrees(155),
+                path.addArc(center: center, radius: radius, startAngle: .degrees(155 + 230 * start),
                             endAngle: .degrees(155 + 230 * fraction), clockwise: false)
             }
         }
@@ -475,7 +484,7 @@ struct LimitBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(NotchPalette.ink.opacity(0.1))
                 if ahead > used + 2 {
-                    Hatching(color: color.opacity(0.75))
+                    LimitHatching(color: color.opacity(0.75))
                         .frame(width: ahead)
                         .clipShape(Capsule())
                 }
@@ -488,21 +497,21 @@ struct LimitBar: View {
         }
         .frame(height: 5)
     }
+}
 
-    private struct Hatching: View {
-        let color: Color
+private struct LimitHatching: View {
+    let color: Color
 
-        var body: some View {
-            Canvas { context, size in
-                var lines = Path()
-                var x: CGFloat = -size.height
-                while x < size.width {
-                    lines.move(to: CGPoint(x: x, y: size.height))
-                    lines.addLine(to: CGPoint(x: x + size.height, y: 0))
-                    x += 3.5
-                }
-                context.stroke(lines, with: .color(color), lineWidth: 1.2)
+    var body: some View {
+        Canvas { context, size in
+            var lines = Path()
+            var x: CGFloat = -size.height
+            while x < size.width {
+                lines.move(to: CGPoint(x: x, y: size.height))
+                lines.addLine(to: CGPoint(x: x + size.height, y: 0))
+                x += 3.5
             }
+            context.stroke(lines, with: .color(color), lineWidth: 1.2)
         }
     }
 }
