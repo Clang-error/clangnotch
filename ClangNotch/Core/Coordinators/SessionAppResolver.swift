@@ -7,6 +7,7 @@ enum SessionAppResolver {
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
         var terminalOwner = false
         for owner in owners {
+            var ownerExecutable = ""
             var pid = owner
             for _ in 0..<12 {
                 guard pid > 1 else { break }
@@ -15,13 +16,22 @@ enum SessionAppResolver {
                 let fields = info.split(maxSplits: 1, whereSeparator: \.isWhitespace)
                 guard fields.count == 2, let parent = Int32(fields[0]) else { break }
                 let executable = String(fields[1])
-                if let destination = application(containing: executable) { return destination }
+                if pid == owner { ownerExecutable = executable }
+                if let destination = application(containing: executable) {
+                    return destination == .intelliJ && isAirAgent(ownerExecutable) ? .air : destination
+                }
                 if pid == owner { terminalOwner = true }
                 guard parent != pid else { break }
                 pid = parent
             }
         }
         return terminalOwner ? .terminal : nil
+    }
+
+    /// Air starts its own Codex from IntelliJ IDEA's cache; a Codex CLI in the IDE's terminal
+    /// is found as a terminal session before this is asked.
+    static func isAirAgent(_ executable: String) -> Bool {
+        executable.contains("/acp-agents/codex-acp/")
     }
 
     /// A live session keeps its rollout open, so false means its writer has exited.

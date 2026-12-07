@@ -14,7 +14,7 @@ struct TerminalLocation: Equatable, Sendable {
 
 /// The input host takes precedence over the agent's transport (Desktop also reports vscode).
 enum SessionAppDestination: Equatable, Sendable {
-    case codex, claude, terminal, ssh, vscode, antigravity, cursor, windsurf, zed
+    case codex, claude, terminal, ssh, vscode, antigravity, cursor, windsurf, zed, intelliJ, air
 
     var label: String {
         switch self {
@@ -27,6 +27,8 @@ enum SessionAppDestination: Equatable, Sendable {
         case .cursor: return "Grok Build"
         case .windsurf: return "Windsurf"
         case .zed: return "Zed"
+        case .intelliJ: return "IntelliJ IDEA"
+        case .air: return "JetBrains Air"
         }
     }
 
@@ -35,7 +37,7 @@ enum SessionAppDestination: Equatable, Sendable {
         case .terminal: return "terminal"
         case .ssh: return "network"
         case .codex, .claude: return "macwindow"
-        case .vscode, .zed: return "chevron.left.forwardslash.chevron.right"
+        case .vscode, .zed, .intelliJ, .air: return "chevron.left.forwardslash.chevron.right"
         case .antigravity: return "atom"
         case .cursor: return "cursorarrow"
         case .windsurf: return "water.waves"
@@ -52,15 +54,17 @@ enum SessionAppDestination: Equatable, Sendable {
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         case .windsurf: return ["com.codeium.windsurf"]
         case .zed: return ["dev.zed.Zed"]
+        // Air runs inside IntelliJ IDEA.
+        case .intelliJ, .air: return ["com.jetbrains.intellij", "com.jetbrains.intellij.ce", "com.jetbrains.intellij-EAP", "com.jetbrains.intellij.ce-EAP"]
         }
     }
 
     var isTerminal: Bool { self == .terminal || self == .ssh }
 
-    var isEditor: Bool { [.vscode, .antigravity, .cursor, .windsurf, .zed].contains(self) }
+    var isEditor: Bool { [.vscode, .antigravity, .cursor, .windsurf, .zed, .intelliJ, .air].contains(self) }
 
     init?(bundleIdentifier: String) {
-        let found = [Self.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .terminal]
+        let found = [Self.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .intelliJ, .terminal]
             .first { $0.bundleIdentifiers.contains(bundleIdentifier) }
         guard let found else { return nil }
         self = found
@@ -86,6 +90,7 @@ enum SessionAppDestination: Equatable, Sendable {
 
     static func codex(originator: String, source: String) -> Self {
         let origin = originator.lowercased()
+        if origin == "air-plugin:idea" { return .air }
         if origin.contains("codex desktop") || origin.contains("codex_chatgpt") { return .codex }
         if let editor = editor(named: origin) { return editor }
         if let editor = editor(named: source) { return editor }

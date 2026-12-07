@@ -6,6 +6,11 @@ func debugLog(_ message: @autoclosure () -> String) {}
 struct SessionAppChecks {
     @MainActor static func main() {
         precondition(SessionAppDestination.codex(originator: "Codex Desktop", source: "vscode") == .codex)
+        precondition(SessionAppDestination.codex(originator: "air-plugin:idea", source: "appServer") == .air)
+        precondition(SessionAppDestination(bundleIdentifier: "com.jetbrains.intellij") == .intelliJ)
+        precondition(SessionAppDestination.intelliJ.isEditor)
+        precondition(SessionAppResolver.isAirAgent("/Users/example/Library/Caches/JetBrains/IntelliJIdea2026.2/acp-agents/codex-acp/2.13.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"))
+        precondition(!SessionAppResolver.isAirAgent("/opt/homebrew/bin/codex"))
         precondition(SessionAppDestination.codex(originator: "codex_chatgpt_ios_remote", source: "vscode") == .codex)
         precondition(SessionAppDestination.codex(originator: "codex_cli_rs", source: "cli") == .terminal)
         precondition(SessionAppDestination.codex(originator: "codex_vscode", source: "vscode") == .vscode)
