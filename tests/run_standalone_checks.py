@@ -45,6 +45,7 @@ checks = [
     ("IdleLandingFadeChecks", ["ClangNotch/Views/Notch/IdleLandingFade.swift"], ""),
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),
+    ("ClaudeUsageChecks", ["ClangNotch/Models/ClaudeUsageModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("BackgroundShellChecks", ["ClangNotch/Core/ClaudeCode/ClaudeBackgroundShells.swift", "ClangNotch/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Models/AgentInputModels.swift"], L),

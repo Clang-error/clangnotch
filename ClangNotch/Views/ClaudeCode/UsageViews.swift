@@ -561,8 +561,8 @@ struct ClaudeUsageSettingsView: View {
     }
 
     private var monitoringModeText: String {
-        let minutes = Int(usageManager.currentMonitoringMode.interval / 60)
-        return usageManager.currentMonitoringMode == .active
+        let minutes = Int(usageManager.cadence.interval / 60)
+        return !usageManager.cadence.resting
             ? L("활성 · \(minutes)분마다", "Active · every \(minutes) min")
             : L("대기 · \(minutes)분마다", "Idle · every \(minutes) min")
     }

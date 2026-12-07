@@ -41,7 +41,7 @@ final class ClaudeUsageManager: ObservableObject {
         return plan.prefix(1).uppercased() + plan.dropFirst()
     }
 
-    @Published private(set) var currentMonitoringMode: UsageMonitoringMode = .active
+    @Published private(set) var cadence = ClaudeUsageCadence()
 
     /// Nil while stopped.
     @Published private(set) var nextRefreshAt: Date?
@@ -62,10 +62,9 @@ final class ClaudeUsageManager: ObservableObject {
     private let rateLimitBackoffCap: TimeInterval = 7200
 
     private var refreshTimer: Timer?
-    private var lastUtilization: Double = 0
-    private var unchangedCount: Int = 0
-    private var lastManualRefreshTime: Date = .distantPast
-    private let manualRefreshDebounce: TimeInterval = 30
+    private var lastAskedByHand = Date.distantPast
+    /// A refresh pressed again within this is ignored.
+    private let handRefreshGap: TimeInterval = 30
     /// Persisted so a relaunch doesn't fetch straight back into the same 429.
     private var rateLimitedUntil: Date? {
         didSet { UserDefaults.standard.set(rateLimitedUntil?.timeIntervalSince1970 ?? 0, forKey: rateLimitedUntilKey) }
@@ -94,12 +93,12 @@ final class ClaudeUsageManager: ObservableObject {
     private let subscriptionPlanKey = "claudeUsageSubscriptionPlan"
     private let rateLimitTierKey = "claudeUsageRateLimitTier"
 
+    /// Never answered from a cache: a stale reading would look current.
     private lazy var urlSession: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 60
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        let setup = URLSessionConfiguration.default
+        setup.requestCachePolicy = .reloadIgnoringLocalCacheData
+        (setup.timeoutIntervalForRequest, setup.timeoutIntervalForResource) = (30, 60)
+        return URLSession(configuration: setup)
     }()
 
     // MARK: - Initialization
@@ -145,15 +144,9 @@ final class ClaudeUsageManager: ObservableObject {
             default: return false
             }
         }()
-        guard isAuthFailure || now.timeIntervalSince(lastManualRefreshTime) >= manualRefreshDebounce else {
-            logger.debug("Manual refresh debounced")
-            return
-        }
-        lastManualRefreshTime = now
-        if AppSettings.shared.claudeUsageRefreshMode == "smart" {
-            currentMonitoringMode = .active
-            unchangedCount = 0
-        }
+        guard isAuthFailure || now.timeIntervalSince(lastAskedByHand) >= handRefreshGap else { return }
+        lastAskedByHand = now
+        if AppSettings.shared.claudeUsageRefreshMode == "smart" { cadence.wake() }
         // Polls run off the cached token and never look at the blob, so a plan change
         // would not show until the token expired.
         await refreshSubscriptionPlan()
@@ -200,7 +193,7 @@ final class ClaudeUsageManager: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "accept")
 
         do {
-            let (data, response) = try await urlSession.data(for: request)
+            let (body, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw ClaudeUsageError.noData }
 
             switch http.statusCode {
@@ -227,14 +220,12 @@ final class ClaudeUsageManager: ObservableObject {
                 throw ClaudeUsageError.httpError(statusCode: http.statusCode)
             }
 
-            try apply(data)
-            UserDefaults.standard.set(data, forKey: lastResponseKey)
+            try apply(body)
+            UserDefaults.standard.set(body, forKey: lastResponseKey)
             rateLimitedUntil = nil
             rateLimitStreak = 0
 
-            if AppSettings.shared.claudeUsageRefreshMode == "smart" {
-                updateSmartMonitoringMode(currentUtilization: usageData.fiveHour?.percentage ?? 0)
-            }
+            if AppSettings.shared.claudeUsageRefreshMode == "smart" { cadence.note(usageData.fiveHour?.percentage ?? 0) }
             logger.info("Usage fetched: 5hr=\(self.usageData.fiveHour?.percentage ?? 0, format: .fixed(precision: 1))%")
 
         } catch let error as ClaudeUsageError {
@@ -246,10 +237,10 @@ final class ClaudeUsageManager: ObservableObject {
                 return
             }
             lastError = error
-            logger.error("Failed to fetch usage: \(error.localizedDescription)")
+            logger.error("Usage not read: \(error.localizedDescription)")
         } catch {
             lastError = .networkError(error)
-            logger.error("Network error: \(error.localizedDescription)")
+            logger.error("Usage request failed: \(error.localizedDescription)")
         }
 
         isLoading = false
@@ -373,22 +364,15 @@ final class ClaudeUsageManager: ObservableObject {
         return max(0, date.timeIntervalSinceNow)
     }
 
-    private func apply(_ data: Data) throws {
-        let usage = try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
-        usageData = ClaudeUsageData(
-            fiveHour: parseLimitDataOptional(usage.fiveHour),
-            sevenDay: parseLimitDataOptional(usage.sevenDay),
-            opus: parseLimitDataOptional(usage.sevenDayOpus),
-            sonnet: parseLimitDataOptional(usage.sevenDaySonnet),
-            fable: parseLimitEntry(usage.fable)
-        )
+    private func apply(_ response: Data) throws {
+        usageData = try ClaudeUsageData(response: response)
     }
 
     private func scheduleNextRefresh(after: TimeInterval? = nil) {
         refreshTimer?.invalidate()
         let interval = after ?? nextInterval()
         nextRefreshAt = Date().addingTimeInterval(interval)
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+        refreshTimer = .scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.fetchUsage(interactive: false)
                 self?.scheduleNextRefresh()
@@ -412,44 +396,11 @@ final class ClaudeUsageManager: ObservableObject {
         if let until = rateLimitedUntil, until > Date() { return max(60, until.timeIntervalSinceNow + 1) }
         let settings = AppSettings.shared
         let base = settings.claudeUsageRefreshMode == "smart"
-            ? currentMonitoringMode.interval
+            ? cadence.interval
             : TimeInterval(settings.claudeUsageRefreshInterval)
         return max(minInterval, base)
     }
 
-    private func updateSmartMonitoringMode(currentUtilization: Double) {
-        let hasChanged = abs(currentUtilization - lastUtilization) > 0.01
-        if hasChanged {
-            currentMonitoringMode = .active
-            unchangedCount = 0
-        } else {
-            unchangedCount += 1
-            if unchangedCount >= 20 { currentMonitoringMode = .idle }
-        }
-        lastUtilization = currentUtilization
-    }
-
-    private func parseLimitDataOptional(_ limit: ClaudeUsageResponse.LimitUsage?) -> ClaudeUsageData.LimitData? {
-        // Only an absent (null) limit is hidden; a present one shows even at 0%.
-        guard let limit else { return nil }
-        return ClaudeUsageData.LimitData(percentage: limit.utilization, resetsAt: parseResetDate(limit.resetsAt))
-    }
-
-    private func parseLimitEntry(_ limit: ClaudeUsageResponse.LimitEntry?) -> ClaudeUsageData.LimitData? {
-        guard let limit else { return nil }
-        return ClaudeUsageData.LimitData(percentage: limit.percent, resetsAt: parseResetDate(limit.resetsAt))
-    }
-
-    private func parseResetDate(_ dateString: String?) -> Date? {
-        guard let dateString else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: dateString) {
-            return Date(timeIntervalSinceReferenceDate: round(date.timeIntervalSinceReferenceDate))
-        }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: dateString)
-    }
 }
 
 // MARK: - OAuth Token

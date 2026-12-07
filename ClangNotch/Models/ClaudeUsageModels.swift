@@ -1,64 +1,5 @@
 import Foundation
 
-// MARK: - API Response Models
-
-/// Per-model caps only have a usable name in `limits` (`display_name`): at the top level they
-/// arrive under rotating codenames that say nothing about which model they belong to.
-struct ClaudeUsageResponse: Codable {
-    let fiveHour: LimitUsage?
-    let sevenDay: LimitUsage?
-    let sevenDayOpus: LimitUsage?
-    let sevenDaySonnet: LimitUsage?
-    let limits: [LimitEntry]?
-
-    enum CodingKeys: String, CodingKey {
-        case fiveHour = "five_hour"
-        case sevenDay = "seven_day"
-        case sevenDayOpus = "seven_day_opus"
-        case sevenDaySonnet = "seven_day_sonnet"
-        case limits
-    }
-
-    var fable: LimitEntry? {
-        limits?.first { $0.scope?.model?.displayName == "Fable" }
-    }
-
-    struct LimitUsage: Codable {
-        let utilization: Double  // 0-100 percentage
-        let resetsAt: String?    // ISO 8601 format
-
-        enum CodingKeys: String, CodingKey {
-            case utilization
-            case resetsAt = "resets_at"
-        }
-    }
-
-    /// One entry of `limits`. `kind` is "session", "weekly_all" or "weekly_scoped"; a
-    /// scoped entry names the model it caps.
-    struct LimitEntry: Codable {
-        let percent: Double
-        let resetsAt: String?
-        let scope: Scope?
-
-        enum CodingKeys: String, CodingKey {
-            case percent, scope
-            case resetsAt = "resets_at"
-        }
-
-        struct Scope: Codable {
-            let model: Model?
-
-            struct Model: Codable {
-                let displayName: String?
-
-                enum CodingKeys: String, CodingKey {
-                    case displayName = "display_name"
-                }
-            }
-        }
-    }
-}
-
 // MARK: - App Data Models
 
 struct ClaudeUsageData: Equatable {
@@ -80,43 +21,26 @@ struct ClaudeUsageData: Equatable {
             .map(\.0)
     }
 
-    static let empty = ClaudeUsageData(
-        fiveHour: nil,
-        sevenDay: nil,
-        opus: nil,
-        sonnet: nil,
-        fable: nil
-    )
+    static let empty = ClaudeUsageData(fiveHour: nil, sevenDay: nil, opus: nil, sonnet: nil, fable: nil)
 
     struct LimitData: Equatable {
         let percentage: Double       // 0-100
         let resetsAt: Date?
 
-        var resetsIn: TimeInterval? {
-            guard let resetsAt = resetsAt else { return nil }
-            return resetsAt.timeIntervalSinceNow
-        }
+        var resetsIn: TimeInterval? { resetsAt?.timeIntervalSinceNow }
 
+        /// "2일 3시간", "4시간 5분", "12분"; a dash once it has passed or is unknown.
         var formattedRemaining: String {
-            guard let seconds = resetsIn, seconds > 0 else { return "—" }
-
-            let hours = Int(seconds) / 3600
-            let minutes = (Int(seconds) % 3600) / 60
-
-            if hours >= 24 {
-                let days = hours / 24
-                let remainingHours = hours % 24
-                return L("\(days)일 \(remainingHours)시간", "\(days)d \(remainingHours)h")
-            } else if hours > 0 {
-                return L("\(hours)시간 \(minutes)분", "\(hours)h \(minutes)m")
-            } else {
-                return L("\(minutes)분", "\(minutes)m")
+            guard let left = resetsIn, left > 0 else { return "—" }
+            let hours = Int(left) / 3600, minutes = Int(left) % 3600 / 60
+            switch hours {
+            case 24...: return L("\(hours / 24)일 \(hours % 24)시간", "\(hours / 24)d \(hours % 24)h")
+            case 1...: return L("\(hours)시간 \(minutes)분", "\(hours)h \(minutes)m")
+            default: return L("\(minutes)분", "\(minutes)m")
             }
         }
 
-        var formattedPercentage: String {
-            return "\(Int(percentage.rounded()))%"
-        }
+        var formattedPercentage: String { "\(Int(percentage.rounded()))%" }
 
         var usageLevel: UsageLevel {
             switch percentage {
@@ -128,6 +52,70 @@ struct ClaudeUsageData: Equatable {
     }
 }
 
+extension ClaudeUsageData {
+    struct Unreadable: Error {}
+
+    /// The usage endpoint's answer. A window that is there must carry its utilization and every
+    /// `limits` entry its percent, or the format changed and the answer is not read. Per-model
+    /// caps have a usable name only in `limits` (`display_name`); at the top level they come
+    /// under codenames that change and say nothing about the model.
+    init(response: Data) throws {
+        guard let top = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else { throw Unreadable() }
+        func present(_ value: Any?) -> Any? { value is NSNull ? nil : value }
+        /// A number, not a true or false that JSON hands over as one.
+        func number(_ value: Any?) -> Double? {
+            guard let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
+            return value.doubleValue
+        }
+        func stamp(_ value: Any?) throws -> Date? {
+            guard let value = present(value) else { return nil }
+            guard let text = value as? String else { throw Unreadable() }
+            return Self.resetDate(text)
+        }
+        func window(_ key: String) throws -> LimitData? {
+            guard let value = present(top[key]) else { return nil }
+            guard let fields = value as? [String: Any], let used = number(fields["utilization"]) else { throw Unreadable() }
+            return LimitData(percentage: used, resetsAt: try stamp(fields["resets_at"]))
+        }
+        var fable: LimitData?
+        if let value = present(top["limits"]) {
+            guard let entries = value as? [Any] else { throw Unreadable() }
+            for case let entry in entries {
+                guard let fields = entry as? [String: Any], let used = number(fields["percent"]) else { throw Unreadable() }
+                let resets = try stamp(fields["resets_at"])
+                var name: String?
+                if let scope = present(fields["scope"]) {
+                    guard let scope = scope as? [String: Any] else { throw Unreadable() }
+                    if let model = present(scope["model"]) {
+                        guard let model = model as? [String: Any] else { throw Unreadable() }
+                        if let display = present(model["display_name"]) {
+                            guard let display = display as? String else { throw Unreadable() }
+                            name = display
+                        }
+                    }
+                }
+                if fable == nil, name == "Fable" { fable = LimitData(percentage: used, resetsAt: resets) }
+            }
+        }
+        self.init(fiveHour: try window("five_hour"), sevenDay: try window("seven_day"),
+                  opus: try window("seven_day_opus"), sonnet: try window("seven_day_sonnet"), fable: fable)
+    }
+
+    /// Whole seconds: the endpoint's fractions move between asks and would redraw the countdown.
+    private static func resetDate(_ text: String) -> Date? {
+        if let precise = withFraction.date(from: text) {
+            return Date(timeIntervalSinceReferenceDate: precise.timeIntervalSinceReferenceDate.rounded())
+        }
+        return withoutFraction.date(from: text)
+    }
+    nonisolated(unsafe) private static let withFraction: ISO8601DateFormatter = {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions.insert(.withFractionalSeconds)
+        return parser
+    }()
+    nonisolated(unsafe) private static let withoutFraction = ISO8601DateFormatter()
+}
+
 // MARK: - Usage Level
 
 enum UsageLevel {
@@ -136,20 +124,23 @@ enum UsageLevel {
     case high     // 80-100%: red
 }
 
-// MARK: - Refresh Mode
+// MARK: - Refresh pace
 
-/// Smart refresh: every 5 minutes (the endpoint rate-limits anything faster), every 10 once
-/// usage has stopped moving for a while.
-enum UsageMonitoringMode: String {
-    case active
-    case idle
+/// Smart refresh: every 5 minutes (the endpoint rate-limits anything faster), every 10 once the
+/// 5-hour reading has stood still for 20 asks in a row, back to 5 as soon as it moves.
+struct ClaudeUsageCadence: Equatable {
+    private(set) var stillAsks = 0
+    private var lastReading = 0.0
 
-    var interval: TimeInterval {
-        switch self {
-        case .active: return 300
-        case .idle: return 600
-        }
+    var resting: Bool { stillAsks >= 20 }
+    var interval: TimeInterval { resting ? 600 : 300 }
+
+    mutating func note(_ reading: Double) {
+        stillAsks = abs(reading - lastReading) > 0.01 ? 0 : stillAsks + 1
+        lastReading = reading
     }
+
+    mutating func wake() { stillAsks = 0 }
 }
 
 // MARK: - Errors
