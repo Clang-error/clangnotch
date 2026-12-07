@@ -156,16 +156,14 @@ final class CodexManager: ObservableObject {
     private var sessionWatchers: [String: FileWatch] = [:]
     private var sessionTails: [String: SessionFileTail] = [:]
     private var isLoadingHistoryBySession: [String: Bool] = [:]
-    /// Each session's last `total_token_usage` seen, so a repeated token_count isn't counted twice.
-    private var seenTokenTotals: [String: Int] = [:]
-    private var externalImportSessions: Set<String> = []
+    /// Each session's reader keeps what its records leave behind between lines.
+    private var turnReaders: [String: CodexTurnReader] = [:]
     private var sessionActivityCache: [URL: (modifiedAt: Date, fileSize: UInt64, activity: Date?)] = [:]
 
     private var endedCheckTimes: [String: Date] = [:]
 
     private var idleCheckTimer: Timer?
     private let idleCheckDelay: TimeInterval = 3.0
-    private let staleLineAfter: TimeInterval = 120
 
     // MARK: - Date Formatters
 
@@ -174,7 +172,6 @@ final class CodexManager: ObservableObject {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
-    private static let plainISO8601Formatter = ISO8601DateFormatter()
 
     // MARK: - Initialization
 
@@ -881,7 +878,7 @@ final class CodexManager: ObservableObject {
         sessionTerminals.removeValue(forKey: sessionId)
         endedCheckTimes.removeValue(forKey: sessionId)
         isLoadingHistoryBySession.removeValue(forKey: sessionId)
-        externalImportSessions.remove(sessionId)
+        turnReaders[sessionId]?.forgetImport()
     }
 
     /// Returns the unfinished line it ended on, which the watcher carries on from.
@@ -987,169 +984,33 @@ final class CodexManager: ObservableObject {
         applyRecord(json, sessionId: sessionId)
     }
 
-    /// Codex can write the same count again (a rate-limit update); an unchanged total is skipped.
-    private func logTokens(_ payload: [String: Any], model: String?, sessionId: String, live: Bool) {
-        guard payload["type"] as? String == "token_count", let info = payload["info"] as? [String: Any],
-              let total = (info["total_token_usage"] as? [String: Any])?["total_tokens"] as? Int,
-              seenTokenTotals[sessionId] != total else { return }
-        seenTokenTotals[sessionId] = total
-        guard live, let last = info["last_token_usage"] as? [String: Any] else { return }
-        AgentActivityLog.shared.addTokens((last["total_tokens"] as? Int ?? 0) - (last["cached_input_tokens"] as? Int ?? 0), model: model)
-    }
-
-    private func logChange(_ tool: CodexToolExecution, sessionId: String) {
-        guard isLoadingHistoryBySession[sessionId] != true, (tool.exitCode ?? 0) == 0 else { return }
-        AgentActivityLog.shared.addChange(tool.change)
-    }
-
     private func applyRecord(_ json: [String: Any], sessionId: String) {
-        guard var sessionState = sessionStates[sessionId] else { return }
-
-        let type = json["type"] as? String ?? ""
-        let isLoadingHistory = isLoadingHistoryBySession[sessionId] == true
-        let eventTimestamp = (json["timestamp"] as? String).flatMap {
-            Self.iso8601Formatter.date(from: $0) ?? Self.plainISO8601Formatter.date(from: $0)
-        } ?? (isLoadingHistory ? .distantPast : Date())
-        // Resume/sync may append old records to a file being watched already.
-        let ignoreActivity = (!isLoadingHistory && Date().timeIntervalSince(eventTimestamp) > staleLineAfter)
-            || eventTimestamp < (sessionState.lastUpdateTime ?? .distantPast)
-
-        switch type {
-        case "turn_context":
-            if let payload = json["payload"] as? [String: Any], let model = payload["model"] as? String {
-                sessionState.model = model
-            }
-
-        case "event_msg":
-            if let payload = json["payload"] as? [String: Any] {
-                if ignoreActivity, let eventType = payload["type"] as? String,
-                   ["task_started", "task_complete", "turn_aborted", "agent_reasoning"].contains(eventType) { return }
-                logTokens(payload, model: sessionState.model, sessionId: sessionId, live: !isLoadingHistory && !ignoreActivity)
-                parseEventMsg(
-                    payload,
-                    sessionState: &sessionState,
-                    sessionId: sessionId,
-                    rateLimitTimestamp: eventTimestamp
-                )
-            }
-
-        case "response_item":
-            guard !ignoreActivity else { return }
-            if let payload = json["payload"] as? [String: Any] {
-                parseResponseItem(payload, sessionState: &sessionState, sessionId: sessionId, eventTimestamp: eventTimestamp)
-            }
-
-        default:
-            break
-        }
-
-        if !sessionState.isActive {
-            sessionState.turnStartTime = nil
-        } else if sessionState.turnStartTime == nil, eventTimestamp != .distantPast {
-            sessionState.turnStartTime = eventTimestamp
-        }
-
+        guard var sessionState = sessionStates[sessionId],
+              let effects = read(CodexRecord(json), into: &sessionState, sessionId: sessionId) else { return }
+        handle(effects, sessionId: sessionId)
         sessionStates[sessionId] = sessionState
-
-        if selectedSession?.id == sessionId {
-            state = sessionState
-        }
+        if selectedSession?.id == sessionId { state = sessionState }
     }
 
-    private func parseEventMsg(
-        _ payload: [String: Any],
-        sessionState: inout CodexState,
-        sessionId: String,
-        rateLimitTimestamp: Date
-    ) {
-        guard let eventType = payload["type"] as? String else { return }
+    private func read(_ record: CodexRecord, into sessionState: inout CodexState, sessionId: String) -> [CodexTurnReader.Effect]? {
+        var reader = turnReaders[sessionId] ?? CodexTurnReader()
+        defer { turnReaders[sessionId] = reader }
+        return reader.read(record, into: &sessionState, CodexTurnReader.Context(
+            session: sessionId, now: Date(), replaying: isLoadingHistoryBySession[sessionId] == true,
+            remote: isRemote(sessionId), dismissed: dismissedInputRequestIDs))
+    }
 
-        // Imported Claude conversations use fresh write timestamps but synthetic turn ids.
-        if let turnId = payload["turn_id"] as? String, turnId.hasPrefix("external-import-turn-") {
-            if eventType == "task_started" {
-                externalImportSessions.insert(sessionId)
-            } else if eventType == "task_complete" || eventType == "turn_aborted" {
-                externalImportSessions.remove(sessionId)
-                // The bounded history read may start after the imported turn's start marker.
-                if isLoadingHistoryBySession[sessionId] == true {
-                    sessionState.isTurnInProgress = false
-                    sessionState.isThinking = false
-                    sessionState.activeTools.removeAll()
-                    sessionState.pendingInputRequest = nil
-                }
+    private func handle(_ effects: [CodexTurnReader.Effect], sessionId: String) {
+        for effect in effects {
+            switch effect {
+            case .finished(let turn): lastCompletedTurn = turn
+            case .held(let turn): heldDone[sessionId] = turn
+            case .dropHeld: heldDone[sessionId] = nil
+            case .tokens(let count, let model): AgentActivityLog.shared.addTokens(count, model: model)
+            case .change(let change): AgentActivityLog.shared.addChange(change)
+            case .limits(let limits, let at): mergeRateLimits(limits, at: at)
+            case .outOfUsage(let at): markUsageLimitExceeded(at: at)
             }
-            return
-        }
-
-        if ["task_started", "task_complete", "turn_aborted", "agent_reasoning"].contains(eventType) {
-            sessionState.lastUpdateTime = rateLimitTimestamp
-        }
-        switch eventType {
-        case "task_started":
-            externalImportSessions.remove(sessionId)
-            sessionState.isThinking = true
-            sessionState.isTurnInProgress = true
-            // A new turn has its own Done.
-            sessionState.shellWaitSince = nil
-            heldDone[sessionId] = nil
-
-        case "task_complete", "turn_aborted":
-            sessionState.isTurnInProgress = false
-            sessionState.isThinking = false
-            sessionState.activeTools.removeAll()
-            if eventType == "turn_aborted" || sessionState.pendingInputRequest?.isAsync != true {
-                sessionState.pendingInputRequest = nil
-            }
-            // A rejected turn reports usage_limit_exceeded here instead of
-            // emitting a 100% token_count rate-limit snapshot.
-            if let error = payload["error"] as? [String: Any],
-               error["codex_error_info"] as? String == "usage_limit_exceeded", !isRemote(sessionId) {
-                markUsageLimitExceeded(at: rateLimitTimestamp)
-            }
-            // Aborted or rejected turns aren't done; replayed history isn't news.
-            if eventType == "task_complete", payload["error"] == nil,
-               isLoadingHistoryBySession[sessionId] != true {
-                let started = payload["started_at"] as? Double, completed = payload["completed_at"] as? Double
-                let turn = CompletedTurn(sessionId: sessionId, answer: payload["last_agent_message"] as? String ?? "",
-                                         elapsed: started.flatMap { start in completed.map { $0 - start } })
-                if sessionState.backgroundShells.isEmpty {
-                    lastCompletedTurn = turn
-                } else {
-                    sessionState.shellWaitSince = Date()
-                    heldDone[sessionId] = turn
-                }
-            } else {
-                sessionState.shellWaitSince = nil
-                heldDone[sessionId] = nil
-            }
-
-        case "token_count":
-            if let info = payload["info"] as? [String: Any], info["total_token_usage"] != nil {
-                if let lastUsage = info["last_token_usage"] as? [String: Any] {
-                    sessionState.tokenUsage.contextTokens = lastUsage["total_tokens"] as? Int ?? 0
-                }
-                if let contextWindow = info["model_context_window"] as? Int {
-                    sessionState.tokenUsage.modelContextWindow = contextWindow
-                }
-            }
-
-            if let rawRateLimits = payload["rate_limits"] as? [String: Any],
-               rawRateLimits["limit_id"] as? String == "codex", !isRemote(sessionId) {
-                let parsed = parseRateLimits(rawRateLimits)
-                if parsed.hasData {
-                    mergeRateLimits(parsed, at: rateLimitTimestamp)
-                }
-            }
-
-        case "agent_reasoning":
-            sessionState.isTurnInProgress = true
-            sessionState.isThinking = true
-            if let text = payload["text"] as? String {
-                debugLog("[Codex] Reasoning: \(text.prefix(50))...")
-            }
-
-        default:
-            break
         }
     }
 
@@ -1171,225 +1032,6 @@ final class CodexManager: ObservableObject {
             )
             secondaryRateLimitUpdatedAt = timestamp
         }
-    }
-
-    private func parseResponseItem(_ payload: [String: Any], sessionState: inout CodexState, sessionId: String, eventTimestamp: Date) {
-        guard let itemType = payload["type"] as? String else { return }
-
-        if itemType == "message", payload["role"] as? String == "user" {
-            var prompt = (payload["content"] as? [[String: Any]] ?? [])
-                .compactMap { $0["text"] as? String }
-                .joined()
-            if var request = sessionState.pendingInputRequest, request.isAsync,
-               let start = prompt.range(of: "<send_user_message_question_reply>"),
-               let end = prompt.range(of: "</send_user_message_question_reply>", range: start.upperBound..<prompt.endIndex),
-               let data = String(prompt[start.upperBound..<end.lowerBound]).data(using: .utf8),
-               let replies = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                for reply in replies {
-                    guard let itemId = reply["questionItemId"] as? String,
-                          let itemData = itemId.data(using: .utf8),
-                          let parts = try? JSONSerialization.jsonObject(with: itemData) as? [Any],
-                          parts.count == 3, parts[0] as? String == "request_user_input_async",
-                          parts[1] as? String == request.id, let index = parts[2] as? Int,
-                          request.questions.indices.contains(index) else { continue }
-                    request.answeredQuestionIndices.insert(index)
-                }
-                sessionState.pendingInputRequest = request.questions.indices.allSatisfy(request.answeredQuestionIndices.contains)
-                    ? nil : request
-            }
-            if let heading = prompt.range(of: "\n## My request") {
-                prompt = String(prompt[heading.upperBound...].drop { $0 != "\n" })
-            }
-            prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !prompt.isEmpty, !prompt.hasPrefix("<"), !prompt.hasPrefix("#") {
-                sessionState.lastUserPrompt = prompt
-                // A normal chat reply answers or supersedes the previous async question.
-                if sessionState.pendingInputRequest?.isAsync == true {
-                    sessionState.pendingInputRequest = nil
-                }
-            }
-        }
-        guard !externalImportSessions.contains(sessionId) else { return }
-
-        if ["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output", "reasoning", "message"].contains(itemType) {
-            sessionState.lastUpdateTime = eventTimestamp
-        }
-        switch itemType {
-        case "function_call", "custom_tool_call":
-            sessionState.isTurnInProgress = true
-            sessionState.isThinking = false
-
-            guard let callId = payload["call_id"] as? String,
-                  let name = payload["name"] as? String else { return }
-
-            // CLI sessions use `arguments`; Codex Desktop uses `input`.
-            let argumentsJson = payload["arguments"] as? String
-                ?? payload["input"] as? String
-                ?? ""
-            var argument: String?
-
-            if let argsData = argumentsJson.data(using: .utf8),
-               let args = try? JSONSerialization.jsonObject(with: argsData) as? [String: Any] {
-                if let command = args["command"] as? String {
-                    argument = String(command.prefix(80))
-                } else if let content = args["content"] as? String {
-                    argument = String(content.prefix(80))
-                } else if let path = args["path"] as? String {
-                    argument = URL(fileURLWithPath: path).lastPathComponent
-                }
-            } else if !argumentsJson.isEmpty {
-                // Codex Desktop custom tools may store plain-text input instead of a JSON object.
-                argument = String(argumentsJson.prefix(80))
-            }
-
-            var tool = CodexToolExecution(
-                id: callId,
-                toolName: name,
-                argument: argument,
-                startTime: eventTimestamp
-            )
-            tool.change = ToolChange.patch(argumentsJson)
-
-            if !sessionState.activeTools.contains(where: { $0.id == callId }) {
-                debugLog("[Codex] Tool started: \(name) (id: \(callId.prefix(8))...) arg: \(argument ?? "-")")
-                sessionState.activeTools.append(tool)
-            }
-
-            if ["request_user_input", "request_user_input_async"].contains(name),
-               !dismissedInputRequestIDs.contains(callId),
-               let request = parseInputRequest(argumentsJson, callId: callId, isAsync: name == "request_user_input_async") {
-                sessionState.pendingInputRequest = request
-            }
-
-        case "function_call_output", "custom_tool_call_output":
-            guard let callId = payload["call_id"] as? String else { return }
-
-            if sessionState.pendingInputRequest?.id == callId {
-                let output = (payload["output"] as? String)?.data(using: .utf8)
-                let result = output.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-                if sessionState.pendingInputRequest?.isAsync != true || result?["accepted"] as? Bool != true {
-                    sessionState.pendingInputRequest = nil
-                }
-            }
-
-            if let index = sessionState.activeTools.firstIndex(where: { $0.id == callId }) {
-                var tool = sessionState.activeTools.remove(at: index)
-                tool.endTime = eventTimestamp
-
-                if let output = payload["output"] as? String {
-                    if output.hasPrefix("Exit code: ") {
-                        let codeStr = output.dropFirst("Exit code: ".count).prefix(while: { $0.isNumber })
-                        tool.exitCode = Int(codeStr)
-                    }
-                }
-
-                debugLog("[Codex] Tool completed: \(tool.toolName) (id: \(callId.prefix(8))...) duration: \(tool.formattedDuration)")
-                logChange(tool, sessionId: sessionId)
-
-                sessionState.recentTools.insert(tool, at: 0)
-                if sessionState.recentTools.count > 10 {
-                    sessionState.recentTools.removeLast()
-                }
-            }
-
-            sessionState.isTurnInProgress = true
-            sessionState.isThinking = true
-
-        case "reasoning":
-            sessionState.isTurnInProgress = true
-            sessionState.isThinking = true
-
-        case "message":
-            if let role = payload["role"] as? String {
-                if role == "user" {
-                    sessionState.isTurnInProgress = true
-                    sessionState.isThinking = true
-                } else if role == "assistant" {
-                    // Codex Desktop writes in-progress commentary as assistant
-                    // output_text. It is not the final answer.
-                    if payload["phase"] as? String == "commentary" {
-                        sessionState.isTurnInProgress = true
-                        sessionState.isThinking = true
-                        return
-                    }
-
-                    if let content = payload["content"] as? [[String: Any]] {
-                        for item in content {
-                            if let type = item["type"] as? String {
-                                if type == "output_text" || type == "text" {
-                                    sessionState.isThinking = false
-                                    sessionState.isTurnInProgress = false
-                                    sessionState.activeTools.removeAll()
-                                    if sessionState.pendingInputRequest?.isAsync != true {
-                                        sessionState.pendingInputRequest = nil
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-        default:
-            break
-        }
-    }
-
-    private func parseInputRequest(_ input: String, callId: String, isAsync: Bool = false) -> CodexInputRequest? {
-        guard let data = input.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawQuestions = object["questions"] as? [[String: Any]] else { return nil }
-
-        let questions = rawQuestions.compactMap { rawQuestion -> AgentInputQuestion? in
-            guard let question = rawQuestion["question"] as? String ?? rawQuestion["title"] as? String else { return nil }
-            let options = (rawQuestion["options"] as? [String])?.map {
-                AgentInputOption(label: $0, description: "")
-            } ?? (rawQuestion["options"] as? [[String: Any]] ?? []).compactMap { rawOption -> AgentInputOption? in
-                guard let label = rawOption["label"] as? String else { return nil }
-                return AgentInputOption(
-                    label: label,
-                    description: rawOption["description"] as? String ?? ""
-                )
-            }
-            return AgentInputQuestion(
-                header: rawQuestion["header"] as? String ?? "Question",
-                question: question,
-                options: options
-            )
-        }
-
-        guard !questions.isEmpty else { return nil }
-        return CodexInputRequest(id: callId, questions: questions, isAsync: isAsync)
-    }
-
-    private func parseRateLimits(_ raw: [String: Any]) -> CodexRateLimits {
-        let windows = [
-            parseRateLimitWindow(raw["primary"] as? [String: Any]),
-            parseRateLimitWindow(raw["secondary"] as? [String: Any])
-        ].compactMap { $0 }
-
-        // The primary/secondary keys are not stable meanings. Classify by the
-        // actual rolling-window length instead (300m = 5h, 10080m = 7d).
-        return CodexRateLimits(
-            primary: windows.first(where: { $0.windowMinutes < 1_440 }),
-            secondary: windows.first(where: { $0.windowMinutes >= 1_440 }),
-            planType: raw["plan_type"] as? String
-        )
-    }
-
-    private func parseRateLimitWindow(_ raw: [String: Any]?) -> CodexRateLimitWindow? {
-        guard let raw,
-              let usedPercent = (raw["used_percent"] as? NSNumber)?.doubleValue,
-              let windowMinutes = (raw["window_minutes"] as? NSNumber)?.intValue else { return nil }
-
-        let resetsAt = (raw["resets_at"] as? NSNumber).map {
-            Date(timeIntervalSince1970: $0.doubleValue)
-        }
-        return CodexRateLimitWindow(
-            usedPercent: usedPercent,
-            windowMinutes: windowMinutes,
-            resetsAt: resetsAt
-        )
     }
 
     /// Several sessions report the same account-wide quota: the event timestamp decides, not the
@@ -1441,7 +1083,7 @@ final class CodexManager: ObservableObject {
                   let rawRateLimits = payload["rate_limits"] as? [String: Any],
                   rawRateLimits["limit_id"] as? String == "codex" else { continue }
 
-            let parsed = parseRateLimits(rawRateLimits)
+            let parsed = CodexRecord.rateLimits(rawRateLimits)
             if parsed.hasData {
                 mergeRateLimits(parsed, at: timestamp)
             }
