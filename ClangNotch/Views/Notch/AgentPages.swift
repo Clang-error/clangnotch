@@ -170,6 +170,7 @@ struct OverviewLimitsCard: View {
     let usage: [MobileUsage]
     let window: String
     let showsBothWindows: Bool
+    let usesGauges: Bool
     let pickWindow: (String) -> Void
     let open: (MobileAgent) -> Void
     /// Reads one agent's limits again, and whether that is under way.
@@ -190,31 +191,73 @@ struct OverviewLimitsCard: View {
                                 selection: window, pick: pickWindow)
                 }
             }
-            Grid(horizontalSpacing: 10, verticalSpacing: 9) {
-                ForEach(usage, id: \.agent) { line in
-                    if showsBothWindows {
-                        let short = picked(line, week: false)
-                        let long = picked(line, week: true)
-                        let accountBlocked = line.limitReached && !line.windows.contains { $0.usedPercent >= 100 }
-                        if let short {
-                            row(line, shown: short, period: period(short, week: false),
-                                blocked: short.usedPercent >= 100 || accountBlocked, reset: short.resetsAt)
-                        }
-                        row(line, shown: long, period: period(long, week: true), showAgent: short == nil,
-                            blocked: (long?.usedPercent ?? 0) >= 100 || (short == nil && accountBlocked),
-                            reset: long?.resetsAt)
-                    } else {
-                        let shown = picked(line, week: window == "week")
-                        let blockingWindow = line.windows.first { $0.usedPercent >= 100 }
-                        row(line, shown: shown, blocked: line.limitReached,
-                            reset: (line.limitReached ? blockingWindow ?? shown : shown)?.resetsAt)
+            if showsBothWindows && usesGauges {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(usage, id: \.agent) { line in
+                        gaugeGroup(line)
                     }
                 }
+            } else {
+                barRows
             }
         }
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .notchCard()
+    }
+
+    private var barRows: some View {
+        Grid(horizontalSpacing: 10, verticalSpacing: 9) {
+            ForEach(usage, id: \.agent) { line in
+                let blockingWindow = line.windows.first { $0.usedPercent >= 100 }
+                if showsBothWindows {
+                    let short = picked(line, week: false)
+                    let long = picked(line, week: true)
+                    let accountBlocked = line.limitReached && blockingWindow == nil
+                    if let short {
+                        row(line, shown: short, period: period(short, week: false),
+                            blocked: short.usedPercent >= 100 || accountBlocked, reset: short.resetsAt)
+                    }
+                    row(line, shown: long, period: period(long, week: true), showAgent: short == nil,
+                        blocked: (long?.usedPercent ?? 0) >= 100 || (short == nil && accountBlocked),
+                        reset: long?.resetsAt)
+                } else {
+                    let shown = picked(line, week: window == "week")
+                    row(line, shown: shown, blocked: line.limitReached,
+                        reset: (line.limitReached ? blockingWindow ?? shown : shown)?.resetsAt)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func gaugeGroup(_ line: MobileUsage) -> some View {
+        let short = picked(line, week: false)
+        let long = picked(line, week: true)
+        let accountBlocked = line.limitReached && !line.windows.contains { $0.usedPercent >= 100 }
+        if short != nil || long != nil {
+            Button { open(line.agent) } label: {
+                VStack(spacing: 4) {
+                    Text(line.agent.notchName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(NotchPalette.ink)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if let short {
+                            OverviewLimitGauge(label: period(short, week: false), limit: short, accountBlocked: accountBlocked)
+                        }
+                        if let long {
+                            OverviewLimitGauge(label: period(long, week: true), limit: long,
+                                               accountBlocked: short == nil && accountBlocked)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     /// 5시간: the 5-hour window, else one under a day; 주간: the week, else one of a day or more.
@@ -322,6 +365,66 @@ struct OverviewLimitsCard: View {
         case .easy, nil: .green
         case .brisk: .yellow
         case .fast: .red
+        }
+    }
+}
+
+private struct OverviewLimitGauge: View {
+    let label: String
+    let limit: MobileUsage.Window
+    let accountBlocked: Bool
+
+    private var color: Color {
+        if accountBlocked || limit.usedPercent >= 100 { return .red }
+        return limit.usedPercent >= 80 ? .yellow : .green
+    }
+
+    private var help: String {
+        var lines = [label]
+        if accountBlocked || limit.usedPercent >= 100 { lines.append(L("한도 도달", "Limit reached")) }
+        if let reset = limit.resetsAt {
+            let time = reset.formatted(date: .abbreviated, time: .shortened)
+            lines.append(L("\(time) 리셋", "Resets \(time)"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        let fraction = min(1, max(0, limit.usedPercent / 100))
+        VStack(spacing: 2) {
+            ZStack(alignment: .bottom) {
+                Arc(fraction: 1)
+                    .stroke(NotchPalette.ink.opacity(0.12), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                if fraction > 0 {
+                    Arc(fraction: fraction)
+                        .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                }
+                Text("\(Int(limit.usedPercent.rounded()))%")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(accountBlocked || limit.usedPercent >= 100 ? Color.red : NotchPalette.ink)
+                    .padding(.bottom, 3)
+            }
+            .frame(width: 54, height: 39)
+            Text(label)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .help(help)
+    }
+
+    private struct Arc: Shape {
+        let fraction: Double
+
+        func path(in rect: CGRect) -> Path {
+            let radius = rect.width / 2 - 3
+            let center = CGPoint(x: rect.midX, y: rect.minY + radius + 2)
+            return Path { path in
+                path.addArc(center: center, radius: radius, startAngle: .degrees(155),
+                            endAngle: .degrees(155 + 230 * fraction), clockwise: false)
+            }
         }
     }
 }
@@ -567,6 +670,7 @@ struct OverviewLimitsSection: View {
         if !usage.isEmpty {
             OverviewLimitsCard(usage: usage, window: settings.agentsLimitWindow,
                                showsBothWindows: settings.agentsShowBothLimitWindows,
+                               usesGauges: settings.agentsUseLimitGauges,
                                pickWindow: { settings.agentsLimitWindow = $0 }, open: open,
                                refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) })
         }

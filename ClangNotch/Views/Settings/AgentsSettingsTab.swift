@@ -55,6 +55,11 @@ struct AgentsSettingsTab: View {
                               L("Agents의 전체 탭에서 에이전트별 한도를 한 번에 표시.",
                                 "See both limits for each agent in the Agents overview."),
                               isOn: $settings.agentsShowBothLimitWindows)
+                Picker(L("한도 표시 방식", "Limit display"), selection: $settings.agentsUseLimitGauges) {
+                    Text(L("막대", "Bars")).tag(false)
+                    Text(L("게이지", "Gauges")).tag(true)
+                }
+                .disabled(!settings.agentsShowBothLimitWindows)
                 SettingToggle(L("사용량 추정", "Usage forecast"),
                               L("지금 속도로 쓰면 리셋 시 몇 %일지 예측.",
                                 "Predicts the % at reset at the current pace."),
