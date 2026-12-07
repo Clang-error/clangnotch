@@ -108,20 +108,13 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// The only tool whose in-flight presence is a wait on the user. Any other tool looks the same
     /// in the JSONL blocked or slow, so those are left to the `permission_prompt` Notification hook.
-    private let questionToolName = "AskUserQuestion"
-    private let wrapUpToolName = "mcp__ccd_turn__wrap_up"
+    private let questionToolName = ClaudeTurnReader.questionTool
+    private let wrapUpToolName = ClaudeTurnReader.wrapUpTool
     /// A question found during history load still waits only if the transcript was written this recently.
     private let questionWaitStaleAfter: TimeInterval = 300
     /// A message line older than this is history, not activity: Claude Code re-appends old
     /// lines (resume/sync) with their original timestamps.
     private let staleLineAfter: TimeInterval = 120
-    private static let lineTimestampFormatters: [ISO8601DateFormatter] = {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return [fractional, plain]
-    }()
 
     // MARK: - Multi-Session Watching
 
@@ -132,13 +125,11 @@ final class ClaudeCodeManager: ObservableObject {
     private var sessionJSONLPaths: [String: String] = [:]
     /// Answer hooks can arrive before the matching JSONL tool_use is written.
     private var completedQuestionHookIDs: [String: Set<String>] = [:]
-    /// The end_turn message last announced per session; its lines all repeat the stop reason.
-    private var completedTurnMessageIDs: [String: String] = [:]
+    /// Each session's reader keeps the message it last announced and the tokens it counted.
+    private var turnReaders: [String: ClaudeTurnReader] = [:]
     private var heldCompletions: [String: CompletedTurn] = [:]
     /// 고친 줄 from the subagents' own transcripts.
     private var subagentChanges = ClaudeSubagentChanges()
-    /// One message is written as several lines, each repeating its usage so far.
-    private var countedUsage: [String: (message: String, tokens: Int)] = [:]
     /// Transcripts that ended with "continued-in" (the conversation went on in another
     /// process and file), with the file's modification date then.
     private var continuedTranscripts: [String: Date] = [:]
@@ -900,7 +891,7 @@ final class ClaudeCodeManager: ObservableObject {
         sessionLineBuffers.removeValue(forKey: sessionId)
         sessionJSONLPaths.removeValue(forKey: sessionId)
         completedQuestionHookIDs.removeValue(forKey: sessionId)
-        completedTurnMessageIDs.removeValue(forKey: sessionId)
+        turnReaders[sessionId]?.forgetAnnounced()
         heldCompletions.removeValue(forKey: sessionId)
         sessionStates.removeValue(forKey: sessionId)
         isLoadingHistoryBySession.removeValue(forKey: sessionId)
@@ -1031,14 +1022,6 @@ final class ClaudeCodeManager: ObservableObject {
         if let nextCheck { resetIdleTimer(after: nextCheck) }
     }
 
-    private static func sessionTitle(in json: [String: Any]) -> String? {
-        switch json["type"] as? String {
-        case "custom-title": json["customTitle"] as? String
-        case "ai-title": json["aiTitle"] as? String
-        default: nil
-        }
-    }
-
     /// The newest title line, read backwards from the end. Claude appends it again every
     /// few turns, so it is usually within the last few lines; gives up after 4 MB.
     private static func latestTitle(in file: URL) -> String? {
@@ -1063,7 +1046,7 @@ final class ClaudeCodeManager: ObservableObject {
             for line in block.split(separator: 0x0A).reversed()
             where markers.contains(where: { line.range(of: $0) != nil }) {
                 if let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                   let title = sessionTitle(in: json) {
+                   let title = ClaudeLine.title(in: json) {
                     return title
                 }
             }
@@ -1071,171 +1054,76 @@ final class ClaudeCodeManager: ObservableObject {
         return nil
     }
 
-    private func parseJSONLLineForSession(_ line: String, sessionId: String) {
-        guard let data = line.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    /// The steps run in this order and each publishes as it always has: the notch redraws on them.
+    private func parseJSONLLineForSession(_ text: String, sessionId: String) {
+        guard let line = ClaudeLine(text) else { return }
+        switch line.kind {
+        case .requestBlob:
             return
-        }
-        // The whole outgoing prompt, earlier tool_use blocks included, with no timestamp: parsing
-        // it re-adds finished tools as running.
-        guard json["type"] as? String != "api-request-blob" else { return }
-        // The conversation went on in another process and transcript. The process that parked
-        // this one stays `busy` in the registry for good, so nothing else would end it.
-        if json["type"] as? String == "continued-in" {
+        case .continued:
+            // The process that parked it stays `busy` in the registry for good: nothing else ends it.
             endContinuedSession(sessionId)
             return
-        }
-        if let title = Self.sessionTitle(in: json) {
+        case .title(let title):
             if sessionStates[sessionId]?.title != title {
                 sessionStates[sessionId]?.title = title
                 syncStateIfSelected(sessionId)
                 objectWillChange.send()
             }
             return
+        case .compacted, .entry:
+            break
         }
 
-        let isLoadingHistory = isLoadingHistoryBySession[sessionId] == true
-        let lineDate = (json["timestamp"] as? String).flatMap { raw in
-            Self.lineTimestampFormatters.lazy.compactMap { $0.date(from: raw) }.first
-        } ?? (isLoadingHistory ? .distantPast : Date())
-        let isStale = (!isLoadingHistory && Date().timeIntervalSince(lineDate) > staleLineAfter)
+        let replaying = isLoadingHistoryBySession[sessionId] == true
+        let lineDate = line.at ?? (replaying ? .distantPast : Date())
+        let old = (!replaying && Date().timeIntervalSince(lineDate) > staleLineAfter)
             || lineDate < (sessionStates[sessionId]?.lastUpdateTime ?? .distantPast)
-        if isStale {
-            // Replayed history can update the preview, but must not change a live turn.
-            if let message = json["message"] as? [String: Any], var sessionState = sessionStates[sessionId] {
-                captureConversation(from: message, into: &sessionState)
+        if old {
+            // History read again may fill the preview but not change a live turn.
+            if let message = line.message, var sessionState = sessionStates[sessionId] {
+                sessionState.remember(from: message)
                 sessionStates[sessionId] = sessionState
                 syncStateIfSelected(sessionId)
                 objectWillChange.send()
             }
             return
         }
-
-        // Compacted (auto or /compact): the context is what is left, until the next message's
-        // usage says more.
-        if json["type"] as? String == "system", json["subtype"] as? String == "compact_boundary",
-           let post = (json["compactMetadata"] as? [String: Any])?["postTokens"] as? Int,
-           var sessionState = sessionStates[sessionId] {
-            sessionState.tokenUsage.inputTokens = post
-            sessionState.tokenUsage.cacheReadInputTokens = 0
-            sessionState.tokenUsage.cacheCreationInputTokens = 0
+        if case .compacted(let tokens) = line.kind, var sessionState = sessionStates[sessionId] {
+            sessionState.compacted(to: tokens)
             sessionStates[sessionId] = sessionState
             syncStateIfSelected(sessionId)
             objectWillChange.send()
             return
         }
-
-        // Only a result in words: an Edit's holds the whole file it changed, and a file with these
-        // words in it ended the turn's tools (its change went uncounted), at the cost of printing
-        // the file on every edit.
-        if let resultStr = json["toolUseResult"] as? String {
-            if resultStr.contains("interrupted by user") || resultStr.contains("Request interrupted") {
-                debugLog("[ClaudeCode] Detected user interruption in toolUseResult for session \(sessionId.prefix(8))...")
-                if var sessionState = sessionStates[sessionId] {
-                    sessionState.isThinking = false
-                    sessionState.activeTools.removeAll()
-                    sessionState.pendingInputRequests.removeAll()
-                    sessionState.stagedWrapUp = nil
-                    sessionState.turnStartTime = nil
-                    sessionStates[sessionId] = sessionState
-                    syncStateIfSelected(sessionId)
-                }
-                updateSessionsNeedingPermission()
+        if line.interrupted {
+            if var sessionState = sessionStates[sessionId] {
+                sessionState.dropTurn()
+                sessionStates[sessionId] = sessionState
+                syncStateIfSelected(sessionId)
             }
+            updateSessionsNeedingPermission()
         }
-
-        if let entrypoint = json["entrypoint"] as? String, var sessionState = sessionStates[sessionId] {
-            sessionState.entrypoint = ClaudeEntrypoint(raw: entrypoint)
+        if let entrypoint = line.entrypoint, var sessionState = sessionStates[sessionId] {
+            sessionState.entrypoint = entrypoint
             sessionStates[sessionId] = sessionState
             syncStateIfSelected(sessionId)
         }
-
-        // A message typed while the turn is still running lands as a queued_command
-        // attachment, not a user line; it answers the box all the same.
-        if json["type"] as? String == "attachment",
-           let attachment = json["attachment"] as? [String: Any],
-           attachment["type"] as? String == "queued_command",
-           (attachment["origin"] as? [String: Any])?["kind"] as? String == "human",
-           var sessionState = sessionStates[sessionId],
-           sessionState.pendingInputRequests.contains(where: \.isWrapUp) || sessionState.stagedWrapUp != nil {
+        if line.typedMidTurn, var sessionState = sessionStates[sessionId],
+           sessionState.stagedWrapUp != nil || sessionState.pendingInputRequests.contains(where: \.isWrapUp) {
             sessionState.pendingInputRequests.removeAll { $0.isWrapUp }
             sessionState.stagedWrapUp = nil
             sessionStates[sessionId] = sessionState
             syncStateIfSelected(sessionId)
             objectWillChange.send()
         }
-
-        if let task = (json["toolUseResult"] as? [String: Any])?["task"] as? [String: Any],
-           let taskId = task["id"] as? String,
-           let toolUseId = ((json["message"] as? [String: Any])?["content"] as? [[String: Any]])?
-               .first(where: { $0["type"] as? String == "tool_result" })?["tool_use_id"] as? String,
-           var sessionState = sessionStates[sessionId],
-           let index = sessionState.todos.firstIndex(where: { $0.createdBy == toolUseId }) {
-            sessionState.todos[index].taskId = taskId
-            sessionStates[sessionId] = sessionState
+        if let link = line.createdTask, let index = sessionStates[sessionId]?.todos.firstIndex(where: { $0.createdBy == link.tool }) {
+            sessionStates[sessionId]?.todos[index].taskId = link.task
         }
-
-        if let message = json["message"] as? [String: Any] {
-            parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate,
-                                   source: ClaudeUserLineSource(line: json), toolResult: json["toolUseResult"])
+        if let message = line.message {
+            parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate, source: line.source, toolResult: line.toolResult)
         }
-        trackBackgroundShells(json, sessionId: sessionId, lineDate: lineDate)
-    }
-
-    private func captureConversation(from message: [String: Any], into sessionState: inout ClaudeCodeState) {
-        let role = message["role"] as? String
-
-        if role == "user", let text = message["content"] as? String {
-            if let prompt = displayableUserPrompt(text) {
-                appendConversationMessage(ClaudeMessage(role: .user, text: prompt), into: &sessionState)
-            }
-            return
-        }
-
-        if role == "assistant", let content = message["content"] as? [[String: Any]] {
-            var parts: [String] = []
-            for item in content {
-                guard (item["type"] as? String) == "text",
-                      let text = item["text"] as? String,
-                      !text.contains("[Request interrupted") else { continue }
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { parts.append(trimmed) }
-            }
-            let joined = parts.joined(separator: "\n")
-            if !joined.isEmpty {
-                appendConversationMessage(ClaudeMessage(role: .assistant, text: joined), into: &sessionState)
-            }
-        }
-    }
-
-    private func displayableUserPrompt(_ raw: String) -> String? {
-        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return nil }
-        if t.hasPrefix("<") { return nil }          // system-reminder / command tags
-        if t.hasPrefix("Caveat:") { return nil }
-        if t.contains("[Request interrupted") { return nil }
-        return t
-    }
-
-    private func appendConversationMessage(_ message: ClaudeMessage, into sessionState: inout ClaudeCodeState) {
-        if let last = sessionState.recentMessages.last,
-           last.role == message.role, last.text == message.text {
-            return
-        }
-        sessionState.recentMessages.append(message)
-        let maxMessages = 30
-        if sessionState.recentMessages.count > maxMessages {
-            sessionState.recentMessages.removeFirst(sessionState.recentMessages.count - maxMessages)
-        }
-    }
-
-    private func logUsage(_ message: [String: Any], sessionId: String) {
-        guard isLoadingHistoryBySession[sessionId] != true, let usage = message["usage"] as? [String: Any] else { return }
-        let tokens = ["input_tokens", "cache_creation_input_tokens", "output_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
-        let id = message["id"] as? String ?? UUID().uuidString
-        let before = countedUsage[sessionId].flatMap { $0.message == id ? $0.tokens : nil } ?? 0
-        countedUsage[sessionId] = (id, max(tokens, before))
-        AgentActivityLog.shared.addTokens(tokens - before, model: message["model"] as? String)
+        trackBackgroundShells(line.json, sessionId: sessionId, lineDate: lineDate)
     }
 
     private func logChange(_ change: ToolChange?, sessionId: String) {
@@ -1247,264 +1135,45 @@ final class ClaudeCodeManager: ObservableObject {
     private func parseMessageForSession(_ message: [String: Any], sessionId: String, lineDate: Date? = nil,
                                         source: ClaudeUserLineSource = .person, toolResult: Any? = nil) {
         guard var sessionState = sessionStates[sessionId] else { return }
-
-        // "<synthetic>" marks Claude Code's own messages (an API error): keep the session's real model.
-        if let model = message["model"] as? String, !model.hasPrefix("<") {
-            sessionState.model = model
-        }
-
-        if let role = message["role"] as? String, !ClaudeTranscriptLine.isLocalCommand(message) {
-            if role == "user" || role == "assistant" {
-                sessionState.pendingInputRequests.removeAll { $0.id == "notification" }
-                // Activity is dated by the line itself, so a replayed old line can't extend
-                // the idle timeout, and it never starts a turn.
-                sessionState.lastUpdateTime = lineDate ?? Date()
-                sessionState.isThinking = true
-                if sessionState.turnStartTime == nil { sessionState.turnStartTime = lineDate ?? Date() }
-            }
-        }
-
-        if let content = message["content"] as? [[String: Any]] {
-            for item in content {
-                if let type = item["type"] as? String {
-                    switch type {
-                    case "thinking":
-                        sessionState.isThinking = true
-
-                    case "text":
-                        if let text = item["text"] as? String,
-                           text.contains("[Request interrupted by user") {
-                            debugLog("[ClaudeCode] Detected user interruption for session \(sessionId.prefix(8))...")
-                            sessionState.isThinking = false
-                            sessionState.activeTools.removeAll()
-                            sessionState.pendingInputRequests.removeAll()
-                            sessionState.stagedWrapUp = nil
-                            sessionState.turnStartTime = nil
-                        }
-
-                    case "tool_use":
-                        sessionState.isThinking = false
-
-                        if let toolId = item["id"] as? String,
-                           let toolName = item["name"] as? String {
-                            if toolName == questionToolName,
-                               completedQuestionHookIDs[sessionId]?.contains(toolId) == true { continue }
-
-                            var toolDescription: String?
-
-                            if let input = item["input"] as? [String: Any] {
-                                toolDescription = input["description"] as? String
-                            }
-
-                            if let input = item["input"] as? [String: Any] {
-                                applyTodoTool(toolName, toolId: toolId, input: input, to: &sessionState)
-                            }
-
-                            var tool = ClaudeToolExecution(
-                                id: toolId,
-                                toolName: toolName,
-                                argument: ClaudeToolExecution.argument(from: item["input"]),
-                                startTime: lineDate ?? Date()
-                            )
-                            tool.description = toolDescription
-                            tool.change = ToolChange.claude(toolName: toolName, input: item["input"])
-                            tool.command = ClaudeToolExecution.command(from: item["input"])
-
-                            // Another session's message set Claude to work: the box it left is
-                            // behind it. One it only answers keeps it.
-                            if sessionState.peerTurn, toolName != wrapUpToolName {
-                                sessionState.pendingInputRequests.removeAll { $0.isWrapUp }
-                            }
-
-                            if toolName == wrapUpToolName {
-                                sessionState.pendingInputRequests.removeAll { $0.isWrapUp && $0.id != toolId }
-                                sessionState.stagedWrapUp = nil
-                                if !dismissedInputRequestIDs.contains(toolId),
-                                   !sessionState.pendingInputRequests.contains(where: { $0.id == toolId }) {
-                                    sessionState.stagedWrapUp = ClaudeInputRequest.wrapUp(id: toolId, input: item["input"])
-                                }
-                            }
-
-                            if !sessionState.activeTools.contains(where: { $0.id == toolId }) {
-                                debugLog("[ClaudeCode] Tool started: \(toolName) (id: \(toolId.prefix(8))...) desc: \(toolDescription ?? "-")")
-                                sessionState.activeTools.append(tool)
-                                if toolName == questionToolName, !dismissedInputRequestIDs.contains(toolId) {
-                                    sessionState.pendingInputRequests.append(ClaudeInputRequest(id: toolId, input: item["input"]))
-                                }
-                            }
-                        }
-                    default:
-                        break
-                    }
-                }
-            }
-        }
-
-        logUsage(message, sessionId: sessionId)
-        if let usage = message["usage"] as? [String: Any] {
-            sessionState.tokenUsage.inputTokens = usage["input_tokens"] as? Int ?? sessionState.tokenUsage.inputTokens
-            sessionState.tokenUsage.cacheReadInputTokens = usage["cache_read_input_tokens"] as? Int ?? sessionState.tokenUsage.cacheReadInputTokens
-            sessionState.tokenUsage.cacheCreationInputTokens = usage["cache_creation_input_tokens"] as? Int ?? sessionState.tokenUsage.cacheCreationInputTokens
-        }
-
-        // The user wrote (or pressed a box button, which sends its message): the box is answered.
-        // A task notification and a started session's report (`turnOrigin: host_synthetic`) come
-        // as user lines too, and the app keeps the box under the answer they get.
-        if message["role"] as? String == "user", source == .person,
-           (message["content"] as? String).map({ !$0.hasPrefix("<task-notification>") }) ?? false
-            || (message["content"] as? [[String: Any]])?.contains(where: { $0["type"] as? String == "text" }) == true {
-            sessionState.pendingInputRequests.removeAll { $0.isWrapUp }
-            sessionState.stagedWrapUp = nil
-            sessionState.peerTurn = false
-        }
-        if message["role"] as? String == "user", source == .peer { sessionState.peerTurn = true }
-
-        if let role = message["role"] as? String, role == "user",
-           let content = message["content"] as? [[String: Any]] {
-            for item in content {
-                if let type = item["type"] as? String, type == "tool_result",
-                   let toolUseId = item["tool_use_id"] as? String {
-                    sessionState.pendingInputRequests.removeAll { $0.id == toolUseId && !$0.isWrapUp }
-                    clearPermissionCheckForSession(sessionId: sessionId)
-                    // `sessionState` is a local copy taken before clearPermissionCheckForSession wrote
-                    // the dict; without this re-sync the write-back at the end undoes the clear.
-                    if let refreshed = sessionStates[sessionId] {
-                        sessionState.needsPermission = refreshed.needsPermission
-                    }
-
-                    if let index = sessionState.activeTools.firstIndex(where: { $0.id == toolUseId }) {
-                        var tool = sessionState.activeTools.remove(at: index)
-                        tool.endTime = max(lineDate ?? Date(), tool.startTime)
-                        if item["is_error"] as? Bool != true { logChange(tool.change?.counted(by: toolResult), sessionId: sessionId) }
-                        debugLog("[ClaudeCode] Tool completed: \(tool.toolName) (id: \(toolUseId.prefix(8))...)")
-                        sessionState.recentTools.insert(tool, at: 0)
-                        if sessionState.recentTools.count > 10 {
-                            sessionState.recentTools.removeLast()
-                        }
-                    }
-
-                    sessionState.isThinking = true
-                }
-            }
-        }
-
-        // The final message is written as several lines (thinking, server tools, text), each
-        // already carrying end_turn, seconds or minutes apart; only its text line ends the turn.
-        let content = message["content"] as? [[String: Any]] ?? []
-        let hasAnswerText = content.contains { $0["type"] as? String == "text" }
-
-        // Terminal stop reasons clear thinking + the turn marker authoritatively,
-        // overriding any re-activation from the role/content branches above.
-        if let stopReason = message["stop_reason"] as? String,
-           ["end_turn", "stop_sequence", "max_tokens"].contains(stopReason),
-           stopReason != "end_turn" || hasAnswerText {
-            sessionState.isThinking = false
-            let turnStart = sessionState.turnStartTime
-            sessionState.turnStartTime = nil
-            sessionState.peerTurn = false
-            // A turn that ends normally checks off the app's plan, as the app does.
-            if stopReason == "end_turn", hasAnswerText, sessionState.todosArePlan {
-                for index in sessionState.todos.indices { sessionState.todos[index].status = .completed }
-            }
-            // The closing message is out: the app draws the next-step box now, and so does the
-            // notch, unless it waits a moment for the hook that lights the box's buttons.
-            if hasAnswerText, sessionState.stagedWrapUp != nil,
-               isLoadingHistoryBySession[sessionId] == true || !holdsWrapUpForStopHook(sessionId) {
-                sessionState.showStagedWrapUp()
-            }
-            if stopReason == "end_turn", hasAnswerText,
-               isLoadingHistoryBySession[sessionId] != true,
-               let messageId = message["id"] as? String,
-               completedTurnMessageIDs[sessionId] != messageId {
-                completedTurnMessageIDs[sessionId] = messageId
-                let answer = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
-                let turn = CompletedTurn(sessionId: sessionId, answer: answer.joined(separator: "\n"),
-                                         elapsed: turnStart.map { Date().timeIntervalSince($0) })
-                // With subagents still at work the turn that follows their results says Done. This
-                // one is held, not dropped, in case the process has stopped (an interrupted
+        var reader = turnReaders[sessionId] ?? ClaudeTurnReader()
+        let now = Date()
+        let effects = reader.read(message: message, into: &sessionState, ClaudeTurnReader.Context(
+            session: sessionId, now: now, at: lineDate, replaying: isLoadingHistoryBySession[sessionId] == true,
+            source: source, toolResult: toolResult, answeredByHook: completedQuestionHookIDs[sessionId] ?? [],
+            dismissed: dismissedInputRequestIDs,
+            nextStepWaitsForHook: AppSettings.shared.experimentalClaudeNextStepAnswers))
+        turnReaders[sessionId] = reader
+        var permissionRefreshes = 0
+        for effect in effects {
+            switch effect {
+            case .tokens(let count, let model):
+                AgentActivityLog.shared.addTokens(count, model: model)
+            case .change(let change):
+                AgentActivityLog.shared.addChange(change)
+            case .permissionAnswered(let wasAsking):
+                if wasAsking { objectWillChange.send() }
+                permissionRefreshes += 1
+            case .holdNextStep:
+                _ = holdsWrapUpForStopHook(sessionId)
+            case .ended(let turn):
+                // With subagents or shells still at work the turn after their results says Done.
+                // This one is held, not dropped, in case the process has stopped (an interrupted
                 // subagent looks unfinished too); `refreshSubagents` settles it.
                 sessionState.subagents = sessionJSONLPaths[sessionId]
                     .map { subagents(inTranscriptAt: $0, waitingOn: sessionState.activeTools) } ?? []
-                let shellsHold = sessionState.waitOnShells(at: Date())
+                let shellsHold = sessionState.waitOnShells(at: now)
                 if sessionState.subagents.isEmpty, !shellsHold {
                     heldCompletions[sessionId] = nil
                     lastCompletedTurn = turn
                 } else {
                     heldCompletions[sessionId] = turn
                 }
-            } else if stopReason == "end_turn", hasAnswerText, isLoadingHistoryBySession[sessionId] == true {
-                // Read back after a relaunch: the wait comes back, timed from the line (a Done
-                // for a turn read back is never announced; the next turn says it).
-                _ = sessionState.waitOnShells(at: lineDate ?? Date())
             }
         }
-
-        captureConversation(from: message, into: &sessionState)
-
         sessionStates[sessionId] = sessionState
         syncStateIfSelected(sessionId)
-
+        for _ in 0..<permissionRefreshes { updateSessionsNeedingPermission() }
         objectWillChange.send()
-    }
-
-    private func applyTodoTool(_ toolName: String, toolId: String, input: [String: Any],
-                               to sessionState: inout ClaudeCodeState) {
-        switch toolName {
-        case "TodoWrite":
-            guard let todos = input["todos"] as? [[String: Any]] else { return }
-            sessionState.todosArePlan = false
-            sessionState.todos = todos.compactMap { todo in
-                guard let content = todo["content"] as? String else { return nil }
-                return ClaudeTodoItem(content: content,
-                                      status: ClaudeTodoItem.TodoStatus(rawValue: todo["status"] as? String ?? "") ?? .pending)
-            }
-        case "TaskCreate":
-            guard let subject = input["subject"] as? String,
-                  !sessionState.todos.contains(where: { $0.createdBy == toolId }) else { return }
-            sessionState.todos.append(ClaudeTodoItem(content: subject, status: .pending, createdBy: toolId))
-        case "TaskUpdate":
-            guard let taskId = input["taskId"] as? String,
-                  let index = sessionState.todos.firstIndex(where: { $0.taskId == taskId }) else { return }
-            if input["status"] as? String == "deleted" {
-                sessionState.todos.remove(at: index)
-                return
-            }
-            if let status = (input["status"] as? String).flatMap(ClaudeTodoItem.TodoStatus.init(rawValue:)) {
-                sessionState.todos[index].status = status
-            }
-            if let subject = input["subject"] as? String {
-                sessionState.todos[index].content = subject
-            }
-        case "mcp__ccd_turn__update_plan":
-            // The Claude app's plan: "items" rewrites it like TodoWrite; "done" and "start" are step
-            // numbers from 1; "advance" finishes the step under way and starts the next.
-            if let items = input["items"] as? [[String: Any]] {
-                sessionState.todosArePlan = true
-                sessionState.todos = items.compactMap { item in
-                    guard let content = item["content"] as? String else { return nil }
-                    return ClaudeTodoItem(content: content,
-                                          status: ClaudeTodoItem.TodoStatus(rawValue: item["status"] as? String ?? "") ?? .pending)
-                }
-                return
-            }
-            if input["advance"] as? Bool == true {
-                if let current = sessionState.todos.firstIndex(where: { $0.status == .inProgress }) {
-                    sessionState.todos[current].status = .completed
-                }
-                if let next = sessionState.todos.firstIndex(where: { $0.status == .pending }) {
-                    sessionState.todos[next].status = .inProgress
-                }
-                return
-            }
-            for step in input["done"] as? [Int] ?? [] where sessionState.todos.indices.contains(step - 1) {
-                sessionState.todos[step - 1].status = .completed
-            }
-            if let step = input["start"] as? Int, sessionState.todos.indices.contains(step - 1) {
-                sessionState.todos[step - 1].status = .inProgress
-            }
-        default:
-            break
-        }
     }
 
     func dismissPermission(sessionId: String) {
@@ -1830,8 +1499,8 @@ final class ClaudeCodeManager: ObservableObject {
             sessionState.pendingInputRequests.removeAll()
             sessionState.isThinking = true
             sessionState.turnStartTime = now
-            if let prompt = json["prompt"] as? String, let text = displayableUserPrompt(prompt) {
-                appendConversationMessage(ClaudeMessage(role: .user, text: text), into: &sessionState)
+            if let prompt = json["prompt"] as? String, let text = ClaudeTurnReader.shownPrompt(prompt) {
+                sessionState.remember(ClaudeMessage(role: .user, text: text))
             }
         case "PreToolUse":
             let toolName = json["tool_name"] as? String ?? "Tool"
@@ -1935,9 +1604,7 @@ final class ClaudeCodeManager: ObservableObject {
                   json["isSidechain"] as? Bool != true,
                   let type = json["type"] as? String, type == "user" || type == "assistant",
                   let message = json["message"] as? [String: Any],
-                  let stamp = (json["timestamp"] as? String).flatMap({ raw in
-                      Self.lineTimestampFormatters.lazy.compactMap { $0.date(from: raw) }.first
-                  }),
+                  let stamp = (json["timestamp"] as? String).flatMap(ClaudeLine.date),
                   Date().timeIntervalSince(stamp.addingTimeInterval(skew)) < 120 else { continue }
             let conversation = json["sessionId"] as? String ?? fileConversation
             // A Windows folder (C:\Users\…): slashes, so its last part reads as the name.
@@ -1962,7 +1629,7 @@ final class ClaudeCodeManager: ObservableObject {
                 }
                 if texts.contains(where: { $0.contains("[Request interrupted") }) {
                     send("Interrupted")
-                } else if results.isEmpty, let prompt = texts.first(where: { displayableUserPrompt($0) != nil }) {
+                } else if results.isEmpty, let prompt = texts.first(where: { ClaudeTurnReader.shownPrompt($0) != nil }) {
                     remoteTranscriptTools[conversation] = nil
                     send("UserPromptSubmit", ["prompt": prompt])
                 }
@@ -2123,7 +1790,7 @@ final class ClaudeCodeManager: ObservableObject {
             for line in block.split(separator: 0x0A).reversed() where line.range(of: marker) != nil {
                 if let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                    let raw = json["timestamp"] as? String,
-                   let date = lineTimestampFormatters.lazy.compactMap({ $0.date(from: raw) }).first {
+                   let date = ClaudeLine.date(raw) {
                     return date
                 }
             }

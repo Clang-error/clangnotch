@@ -44,7 +44,7 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String = "Check fail
 func L(_ korean: String, _ english: String) -> String { korean }
 struct Selection { let id: String }
 final class AgentActivityLog { static let shared = AgentActivityLog(); func addTokens(_ count: Int, model: String?) {}; func addChange(_ change: ToolChange?) {} }
-final class AppSettings { static let shared = AppSettings(); var showClaudeBackgroundShells = true }
+final class AppSettings { static let shared = AppSettings(); var showClaudeBackgroundShells = true; var experimentalClaudeNextStepAnswers = false }
 final class ClaudeFixture {
 ''' + common + '''
     var state = ClaudeCodeState()
@@ -54,7 +54,7 @@ final class ClaudeFixture {
     var availableSessions: [ClaudeSession] = []
     var sessionJSONLPaths = ["s": "/test.jsonl"]
     var completedQuestionHookIDs: [String: Set<String>] = [:]
-    var completedTurnMessageIDs: [String: String] = [:]
+    var turnReaders: [String: ClaudeTurnReader] = [:]
     var heldCompletions: [String: CompletedTurn] = [:]
     var continuedTranscripts: [String: Date] = [:]
     var dismissedInputRequestIDs: Set<String> = []
@@ -75,16 +75,11 @@ final class ClaudeFixture {
     let staleLineAfter: TimeInterval = 120
     let turnSafetyTimeout: TimeInterval = 300
     func holdsWrapUpForStopHook(_ sessionId: String) -> Bool { false }
-    func logUsage(_ message: [String: Any], sessionId: String) {}
     func logChange(_ change: ToolChange?, sessionId: String) {}
     func logSubagentChanges(transcript: String) {}
     func updateSessionsNeedingPermission() {}
-    func captureConversation(from: [String: Any], into: inout ClaudeCodeState) {}
     func scanForSessions() { availableSessions = Array(remoteSessions.values) }
-    func displayableUserPrompt(_ raw: String) -> String? { raw }
-    func appendConversationMessage(_ message: ClaudeMessage, into: inout ClaudeCodeState) {}
 '''
-swift += formatter(claude, 'lineTimestampFormatters') + '\n'
 start = claude.index('    private struct LiveSessionRecord {')
 swift += claude[start:claude.index('\n    }', start) + len('\n    }')].replace('private struct', 'struct', 1) + '\n'
 start = claude.index('    private static let attentionNotificationTypes:')
@@ -92,9 +87,7 @@ end = claude.index('\n    ]', start) + len('\n    ]')
 swift += claude[start:end].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static let historyTailBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
-start = claude.index('    private static func sessionTitle(')
-swift += claude[start:claude.index('\n    }', start) + len('\n    }')].replace('private static', 'static', 1) + '\n'
-for name in ['parseMessageForSession','parseJSONLLineForSession','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','applyTodoTool','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
+for name in ['parseMessageForSession','parseJSONLLineForSession','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
     swift += method(claude, name) + '\n'
 swift += '}\nfinal class CodexFixture {\n' + common + '''
     var state = CodexState()
@@ -925,6 +918,7 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
                     str(root/'ClangNotch/Models/CodexActivityScan.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexRollout.swift'),
+                    str(root/'ClangNotch/Core/ClaudeCode/ClaudeTurnReader.swift'),
                     str(root/'ClangNotch/Core/Settings/SessionRetention.swift'),
                     str(root/'ClangNotch/Core/Settings/ShellWaitTime.swift'),
                     str(root/'ClangNotch/Core/ClaudeCode/ClaudeBackgroundShells.swift'),
