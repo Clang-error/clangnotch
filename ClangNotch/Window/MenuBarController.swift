@@ -4,11 +4,10 @@ import Combine
 
 @MainActor
 final class MenuBarController: NSObject {
-    private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
-    private var eventMonitor: Any?
-    private var cancellables = Set<AnyCancellable>()
+    /// While the menu bar item shows.
+    private var presence: StatusPresence?
     private var settingsCancellable: AnyCancellable?
+    private var cancellables = Set<AnyCancellable>()
     private var animationTimer: Timer?
     private var animationKey: String?
     private var animationFrames: [NSImage] = []
@@ -63,55 +62,25 @@ final class MenuBarController: NSObject {
 
     private func updateMenuBarVisibility() {
         let shouldShow = AppSettings.shared.showMenuBarItem || KeyboardLockManager.shared.isLocked
-        if shouldShow {
-            if statusItem == nil {
-                setupStatusItemAndPopover()
-                updateIconForCurrentState()
-            }
-        } else if let statusItem {
-            stopAnimation()
-            closePopover()
-            NSStatusBar.system.removeStatusItem(statusItem)
-            self.statusItem = nil
-            if let eventMonitor {
-                NSEvent.removeMonitor(eventMonitor)
-                self.eventMonitor = nil
-            }
-            popover = nil
-        }
-    }
-
-    private func setupStatusItemAndPopover() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-
-        if let button = statusItem?.button {
-            button.image = Self.notchGlyph(colors: [Self.idleGray])
+        if shouldShow, presence == nil {
+            presence = StatusPresence()
+            presence?.item.button?.image = Self.notchGlyph(colors: [Self.idleGray])
             staticIconKey = "idle"
-            button.action = #selector(togglePopover)
-            button.target = self
-        }
-
-        let popover = NSPopover()
-        popover.contentSize = NSSize(width: 300, height: 400)
-        popover.behavior = .transient
-        popover.animates = true
-        // The usage cards are shared with the notch and drawn for a dark surface.
-        popover.appearance = NSAppearance(named: .darkAqua)
-        popover.contentViewController = NSHostingController(rootView: AgentMenuBarContentView())
-        self.popover = popover
-
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.closePopover()
+            updateIconForCurrentState()
+        } else if !shouldShow, let presence {
+            stopAnimation()
+            presence.remove()
+            self.presence = nil
         }
     }
 
     private func updateIconForCurrentState() {
-        guard statusItem != nil else { return }
+        guard presence != nil else { return }
         updateIcon(for: MenuBarActivity.current)
     }
 
     private func updateIcon(for activity: MenuBarActivity) {
-        guard let button = statusItem?.button else { return }
+        guard let button = presence?.item.button else { return }
 
         if KeyboardLockManager.shared.isLocked {
             // Or the working gradient's next frame paints over the lock.
@@ -176,13 +145,13 @@ final class MenuBarController: NSObject {
         animationKey = key
         animationFrames = frameCache[key] ?? []
         animationIndex = 0
-        statusItem?.button?.image = animationFrames.first
+        presence?.item.button?.image = animationFrames.first
         guard animationFrames.count > 1 else { return }
         let timer = Timer(timeInterval: Self.frameInterval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 // stopAnimation() can empty the frames between the timer firing and this task
                 // running, and `% 0` traps.
-                guard let self, let button = self.statusItem?.button, !self.animationFrames.isEmpty else { return }
+                guard let self, let button = self.presence?.item.button, !self.animationFrames.isEmpty else { return }
                 self.animationIndex = (self.animationIndex + 1) % self.animationFrames.count
                 button.image = self.animationFrames[self.animationIndex]
             }
@@ -247,24 +216,44 @@ final class MenuBarController: NSObject {
         image.accessibilityDescription = "ClangNotch"
         return image
     }
+}
 
-    @objc private func togglePopover() {
-        guard let popover = popover, let button = statusItem?.button else { return }
+/// The status item, its popover and the watch that closes the popover on a click elsewhere: made
+/// together when the item shows, gone together when it hides.
+@MainActor
+private final class StatusPresence: NSObject {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let popover = NSPopover()
+    private var clicksElsewhere: Any?
 
+    override init() {
+        super.init()
+        popover.contentSize = NSSize(width: 300, height: 400)
+        popover.behavior = .transient
+        popover.animates = true
+        // The usage cards are shared with the notch and drawn for a dark surface.
+        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.contentViewController = NSHostingController(rootView: AgentMenuBarContentView())
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+        clicksElsewhere = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.popover.performClose(nil) }
+        }
+    }
+
+    @objc private func toggle() {
+        guard let button = item.button else { return }
         if popover.isShown {
-            closePopover()
+            popover.performClose(nil)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
 
-    private func closePopover() {
-        popover?.performClose(nil)
-    }
-
-    deinit {
-        if let monitor = eventMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
+    func remove() {
+        popover.performClose(nil)
+        NSStatusBar.system.removeStatusItem(item)
+        clicksElsewhere.map(NSEvent.removeMonitor)
+        clicksElsewhere = nil
     }
 }
