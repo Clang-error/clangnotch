@@ -847,13 +847,12 @@ swift += '''}
             if agent == "claude" {
                 let f = ClaudeFixture()
                 let h = try FileHandle(forReadingFrom:file)
-                f.sessionReadPositions["s"] = h.seekToEndOfFile(); f.sessionFileHandles["s"] = h
-                f.loadRecentHistoryForSession(from:file, sessionId:"s")
+                let end = h.seekToEndOfFile()
+                f.sessionTails["s"] = SessionFileTail(handle: h, position: end, buffer: f.loadRecentHistoryForSession(from:file, sessionId:"s", upTo: end), label: "check")
                 precondition(!f.state.isActive)
                 let w = try FileHandle(forWritingTo:file); w.seekToEndOfFile(); w.write(full.suffix(5)); try w.close()
                 f.readNewSessionDataForSession(sessionId:"s")
                 precondition(f.state.isActive, "History partial line must survive watcher startup")
-                try h.close()
                 let fresh = ClaudeFixture(); fresh.loadRecentHistoryForSession(from:file, sessionId:"s")
                 precondition(fresh.state.isActive, "Restart must retain fresh thinking")
                 try FileManager.default.setAttributes([.modificationDate:Date(timeIntervalSinceNow: -301)], ofItemAtPath:file.path)

@@ -884,24 +884,11 @@ final class CodexManager: ObservableObject {
     /// Returns the unfinished line it ended on, which the watcher carries on from.
     @discardableResult
     private func loadRecentHistoryForSession(from file: URL, sessionId: String, upTo end: UInt64? = nil) -> JSONLLineBuffer {
-        let maxBytesToRead: UInt64 = 50 * 1024
-
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return JSONLLineBuffer() }
-        defer { try? handle.close() }
-
-        let fileSize = end ?? handle.seekToEndOfFile()
-        let startPosition = fileSize > maxBytesToRead ? fileSize - maxBytesToRead : 0
-        handle.seek(toFileOffset: startPosition)
-
-        guard var data = try? handle.read(upToCount: Int(fileSize - startPosition)) else { return JSONLLineBuffer() }
-        if startPosition > 0, let newline = data.firstIndex(of: 0x0A) {
-            data.removeSubrange(...newline)
+        guard let history = SessionFileTail.lastLines(of: file, before: end, bytes: 50 * 1024, keep: 100) else {
+            return JSONLLineBuffer()
         }
-        var buffer = JSONLLineBuffer()
-        let linesToProcess = buffer.append(data).suffix(100)
-
         isLoadingHistoryBySession[sessionId] = true
-        for line in linesToProcess where !line.isEmpty {
+        for line in history.lines where !line.isEmpty {
             parseJSONLLine(line, sessionId: sessionId)
         }
         isLoadingHistoryBySession[sessionId] = false
@@ -921,7 +908,7 @@ final class CodexManager: ObservableObject {
             if selectedSession?.id == sessionId { state = sessionState }
         }
         resetIdleTimer()
-        return buffer
+        return history.unfinished
     }
 
     private func readNewSessionData(sessionId: String) {

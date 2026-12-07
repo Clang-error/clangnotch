@@ -119,9 +119,7 @@ final class ClaudeCodeManager: ObservableObject {
     // MARK: - Multi-Session Watching
 
     private var sessionWatchers: [String: FileWatch] = [:]
-    private var sessionFileHandles: [String: FileHandle] = [:]
-    private var sessionReadPositions: [String: UInt64] = [:]
-    private var sessionLineBuffers: [String: JSONLLineBuffer] = [:]
+    private var sessionTails: [String: SessionFileTail] = [:]
     private var sessionJSONLPaths: [String: String] = [:]
     /// Answer hooks can arrive before the matching JSONL tool_use is written.
     private var completedQuestionHookIDs: [String: Set<String>] = [:]
@@ -862,11 +860,10 @@ final class ClaudeCodeManager: ObservableObject {
 
         do {
             let handle = try FileHandle(forReadingFrom: jsonlFile)
-            handle.seekToEndOfFile()
-            sessionFileHandles[session.id] = handle
-            sessionReadPositions[session.id] = handle.offsetInFile
+            let end = handle.seekToEndOfFile()
             sessionJSONLPaths[session.id] = jsonlFile.path
-            loadRecentHistoryForSession(from: jsonlFile, sessionId: session.id)
+            let unfinished = loadRecentHistoryForSession(from: jsonlFile, sessionId: session.id, upTo: end)
+            sessionTails[session.id] = SessionFileTail(handle: handle, position: end, buffer: unfinished, label: "claude." + session.id)
             if sessionStates[session.id]?.title == nil {
                 sessionStates[session.id]?.title = Self.latestTitle(in: jsonlFile)
             }
@@ -885,10 +882,7 @@ final class ClaudeCodeManager: ObservableObject {
     private func stopWatchingSession(id sessionId: String) {
         debugLog("[ClaudeCode] [\(Date())] stopWatchingSession: \(sessionId.prefix(8))...")
         sessionWatchers.removeValue(forKey: sessionId)
-        sessionFileHandles[sessionId]?.closeFile()
-        sessionFileHandles.removeValue(forKey: sessionId)
-        sessionReadPositions.removeValue(forKey: sessionId)
-        sessionLineBuffers.removeValue(forKey: sessionId)
+        sessionTails.removeValue(forKey: sessionId)
         sessionJSONLPaths.removeValue(forKey: sessionId)
         completedQuestionHookIDs.removeValue(forKey: sessionId)
         turnReaders[sessionId]?.forgetAnnounced()
@@ -900,26 +894,15 @@ final class ClaudeCodeManager: ObservableObject {
 
     private static let historyTailBytes: UInt64 = 50 * 1024
 
-    private func loadRecentHistoryForSession(from file: URL, sessionId: String) {
-        let maxBytesToRead = Self.historyTailBytes
-
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return }
-        defer { try? handle.close() }
-
-        let fileSize = sessionReadPositions[sessionId] ?? handle.seekToEndOfFile()
-        let startPosition = fileSize > maxBytesToRead ? fileSize - maxBytesToRead : 0
-        handle.seek(toFileOffset: startPosition)
-
-        guard var data = try? handle.read(upToCount: Int(fileSize - startPosition)) else { return }
-        if startPosition > 0, let newline = data.firstIndex(of: 0x0A) {
-            data.removeSubrange(...newline)
+    /// The transcript's last lines read back as history; returns the unfinished line it ended on,
+    /// which the watcher carries on from.
+    @discardableResult
+    private func loadRecentHistoryForSession(from file: URL, sessionId: String, upTo end: UInt64? = nil) -> JSONLLineBuffer {
+        guard let history = SessionFileTail.lastLines(of: file, before: end, bytes: Self.historyTailBytes, keep: 50) else {
+            return JSONLLineBuffer()
         }
-        var buffer = JSONLLineBuffer()
-        let linesToProcess = buffer.append(data).suffix(50)
-        sessionLineBuffers[sessionId] = buffer
-
         isLoadingHistoryBySession[sessionId] = true
-        for line in linesToProcess where !line.isEmpty {
+        for line in history.lines where !line.isEmpty {
             parseJSONLLineForSession(line, sessionId: sessionId)
         }
         isLoadingHistoryBySession[sessionId] = false
@@ -954,22 +937,18 @@ final class ClaudeCodeManager: ObservableObject {
         updateSessionsNeedingPermission()
 
         resetIdleTimer()
+        return history.unfinished
     }
 
+    /// Read on the main thread, in order with the hooks: one that arrives after a line was written
+    /// must find it applied.
     private func readNewSessionDataForSession(sessionId: String) {
-        guard let handle = sessionFileHandles[sessionId],
-              let lastPosition = sessionReadPositions[sessionId] else { return }
-
-        handle.seek(toFileOffset: lastPosition)
-        let newData = handle.readDataToEndOfFile()
-        sessionReadPositions[sessionId] = handle.offsetInFile
-
-        guard !newData.isEmpty else { return }
-        let lines = sessionLineBuffers[sessionId, default: JSONLLineBuffer()].append(newData)
-        for line in lines {
+        guard let tail = sessionTails[sessionId] else { return }
+        let read = tail.queue.sync { tail.readNew() }
+        guard read.grew else { return }
+        for line in read.lines {
             parseJSONLLineForSession(line, sessionId: sessionId)
         }
-
         resetIdleTimer()
     }
 
