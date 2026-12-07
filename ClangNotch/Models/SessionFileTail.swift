@@ -47,9 +47,3 @@ final class SessionFileTail: @unchecked Sendable {
         return (Array(unfinished.append(chunk).suffix(keep)), unfinished)
     }
 }
-
-/// JSON objects aren't Sendable, but these are made on the queue and only read on the main
-/// thread after it.
-struct DecodedRecords: @unchecked Sendable {
-    let items: [[String: Any]]
-}

@@ -364,3 +364,10 @@ extension ClaudeCodeState {
         tokenUsage.cacheCreationInputTokens = 0
     }
 }
+
+/// Lines a transcript's tail read and decoded ahead off the main thread, for the main thread to
+/// take in order. Touched only on that tail's queue.
+final class ClaudeLinesAhead: @unchecked Sendable {
+    var lines: [ClaudeLine] = []
+    var grew = false
+}

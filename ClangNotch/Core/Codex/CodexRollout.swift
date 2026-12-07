@@ -424,3 +424,13 @@ extension CodexInputRequest {
         self.init(id: id, questions: questions, isAsync: isAsync)
     }
 }
+
+/// A tail's new lines decoded on its queue, for the main thread to apply. Oversized lines are cut
+/// down to what their start says first (`CodexActivityScan.record`).
+struct DecodedRecords: Sendable {
+    let items: [CodexRecord]
+
+    init(lines: [String]) {
+        items = lines.compactMap(CodexActivityScan.record(line:)).map(CodexRecord.init)
+    }
+}

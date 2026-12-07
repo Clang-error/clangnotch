@@ -120,6 +120,7 @@ final class ClaudeCodeManager: ObservableObject {
 
     private var sessionWatchers: [String: FileWatch] = [:]
     private var sessionTails: [String: SessionFileTail] = [:]
+    private var linesAhead: [String: ClaudeLinesAhead] = [:]
     private var sessionJSONLPaths: [String: String] = [:]
     /// Answer hooks can arrive before the matching JSONL tool_use is written.
     private var completedQuestionHookIDs: [String: Set<String>] = [:]
@@ -371,6 +372,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// A background subagent outlives its turn: the transcript says end_turn while the process stays
     /// `busy` in its registry record, so that record tells a running subagent from a stopped one.
     private func refreshSubagents() {
+        catchUpAll()
         var live: [String: LiveSessionRecord]?
         var changed = false
         for (sessionId, path) in sessionJSONLPaths {
@@ -481,6 +483,7 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// Runs before `refreshSubagents`, which announces a held turn once nothing holds it.
     private func refreshBackgroundShells() {
+        catchUpAll()
         var live: [String: LiveSessionRecord]?
         var changed = false
         let now = Date()
@@ -864,6 +867,7 @@ final class ClaudeCodeManager: ObservableObject {
             sessionJSONLPaths[session.id] = jsonlFile.path
             let unfinished = loadRecentHistoryForSession(from: jsonlFile, sessionId: session.id, upTo: end)
             sessionTails[session.id] = SessionFileTail(handle: handle, position: end, buffer: unfinished, label: "claude." + session.id)
+            linesAhead[session.id] = ClaudeLinesAhead()
             if sessionStates[session.id]?.title == nil {
                 sessionStates[session.id]?.title = Self.latestTitle(in: jsonlFile)
             }
@@ -872,9 +876,10 @@ final class ClaudeCodeManager: ObservableObject {
         }
 
         let sessionId = session.id
-        guard let watch = FileWatch(path: jsonlFile.path, events: [.write, .extend], onChange: { [weak self] in
-            MainActor.assumeIsolated { self?.readNewSessionDataForSession(sessionId: sessionId) }
-        }) else { return }
+        guard let tail = sessionTails[sessionId], let ahead = linesAhead[sessionId],
+              let watch = FileWatch(path: jsonlFile.path, events: [.write, .extend], queue: tail.queue, onChange: { [weak self] in
+                  Self.readAhead(tail, into: ahead, sessionId: sessionId, for: self)
+              }) else { return }
         sessionWatchers[session.id] = watch
         readNewSessionDataForSession(sessionId: session.id)
     }
@@ -883,6 +888,7 @@ final class ClaudeCodeManager: ObservableObject {
         debugLog("[ClaudeCode] [\(Date())] stopWatchingSession: \(sessionId.prefix(8))...")
         sessionWatchers.removeValue(forKey: sessionId)
         sessionTails.removeValue(forKey: sessionId)
+        linesAhead.removeValue(forKey: sessionId)
         sessionJSONLPaths.removeValue(forKey: sessionId)
         completedQuestionHookIDs.removeValue(forKey: sessionId)
         turnReaders[sessionId]?.forgetAnnounced()
@@ -940,16 +946,43 @@ final class ClaudeCodeManager: ObservableObject {
         return history.unfinished
     }
 
-    /// Read on the main thread, in order with the hooks: one that arrives after a line was written
-    /// must find it applied.
-    private func readNewSessionDataForSession(sessionId: String) {
-        guard let tail = sessionTails[sessionId] else { return }
-        let read = tail.queue.sync { tail.readNew() }
+    /// On the tail's queue: what the file grew by, read and decoded ahead for the main thread,
+    /// which takes it in order. Nothing here touches a session.
+    nonisolated private static func readAhead(_ tail: SessionFileTail, into ahead: ClaudeLinesAhead,
+                                              sessionId: String, for manager: ClaudeCodeManager?) {
+        let read = tail.readNew()
         guard read.grew else { return }
-        for line in read.lines {
-            parseJSONLLineForSession(line, sessionId: sessionId)
+        ahead.lines += read.lines.compactMap(ClaudeLine.init)
+        ahead.grew = true
+        DispatchQueue.main.async { [weak manager] in
+            MainActor.assumeIsolated { manager?.readNewSessionDataForSession(sessionId: sessionId, from: tail) }
+        }
+    }
+
+    /// Takes the lines read ahead and whatever was written since, and applies them in order. A
+    /// hook or a registry check calls this first: the lines written before it must be in.
+    private func readNewSessionDataForSession(sessionId: String, from expected: SessionFileTail? = nil) {
+        guard let tail = sessionTails[sessionId], expected.map({ $0 === tail }) ?? true else { return }
+        let ahead = linesAhead[sessionId]
+        let taken = tail.queue.sync { () -> (lines: [ClaudeLine], grew: Bool) in
+            let read = tail.readNew()
+            defer { ahead?.lines = []; ahead?.grew = false }
+            return ((ahead?.lines ?? []) + read.lines.compactMap(ClaudeLine.init), (ahead?.grew ?? false) || read.grew)
+        }
+        guard taken.grew else { return }
+        for line in taken.lines {
+            applyLine(line, sessionId: sessionId)
         }
         resetIdleTimer()
+    }
+
+    /// Before a hook about the transcript is handled.
+    func catchUp(transcript path: String) {
+        if let sessionId = sessionId(forTranscript: path) { readNewSessionDataForSession(sessionId: sessionId) }
+    }
+
+    private func catchUpAll() {
+        for sessionId in Array(sessionTails.keys) { readNewSessionDataForSession(sessionId: sessionId) }
     }
 
     /// `state` mirrors `sessionStates[id]` for the selected session — always a full
@@ -969,6 +1002,7 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     private func markAllSessionsIdle() {
+        catchUpAll()
         let now = Date()
         var nextCheck: TimeInterval?
         objectWillChange.send()
@@ -1033,9 +1067,12 @@ final class ClaudeCodeManager: ObservableObject {
         return nil
     }
 
-    /// The steps run in this order and each publishes as it always has: the notch redraws on them.
     private func parseJSONLLineForSession(_ text: String, sessionId: String) {
-        guard let line = ClaudeLine(text) else { return }
+        if let line = ClaudeLine(text) { applyLine(line, sessionId: sessionId) }
+    }
+
+    /// The steps run in this order and each publishes as it always has: the notch redraws on them.
+    private func applyLine(_ line: ClaudeLine, sessionId: String) {
         switch line.kind {
         case .requestBlob:
             return
@@ -1180,6 +1217,7 @@ final class ClaudeCodeManager: ObservableObject {
         // A first question may beat the directory watcher for a brand-new session.
         if !sessionJSONLPaths.values.contains(transcriptPath) { scanForSessions() }
         guard let sessionId = sessionJSONLPaths.first(where: { $0.value == transcriptPath })?.key else { return }
+        readNewSessionDataForSession(sessionId: sessionId)
 
         if event == "PreToolUse" {
             guard completedQuestionHookIDs[sessionId]?.contains(toolId) != true else { return }
@@ -1203,6 +1241,7 @@ final class ClaudeCodeManager: ObservableObject {
         // `idle_prompt` is deliberately not among them: Claude Code emits it whenever the prompt
         // sits idle, so every finished session would read as a permission request.
         guard Self.attentionNotificationTypes.contains(notificationType) else { return }
+        catchUp(transcript: transcriptPath)
         guard let sessionId = sessionJSONLPaths.first(where: { $0.value == transcriptPath })?.key,
               var sessionState = sessionStates[sessionId] else {
             debugLog("[ClaudeCode] Notification hook: no matching watched session for \(transcriptPath)")
@@ -1241,6 +1280,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// reports itself idle (a turn ended by an API error writes no line), or its process has
     /// exited (a transcript closed mid-tool never gets its tool_result).
     private func clearEndedSessions() {
+        catchUpAll()
         let now = Date()
         let candidates = sessionStates.compactMap { id, state -> (id: String, conversationId: String)? in
             guard state.isActive || state.needsPermission || state.isAwaitingInput,

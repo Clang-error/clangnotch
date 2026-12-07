@@ -918,7 +918,7 @@ final class CodexManager: ObservableObject {
 
     /// On `tail.queue`: reads, decodes, and hands the records to the main thread.
     nonisolated private static func drain(_ tail: SessionFileTail, sessionId: String, into manager: CodexManager?) {
-        let records = DecodedRecords(items: tail.readNewLines().compactMap(CodexActivityScan.record(line:)))
+        let records = DecodedRecords(lines: tail.readNewLines())
         guard !records.items.isEmpty else { return }
         DispatchQueue.main.async { [weak manager] in
             MainActor.assumeIsolated { manager?.applyRecords(records, sessionId: sessionId, from: tail) }
@@ -928,8 +928,8 @@ final class CodexManager: ObservableObject {
     /// Drops what a tail read after its session stopped or was watched again from the start.
     private func applyRecords(_ records: DecodedRecords, sessionId: String, from tail: SessionFileTail) {
         guard sessionTails[sessionId] === tail else { return }
-        for json in records.items {
-            applyRecord(json, sessionId: sessionId)
+        for record in records.items {
+            apply(record, sessionId: sessionId)
         }
         resetIdleTimer()
     }
@@ -972,8 +972,12 @@ final class CodexManager: ObservableObject {
     }
 
     private func applyRecord(_ json: [String: Any], sessionId: String) {
+        apply(CodexRecord(json), sessionId: sessionId)
+    }
+
+    private func apply(_ record: CodexRecord, sessionId: String) {
         guard var sessionState = sessionStates[sessionId],
-              let effects = read(CodexRecord(json), into: &sessionState, sessionId: sessionId) else { return }
+              let effects = read(record, into: &sessionState, sessionId: sessionId) else { return }
         handle(effects, sessionId: sessionId)
         sessionStates[sessionId] = sessionState
         if selectedSession?.id == sessionId { state = sessionState }

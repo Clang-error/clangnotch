@@ -78,6 +78,7 @@ final class PermissionRequestCenter: ObservableObject {
         }
         let transcript = json["transcript_path"] as? String ?? ""
         let agent: PermissionRequestItem.Agent = transcript.contains("/.codex/") ? .codex : .claude
+        if agent == .claude { ClaudeCodeManager.shared.catchUp(transcript: transcript) }
         if toolName == Self.questionTool {
             if agent == .claude, let sessionId = ClaudeCodeManager.shared.sessionId(forTranscript: transcript) {
                 holdQuestion(sessionId: sessionId, input: json["tool_input"] as? [String: Any] ?? [:], reply: reply)
@@ -335,6 +336,7 @@ final class PermissionRequestCenter: ObservableObject {
         Task { [weak self] in
             // The transcript watcher can be a beat behind the hook.
             for _ in 0..<10 {
+                ClaudeCodeManager.shared.catchUp(transcript: transcript)
                 ClaudeCodeManager.shared.showStagedWrapUp(for: sessionId)
                 if Self.nextStepBox(in: sessionId) != nil {
                     self?.holdNextStep(sessionId: sessionId, reply: reply)

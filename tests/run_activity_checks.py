@@ -53,6 +53,7 @@ final class ClaudeFixture {
     var remoteSessions: [String: ClaudeSession] = [:]
     var availableSessions: [ClaudeSession] = []
     var sessionJSONLPaths = ["s": "/test.jsonl"]
+    var linesAhead: [String: ClaudeLinesAhead] = [:]
     var completedQuestionHookIDs: [String: Set<String>] = [:]
     var turnReaders: [String: ClaudeTurnReader] = [:]
     var heldCompletions: [String: CompletedTurn] = [:]
@@ -87,7 +88,7 @@ end = claude.index('\n    ]', start) + len('\n    ]')
 swift += claude[start:end].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static let historyTailBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
-for name in ['parseMessageForSession','parseJSONLLineForSession','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
+for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
     swift += method(claude, name) + '\n'
 swift += '}\nfinal class CodexFixture {\n' + common + '''
     var state = CodexState()
@@ -127,7 +128,7 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     }
 '''
 swift += formatter(codex, 'iso8601Formatter') + '\n'
-for name in ['scanForSessions','parseSessionFromFile','readFirstJSONLRecord','parseJSONLLine','applyRecord','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
+for name in ['scanForSessions','parseSessionFromFile','readFirstJSONLRecord','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
     swift += method(codex, name) + '\n'
 if '    private func latestCodexActivityDate(' in codex:
     swift += method(codex, 'latestCodexActivityDate') + '\n'
@@ -868,7 +869,7 @@ swift += '''}
                 f.sessionTails["s"] = tail
                 precondition(!f.state.isActive)
                 let w = try FileHandle(forWritingTo:file); w.seekToEndOfFile(); w.write(full.suffix(5)); try w.close()
-                let records = tail.queue.sync { DecodedRecords(items: tail.readNewLines().compactMap(CodexActivityScan.record(line:))) }
+                let records = tail.queue.sync { DecodedRecords(lines: tail.readNewLines()) }
                 precondition(records.items.count == 1, "History partial line must survive watcher startup")
                 let other = SessionFileTail(handle: try FileHandle(forReadingFrom:file), position: 0, buffer: JSONLLineBuffer(), label: "other")
                 f.applyRecords(records, sessionId:"s", from: other)
@@ -899,6 +900,46 @@ swift += '''}
                 let f = ClaudeFixture(); f.loadRecentHistoryForSession(from: file, sessionId: "s")
                 print("LIVE SNAPSHOT: \\(file.lastPathComponent) active=\\(f.state.isActive) tools=\\(f.state.activeTools.count) nextStep=\\(f.state.pendingInputRequests.contains(where: \\.isWrapUp))")
             }
+        }
+        do {
+            // A hook comes after the lines written before it are applied, whichever thread reads
+            // them: here nothing reads them before the hook, so only the hook's own catch-up can.
+            let file = folder.appendingPathComponent("hook-order.jsonl")
+            func line(_ content: String) -> String {
+                "{\\"timestamp\\":\\"\\(timestamp.string(from: Date()))\\",\\"type\\":\\"assistant\\",\\"message\\":{\\"role\\":\\"\\(content.hasPrefix("[{\\"type\\":\\"tool_result") ? "user" : "assistant")\\",\\"content\\":\\(content)}}\\n"
+            }
+            try Data(line(#"[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make"}}]"#).utf8).write(to: file)
+            let f = ClaudeFixture()
+            f.sessionJSONLPaths["s"] = file.path
+            let h = try FileHandle(forReadingFrom: file)
+            let end = h.seekToEndOfFile()
+            f.sessionTails["s"] = SessionFileTail(handle: h, position: end, buffer: f.loadRecentHistoryForSession(from: file, sessionId: "s", upTo: end), label: "hook-order")
+            precondition(f.sessionStates["s"]?.activeTools.map(\\.id) == ["t1"])
+            let w = try FileHandle(forWritingTo: file); w.seekToEndOfFile()
+            w.write(Data((line(#"[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]"#)
+                + line(#"[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"rm -rf build"}}]"#)).utf8))
+            try w.close()
+            f.handleNotificationHook(transcriptPath: file.path, notificationType: "permission_prompt")
+            let after = f.sessionStates["s"]!
+            precondition(after.recentTools.first?.id == "t1", "Lines written before a hook are applied before it")
+            precondition(after.activeTools.map(\\.id) == ["t2"], "The tool the prompt is for is the one running")
+            precondition(after.needsPermission, "The hook's permission flag is not undone by lines written before it")
+
+            // A read made ahead for a tail the session no longer has is dropped, and so is one for
+            // a tail it replaced.
+            let ahead = ClaudeLinesAhead()
+            f.linesAhead["s"] = ahead
+            let tail = f.sessionTails["s"]!
+            let w2 = try FileHandle(forWritingTo: file); w2.seekToEndOfFile()
+            w2.write(Data(line(#"[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]"#).utf8)); try w2.close()
+            tail.queue.sync { ahead.lines += tail.readNew().lines.compactMap(ClaudeLine.init); ahead.grew = true }
+            let replaced = SessionFileTail(handle: try FileHandle(forReadingFrom: file), position: try FileManager.default.attributesOfItem(atPath: file.path)[.size] as! UInt64, buffer: JSONLLineBuffer(), label: "replaced")
+            f.sessionTails["s"] = replaced
+            f.readNewSessionDataForSession(sessionId: "s", from: tail)
+            precondition(f.sessionStates["s"]?.activeTools.map(\\.id) == ["t2"], "A read for a replaced tail is not applied")
+            f.sessionTails["s"] = nil
+            f.readNewSessionDataForSession(sessionId: "s", from: tail)
+            precondition(f.sessionStates["s"]?.activeTools.map(\\.id) == ["t2"], "A read for a stopped session is not applied")
         }
         print("PASS: discovery excludes import/open/settings-only sessions; real Codex work, tools and questions preserved; restart and split JSONL/UTF-8")
     }
