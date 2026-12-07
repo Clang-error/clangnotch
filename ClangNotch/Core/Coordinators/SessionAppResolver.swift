@@ -26,6 +26,13 @@ enum SessionAppResolver {
         return codexOwner(writers: writers).map { ($0, nil) }
     }
 
+    /// Approval routing requires a live writer; old originator metadata can survive a resume
+    /// in another app.
+    static func airOwnsCodexTranscript(_ file: URL) -> Bool {
+        let writers = codexWriters(of: file)
+        return writers.count == 1 && intelliJLocation(pid: writers[0])?.0 == .air
+    }
+
     private static func codexOwner(writers: [pid_t]) -> SessionAppDestination? {
         var terminalOwner = false
         for owner in writers {

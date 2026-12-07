@@ -32,11 +32,26 @@ struct SessionAppChecks {
         precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: idea, executable: airCodex, inTerminal: true) == .intelliJ)
         precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: idea, executable: "/opt/homebrew/bin/codex", inTerminal: true) == .intelliJ)
         precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: "com.apple.Terminal", executable: airCodex, inTerminal: true) == nil)
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        try! """
+        {"type":"turn_context","payload":{"turn_id":"first","approvals_reviewer":"auto_review"}}
+        {"type":"turn_context","payload":{"turn_id":"second","approvals_reviewer":"user"}}
+        {"type":"turn_context","payload":{"turn_id":"legacy","approvals_reviewer":"guardian_subagent"}}
+        {"type":"turn_context","payload":{"turn_id":"unknown"}}
+        {"type":"event_msg","payload":{"turn_id":"unrelated","approvals_reviewer":"auto_review"}}
+        """.write(to: fixture, atomically: true, encoding: .utf8)
+        precondition(CodexApprovalReview.isAutoReview(turnID: "first", in: fixture))
+        precondition(CodexApprovalReview.isAutoReview(turnID: "legacy", in: fixture))
+        for turn in ["second", "unknown", "unrelated", "missing", ""] {
+            precondition(!CodexApprovalReview.isAutoReview(turnID: turn, in: fixture))
+        }
         if CommandLine.arguments.count > 1 {
             let file = URL(fileURLWithPath: CommandLine.arguments[1])
             let expected = CommandLine.arguments.dropFirst(2).first ?? "Terminal"
             let actual = SessionAppResolver.codexLocation(file: file, sessionId: "", cwd: "")?.0
             precondition(actual?.label == expected, "Expected \(expected), got \(actual?.label ?? "nil")")
+            precondition(SessionAppResolver.airOwnsCodexTranscript(file) == (expected == "JetBrains Air"))
             print("Live transcript owner: \(expected)")
         }
         print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback")

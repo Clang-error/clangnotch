@@ -90,6 +90,35 @@ final class PermissionRequestCenter: ObservableObject {
             reply.send(nil)
             return
         }
+        if agent == .codex,
+           let turnID = json["turn_id"] as? String, !turnID.isEmpty,
+           let sessionID = json["session_id"] as? String, UUID(uuidString: sessionID) != nil {
+            let file = URL(fileURLWithPath: transcript).standardizedFileURL
+            if file.lastPathComponent.hasSuffix("-\(sessionID).jsonl") {
+                Task {
+                    let autoReviewInAir = await Task.detached(priority: .userInitiated) {
+                        CodexApprovalReview.isAutoReview(turnID: turnID, in: file)
+                            && SessionAppResolver.airOwnsCodexTranscript(file)
+                    }.value
+                    if autoReviewInAir || !AppSettings.shared.showSourceCodex {
+                        // No decision: Codex continues to its configured reviewer.
+                        reply.send(nil)
+                    } else {
+                        enqueuePermission(json, agent: agent, transcript: transcript, toolName: toolName, reply: reply)
+                    }
+                }
+                return
+            }
+        }
+        enqueuePermission(json, agent: agent, transcript: transcript, toolName: toolName, reply: reply)
+    }
+
+    private func enqueuePermission(_ json: [String: Any], agent: PermissionRequestItem.Agent,
+                                   transcript: String, toolName: String, reply: HookReply) {
+        guard UICoordinator.shared.isVisible, queue.count < Self.maxQueued else {
+            reply.send(nil)
+            return
+        }
         // The app asks again for the call an answer in the 새 세션 드롭다운 just led to.
         if agent == .claude, toolName == SessionOffer.toolName {
             let input = json["tool_input"] as? [String: Any] ?? [:]
