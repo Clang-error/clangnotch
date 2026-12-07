@@ -550,15 +550,18 @@ struct LimitsRefreshButton: View {
     let loading: Bool
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A turn a second from `spinSince`, and after the loading the turn under way is finished
+    /// (`spinUntil`), so the arrow starts and stops upright.
+    @State private var spinSince: Date?
+    @State private var spinUntil: Date?
 
     var body: some View {
         Button(action: action) {
-            TimelineView(.animation(paused: !loading || reduceMotion)) { context in
-                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+            TimelineView(.animation(paused: spinSince == nil)) { context in
                 RefreshArrow()
                     .stroke(NotchPalette.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
                     .frame(width: 12, height: 12)
-                    .rotationEffect(.degrees(loading && !reduceMotion ? 360 * phase : 0))
+                    .rotationEffect(.degrees(360 * turn(at: context.date)))
             }
             .frame(width: 18, height: 18)
             // The hit area reaches past the arrow without moving it.
@@ -569,6 +572,34 @@ struct LimitsRefreshButton: View {
         .disabled(loading)
         .accessibilityLabel(loading ? L("한도 새로고침 중", "Refreshing limits") : L("한도 새로고침", "Refresh limits"))
         .padding(-8)
+        .onAppear { if loading { spin() } }
+        .onChange(of: loading) { _, loading in
+            if loading { spin() } else { finishTurn() }
+        }
+    }
+
+    private func turn(at date: Date) -> Double {
+        guard let spinSince, spinUntil.map({ date < $0 }) ?? true else { return 0 }
+        return max(date.timeIntervalSince(spinSince), 0).truncatingRemainder(dividingBy: 1)
+    }
+
+    private func spin() {
+        guard !reduceMotion else { return }
+        spinUntil = nil
+        if spinSince == nil { spinSince = Date() }
+    }
+
+    private func finishTurn() {
+        guard let spinSince else { return }
+        let end = spinSince.addingTimeInterval(max(Date().timeIntervalSince(spinSince), 0.001).rounded(.up))
+        spinUntil = end
+        Task {
+            try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
+            if spinUntil == end {
+                self.spinSince = nil
+                spinUntil = nil
+            }
+        }
     }
 
     private struct RefreshArrow: Shape {
