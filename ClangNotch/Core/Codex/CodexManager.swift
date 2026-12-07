@@ -447,14 +447,18 @@ final class CodexManager: ObservableObject {
         }
         Task {
             let (destination, terminal) = await Task.detached(priority: .userInitiated) { () -> (SessionAppDestination, TerminalLocation?) in
-                SessionAppResolver.codexLocation(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd)
-                    ?? (.codex(originator: session.originator, source: session.source), nil)
+                if let terminal = SessionAppResolver.codexTerminal(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd) {
+                    // An editor's own terminal: the editor, which a terminal tab can't be found in.
+                    if let editor = terminal.bundleIdentifier.flatMap(SessionAppDestination.init(bundleIdentifier:)), editor.isEditor {
+                        return (editor, nil)
+                    }
+                    return (.terminal, terminal)
+                }
+                return (SessionAppResolver.codexOwner(of: session.jsonlFile)
+                    ?? .codex(originator: session.originator, source: session.source), nil)
             }.value
             // The server's log drops old connections, so a later look can know less than the first.
-            let cached = sessionTerminals[session.id]
-            let known = destination == .terminal && terminal?.tab == nil && cached?.destination == .terminal
-                && (terminal?.bundleIdentifier == nil || terminal?.bundleIdentifier == cached?.bundleIdentifier)
-                ? cached ?? terminal : terminal
+            let known = terminal?.tab == nil ? sessionTerminals[session.id] ?? terminal : terminal
             if sessionStates[session.id] != nil {
                 sessionAppDestinations[session.id] = destination
                 sessionTerminals[session.id] = known

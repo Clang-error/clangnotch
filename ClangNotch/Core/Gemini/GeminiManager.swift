@@ -135,6 +135,7 @@ final class GeminiManager: ObservableObject {
             }
         }
         if on, usageTimer == nil, Self.agyExecutable != nil {
+            Self.stopLeftoverFetches()
             refreshUsage()
             usageTimer = Timer.scheduledTimer(withTimeInterval: usageInterval, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refreshUsageIfDue() }
@@ -173,6 +174,20 @@ final class GeminiManager: ObservableObject {
 
     private static let usageFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("com.clangerror.ClangNotch/Gemini", isDirectory: true)
+    private static let usageLog = usageFolder.appendingPathComponent("agy.log").path
+
+    /// agy left by a run of the app that ended mid-fetch: nothing else ever stops it.
+    private static func stopLeftoverFetches() {
+        for pid in ProcessArguments.pids(named: "agy") where ProcessArguments.parent(of: pid) == 1 {
+            guard ProcessArguments.of(pid)?.contains(usageLog) == true else { continue }
+            kill(pid, SIGKILL)
+        }
+    }
+
+    func stopUsageFetch() {
+        guard let usageProcess, usageProcess.isRunning else { return }
+        kill(usageProcess.processIdentifier, SIGKILL)
+    }
 
     /// agy's TUI on a pseudo-terminal of its own, stopped as its status line brings the limits
     /// (`receiveStatusLine`). Its screen is read and dropped, or a full terminal buffer would stop it.
@@ -184,7 +199,7 @@ final class GeminiManager: ObservableObject {
         guard openpty(&master, &slave, nil, nil, nil) == 0 else { return }
         let process = Process()
         DisclaimedLaunch.configure(process, executable: agy.path, arguments: GeminiStatusLine.fetchArguments(
-            socket: HookSocket.path, log: Self.usageFolder.appendingPathComponent("agy.log").path))
+            socket: HookSocket.path, log: Self.usageLog))
         process.currentDirectoryURL = Self.usageFolder
         var environment = ProcessInfo.processInfo.environment
         environment["TERM"] = "xterm-256color"

@@ -10,13 +10,6 @@ struct TerminalLocation: Equatable, Sendable {
 
     var bundleIdentifier: String?
     var tab: Tab?
-
-    var destination: SessionAppDestination {
-        if let bundleIdentifier, SessionAppDestination.intelliJ.bundleIdentifiers.contains(bundleIdentifier) {
-            return .intelliJ
-        }
-        return .terminal
-    }
 }
 
 /// The input host takes precedence over the agent's transport (Desktop also reports vscode).
@@ -31,7 +24,7 @@ enum SessionAppDestination: Equatable, Sendable {
         case .ssh: return "SSH"
         case .vscode: return "VS Code"
         case .antigravity: return "Antigravity"
-        case .cursor: return "Cursor"
+        case .cursor: return "Grok Build"
         case .windsurf: return "Windsurf"
         case .zed: return "Zed"
         case .intelliJ: return "IntelliJ IDEA"
@@ -61,11 +54,21 @@ enum SessionAppDestination: Equatable, Sendable {
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         case .windsurf: return ["com.codeium.windsurf"]
         case .zed: return ["dev.zed.Zed"]
+        // Air runs inside IntelliJ IDEA.
         case .intelliJ, .air: return ["com.jetbrains.intellij", "com.jetbrains.intellij.ce", "com.jetbrains.intellij-EAP", "com.jetbrains.intellij.ce-EAP"]
         }
     }
 
     var isTerminal: Bool { self == .terminal || self == .ssh }
+
+    var isEditor: Bool { [.vscode, .antigravity, .cursor, .windsurf, .zed, .intelliJ, .air].contains(self) }
+
+    init?(bundleIdentifier: String) {
+        let found = [Self.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .intelliJ, .terminal]
+            .first { $0.bundleIdentifiers.contains(bundleIdentifier) }
+        guard let found else { return nil }
+        self = found
+    }
 
     var openTitle: String {
         if acknowledgesOnly { return L("확인", "OK") }
@@ -77,7 +80,8 @@ enum SessionAppDestination: Equatable, Sendable {
     static func editor(named name: String) -> Self? {
         let name = name.lowercased()
         if name.contains("antigravity") { return .antigravity }
-        if name.contains("cursor") { return .cursor }
+        // Cursor is now called Grok Build; its bundle identifier stayed.
+        if name.contains("cursor") || name.contains("grok build") { return .cursor }
         if name.contains("windsurf") { return .windsurf }
         if name.contains("zed") { return .zed }
         if name.contains("vscode") || name.contains("visual studio code") || name == "code" { return .vscode }
@@ -129,7 +133,6 @@ enum SessionAppLauncher {
             break
         }
         if let identifier = terminal?.bundleIdentifier, activate(identifier) { return }
-        if terminal?.destination == .intelliJ { return }
         // Which terminal is unknown: one that is open, or none. Launching the first installed
         // one only puts an empty window in front.
         for identifier in destination.bundleIdentifiers where activate(identifier, launching: !destination.isTerminal) { return }

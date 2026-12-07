@@ -66,6 +66,32 @@ final class WhatsNew {
         return json["body"] as? String
     }
 
+    struct EarlierRelease: Identifiable {
+        let id: String
+        let name: String
+        let notes: String
+    }
+
+    /// Releases before `version`, newest first; betas only for a beta.
+    static func earlier(than version: String, limit: Int = 10) async -> [EarlierRelease] {
+        guard let url = URL(string: "https://api.github.com/repos/Clang-error/clangnotch/releases?per_page=40") else { return [] }
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let releases = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        let current = AppVersion(version)
+        let found: [(AppVersion, EarlierRelease)] = releases.compactMap { release in
+            guard release["draft"] as? Bool != true, let tag = release["tag_name"] as? String else { return nil }
+            let version = AppVersion(tag)
+            guard version < current, current.isBeta || release["prerelease"] as? Bool != true,
+                  let notes = release["body"] as? String, !notes.isEmpty else { return nil }
+            let name = (release["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? tag
+            return (version, EarlierRelease(id: tag, name: name, notes: notes))
+        }
+        return found.sorted { $0.0 > $1.0 }.prefix(limit).map(\.1)
+    }
+
     func show(version: String, notes: String) {
         window?.close()
         let view = WhatsNewView(version: version, notes: notes) { [weak self] in self?.window?.close() }
@@ -97,6 +123,7 @@ private struct WhatsNewView: View {
     let version: String
     let notes: String
     let close: () -> Void
+    @State private var earlier: [WhatsNew.EarlierRelease] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -111,9 +138,18 @@ private struct WhatsNewView: View {
             .padding(.top, 28)
             .padding(.bottom, 16)
             ScrollView {
-                ReleaseNotesText(notes: notes)
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 18) {
+                    ReleaseNotesText(notes: notes)
+                    if !earlier.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L("이전 릴리스", "Earlier releases"))
+                                .font(.headline)
+                            ForEach(earlier) { EarlierReleaseRow(release: $0) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 4)
             }
             Divider()
             HStack {
@@ -125,6 +161,40 @@ private struct WhatsNewView: View {
             .padding(16)
         }
         .frame(width: 460, height: 520)
+        .task { earlier = await WhatsNew.earlier(than: version) }
+    }
+}
+
+private struct EarlierReleaseRow: View {
+    let release: WhatsNew.EarlierRelease
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+            } label: {
+                HStack {
+                    Text(release.name)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                ReleaseNotesText(notes: release.notes)
+                    .font(.callout)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
     }
 }
 
@@ -158,7 +228,7 @@ struct ReleaseNotesText: View {
     }
 
     private var lines: [String] {
-        notes.components(separatedBy: .newlines)
+        ReleaseNotes.localized(notes).components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
     }

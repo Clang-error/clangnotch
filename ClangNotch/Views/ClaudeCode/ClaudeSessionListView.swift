@@ -599,7 +599,7 @@ private struct UnifiedWorkspaceSessionRow: View {
             return codexManager.appDestination(for: session)
         }
         if let session = group.claude.first {
-            return SessionAppDestination.claude(entrypoint: manager.sessionStates[session.id]?.entrypoint ?? .unknown, ideName: session.ideName)
+            return manager.appDestination(for: session)
         }
         if let session = group.gemini.first { return geminiManager.destination(for: session.id) }
         return nil
