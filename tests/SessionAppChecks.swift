@@ -11,6 +11,20 @@ struct SessionAppChecks {
         precondition(SessionAppDestination.intelliJ.isEditor)
         precondition(SessionAppResolver.isAirAgent("/Users/example/Library/Caches/JetBrains/IntelliJIdea2026.2/acp-agents/codex-acp/2.13.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"))
         precondition(!SessionAppResolver.isAirAgent("/opt/homebrew/bin/codex"))
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        try! """
+        {"type":"turn_context","payload":{"turn_id":"first","approvals_reviewer":"auto_review"}}
+        {"type":"turn_context","payload":{"turn_id":"second","approvals_reviewer":"user"}}
+        {"type":"turn_context","payload":{"turn_id":"legacy","approvals_reviewer":"guardian_subagent"}}
+        {"type":"turn_context","payload":{"turn_id":"unknown"}}
+        {"type":"event_msg","payload":{"turn_id":"unrelated","approvals_reviewer":"auto_review"}}
+        """.write(to: fixture, atomically: true, encoding: .utf8)
+        precondition(CodexApprovalReview.isAutoReview(turnID: "first", in: fixture))
+        precondition(CodexApprovalReview.isAutoReview(turnID: "legacy", in: fixture))
+        for turn in ["second", "unknown", "unrelated", "missing", ""] {
+            precondition(!CodexApprovalReview.isAutoReview(turnID: turn, in: fixture))
+        }
         precondition(SessionAppDestination.codex(originator: "codex_chatgpt_ios_remote", source: "vscode") == .codex)
         precondition(SessionAppDestination.codex(originator: "codex_cli_rs", source: "cli") == .terminal)
         precondition(SessionAppDestination.codex(originator: "codex_vscode", source: "vscode") == .vscode)

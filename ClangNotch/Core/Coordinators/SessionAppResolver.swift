@@ -3,8 +3,21 @@ import Foundation
 /// Resolve on discovery and click, rather than polling or trusting a resumed session's old metadata.
 enum SessionAppResolver {
     static func codexOwner(of file: URL) -> SessionAppDestination? {
-        let owners = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
+        codexOwner(among: codexOwners(of: file))
+    }
+
+    /// For leaving an approval to Codex's own reviewer: only when Air alone holds the rollout.
+    static func airOwnsCodexTranscript(_ file: URL) -> Bool {
+        let owners = codexOwners(of: file)
+        return owners.count == 1 && codexOwner(among: owners) == .air
+    }
+
+    private static func codexOwners(of file: URL) -> [Int32] {
+        output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+    }
+
+    private static func codexOwner(among owners: [Int32]) -> SessionAppDestination? {
         var terminalOwner = false
         for owner in owners {
             var ownerExecutable = ""
