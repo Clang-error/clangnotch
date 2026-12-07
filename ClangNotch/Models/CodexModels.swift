@@ -28,6 +28,49 @@ struct CodexSession: Identifiable, Equatable {
     }
 
     var remoteHost: String? { Self.remoteHost(of: jsonlFile) }
+
+    /// From a rollout's first record (`session_meta`). Nil for anything else, and for a thread
+    /// Codex starts for itself (`source: {"subagent": …}`, such as the "guardian" that reviews each
+    /// command): not the user's conversation, and its verdict would show as a Done.
+    static func fromRollout(_ file: URL, now: Date = Date()) -> CodexSession? {
+        guard let first = firstRecord(of: file),
+              let record = (try? JSONSerialization.jsonObject(with: first)) as? [String: Any],
+              record["type"] as? String == "session_meta",
+              let meta = record["payload"] as? [String: Any],
+              let id = meta["id"] as? String, let cwd = meta["cwd"] as? String,
+              (meta["source"] as? [String: Any])?["subagent"] == nil else { return nil }
+        let stamp = record["timestamp"] as? String ?? meta["timestamp"] as? String
+        return CodexSession(
+            id: id,
+            // A Windows host's folder (C:\Users\…): slashes, so its last part reads as the name.
+            cwd: remoteHost(of: file) == nil ? cwd : cwd.replacingOccurrences(of: "\\", with: "/"),
+            timestamp: stamp.flatMap { metaTime.date(from: $0) } ?? now,
+            jsonlFile: file,
+            originator: meta["originator"] as? String ?? "",
+            source: meta["source"] as? String ?? "")
+    }
+
+    /// The first line, read 16 KB at a time up to 1 MB: the Codex app puts its whole
+    /// base_instructions in `session_meta`, often well past 10 KB.
+    private static func firstRecord(of file: URL) -> Data? {
+        guard let reader = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? reader.close() }
+        var head = Data()
+        while head.count < 1 << 20 {
+            let piece = reader.readData(ofLength: min(16 << 10, (1 << 20) - head.count))
+            if piece.isEmpty { break }
+            head.append(piece)
+            if let end = head.firstIndex(of: 0x0A) { return head[..<end] }
+        }
+        return head.isEmpty ? nil : head
+    }
+
+    /// Fractional seconds only, as Codex writes them; anything else is read as now.
+    nonisolated(unsafe) private static let metaTime: ISO8601DateFormatter = {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions.insert(.withFractionalSeconds)
+        return parser
+    }()
 }
 
 // MARK: - Token Usage

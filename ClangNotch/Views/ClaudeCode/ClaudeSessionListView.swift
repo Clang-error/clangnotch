@@ -128,7 +128,7 @@ struct ClaudeSessionListView: View {
         var grouped: [String: UnifiedWorkspaceGroup] = [:]
 
         for session in manager.availableSessions where AppSettings.shared.showSourceClaudeCode && only ?? .claude == .claude {
-            let path = normalizedPath(session.workspacePath ?? "")
+            let path = normalizedPath(session.workspacePath)
             grouped[path, default: UnifiedWorkspaceGroup(path: path)].claude.append(session)
         }
 

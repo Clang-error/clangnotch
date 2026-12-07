@@ -2,47 +2,32 @@ import Foundation
 
 // MARK: - Session Discovery
 
-struct ClaudeSession: Identifiable, Codable, Equatable {
-    var id: String { "\(ideName):\(workspaceFolders.first ?? "\(pid)")" }
-
-    let pid: Int
-    let workspaceFolders: [String]
+/// A conversation the notch follows: a transcript on this Mac, one on an SSH host, or a demo's.
+struct ClaudeSession: Identifiable, Equatable {
+    /// Where it runs, as the session list names it: "Terminal" for every transcript on this Mac
+    /// (the editor or app is told by its process), "SSH <host>", "Claude" in a demo.
     let ideName: String
-
-    /// Real working directory, for display. The project-dir name is a lossy encoding, so
-    /// `workspaceFolders` keeps its lossy-decoded form for the project-key lookup.
+    /// The project folder as its transcripts' folder name decodes it ("/" for every "-": lossy,
+    /// so `cwd` holds the real path once read).
+    let folder: String
+    /// Nil only for a demo's sessions.
+    let conversation: String?
     var cwd: String? = nil
-
     /// SSH host alias of a remote session; nil for every local session.
     var remoteHost: String? = nil
 
-    var projectKey: String? {
-        guard let workspace = workspaceFolders.first else { return nil }
-        let cleanPath = workspace.components(separatedBy: "#").first ?? workspace
-        // Claude Code replaces every character that isn't an ASCII letter, digit or "-" with "-":
-        // /Users/foo/my_app -> -Users-foo-my-app
-        return String(cleanPath.map { ch in
-            (ch.isASCII && (ch.isLetter || ch.isNumber)) || ch == "-" ? ch : "-"
-        })
+    /// Saved with pins and muted sounds, so it keeps the form it always had.
+    var id: String { "\(ideName):\(folder)" + (conversation.map { "#\($0)" } ?? "") }
+
+    /// The folder's name under ~/.claude/projects: Claude Code turns every character but an ASCII
+    /// letter, digit or "-" into "-" (/Users/foo/my_app is -Users-foo-my-app).
+    var projectKey: String {
+        String(folder.map { $0.isASCII && ($0.isLetter || $0.isNumber) || $0 == "-" ? $0 : "-" })
     }
 
-    var workspacePath: String? {
-        if let cwd, !cwd.isEmpty { return cwd }
-        guard let workspace = workspaceFolders.first else { return nil }
-        return workspace.components(separatedBy: "#").first ?? workspace
-    }
+    var workspacePath: String { cwd.flatMap { $0.isEmpty ? nil : $0 } ?? folder }
 
-    var displayName: String {
-        guard let workspacePath else { return L("알 수 없음", "Unknown") }
-        return URL(fileURLWithPath: workspacePath).lastPathComponent
-    }
-
-    /// From the workspace fragment; nil for IDE sessions.
-    var terminalSessionId: String? {
-        guard let workspace = workspaceFolders.first else { return nil }
-        let parts = workspace.components(separatedBy: "#")
-        return parts.count > 1 ? parts[1] : nil
-    }
+    var displayName: String { URL(fileURLWithPath: workspacePath).lastPathComponent }
 }
 
 // MARK: - Token Usage

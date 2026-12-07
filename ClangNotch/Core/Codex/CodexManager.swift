@@ -99,35 +99,16 @@ final class CodexManager: ObservableObject {
     private var lastActivityTime: Date = Date.distantPast
     private let activityGracePeriod: TimeInterval = 1.0
 
+    /// A session works, or did a moment ago: every look that finds one busy moves the moment on.
     var hasAnySessionActivity: Bool {
-        for sessionState in sessionStates.values {
-            if sessionState.isActive {
-                lastActivityTime = Date()
-                return true
-            }
-        }
-        if state.isActive {
-            lastActivityTime = Date()
-            return true
-        }
-
-        let timeSinceLastActivity = Date().timeIntervalSince(lastActivityTime)
-        if timeSinceLastActivity < activityGracePeriod {
-            return true
-        }
-
-        return false
+        let busy = ([state] + sessionStates.values).contains(where: \.isActive)
+        if busy { lastActivityTime = Date() }
+        return busy || Date().timeIntervalSince(lastActivityTime) < activityGracePeriod
     }
 
     // MARK: - Private Properties
 
-    private let codexDir: URL = {
-        if let pw = getpwuid(getuid()), let home = pw.pointee.pw_dir {
-            let homePath = String(cString: home)
-            return URL(fileURLWithPath: homePath).appendingPathComponent(".codex")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-    }()
+    private let codexDir = UserHome.directory.appendingPathComponent(".codex")
 
     private var sessionsDir: URL { codexDir.appendingPathComponent("sessions") }
     private var remoteSessionsDir: URL { CodexSession.remoteMirrorRoot }
@@ -167,20 +148,17 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Date Formatters
 
+    /// The limits' own times, which Codex writes with fractional seconds.
     private static let iso8601Formatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions.insert(.withFractionalSeconds)
+        return parser
     }()
 
     // MARK: - Initialization
 
     private init() {
-        debugLog("[Codex] ========================================")
-        debugLog("[Codex] CodexManager initializing...")
-        debugLog("[Codex] Codex dir: \(codexDir.path)")
-        debugLog("[Codex] Sessions dir: \(sessionsDir.path)")
-        debugLog("[Codex] ========================================")
+        debugLog("[Codex] Watching \(sessionsDir.path)")
         if AppSettings.shared.showSourceCodex {
             startSessionScanning()
             startRateLimitRefreshing()
@@ -262,10 +240,7 @@ final class CodexManager: ObservableObject {
         let rateLimitThreshold = Date().addingTimeInterval(-7 * 86_400)
         var rateLimitFiles: [URL] = []
 
-        debugLog("[Codex] Scanning for sessions...")
-
         guard fm.fileExists(atPath: sessionsDir.path) else {
-            debugLog("[Codex] Sessions directory does not exist")
             availableSessions = []
             return
         }
@@ -306,7 +281,7 @@ final class CodexManager: ObservableObject {
                     || (modDate > recentThreshold
                         && (latestCodexActivityDate(in: fileURL, modifiedAt: modDate) ?? .distantPast) > recentThreshold) {
                     // The same thread here and on a host (a synced home folder): this Mac's wins.
-                    if let session = parseSessionFromFile(fileURL), !sessions.contains(where: { $0.id == session.id }) {
+                    if let session = CodexSession.fromRollout(fileURL), !sessions.contains(where: { $0.id == session.id }) {
                         debugLog("[Codex] Found session: \(session.displayName) (id: \(session.id.prefix(8))...)")
                         sessions.append(session)
                     }
@@ -325,32 +300,22 @@ final class CodexManager: ObservableObject {
 
         sessions.sort { $0.timestamp > $1.timestamp }
 
-        debugLog("[Codex] Total sessions found: \(sessions.count)")
         // A rescan that found the same sessions must not publish and rebuild the notch.
         if availableSessions != sessions { availableSessions = sessions }
 
-        if selectedSession == nil && sessions.count == 1 {
+        switch selectedSession {
+        case nil where sessions.count == 1:
             selectSession(sessions[0])
-        }
-
-        if let selected = selectedSession,
-           !sessions.contains(where: { $0.id == selected.id }) {
+        case let selected? where !sessions.contains(where: { $0.id == selected.id }):
             selectedSession = nil
             state = CodexState()
+        default:
+            break
         }
 
-        let currentSessionIds = Set(sessions.map { $0.id })
-
-        for session in sessions {
-            if sessionWatchers[session.id] == nil {
-                startWatchingSession(session)
-            }
-        }
-
-        let watchedIds = Array(sessionWatchers.keys)
-        for watchedId in watchedIds where !currentSessionIds.contains(watchedId) {
-            stopWatchingSession(id: watchedId)
-        }
+        let listed = Set(sessions.map(\.id))
+        sessions.filter { sessionWatchers[$0.id] == nil }.forEach(startWatchingSession)
+        sessionWatchers.keys.filter { !listed.contains($0) }.forEach { stopWatchingSession(id: $0) }
     }
 
     /// Clears a running tool or open question left by a Codex process that has exited: those
@@ -413,15 +378,8 @@ final class CodexManager: ObservableObject {
 
     func selectSession(_ session: CodexSession) {
         guard session != selectedSession else { return }
-
-        debugLog("[Codex] Selecting session: \(session.displayName)")
         selectedSession = session
-
-        if let sessionState = sessionStates[session.id] {
-            state = sessionState
-        } else {
-            state = CodexState()
-        }
+        state = sessionStates[session.id] ?? CodexState()
     }
 
     @Published private(set) var sessionAppDestinations: [String: SessionAppDestination] = [:]
@@ -779,69 +737,10 @@ final class CodexManager: ObservableObject {
         return activity
     }
 
-    private func parseSessionFromFile(_ file: URL) -> CodexSession? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-
-        // Codex Desktop includes base_instructions in session_meta, so the first record can far exceed 10 KB.
-        guard let lineData = readFirstJSONLRecord(from: handle),
-              let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-              let type = json["type"] as? String,
-              type == "session_meta",
-              let payload = json["payload"] as? [String: Any],
-              let sessionId = payload["id"] as? String,
-              let cwd = payload["cwd"] as? String else {
-            return nil
-        }
-        // A thread Codex starts for itself (`source: {"subagent": …}`), such as the "guardian" that
-        // reviews each command: not the user's conversation, and its verdict would show as a Done.
-        if let source = payload["source"] as? [String: Any], source["subagent"] != nil { return nil }
-
-        var timestamp = Date()
-        if let timestampStr = json["timestamp"] as? String {
-            timestamp = Self.iso8601Formatter.date(from: timestampStr) ?? Date()
-        } else if let payloadTimestamp = payload["timestamp"] as? String {
-            timestamp = Self.iso8601Formatter.date(from: payloadTimestamp) ?? Date()
-        }
-
-        return CodexSession(
-            id: sessionId,
-            // A Windows host's folder (C:\Users\…): slashes, so its last part reads as the name.
-            cwd: CodexSession.remoteHost(of: file) == nil ? cwd : cwd.replacingOccurrences(of: "\\", with: "/"),
-            timestamp: timestamp,
-            jsonlFile: file,
-            originator: payload["originator"] as? String ?? "",
-            source: payload["source"] as? String ?? ""
-        )
-    }
-
-    private func readFirstJSONLRecord(from handle: FileHandle) -> Data? {
-        let chunkSize = 16 * 1024
-        let maximumRecordSize = 1024 * 1024
-        var data = Data()
-
-        while data.count < maximumRecordSize {
-            let chunk = handle.readData(ofLength: min(chunkSize, maximumRecordSize - data.count))
-            guard !chunk.isEmpty else { break }
-            data.append(chunk)
-
-            if let newlineIndex = data.firstIndex(of: 0x0A) {
-                return data.subdata(in: data.startIndex..<newlineIndex)
-            }
-        }
-
-        return data.isEmpty ? nil : data
-    }
-
     // MARK: - Session Watching
 
     private func startWatchingSession(_ session: CodexSession) {
-        debugLog("[Codex] startWatchingSession: \(session.displayName)")
-        guard sessionWatchers[session.id] == nil else {
-            debugLog("[Codex]   - Already watching")
-            return
-        }
-
+        guard sessionWatchers[session.id] == nil else { return }
         let jsonlFile = session.jsonlFile
 
         sessionStates[session.id] = CodexState()

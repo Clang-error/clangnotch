@@ -47,6 +47,7 @@ checks = [
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),
     ("ClaudeUsageChecks", ["ClangNotch/Models/ClaudeUsageModels.swift"], L),
     ("ToolTextChecks", ["ClangNotch/Models/AgentInputModels.swift", "ClangNotch/Models/ClaudeCodeModels.swift"], L),
+    ("ClaudeSessionChecks", ["ClangNotch/Models/AgentInputModels.swift", "ClangNotch/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("BackgroundShellChecks", ["ClangNotch/Core/ClaudeCode/ClaudeBackgroundShells.swift", "ClangNotch/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Models/AgentInputModels.swift"], L),

@@ -53,40 +53,18 @@ final class ClaudeCodeManager: ObservableObject {
         }
     }
 
+    /// A session works or waits, or did a moment ago: every look that finds one busy moves the
+    /// moment on, so a short gap between lines doesn't read as idle.
     var hasAnySessionActivity: Bool {
-        for sessionState in sessionStates.values {
-            if sessionState.isActive || sessionState.needsPermission || sessionState.isAwaitingInput {
-                lastActivityTime = Date()
-                return true
-            }
-        }
-        if state.isActive || state.needsPermission || state.isAwaitingInput {
-            lastActivityTime = Date()
-            return true
-        }
-        if !sessionsNeedingPermission.isEmpty {
-            lastActivityTime = Date()
-            return true
-        }
-
-        let timeSinceLastActivity = Date().timeIntervalSince(lastActivityTime)
-        if timeSinceLastActivity < activityGracePeriod {
-            return true
-        }
-
-        return false
+        let busy = !sessionsNeedingPermission.isEmpty
+            || ([state] + sessionStates.values).contains { $0.isActive || $0.needsPermission || $0.isAwaitingInput }
+        if busy { lastActivityTime = Date() }
+        return busy || Date().timeIntervalSince(lastActivityTime) < activityGracePeriod
     }
 
     // MARK: - Private Properties
 
-    private let claudeDir: URL = {
-        if let pw = getpwuid(getuid()), let home = pw.pointee.pw_dir {
-            let homePath = String(cString: home)
-            return URL(fileURLWithPath: homePath).appendingPathComponent(".claude")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
-    }()
-    private var ideDir: URL { claudeDir.appendingPathComponent("ide") }
+    private let claudeDir = UserHome.directory.appendingPathComponent(".claude")
     private var projectsDir: URL { claudeDir.appendingPathComponent("projects") }
 
     private var sessionScanTimer: Timer?
@@ -165,12 +143,7 @@ final class ClaudeCodeManager: ObservableObject {
     // MARK: - Initialization
 
     private init() {
-        debugLog("[ClaudeCode] ========================================")
-        debugLog("[ClaudeCode] ClaudeCodeManager initializing...")
-        debugLog("[ClaudeCode] Claude dir: \(claudeDir.path)")
-        debugLog("[ClaudeCode] IDE dir: \(ideDir.path)")
-        debugLog("[ClaudeCode] Projects dir: \(projectsDir.path)")
-        debugLog("[ClaudeCode] ========================================")
+        debugLog("[ClaudeCode] Watching \(projectsDir.path)")
         startSessionScanning()
     }
 
@@ -196,50 +169,16 @@ final class ClaudeCodeManager: ObservableObject {
             return live??[conversation] != nil
         }
 
-        if fm.fileExists(atPath: ideDir.path) {
-            debugLog("[ClaudeCode] Checking IDE dir: \(ideDir.path)")
-
-            do {
-                let allFiles = try fm.contentsOfDirectory(at: ideDir, includingPropertiesForKeys: nil)
-                let lockFiles = allFiles.filter { $0.pathExtension == "lock" }
-                debugLog("[ClaudeCode] Found \(lockFiles.count) IDE lock files")
-
-                for lockFile in lockFiles {
-                    guard let data = fm.contents(atPath: lockFile.path) else { continue }
-
-                    do {
-                        let session = try JSONDecoder().decode(ClaudeSession.self, from: data)
-                        if isProcessRunning(pid: session.pid) {
-                            debugLog("[ClaudeCode] IDE session: \(session.displayName) (pid \(session.pid))")
-                            sessions.append(session)
-                        }
-                    } catch {
-                        debugLog("[ClaudeCode] Failed to decode lock file: \(error)")
-                    }
-                }
-            } catch {
-                debugLog("[ClaudeCode] Error reading IDE dir: \(error)")
-            }
-        } else {
-            debugLog("[ClaudeCode] No IDE dir - checking for terminal sessions")
-        }
-
         if fm.fileExists(atPath: projectsDir.path) {
             debugLog("[ClaudeCode] Scanning projects dir for active terminal sessions...")
 
             do {
                 let folders = listing ?? Self.projectFolders(in: projectsDir)
 
-                let ideProjectKeys = Set(sessions.compactMap { $0.projectKey })
-
-                // One session per recent JSONL, not only the newest: sessions share a folder, and
-                // one waiting on a permission prompt has stopped writing.
+                // One session per recent transcript, wherever it runs (terminal, app, editor): a
+                // folder holds several, and one waiting on a permission prompt has stopped writing.
                 for folder in folders {
                     let projectDir = folder.dir
-                    if ideProjectKeys.contains(projectDir.lastPathComponent) {
-                        debugLog("[ClaudeCode] Skipping terminal scan for \(projectDir.lastPathComponent) (covered by IDE session)")
-                        continue
-                    }
 
                     // Keep the lossy dir-name decoding for `workspaceFolders` so the
                     // project-key round-trips back to the same directory for file lookup.
@@ -249,11 +188,7 @@ final class ClaudeCodeManager: ObservableObject {
                     for transcript in folder.transcripts {
                         let jsonlFile = transcript.url
                         let sessionId = transcript.id
-                        var session = ClaudeSession(
-                            pid: 0,  // Terminal sessions don't have a single PID
-                            workspaceFolders: ["\(workspacePath)#\(sessionId)"],
-                            ideName: "Terminal"
-                        )
+                        var session = ClaudeSession(ideName: "Terminal", folder: workspacePath, conversation: sessionId)
                         let modified = transcript.modified
                         if let ended = continuedTranscripts[jsonlFile.path] {
                             if modified <= ended { continue }
@@ -562,23 +497,16 @@ final class ClaudeCodeManager: ObservableObject {
 
     func selectSession(_ session: ClaudeSession) {
         guard session != selectedSession else { return }
-
-        debugLog("[ClaudeCode] Selecting session: \(session.displayName)")
         selectedSession = session
-        if let sessionState = sessionStates[session.id] {
-            state = sessionState
-        } else {
-            state = ClaudeCodeState()
-            // `workspacePath`, not the raw folder: a terminal session's is "path#sessionId".
-            state.cwd = session.workspacePath ?? ""
-        }
+        state = sessionStates[session.id] ?? {
+            var fresh = ClaudeCodeState()
+            fresh.cwd = session.workspacePath
+            return fresh
+        }()
     }
 
     func focusIDE(for session: ClaudeSession? = nil) {
-        guard let targetSession = session ?? selectedSession else {
-            debugLog("[ClaudeCode] No session to focus")
-            return
-        }
+        guard let targetSession = session ?? selectedSession else { return }
 
         let conversation = conversationId(for: targetSession)
         let live = conversation.flatMap { liveSessionRecords()?[$0] }
@@ -597,10 +525,6 @@ final class ClaudeCodeManager: ObservableObject {
                 if link != nil { destination = .claude }
             }
             SessionAppLauncher.open(destination, in: terminal, at: link)
-            return
-        }
-        if let app = NSRunningApplication(processIdentifier: pid_t(targetSession.pid)) {
-            app.activate(options: [.activateIgnoringOtherApps])
         }
     }
 
@@ -779,12 +703,9 @@ final class ClaudeCodeManager: ObservableObject {
         }
     }
 
+    /// Signal 0 checks without sending: EPERM still means the process is there.
     private func isProcessRunning(pid: Int) -> Bool {
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, Int32(pid)]
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.size
-        let result = sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0)
-        return result == 0 && size > 0
+        kill(pid_t(pid), 0) == 0 || errno == EPERM
     }
 
     // MARK: - Multi-Session Watching
@@ -820,45 +741,17 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     func conversationId(for session: ClaudeSession) -> String? {
-        session.terminalSessionId ?? sessionJSONLPaths[session.id].map {
+        session.conversation ?? sessionJSONLPaths[session.id].map {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
         }
     }
 
     private func startWatchingSession(_ session: ClaudeSession) {
-        debugLog("[ClaudeCode] startWatchingSession: \(session.displayName)")
-        guard sessionWatchers[session.id] == nil else {
-            debugLog("[ClaudeCode]   - Already watching")
-            return
-        }
-
-        var jsonlFile: URL?
-
-        if let projectKey = session.projectKey {
-            debugLog("[ClaudeCode]   - Project key: \(projectKey)")
-            let directPath = projectsDir.appendingPathComponent(projectKey)
-
-            if let terminalId = session.terminalSessionId {
-                let specificFile = directPath.appendingPathComponent("\(terminalId).jsonl")
-                if FileManager.default.fileExists(atPath: specificFile.path) {
-                    jsonlFile = specificFile
-                    debugLog("[ClaudeCode]   - Found terminal session file: \(terminalId).jsonl")
-                }
-            } else if let file = findActiveSessionFiles(in: directPath).first {
-                jsonlFile = file
-                debugLog("[ClaudeCode]   - Found via direct match: \(directPath.path)")
-            }
-        }
-
-        guard let jsonlFile = jsonlFile else {
-            debugLog("[ClaudeCode]   - No JSONL file found!")
-            return
-        }
-
-        debugLog("[ClaudeCode]   - Found JSONL: \(jsonlFile.lastPathComponent)")
+        guard sessionWatchers[session.id] == nil, let jsonlFile = transcript(of: session),
+              FileManager.default.fileExists(atPath: jsonlFile.path) else { return }
 
         var sessionState = ClaudeCodeState()
-        sessionState.cwd = session.workspacePath ?? ""
+        sessionState.cwd = session.workspacePath
         sessionStates[session.id] = sessionState
 
         do {
@@ -1494,12 +1387,8 @@ final class ClaudeCodeManager: ObservableObject {
         }
 
         // Keyed by conversation, so a `cd` inside the session doesn't fork a second row.
-        let session = remoteSessions[conversationId] ?? ClaudeSession(
-            pid: 0,
-            workspaceFolders: ["\(json["cwd"] as? String ?? "")#\(conversationId)"],
-            ideName: "SSH \(host)",
-            remoteHost: host
-        )
+        let session = remoteSessions[conversationId]
+            ?? ClaudeSession(ideName: "SSH \(host)", folder: json["cwd"] as? String ?? "", conversation: conversationId, remoteHost: host)
         var sessionState = sessionStates[session.id] ?? ClaudeCodeState()
         sessionState.cwd = json["cwd"] as? String ?? sessionState.cwd
         sessionState.entrypoint = .ssh
@@ -1747,12 +1636,14 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// `.distantPast` when there's no JSONL (an IDE lock with no Claude history), so real
     /// sessions win the limited slots over an empty editor window.
+    /// Where a local session's transcript is: its folder under ~/.claude/projects, named by its conversation.
+    private func transcript(of session: ClaudeSession) -> URL? {
+        session.conversation.map { projectsDir.appendingPathComponent(session.projectKey).appendingPathComponent($0 + ".jsonl") }
+    }
+
     private func lastActivityDate(for session: ClaudeSession) -> Date {
         if session.remoteHost != nil { return sessionStates[session.id]?.lastUpdateTime ?? .distantPast }
-        guard let key = session.projectKey else { return .distantPast }
-        let dir = projectsDir.appendingPathComponent(key)
-        guard let file = session.terminalSessionId.map({ dir.appendingPathComponent("\($0).jsonl") })
-                ?? findActiveSessionFiles(in: dir).first,
+        guard let file = transcript(of: session),
               let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey]),
               let mod = values.contentModificationDate
         else { return .distantPast }
@@ -1864,10 +1755,6 @@ final class ClaudeCodeManager: ObservableObject {
                                   born: values?.creationDate ?? .distantPast)
             }
             .sorted { $0.modified > $1.modified }
-    }
-
-    private func findActiveSessionFiles(in projectDir: URL) -> [URL] {
-        Self.transcripts(in: projectDir).map(\.url)
     }
 }
 

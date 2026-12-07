@@ -452,7 +452,7 @@ final class DemoDriver {
 
             switch script.agent {
             case .claude(let entrypoint):
-                let session = ClaudeSession(pid: 0, workspaceFolders: [script.path], ideName: "Claude",
+                let session = ClaudeSession(ideName: "Claude", folder: script.path, conversation: nil,
                                             cwd: script.path, remoteHost: script.host)
                 var state = ClaudeCodeState()
                 state.model = "claude-opus-5-5"
