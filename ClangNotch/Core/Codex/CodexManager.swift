@@ -447,14 +447,14 @@ final class CodexManager: ObservableObject {
         }
         Task {
             let (destination, terminal) = await Task.detached(priority: .userInitiated) { () -> (SessionAppDestination, TerminalLocation?) in
-                if let terminal = SessionAppResolver.codexTerminal(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd) {
-                    return (.terminal, terminal)
-                }
-                return (SessionAppResolver.codexOwner(of: session.jsonlFile)
-                    ?? .codex(originator: session.originator, source: session.source), nil)
+                SessionAppResolver.codexLocation(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd)
+                    ?? (.codex(originator: session.originator, source: session.source), nil)
             }.value
             // The server's log drops old connections, so a later look can know less than the first.
-            let known = terminal?.tab == nil ? sessionTerminals[session.id] ?? terminal : terminal
+            let cached = sessionTerminals[session.id]
+            let known = destination == .terminal && terminal?.tab == nil && cached?.destination == .terminal
+                && (terminal?.bundleIdentifier == nil || terminal?.bundleIdentifier == cached?.bundleIdentifier)
+                ? cached ?? terminal : terminal
             if sessionStates[session.id] != nil {
                 sessionAppDestinations[session.id] = destination
                 sessionTerminals[session.id] = known

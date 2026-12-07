@@ -10,11 +10,18 @@ struct TerminalLocation: Equatable, Sendable {
 
     var bundleIdentifier: String?
     var tab: Tab?
+
+    var destination: SessionAppDestination {
+        if let bundleIdentifier, SessionAppDestination.intelliJ.bundleIdentifiers.contains(bundleIdentifier) {
+            return .intelliJ
+        }
+        return .terminal
+    }
 }
 
 /// The input host takes precedence over the agent's transport (Desktop also reports vscode).
 enum SessionAppDestination: Equatable, Sendable {
-    case codex, claude, terminal, ssh, vscode, antigravity, cursor, windsurf, zed
+    case codex, claude, terminal, ssh, vscode, antigravity, cursor, windsurf, zed, intelliJ, air
 
     var label: String {
         switch self {
@@ -27,6 +34,8 @@ enum SessionAppDestination: Equatable, Sendable {
         case .cursor: return "Cursor"
         case .windsurf: return "Windsurf"
         case .zed: return "Zed"
+        case .intelliJ: return "IntelliJ IDEA"
+        case .air: return "JetBrains Air"
         }
     }
 
@@ -35,7 +44,7 @@ enum SessionAppDestination: Equatable, Sendable {
         case .terminal: return "terminal"
         case .ssh: return "network"
         case .codex, .claude: return "macwindow"
-        case .vscode, .zed: return "chevron.left.forwardslash.chevron.right"
+        case .vscode, .zed, .intelliJ, .air: return "chevron.left.forwardslash.chevron.right"
         case .antigravity: return "atom"
         case .cursor: return "cursorarrow"
         case .windsurf: return "water.waves"
@@ -52,6 +61,7 @@ enum SessionAppDestination: Equatable, Sendable {
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         case .windsurf: return ["com.codeium.windsurf"]
         case .zed: return ["dev.zed.Zed"]
+        case .intelliJ, .air: return ["com.jetbrains.intellij", "com.jetbrains.intellij.ce", "com.jetbrains.intellij-EAP", "com.jetbrains.intellij.ce-EAP"]
         }
     }
 
@@ -76,6 +86,7 @@ enum SessionAppDestination: Equatable, Sendable {
 
     static func codex(originator: String, source: String) -> Self {
         let origin = originator.lowercased()
+        if origin == "air-plugin:idea" { return .air }
         if origin.contains("codex desktop") || origin.contains("codex_chatgpt") { return .codex }
         if let editor = editor(named: origin) { return editor }
         if let editor = editor(named: source) { return editor }
@@ -118,6 +129,7 @@ enum SessionAppLauncher {
             break
         }
         if let identifier = terminal?.bundleIdentifier, activate(identifier) { return }
+        if terminal?.destination == .intelliJ { return }
         // Which terminal is unknown: one that is open, or none. Launching the first installed
         // one only puts an empty window in front.
         for identifier in destination.bundleIdentifiers where activate(identifier, launching: !destination.isTerminal) { return }

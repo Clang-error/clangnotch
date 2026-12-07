@@ -2,11 +2,33 @@ import Foundation
 
 /// Resolve on discovery and click, rather than polling or trusting a resumed session's old metadata.
 enum SessionAppResolver {
-    static func codexOwner(of file: URL) -> SessionAppDestination? {
-        let owners = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
-            .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+    private static func codexWriters(of file: URL) -> [pid_t] {
+        let fields = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-F", "pfa", "--", file.path])
+        var pid: pid_t?
+        var writers: [pid_t] = []
+        for field in fields.split(separator: "\n") {
+            if field.hasPrefix("p") { pid = pid_t(field.dropFirst()) }
+            if (field == "aw" || field == "au"), let pid, writers.last != pid {
+                writers.append(pid)
+            }
+        }
+        return writers
+    }
+
+    static func codexLocation(file: URL, sessionId: String, cwd: String) -> (SessionAppDestination, TerminalLocation?)? {
+        let writers = codexWriters(of: file)
+        for writer in writers {
+            if let (destination, location) = intelliJLocation(pid: writer) { return (destination, location) }
+        }
+        if let terminal = codexTerminal(writers: writers, sessionId: sessionId, cwd: cwd) {
+            return (terminal.destination, terminal)
+        }
+        return codexOwner(writers: writers).map { ($0, nil) }
+    }
+
+    private static func codexOwner(writers: [pid_t]) -> SessionAppDestination? {
         var terminalOwner = false
-        for owner in owners {
+        for owner in writers {
             var pid = owner
             for _ in 0..<12 {
                 guard pid > 1 else { break }
@@ -26,8 +48,7 @@ enum SessionAppResolver {
 
     /// A live session keeps its rollout open, so false means its writer has exited.
     static func isOpenByCodex(_ file: URL) -> Bool {
-        !output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !codexWriters(of: file).isEmpty
     }
 
     // MARK: - Antigravity CLI and app
@@ -96,9 +117,31 @@ enum SessionAppResolver {
     /// parent chain can't tell: Rex's shells hang off its background server, and a CLI's own
     /// path is inside ChatGPT.app.
     static func terminal(pid: pid_t) -> TerminalLocation? {
-        guard let environment = processArguments(pid: pid)?.environment else { return nil }
-        let traces = Traces(environment: environment, tty: tty(pid: pid))
-        return tmuxLocation(traces) ?? location(traces)
+        let traces = Traces(environment: processArguments(pid: pid)?.environment ?? [], tty: tty(pid: pid))
+        return tmuxLocation(traces) ?? intelliJLocation(pid: pid)?.1 ?? location(traces)
+    }
+
+    /// The first host app in the process chain owns the session. The Air ACP server and a shell
+    /// in the IDE terminal both descend from IDEA, but only the latter has a controlling tty.
+    private static func intelliJLocation(pid: pid_t) -> (SessionAppDestination, TerminalLocation)? {
+        let executable = executablePath(pid: pid) ?? ""
+        var ancestor = pid
+        for _ in 0..<12 {
+            guard ancestor > 1, let info = processInfo(pid: ancestor) else { break }
+            if ancestor != pid, let path = executablePath(pid: ancestor), let identifier = bundleIdentifier(containing: path) {
+                guard let destination = intelliJDestination(bundleIdentifier: identifier, executable: executable,
+                                                            inTerminal: isInTerminal(pid)) else { return nil }
+                return (destination, TerminalLocation(bundleIdentifier: identifier))
+            }
+            ancestor = pid_t(info.pbi_ppid)
+        }
+        return nil
+    }
+
+    static func intelliJDestination(bundleIdentifier: String, executable: String, inTerminal: Bool) -> SessionAppDestination? {
+        guard SessionAppDestination.intelliJ.bundleIdentifiers.contains(bundleIdentifier) else { return nil }
+        if !inTerminal, executable.contains("/acp-agents/codex-acp/") { return .air }
+        return .intelliJ
     }
 
     /// A terminal has to name the tab itself (an id or the tty): Ghostty and Alacritty don't,
@@ -190,9 +233,7 @@ enum SessionAppResolver {
     /// `codex app-server` that writes every rollout, so: the client whose arguments name the
     /// session, else the one that opened its server connection, else the only one in its folder.
     /// With several left, only their app is known, so a click doesn't jump to the wrong tab.
-    static func codexTerminal(file: URL, sessionId: String, cwd: String) -> TerminalLocation? {
-        let writers = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
-            .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+    private static func codexTerminal(writers: [pid_t], sessionId: String, cwd: String) -> TerminalLocation? {
         if let writer = writers.first(where: isInTerminal) { return terminal(pid: writer) ?? TerminalLocation() }
 
         let clients = processIDs(named: "codex").filter(isInTerminal)
@@ -332,13 +373,17 @@ enum SessionAppResolver {
     }
 
     static func application(containing executable: String) -> SessionAppDestination? {
-        guard let range = executable.range(of: ".app/") else { return nil }
-        let appPath = String(executable[..<range.lowerBound]) + ".app"
-        guard let identifier = Bundle(path: appPath)?.bundleIdentifier else { return nil }
+        guard let identifier = bundleIdentifier(containing: executable) else { return nil }
         for destination in [SessionAppDestination.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .terminal] {
             if destination.bundleIdentifiers.contains(identifier) { return destination }
         }
         return nil
+    }
+
+    private static func bundleIdentifier(containing executable: String) -> String? {
+        guard let range = executable.range(of: ".app/") else { return nil }
+        let appPath = String(executable[..<range.lowerBound]) + ".app"
+        return Bundle(path: appPath)?.bundleIdentifier
     }
 
     private static func output(_ executable: String, _ arguments: [String]) -> String {
