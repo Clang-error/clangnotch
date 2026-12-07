@@ -12,13 +12,13 @@ struct ReleaseNotesChecks {
         ## 추가
         - 🤖 한국어 줄
 
-        **Full Changelog**: v2.0.2...v2.0.3
+        **Full Changelog**: https://github.com/Clang-error/clangnotch/compare/v2.0.2...v2.0.3
         """
         let english = ReleaseNotes.part(of: both, korean: false)
         let korean = ReleaseNotes.part(of: both, korean: true)
         precondition(english.contains("English line") && !english.contains("한국어"), "English part has no Korean")
         precondition(korean.contains("한국어 줄") && !korean.contains("English line"), "Korean part has no English")
-        precondition(english.contains("**Full Changelog**") && korean.contains("**Full Changelog**"), "Both keep the changelog line")
+        precondition(!english.contains("Full Changelog") && !korean.contains("Full Changelog"), "The changelog link is GitHub's only")
         precondition(!english.contains("<!--") && !korean.contains("<!--"), "The mark itself is shown in neither")
         let old = "## 추가\n- 예전 노트"
         precondition(ReleaseNotes.part(of: old, korean: false) == old && ReleaseNotes.part(of: old, korean: true) == old,
