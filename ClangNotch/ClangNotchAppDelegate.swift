@@ -90,14 +90,13 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
-    }
+    /// The notch and the menu bar item outlive every window.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     @objc func showSettingsWindow() {
-        if let existingWindow = settingsWindow, existingWindow.isVisible {
+        guard settingsWindow?.isVisible != true else {
             NSApp.activate(ignoringOtherApps: true)
-            existingWindow.makeKeyAndOrderFront(nil)
+            settingsWindow?.makeKeyAndOrderFront(nil)
             return
         }
 

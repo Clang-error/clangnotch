@@ -148,17 +148,17 @@ public final class UICoordinator: ObservableObject {
     /// which runs on every mouse move; set where the panel is placed.
     private var islandInset: CGFloat = 0
 
+    /// Centred on the screen's top edge.
+    private func panelFrame(on screen: NSScreen) -> NSRect {
+        let bounds = screen.frame
+        return NSRect(origin: CGPoint(x: bounds.minX + (bounds.width - windowSize.width) / 2, y: bounds.maxY - windowSize.height),
+                      size: windowSize)
+    }
+
     private func repositionNotchPanel() {
         islandInset = NotchIsland.isOn() ? NotchIsland.gap : 0
         guard let panel = notchPanel, let screen = NotchDetector.notchScreen else { return }
-        let f = screen.frame
-        let frame = NSRect(
-            x: f.origin.x + (f.width - windowSize.width) / 2,
-            y: f.origin.y + f.height - windowSize.height,
-            width: windowSize.width,
-            height: windowSize.height
-        )
-        panel.setFrame(frame, display: true)
+        panel.setFrame(panelFrame(on: screen), display: true)
         panel.orderFrontRegardless()
         NotchOverlaySpace.pin(panel)
     }
@@ -199,20 +199,7 @@ public final class UICoordinator: ObservableObject {
     private func setupNotchPanel() {
         islandInset = NotchIsland.isOn() ? NotchIsland.gap : 0
         guard let screen = NotchDetector.notchScreen else { return }
-
-        let screenFrame = screen.frame
-
-        let windowX = screenFrame.origin.x + (screenFrame.width - windowSize.width) / 2
-        let windowY = screenFrame.origin.y + screenFrame.height - windowSize.height
-
-        let frame = NSRect(
-            x: windowX,
-            y: windowY,
-            width: windowSize.width,
-            height: windowSize.height
-        )
-
-        let panel = NotchPanel(contentRect: frame)
+        let panel = NotchPanel(contentRect: panelFrame(on: screen))
         panel.setContent {
             ClangNotchContentView()
         }

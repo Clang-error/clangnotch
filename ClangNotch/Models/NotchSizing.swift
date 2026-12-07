@@ -93,25 +93,14 @@ func getClosedNotchSize(screen: NSScreen? = nil) -> CGSize {
         return CGSize(width: NotchIsland.width + 2 * cornerRadiusInsets.closed.top, height: NotchIsland.height)
     }
 
-    var notchHeight: CGFloat = 32
-    var notchWidth: CGFloat = 185
-
-    if let screen = selectedScreen {
-        if let topLeftPadding = screen.auxiliaryTopLeftArea?.width,
-           let topRightPadding = screen.auxiliaryTopRightArea?.width {
-            notchWidth = screen.frame.width - topLeftPadding - topRightPadding + 4
-        }
-
-        if screen.safeAreaInsets.top > 0 {
-            notchHeight = screen.safeAreaInsets.top
-        } else {
-            // Mac without notch - use menu bar height
-            notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
-            if notchHeight < 24 { notchHeight = 32 }
-        }
-    }
-
-    // +1: at exactly the safe-area height half of the glow stroke goes under the camera housing;
-    // +2 hangs visibly below it.
-    return CGSize(width: notchWidth, height: notchHeight + 1)
+    // +1 on the height: at exactly the safe-area height half of the glow stroke goes under the
+    // camera housing; +2 hangs visibly below it.
+    guard let screen = selectedScreen else { return CGSize(width: 185, height: 33) }
+    // The camera housing is what the two menu bar areas beside it leave of the screen's width.
+    let beside = screen.auxiliaryTopLeftArea.flatMap { left in screen.auxiliaryTopRightArea.map { left.width + $0.width } }
+    let width = beside.map { screen.frame.width - $0 + 4 } ?? 185
+    // A screen without a notch: the menu bar's height, or 32 when it reads too short.
+    let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+    let height = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : (menuBar < 24 ? 32 : menuBar)
+    return CGSize(width: width, height: height + 1)
 }

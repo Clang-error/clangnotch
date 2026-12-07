@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct NotchShape: Shape {
-    var topCornerRadius: CGFloat
-    var bottomCornerRadius: CGFloat
+    var topCornerRadius: CGFloat = 6
+    var bottomCornerRadius: CGFloat = 14
     /// Outlines leave this off so a stroke doesn't draw a line along the screen's top edge.
-    var drawsTopEdge: Bool
+    var drawsTopEdge = true
     /// The `WingOpenHint` tab under the bottom edge, which the outline goes round. Width 0 for
     /// none; `tabProgress` 0…1 is how far it has grown out of the edge.
     var tabWidth: CGFloat = 0
@@ -16,14 +16,7 @@ struct NotchShape: Shape {
     static let tabCorner: CGFloat = 7
     /// All four corners round with `bottomCornerRadius` and the outline always closes. The sides
     /// stay `topCornerRadius` in from the frame, so every width worked out for the notch holds.
-    var island: Bool
-
-    init(topCornerRadius: CGFloat = 6, bottomCornerRadius: CGFloat = 14, drawsTopEdge: Bool = true, island: Bool = false) {
-        self.topCornerRadius = topCornerRadius
-        self.bottomCornerRadius = bottomCornerRadius
-        self.drawsTopEdge = drawsTopEdge
-        self.island = island
-    }
+    var island = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(topCornerRadius, bottomCornerRadius) }

@@ -205,13 +205,14 @@ struct ClangNotchContentView: View {
 
     private var notchScheme: ColorScheme { theme.scheme }
 
-    private var topCornerRadius: CGFloat {
-        isExpanded ? cornerRadiusInsets.opened.top : cornerRadiusInsets.closed.top
+    private var corners: (top: CGFloat, bottom: CGFloat) {
+        isExpanded ? cornerRadiusInsets.opened : cornerRadiusInsets.closed
     }
 
+    private var topCornerRadius: CGFloat { corners.top }
+
     private var bottomCornerRadius: CGFloat {
-        if isIsland && !isExpanded { return NotchIsland.height / 2 }
-        return isExpanded ? cornerRadiusInsets.opened.bottom : cornerRadiusInsets.closed.bottom
+        isIsland && !isExpanded ? NotchIsland.height / 2 : corners.bottom
     }
 
     /// The island's glow goes round its outline: the notch's sideways sweep would light its top
@@ -3784,19 +3785,15 @@ struct ClangNotchContentView: View {
     private func triggerStartupGlow() {
         startupGlowTask?.cancel()
         showStartupGlow = true
-        startupGlowTask = Task {
+        startupGlowTask = Task { @MainActor in
             try? await Task.sleep(for: Self.launchAnnouncement)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                withAnimation(.easeOut(duration: 0.3)) {
-                    showStartupGlow = false
-                }
-            }
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.3)) { showStartupGlow = false }
         }
     }
 
     private func openSettings() {
-        NSApp.sendAction(Selector(("showSettingsWindow")), to: NSApp.delegate, from: nil)
+        NSApp.sendAction(#selector(ClangNotchAppDelegate.showSettingsWindow as (ClangNotchAppDelegate) -> () -> Void), to: NSApp.delegate, from: nil)
     }
 
     /// The power button sits right next to Settings, so a stray click must not quit outright.
