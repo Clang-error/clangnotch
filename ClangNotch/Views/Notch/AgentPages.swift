@@ -238,6 +238,7 @@ struct OverviewLimitsCard: View {
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
+                    .offset(y: -5)
                     .gridCellColumns(group.gauges.count)
                 }
             }
