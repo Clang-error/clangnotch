@@ -195,12 +195,14 @@ struct OverviewLimitsCard: View {
                     if showsBothWindows {
                         let short = picked(line, week: false)
                         let long = picked(line, week: true)
-                        let reached = line.windows.first { $0.usedPercent >= 100 }
-                        row(line, shown: short, period: period(short, week: false), showAgent: true,
-                            blocked: (short?.usedPercent ?? 0) >= 100 || (line.limitReached && reached == nil),
-                            reset: short?.resetsAt)
-                        row(line, shown: long, period: period(long, week: true), showAgent: false,
-                            blocked: (long?.usedPercent ?? 0) >= 100, reset: long?.resetsAt)
+                        let accountBlocked = line.limitReached && !line.windows.contains { $0.usedPercent >= 100 }
+                        if let short {
+                            row(line, shown: short, period: period(short, week: false),
+                                blocked: short.usedPercent >= 100 || accountBlocked, reset: short.resetsAt)
+                        }
+                        row(line, shown: long, period: period(long, week: true), showAgent: short == nil,
+                            blocked: (long?.usedPercent ?? 0) >= 100 || (short == nil && accountBlocked),
+                            reset: long?.resetsAt)
                     } else {
                         let shown = picked(line, week: window == "week")
                         let blockingWindow = line.windows.first { $0.usedPercent >= 100 }
