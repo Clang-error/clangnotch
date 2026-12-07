@@ -165,7 +165,8 @@ struct NotchCardTitle: View {
 
 // MARK: - 전체's 한도
 
-/// The overview shows the selected limit or both windows for each agent.
+/// An agent's 5-hour or weekly limit, or both: as lines (bar, percent, 사용량 추정, time to the
+/// reset) or as gauges. A reached limit is the agent's own flag, never the percent alone.
 struct OverviewLimitsCard: View {
     let usage: [MobileUsage]
     let window: String
@@ -191,7 +192,7 @@ struct OverviewLimitsCard: View {
                                 selection: window, pick: pickWindow)
                 }
             }
-            if showsBothWindows && usesGauges {
+            if usesGauges {
                 gaugeRows
             } else {
                 barRows
@@ -209,14 +210,12 @@ struct OverviewLimitsCard: View {
                 if showsBothWindows {
                     let short = picked(line, week: false)
                     let long = picked(line, week: true)
-                    let accountBlocked = line.limitReached && blockingWindow == nil
                     if let short {
                         row(line, shown: short, period: period(short, week: false),
-                            blocked: short.usedPercent >= 100 || accountBlocked, reset: short.resetsAt)
+                            blocked: reached(line, short, first: true), reset: short.resetsAt)
                     }
                     row(line, shown: long, period: period(long, week: true), showAgent: short == nil,
-                        blocked: (long?.usedPercent ?? 0) >= 100 || (short == nil && accountBlocked),
-                        reset: long?.resetsAt)
+                        blocked: reached(line, long, first: short == nil), reset: long?.resetsAt)
                 } else {
                     let shown = picked(line, week: window == "week")
                     row(line, shown: shown, blocked: line.limitReached,
@@ -255,17 +254,32 @@ struct OverviewLimitsCard: View {
     }
 
     private func gauges(for line: MobileUsage) -> [OverviewLimitGauge] {
+        guard showsBothWindows else {
+            guard let shown = picked(line, week: window == "week") else { return [] }
+            let blocking = line.limitReached ? line.windows.first { $0.usedPercent >= 100 } : nil
+            return [.init(label: period(shown, week: window == "week"), limit: shown,
+                          blocked: line.limitReached, reset: (blocking ?? shown).resetsAt)]
+        }
         let short = picked(line, week: false)
         let long = picked(line, week: true)
-        let accountBlocked = line.limitReached && !line.windows.contains { $0.usedPercent >= 100 }
         var result: [OverviewLimitGauge] = []
         if let short {
-            result.append(.init(label: period(short, week: false), limit: short, accountBlocked: accountBlocked))
+            result.append(.init(label: period(short, week: false), limit: short,
+                                blocked: reached(line, short, first: true), reset: short.resetsAt))
         }
         if let long {
-            result.append(.init(label: period(long, week: true), limit: long, accountBlocked: short == nil && accountBlocked))
+            result.append(.init(label: period(long, week: true), limit: long,
+                                blocked: reached(line, long, first: short == nil), reset: long.resetsAt))
         }
         return result
+    }
+
+    /// With both windows shown, the agent's flag goes to the window that is full, or to the
+    /// first one when none reads full.
+    private func reached(_ line: MobileUsage, _ shown: MobileUsage.Window?, first: Bool) -> Bool {
+        guard line.limitReached else { return false }
+        if let shown, shown.usedPercent >= 100 { return true }
+        return first && !line.windows.contains { $0.usedPercent >= 100 }
     }
 
     /// 5시간: the 5-hour window, else one under a day; 주간: the week, else one of a day or more.
@@ -287,7 +301,7 @@ struct OverviewLimitsCard: View {
         let percent = shown?.usedPercent ?? 0
         let tier = shown?.pace?.tier
         let color: Color = blocked || percent >= 100 ? .red : Self.color(tier)
-        let forecast = blocked ? nil : shown?.pace.flatMap { Self.forecast($0) }
+        let forecast = blocked ? nil : shown?.pace.flatMap(Self.forecast)
         // Top-aligned at the bar's line, so the forecast under the bar adds to the row's height only.
         return GridRow(alignment: .top) {
             AgentMark(agent: line.agent, size: 13)
@@ -352,16 +366,12 @@ struct OverviewLimitsCard: View {
 
     /// Under the bar, in the words of the agent page's 사용량 추정: the percent at reset, or when
     /// the limit comes at this pace.
-    fileprivate static func forecast(_ pace: MobileUsage.Pace, compact: Bool = false) -> (text: String, warns: Bool)? {
+    fileprivate static func forecast(_ pace: MobileUsage.Pace) -> (text: String, warns: Bool)? {
         if let limitAt = pace.limitAt {
             let left = UsagePace.duration(max(0, limitAt.timeIntervalSinceNow))
-            let text = compact ? L("소진까지 \(left)", "\(left) to cap") : L("\(left) 뒤 한도 도달", "limit in \(left)")
-            return (text, true)
+            return (L("\(left) 뒤 한도 도달", "limit in \(left)"), true)
         }
-        return pace.atReset.map { percent in
-            let text = compact ? L("리셋 시 \(percent)%", "Reset ~\(percent)%") : L("리셋 때 약 \(percent)%", "about \(percent)% at reset")
-            return (text, false)
-        }
+        return pace.atReset.map { (L("리셋 때 약 \($0)%", "about \($0)% at reset"), false) }
     }
 
     static func label(_ tier: MobileUsage.Pace.Tier) -> String {
@@ -384,39 +394,28 @@ struct OverviewLimitsCard: View {
 private struct OverviewLimitGauge: View {
     let label: String
     let limit: MobileUsage.Window
-    let accountBlocked: Bool
+    let blocked: Bool
+    let reset: Date?
 
     private var percent: String { "\(Int(limit.usedPercent.rounded()))%" }
 
     private var forecast: (text: String, warns: Bool)? {
-        guard !accountBlocked, limit.usedPercent < 100, let pace = limit.pace else { return nil }
-        return OverviewLimitsCard.forecast(pace, compact: true)
+        blocked ? nil : limit.pace.flatMap(OverviewLimitsCard.forecast)
     }
 
     var accessibilitySummary: String {
-        [percent, forecast?.text].compactMap { $0 }.joined(separator: ", ")
+        [percent, blocked ? L("한도 도달", "Limit reached") : forecast?.text].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var color: Color {
-        if accountBlocked || limit.usedPercent >= 100 { return .red }
-        return limit.usedPercent >= 80 ? .yellow : .green
-    }
-
-    private var help: String {
-        var lines = [label]
-        if accountBlocked || limit.usedPercent >= 100 { lines.append(L("한도 도달", "Limit reached")) }
-        if let reset = limit.resetsAt {
-            let time = reset.formatted(date: .abbreviated, time: .shortened)
-            lines.append(L("\(time) 리셋", "Resets \(time)"))
-        }
-        return lines.joined(separator: "\n")
+        blocked || limit.usedPercent >= 100 ? .red : OverviewLimitsCard.color(limit.pace?.tier)
     }
 
     var body: some View {
         let fraction = min(1, max(0, limit.usedPercent / 100))
-        let projected = accountBlocked ? fraction : min(1, limit.pace?.projected ?? fraction)
+        let projected = blocked ? fraction : min(1, limit.pace?.projected ?? fraction)
         VStack(spacing: 2) {
-            ZStack(alignment: .bottom) {
+            ZStack {
                 Arc(fraction: 1)
                     .stroke(NotchPalette.ink.opacity(0.12), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 if projected > fraction {
@@ -433,25 +432,33 @@ private struct OverviewLimitGauge: View {
                 Text(percent)
                     .font(.system(size: 13, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(accountBlocked || limit.usedPercent >= 100 ? Color.red : NotchPalette.ink)
-                    .padding(.bottom, 3)
+                    .foregroundStyle(blocked ? Color.red : NotchPalette.ink)
+                    .offset(y: 4)
             }
             .frame(width: 54, height: 39)
             Text(label)
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(NotchPalette.ink.opacity(0.58))
                 .lineLimit(1)
-            if let forecast {
-                Text(forecast.text)
-                    .font(.system(size: 9))
-                    .monospacedDigit()
-                    .foregroundStyle(forecast.warns ? Color.orange : NotchPalette.ink.opacity(0.6))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            Group {
+                if blocked {
+                    Text(L("한도 도달", "Limit reached"))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.red.opacity(0.9))
+                } else if let forecast {
+                    Text(forecast.text)
+                        .monospacedDigit()
+                        .foregroundStyle(forecast.warns ? Color.orange : NotchPalette.ink.opacity(0.6))
+                }
+                if let reset {
+                    ResetTime(date: reset, strong: blocked)
+                }
             }
+            .font(.system(size: 9))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
-        .help(help)
     }
 
     private struct Arc: Shape {
