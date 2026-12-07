@@ -331,14 +331,31 @@ enum SessionAppResolver {
         }
     }
 
+    /// The editor whose process tree holds `pid`: an agent's extension, or a CLI in the
+    /// editor's own terminal. Both report only "vscode" or "cli", whichever editor it is.
+    static func editor(hosting pid: pid_t) -> SessionAppDestination? {
+        var ancestors: [SessionAppDestination?] = []
+        var current = pid
+        for _ in 0..<24 {
+            guard current > 1, let path = executablePath(pid: current) else { break }
+            ancestors.append(application(containing: path))
+            guard let parent = ProcessArguments.parent(of: current), parent != current else { break }
+            current = parent
+        }
+        return editor(among: ancestors)
+    }
+
+    /// The nearest app up the chain decides: an editor, or nothing when it is a terminal or
+    /// Claude's or Codex's own app.
+    static func editor(among ancestors: [SessionAppDestination?]) -> SessionAppDestination? {
+        guard let nearest = ancestors.lazy.compactMap({ $0 }).first, nearest.isEditor else { return nil }
+        return nearest
+    }
+
     static func application(containing executable: String) -> SessionAppDestination? {
         guard let range = executable.range(of: ".app/") else { return nil }
         let appPath = String(executable[..<range.lowerBound]) + ".app"
-        guard let identifier = Bundle(path: appPath)?.bundleIdentifier else { return nil }
-        for destination in [SessionAppDestination.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .terminal] {
-            if destination.bundleIdentifiers.contains(identifier) { return destination }
-        }
-        return nil
+        return Bundle(path: appPath)?.bundleIdentifier.flatMap(SessionAppDestination.init(bundleIdentifier:))
     }
 
     private static func output(_ executable: String, _ arguments: [String]) -> String {

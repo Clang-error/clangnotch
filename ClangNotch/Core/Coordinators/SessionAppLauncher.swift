@@ -24,7 +24,7 @@ enum SessionAppDestination: Equatable, Sendable {
         case .ssh: return "SSH"
         case .vscode: return "VS Code"
         case .antigravity: return "Antigravity"
-        case .cursor: return "Cursor"
+        case .cursor: return "Grok Build"
         case .windsurf: return "Windsurf"
         case .zed: return "Zed"
         }
@@ -57,6 +57,15 @@ enum SessionAppDestination: Equatable, Sendable {
 
     var isTerminal: Bool { self == .terminal || self == .ssh }
 
+    var isEditor: Bool { [.vscode, .antigravity, .cursor, .windsurf, .zed].contains(self) }
+
+    init?(bundleIdentifier: String) {
+        let found = [Self.codex, .claude, .vscode, .antigravity, .cursor, .windsurf, .zed, .terminal]
+            .first { $0.bundleIdentifiers.contains(bundleIdentifier) }
+        guard let found else { return nil }
+        self = found
+    }
+
     var openTitle: String {
         if acknowledgesOnly { return L("확인", "OK") }
         return isTerminal ? L("터미널 열기", "Open terminal") : L("GUI 열기", "Open app")
@@ -67,7 +76,8 @@ enum SessionAppDestination: Equatable, Sendable {
     static func editor(named name: String) -> Self? {
         let name = name.lowercased()
         if name.contains("antigravity") { return .antigravity }
-        if name.contains("cursor") { return .cursor }
+        // Cursor is now called Grok Build; its bundle identifier stayed.
+        if name.contains("cursor") || name.contains("grok build") { return .cursor }
         if name.contains("windsurf") { return .windsurf }
         if name.contains("zed") { return .zed }
         if name.contains("vscode") || name.contains("visual studio code") || name == "code" { return .vscode }

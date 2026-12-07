@@ -271,7 +271,7 @@ final class MobileLink: ObservableObject {
                     },
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
-                        : SessionAppDestination.claude(entrypoint: state?.entrypoint ?? .unknown, ideName: session.ideName)?.label))
+                        : claude.appDestination(for: session)?.label))
             }
         }
         if settings.showSourceCodex {

@@ -18,6 +18,8 @@ final class ClaudeCodeManager: ObservableObject {
     // MARK: - Published Properties
 
     @Published private(set) var availableSessions: [ClaudeSession] = []
+    @Published private(set) var sessionEditors: [String: SessionAppDestination] = [:]
+    private var editorOfProcess: [Int: SessionAppDestination?] = [:]
     @Published var selectedSession: ClaudeSession?
     @Published private(set) var state: ClaudeCodeState = ClaudeCodeState()
 
@@ -338,6 +340,8 @@ final class ClaudeCodeManager: ObservableObject {
         debugLog("[ClaudeCode] Total sessions found: \(sessions.count)")
         // A rescan that found the same sessions must not publish and rebuild the notch.
         if availableSessions != sessions { availableSessions = sessions }
+        if live == nil { live = .some(liveSessionRecords()) }
+        if let records = live ?? nil { noteEditors(of: sessions, records: records) }
 
         if let selected = selectedSession {
             if let current = sessions.first(where: { $0.id == selected.id }) {
@@ -589,7 +593,9 @@ final class ClaudeCodeManager: ObservableObject {
         // The process holding the conversation outranks its lines: a session forked or resumed
         // in another app still ends in the first app's lines until its next turn there.
         let entrypoint = live?.entrypoint ?? sessionStates[targetSession.id]?.entrypoint ?? .unknown
-        if var destination = SessionAppDestination.claude(entrypoint: entrypoint, ideName: targetSession.ideName) {
+        let editor = live.flatMap { SessionAppResolver.editor(hosting: pid_t($0.terminalPid)) }
+        if var destination = entrypoint == .desktop ? .claude : editor
+            ?? SessionAppDestination.claude(entrypoint: entrypoint, ideName: targetSession.ideName) {
             let terminal = destination == .terminal ? live.flatMap { SessionAppResolver.terminal(pid: pid_t($0.terminalPid)) } : nil
             var link: URL?
             // The store also claims a "terminal" session that no process holds any more.
@@ -797,6 +803,28 @@ final class ClaudeCodeManager: ObservableObject {
 
     func remoteSessionId(conversation: String) -> String? {
         remoteSessions[conversation]?.id
+    }
+
+    /// The app a session runs in: its entrypoint, unless its process sits inside an editor.
+    func appDestination(for session: ClaudeSession) -> SessionAppDestination? {
+        let destination = SessionAppDestination.claude(entrypoint: sessionStates[session.id]?.entrypoint ?? .unknown,
+                                                       ideName: session.ideName)
+        guard destination != .claude, let editor = sessionEditors[session.id] else { return destination }
+        return editor
+    }
+
+    /// Looked up once per process, as it is first seen.
+    private func noteEditors(of sessions: [ClaudeSession], records: [String: LiveSessionRecord]) {
+        var editors: [String: SessionAppDestination] = [:]
+        var seen: [Int: SessionAppDestination?] = [:]
+        for session in sessions where session.remoteHost == nil {
+            guard let conversation = conversationId(for: session), let pid = records[conversation]?.terminalPid else { continue }
+            let editor = editorOfProcess[pid] ?? SessionAppResolver.editor(hosting: pid_t(pid))
+            seen[pid] = editor
+            if let editor { editors[session.id] = editor }
+        }
+        editorOfProcess = seen
+        if sessionEditors != editors { sessionEditors = editors }
     }
 
     func conversationId(for session: ClaudeSession) -> String? {

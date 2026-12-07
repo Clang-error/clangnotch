@@ -15,6 +15,7 @@ struct SessionAppChecks {
         precondition(SessionAppDestination.claude(entrypoint: .terminal, ideName: "Visual Studio Code") == .terminal)
         precondition(SessionAppDestination.claude(entrypoint: .vscode, ideName: "Antigravity") == .antigravity)
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Cursor") == .cursor)
+        precondition(SessionAppDestination.claude(entrypoint: .vscode, ideName: "Grok Build") == .cursor, "Cursor's new name")
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Terminal") == .terminal)
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Unrecognised editor") == nil)
         for destination in [SessionAppDestination.codex, .claude, .terminal, .vscode, .antigravity] {
@@ -24,6 +25,13 @@ struct SessionAppChecks {
             print("\(destination.label): \(application?.path ?? "not installed")")
         }
         precondition(SessionAppResolver.application(containing: "/Users/example/.local/bin/codex") == nil)
+        precondition(SessionAppResolver.editor(among: [nil, nil, .cursor]) == .cursor, "An extension's process sits under its editor")
+        precondition(SessionAppResolver.editor(among: [nil, .vscode, .terminal]) == .vscode, "The nearest app decides")
+        precondition(SessionAppResolver.editor(among: [nil, .terminal, .vscode]) == nil, "A terminal opened from an editor is the terminal")
+        precondition(SessionAppResolver.editor(among: [nil, .claude]) == nil, "Claude's own app is no editor")
+        precondition(SessionAppResolver.editor(among: [nil, nil]) == nil, "No app up the chain")
+        precondition(SessionAppDestination(bundleIdentifier: "com.todesktop.230313mzl4w4u92") == .cursor)
+        precondition(SessionAppDestination(bundleIdentifier: "com.googlecode.iterm2") == nil)
         precondition(SessionAppResolver.application(containing: "/Applications/ChatGPT.app/Contents/Resources/codex") == .codex)
         if CommandLine.arguments.count > 1 {
             let actual = SessionAppResolver.codexOwner(of: URL(fileURLWithPath: CommandLine.arguments[1]))
