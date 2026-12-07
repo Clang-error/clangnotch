@@ -7,6 +7,10 @@ struct SessionAppChecks {
     @MainActor static func main() {
         precondition(SessionAppDestination.codex(originator: "Codex Desktop", source: "vscode") == .codex)
         precondition(SessionAppDestination.codex(originator: "air-plugin:idea", source: "appServer") == .air)
+        precondition(SessionAppDestination(bundleIdentifier: "com.jetbrains.intellij") == .intelliJ)
+        precondition(SessionAppDestination.intelliJ.isEditor)
+        precondition(SessionAppResolver.isAirAgent("/Users/example/Library/Caches/JetBrains/IntelliJIdea2026.2/acp-agents/codex-acp/2.13.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"))
+        precondition(!SessionAppResolver.isAirAgent("/opt/homebrew/bin/codex"))
         precondition(SessionAppDestination.codex(originator: "codex_chatgpt_ios_remote", source: "vscode") == .codex)
         precondition(SessionAppDestination.codex(originator: "codex_cli_rs", source: "cli") == .terminal)
         precondition(SessionAppDestination.codex(originator: "codex_vscode", source: "vscode") == .vscode)
@@ -16,6 +20,7 @@ struct SessionAppChecks {
         precondition(SessionAppDestination.claude(entrypoint: .terminal, ideName: "Visual Studio Code") == .terminal)
         precondition(SessionAppDestination.claude(entrypoint: .vscode, ideName: "Antigravity") == .antigravity)
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Cursor") == .cursor)
+        precondition(SessionAppDestination.claude(entrypoint: .vscode, ideName: "Grok Build") == .cursor, "Cursor's new name")
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Terminal") == .terminal)
         precondition(SessionAppDestination.claude(entrypoint: .unknown, ideName: "Unrecognised editor") == nil)
         for destination in [SessionAppDestination.codex, .claude, .terminal, .vscode, .antigravity] {
@@ -25,19 +30,18 @@ struct SessionAppChecks {
             print("\(destination.label): \(application?.path ?? "not installed")")
         }
         precondition(SessionAppResolver.application(containing: "/Users/example/.local/bin/codex") == nil)
+        precondition(SessionAppResolver.editor(among: [nil, nil, .cursor]) == .cursor, "An extension's process sits under its editor")
+        precondition(SessionAppResolver.editor(among: [nil, .vscode, .terminal]) == .vscode, "The nearest app decides")
+        precondition(SessionAppResolver.editor(among: [nil, .terminal, .vscode]) == nil, "A terminal opened from an editor is the terminal")
+        precondition(SessionAppResolver.editor(among: [nil, .claude]) == nil, "Claude's own app is no editor")
+        precondition(SessionAppResolver.editor(among: [nil, nil]) == nil, "No app up the chain")
+        precondition(SessionAppDestination(bundleIdentifier: "com.todesktop.230313mzl4w4u92") == .cursor)
+        precondition(SessionAppDestination(bundleIdentifier: "com.googlecode.iterm2") == nil)
         precondition(SessionAppResolver.application(containing: "/Applications/ChatGPT.app/Contents/Resources/codex") == .codex)
-        let airCodex = "/Users/example/Library/Caches/JetBrains/IntelliJIdea2026.2/acp-agents/codex-acp/2.13.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
-        let idea = "com.jetbrains.intellij"
-        precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: idea, executable: airCodex, inTerminal: false) == .air)
-        precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: idea, executable: airCodex, inTerminal: true) == .intelliJ)
-        precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: idea, executable: "/opt/homebrew/bin/codex", inTerminal: true) == .intelliJ)
-        precondition(SessionAppResolver.intelliJDestination(bundleIdentifier: "com.apple.Terminal", executable: airCodex, inTerminal: true) == nil)
         if CommandLine.arguments.count > 1 {
-            let file = URL(fileURLWithPath: CommandLine.arguments[1])
-            let expected = CommandLine.arguments.dropFirst(2).first ?? "Terminal"
-            let actual = SessionAppResolver.codexLocation(file: file, sessionId: "", cwd: "")?.0
-            precondition(actual?.label == expected, "Expected \(expected), got \(actual?.label ?? "nil")")
-            print("Live transcript owner: \(expected)")
+            let actual = SessionAppResolver.codexOwner(of: URL(fileURLWithPath: CommandLine.arguments[1]))
+            precondition(actual == .terminal, "Resumed terminal session must override old Desktop metadata")
+            print("Live transcript owner: Terminal")
         }
         print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback")
     }

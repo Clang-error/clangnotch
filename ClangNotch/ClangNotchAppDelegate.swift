@@ -86,6 +86,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             RemoteClaudeManager.shared.stopAll()
             RemoteCodexManager.shared.stopAll()
             HookReceiver.shared.stop()
+            GeminiManager.shared.stopUsageFetch()
         }
     }
 

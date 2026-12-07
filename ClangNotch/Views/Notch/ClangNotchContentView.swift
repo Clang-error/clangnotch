@@ -3599,9 +3599,7 @@ struct ClangNotchContentView: View {
         switch source {
         case .claude:
             guard let session = claudeCodeManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
-            return SessionAppDestination.claude(
-                entrypoint: claudeCodeManager.sessionStates[sessionId]?.entrypoint ?? .unknown,
-                ideName: session.ideName)
+            return claudeCodeManager.appDestination(for: session)
         case .codex:
             guard let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
             return codexManager.appDestination(for: session)
