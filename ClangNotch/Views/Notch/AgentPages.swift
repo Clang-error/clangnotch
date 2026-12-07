@@ -1045,17 +1045,19 @@ struct AgentActivityCard: View {
         HStack(spacing: Self.gap) {
             Spacer(minLength: 0)
             Text(L("적음", "Less")).padding(.trailing, 2)
-            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { square(level: $0, future: false, along: nil) }
+            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { level in
+                square(level: level, future: false, along: (level - 0.25) / 0.75)
+            }
             Text(L("많음", "More")).padding(.leading, 2)
         }
         .font(.system(size: 9))
         .foregroundStyle(NotchPalette.ink.opacity(0.4))
     }
 
-    /// `along`: where the cell's week sits, 0 oldest to 1 newest; nil for the legend, which
-    /// shows only how strong (in ink when the colour changes along the card).
-    private func square(level: Double, future: Bool, along: Double?) -> some View {
-        let tint = along.map { agent.notchTint(at: $0) } ?? (agent.notchStops.count > 1 ? NotchPalette.ink : agent.notchTint)
+    /// `along`: where the cell's week sits, 0 oldest to 1 newest. The legend runs it with the
+    /// level, so a colour that changes along the card shows there too.
+    private func square(level: Double, future: Bool, along: Double) -> some View {
+        let tint = agent.notchTint(at: along)
         return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
             .fill(future ? .clear : level == 0 ? NotchPalette.ink.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)
