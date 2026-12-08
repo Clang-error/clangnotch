@@ -266,6 +266,14 @@ struct NotchLayoutChecks {
         check(claudeQuestion.claudeInputRequest == claudeInput, "Manual collapse must keep the question pending")
         // 셸 표시: one shell is the terminal alone, from two on its number too.
         check(ClosedShellCount.width(for: 1) < ClosedShellCount.width(for: 2), "One shell: the terminal alone")
+        // The wing is sized from this number: one short of the drawn view cut the label beside it.
+        for count in [1, 2, 9, 10, 99] {
+            for (leads, small) in [(false, false), (true, false), (false, true)] {
+                let drawn = NSHostingView(rootView: ClosedShellCount(count: count, dotLeads: leads, small: small)).fittingSize.width
+                check(drawn == ClosedShellCount.width(for: count, small: small),
+                      "셸 표시 \(count)\(small ? " small" : ""): drawn \(drawn), sized \(ClosedShellCount.width(for: count, small: small))")
+            }
+        }
         print("PASS: question layout, Claude waiting past 12s, source replacement and manual collapse")
     }
 }

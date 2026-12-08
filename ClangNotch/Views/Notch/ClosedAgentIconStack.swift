@@ -131,10 +131,35 @@ struct ClosedShellCount: View {
     var dotLeads = false
     var small = false
 
-    /// Fixed per digit count so the wing's width math needn't measure it.
+    /// Measured as the view lays out: each text is rounded up to a whole point on its own. Fixed
+    /// numbers came out 1 to 3 pt short, and the wing's label was cut to make room ("Ba…").
     static func width(for count: Int, small: Bool = false) -> CGFloat {
-        if small { return count <= 1 ? 9 : count < 10 ? 15 : 20 }
-        return count <= 1 ? 19 : count < 10 ? 26 : 32
+        let size: CGFloat = small ? 7 : 9
+        var width = small ? terminalWidth.small : terminalWidth.regular
+        if count > 1 { width += (small ? 1 : 1.5) + textWidth("\(count)", digitFont(size)) }
+        if !small { width += 3 + textWidth("·", .systemFont(ofSize: 9, weight: .bold)) }
+        return ceil(width)
+    }
+
+    private static let terminalWidth: (small: CGFloat, regular: CGFloat) = {
+        func measured(_ size: CGFloat) -> CGFloat {
+            NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: size, weight: .medium))?.size.width ?? size
+        }
+        return (measured(7), measured(9))
+    }()
+
+    private static func digitFont(_ size: CGFloat) -> NSFont {
+        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let monospaced = font.fontDescriptor.addingAttributes([.featureSettings: [[
+            NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+            NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
+        ]]])
+        return NSFont(descriptor: monospaced, size: size) ?? font
+    }
+
+    private static func textWidth(_ text: String, _ font: NSFont) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     private var dot: some View {
