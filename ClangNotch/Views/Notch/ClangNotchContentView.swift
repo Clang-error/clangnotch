@@ -1848,8 +1848,9 @@ struct ClangNotchContentView: View {
                 }
             }
         case .sessions:
-            // The outer AI scroll view owns scrolling, so the session list renders all rows.
-            NotchSection(title: L("세션", "SESSIONS")) {
+            // The outer AI scroll view owns scrolling, so the session list renders all rows. The
+            // card draws its title itself, on one line with its tabs.
+            NotchSection {
                 ClaudeSessionListView(
                     manager: claudeCodeManager,
                     codexManager: codexManager,
@@ -2727,11 +2728,7 @@ struct ClangNotchContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let title {
                     HStack(spacing: 0) {
-                        Text(title)
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.8)
-                            .foregroundColor(NotchPalette.ink.opacity(0.4))
-                            .lineLimit(1)
+                        NotchSectionTitle(text: title)
                         if let onDismiss {
                             Spacer(minLength: 0)
                             Button(action: onDismiss) {

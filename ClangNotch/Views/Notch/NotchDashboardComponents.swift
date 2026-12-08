@@ -82,6 +82,19 @@ extension NotchMode {
 
 }
 
+/// A card's heading. The 세션 카드 draws its own, so its tabs can sit on the same line.
+struct NotchSectionTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .tracking(0.8)
+            .foregroundColor(NotchPalette.ink.opacity(0.4))
+            .lineLimit(1)
+    }
+}
+
 struct NotchPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

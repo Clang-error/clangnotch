@@ -56,6 +56,7 @@ struct SessionCardPages<Sessions: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
+                NotchSectionTitle(text: L("세션", "SESSIONS"))
                 if working + asking > 0 {
                     Text(counts)
                         .font(.system(size: 10, weight: .medium))
