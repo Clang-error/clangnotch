@@ -161,10 +161,10 @@ struct SessionDetailView: View {
             .help(L("세션 목록으로", "Back to sessions"))
 
             Group {
-                if target.agent == .claude {
-                    Image("ClaudeIcon").resizable()
-                } else {
-                    Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
+                switch target.agent {
+                case .claude: Image("ClaudeIcon").resizable()
+                case .codex: Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
+                case .gemini: Image("GeminiIcon").resizable()
                 }
             }
             .frame(width: 14, height: 14)
@@ -174,7 +174,7 @@ struct SessionDetailView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
-                Text(target.agent == .claude ? "Claude Code" : "Codex")
+                Text(agentName)
                     .font(.system(size: 10))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
@@ -206,6 +206,14 @@ struct SessionDetailView: View {
             .buttonStyle(.plain)
         }
         .popIn()
+    }
+
+    private var agentName: String {
+        switch target.agent {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
     }
 
     private var context: (used: Int, limit: Int)? {
@@ -321,6 +329,8 @@ struct SessionDetailView: View {
                         .id("done")
                     }
                 }
+                // As wide with no rows as with them.
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
             .onAppear {
