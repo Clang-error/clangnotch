@@ -5,7 +5,7 @@ import AppKit
 enum DemoMode {
     static let isActive = CommandLine.arguments.contains("--demo")
 
-    enum Scene: String { case claude, codex, both, gemini, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle }
+    enum Scene: String { case claude, codex, both, gemini, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle, glass }
 
     /// Seconds after launch, once the launch announcement and the startup glow are gone.
     /// docs/demo-pipeline/record.sh reads this literal, so keep it a plain number.
@@ -82,6 +82,10 @@ final class DemoDriver {
             try? await Task.sleep(for: .milliseconds(600))
             ClipboardManager.shared.demoAdd(ClipboardItem(text: "git push origin feat/billing-tax", copiedAt: Date()))
             ClipboardManager.shared.copied.send()
+            return
+        }
+        if DemoMode.scene == .glass {
+            await playGlass()
             return
         }
         if DemoMode.scene == .lowbattery {
@@ -240,6 +244,65 @@ final class DemoDriver {
         }
     }
 
+    /// 날개도 유리 (`--demo-scene glass`; `NotchAppearance.look` turns it on for the demo only):
+    /// two agents at work in the wings with their question dropdowns and Done, music in the
+    /// wings, then each drop out of the notch in turn: the media, AirPods and Mac battery cards
+    /// and the copy orb. 56 seconds a loop.
+    private func playGlass() async {
+        applyUtilityTabs()
+        var scripts = Self.scripts(for: .both)
+        scripts[0].start = 1; scripts[0].end = 9; scripts[0].asks = 3...5.5
+        scripts[1].start = 2; scripts[1].end = 12; scripts[1].asks = 6...9
+        let media = AirPodsDropdown.media, pods = AirPodsDropdown.shared, monitor = NowPlayingMonitor.shared
+        media.demoKeeps = true
+        pods.demoKeeps = true
+        let art = DemoMode.artwork ?? Self.demoArtwork(hue: 0.57)
+        var song = NowPlaying(title: "Low Tide", artist: "Marlow Keys", bundleID: "com.apple.Music", appName: "Music",
+                              isPlaying: true, artwork: art)
+        song.accent = NowPlaying.accent(of: art)
+        song.duration = 214
+        song.rate = 1
+        let copy = {
+            ClipboardManager.shared.demoAdd(ClipboardItem(text: "git push origin feat/billing-tax", copiedAt: Date()))
+            ClipboardManager.shared.copied.send()
+        }
+        var loop = 0
+        while !Task.isCancelled {
+            let began = Date()
+            var completed: Set<String> = []
+            answered = []
+            answeredNextSteps = []
+            var events: [(at: TimeInterval, run: () -> Void)] = [
+                (26, {
+                    song.elapsed = 41
+                    song.elapsedAt = Date()
+                    monitor.demoApply(song)
+                    media.demoShowMedia(song)
+                }),
+                // The pointer on the card: the close orb comes off it and the volume row opens.
+                (27.5, { media.setHovering(true) }),
+                (30, { media.setHovering(false) }),
+                (31, { media.demoFold() }),
+                (33.5, { pods.demoShow(max: false) }),
+                (38.5, { pods.demoFold() }),
+                (41, { pods.demoShowMacLow(level: 10) }),
+                (46, { pods.demoFold() }),
+                (48.5, copy),
+                (53, { monitor.demoApply(nil) }),
+            ]
+            while Date().timeIntervalSince(began) < 56, !Task.isCancelled {
+                let t = Date().timeIntervalSince(began)
+                render(scripts, at: t, loop: loop, began: began, completed: &completed)
+                while let next = events.first, next.at <= t {
+                    events.removeFirst()
+                    next.run()
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            loop += 1
+        }
+    }
+
     // MARK: - Script
 
     private enum Agent {
@@ -374,7 +437,7 @@ final class DemoDriver {
                     Step(after: 18, tool: "run_command", argument: "pnpm docs:check"),
                 ])
             return [orbit, nova]
-        case .tools, .airpods, .airpodslid, .airpodslow, .media, .osd, .hud, .lowbattery, .tether, .macbattery, .idle: return []
+        case .tools, .airpods, .airpodslid, .airpodslow, .media, .osd, .hud, .lowbattery, .tether, .macbattery, .idle, .glass: return []
 
         case .ssh:
             var local = orbit

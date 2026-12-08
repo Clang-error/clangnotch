@@ -60,11 +60,11 @@ struct ClangNotchContentView: View {
     @StateObject private var nowPlayingMonitor = NowPlayingMonitor.shared
     @StateObject private var speedTest = SpeedTestManager.shared
     @ObservedObject private var ui = UICoordinator.shared
+    /// Battery saver on battery takes 날개도 유리 off (`NotchGlass.wings`).
+    @ObservedObject private var powerState = PowerStateMonitor.shared
     @State private var expandedMode: NotchMode = .ai
     @State private var hoverTask: Task<Void, Never>?
     /// Open to show a 노치 색 change from 설정; closes a moment after the last one.
-    @State private var lookPreviewTask: Task<Void, Never>?
-    @State private var lookPreviewOpened = false
     @State private var headerPlacement: HeaderPlacement = .rows
     @State private var headerPlacementTask: Task<Void, Never>?
     @State private var hoverExitNotBefore = Date.distantPast
@@ -203,7 +203,10 @@ struct ClangNotchContentView: View {
 
     private var theme: NotchTheme { appearance.theme(settings) }
 
-    private var notchScheme: ColorScheme { theme.scheme }
+    /// 날개 글자 while the closed notch is glass.
+    private var notchScheme: ColorScheme {
+        notchVM.notchState == .closed && surfaceIsGlass ? NotchGlass.wingScheme(appearance.look(settings)) : theme.scheme
+    }
 
     private var corners: (top: CGFloat, bottom: CGFloat) {
         isExpanded ? cornerRadiusInsets.opened : cornerRadiusInsets.closed
@@ -404,9 +407,13 @@ struct ClangNotchContentView: View {
 
     /// A collapse from the panel keeps the surface black until it lands on the physical notch,
     /// then drops it in one frame — it already sits under the camera housing, so no exit effect.
-    /// 리퀴드 글래스: the open notch and the dropdowns, never the closed notch or its wings.
+    /// 리퀴드 글래스: the open notch and the dropdowns; the closed notch and its wings only with
+    /// 날개도 유리, and only while they draw a surface at all.
     private var surfaceIsGlass: Bool {
-        appearance.look(settings).liquidGlass && NotchGlass.available && notchVM.notchState != .closed
+        let look = appearance.look(settings)
+        guard look.liquidGlass, NotchGlass.available else { return false }
+        if notchVM.notchState != .closed { return true }
+        return NotchGlass.wings(look) && (notchActive || notchVM.isSettlingClosed || islandStands)
     }
 
     private var notchBackground: Color {
@@ -625,7 +632,10 @@ struct ClangNotchContentView: View {
                                           shape: NotchShape(topCornerRadius: topCornerRadius,
                                                             bottomCornerRadius: bottomCornerRadius, island: isIsland),
                                           clarity: appearance.look(settings).glassClarity,
-                                          topBand: appearance.look(settings).glassTopBand)
+                                          topBand: appearance.look(settings).glassTopBand,
+                                          raisedTop: isIsland ? 0 : NotchGlass.raisedTop)
+                            // 날개 글자 sets the closed notch's scheme for its text only.
+                            .environment(\.colorScheme, theme.scheme)
                             .transition(.opacity)
                     }
                 }
@@ -644,7 +654,9 @@ struct ClangNotchContentView: View {
             .overlay(alignment: .top) {
                 if settings.wingOpenHint {
                     WingOpenHint(notchHeight: notchVM.closedNotchSize.height, shown: !wingFade.isSolid,
-                                 surface: theme.surface ?? .black)
+                                 surface: theme.surface ?? .black,
+                                 glassClarity: surfaceIsGlass ? appearance.look(settings).glassClarity : nil,
+                                 surfaceScheme: theme.scheme)
                 }
             }
             .overlay(alignment: .top) {
@@ -908,6 +920,9 @@ struct ClangNotchContentView: View {
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .overlay(alignment: .top) {
             ClipboardOrbView(surfaceWidth: notchVM.notchSize.width, surfaceHeight: notchVM.closedNotchSize.height,
+                             glass: NotchGlass.wings(appearance.look(settings)) && appearance.look(settings).glassCopyOrb
+                                ? NotchDropGlass(color: theme.surface ?? .black, clarity: appearance.look(settings).glassClarity,
+                                                 scheme: theme.scheme, material: NotchGlass.material(appearance.look(settings))) : nil,
                              fromSurface: (NotchDetector.notchScreen?.safeAreaInsets.top ?? 0) > 0 || baseNotchActive || islandStands,
                              enabled: notchVM.notchState == .closed && ui.isVisible,
                              showsCopies: settings.clipboardOrb && settings.enableClipboardHistory,
@@ -919,6 +934,7 @@ struct ClangNotchContentView: View {
         }
         .compositingGroup()
         .environment(\.notchGlass, surfaceIsGlass)
+        .environment(\.notchGlassMaterial, NotchGlass.material(appearance.look(settings)))
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
@@ -950,7 +966,6 @@ struct ClangNotchContentView: View {
             AirPodsDropdown.media.peekDepth = depth
         }
         .onAppear { appearance.refreshWallpaper() }
-        .onReceive(NotificationCenter.default.publisher(for: .notchLookPreview)) { _ in previewLook() }
         .onReceive(NotificationCenter.default.publisher(for: .notchOpenBattery)) { _ in
             guard visibleModes.contains(.battery) else { return }
             expandedMode = .battery
@@ -3765,26 +3780,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    /// 설정 changed the 노치 색 of this display: a closed notch opens so the change shows as it is
-    /// made (리퀴드 글래스 is only on the open notch), and closes 2.5 s after the last change unless
-    /// the cursor is on it. A dropdown or a notch the person opened is left as it is.
-    private func previewLook() {
-        if notchVM.notchState == .closed {
-            openSelectedMode()
-            lookPreviewOpened = true
-        }
-        guard lookPreviewOpened else { return }
-        lookPreviewTask?.cancel()
-        lookPreviewTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled else { return }
-            lookPreviewOpened = false
-            guard !notchHovered, notchVM.notchState == .open else { return }
-            notchVM.close()
-            updateInteractiveRegion()
-        }
-    }
-
     private func openSelectedMode() {
         expandedMode = keyboardLockManager.isLocked ? .keyboardLock : activeMode
         resetClosedJellyReveal()
@@ -3825,7 +3820,18 @@ struct ClangNotchContentView: View {
             presence: notchPresence && quiet, fadesOut: quiet, housing: notchOverHousing,
             glow: showStartupGlow && notchVM.notchState == .closed,
             surfaceSize: notchSurfaceSize, sideInset: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-            surface: NSColor(theme.surface ?? .black), still: reduceMotion, island: isIsland, standing: islandStands)
+            surface: presenceGlass.map { NSColor(theme.surface ?? .black).withAlphaComponent($0.shade) }
+                ?? NSColor(theme.surface ?? .black),
+            still: reduceMotion, island: isIsland, standing: islandStands,
+            glass: presenceGlass.map { $0.material.rawValue }, glassDark: theme.scheme == .dark)
+    }
+
+    /// 날개도 유리: 노치 위치 알림 is glass with the notch colour laid thin over it, as the drops are.
+    private var presenceGlass: NotchDropGlass? {
+        let look = appearance.look(settings)
+        guard NotchGlass.wings(look) else { return nil }
+        return NotchDropGlass(color: theme.surface ?? .black, clarity: look.glassClarity, scheme: theme.scheme,
+                              material: NotchGlass.material(look))
     }
 
     private func setPresence(_ on: Bool) {

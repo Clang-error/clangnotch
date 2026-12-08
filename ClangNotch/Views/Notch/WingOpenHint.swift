@@ -30,6 +30,10 @@ struct WingOpenHint: View {
     let notchHeight: CGFloat
     let shown: Bool
     var surface: Color = .black
+    /// 날개도 유리: the tab is glass of this 투명도 too.
+    var glassClarity: Double? = nil
+    /// The notch colour's scheme, for the glass: the words follow 날개 글자.
+    var surfaceScheme: ColorScheme = .dark
 
     var body: some View {
         HStack(spacing: Self.spacing) {
@@ -45,7 +49,15 @@ struct WingOpenHint: View {
         // Inset by half the glow's line: the fill draws over the glow (an AppKit layer view,
         // whatever the overlays' order), and covering the line's inner half leaves it half as
         // thick round the tab.
-        .background { NotchTab(inset: NotchGlowLayerView.lineWidth / 2).fill(surface) }
+        .background {
+            if let glassClarity {
+                NotchGlassSurface(color: surface, shape: NotchTab(inset: NotchGlowLayerView.lineWidth / 2),
+                                  clarity: glassClarity, topBand: false)
+                    .environment(\.colorScheme, surfaceScheme)
+            } else {
+                NotchTab(inset: NotchGlowLayerView.lineWidth / 2).fill(surface)
+            }
+        }
         .scaleEffect(y: shown ? 1 : 0.01, anchor: .top)
         .padding(.top, notchHeight)
         .opacity(shown ? 1 : 0)

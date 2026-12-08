@@ -19,6 +19,10 @@ struct NotchPresenceLayer: NSViewRepresentable {
     var island = false
     /// A surface that stays when quiet: grow out from its edges, as from a housing, not from inside.
     var standing = false
+    /// 날개도 유리: glass of this `NotchGlassMaterial` under `surface`, which is then the notch
+    /// colour laid thin over it, in this scheme (dark or light glass).
+    var glass: String? = nil
+    var glassDark = true
 
     /// Room around the surface for its growth and the glow's halo, which an NSView would cut off.
     static let margin: CGFloat = 16
@@ -29,7 +33,7 @@ struct NotchPresenceLayer: NSViewRepresentable {
         view.update(NotchPresenceView.Config(
             presence: presence, fadesOut: fadesOut, housing: housing, glow: glow, size: surfaceSize,
             sideInset: sideInset, bottomCornerRadius: bottomCornerRadius, surface: surface, still: still,
-            island: island, standing: standing))
+            island: island, standing: standing, glass: glass, glassDark: glassDark))
     }
 }
 
@@ -59,6 +63,8 @@ final class NotchPresenceView: NSView {
         var still: Bool
         var island: Bool
         var standing: Bool
+        var glass: String?
+        var glassDark: Bool
     }
 
     /// Seconds each way.
@@ -73,6 +79,10 @@ final class NotchPresenceView: NSView {
 
     private let content = CALayer()
     private let surfaceLayer = CAShapeLayer()
+    /// 날개도 유리: system glass cut to the surface's path. The mask breathes and fades with the
+    /// surface, so the render server moves the glass as it does the fill.
+    private var glassView: NSView?
+    private let glassMask = CAShapeLayer()
     private let glowLayer = CALayer()
     private let haloNear = CAShapeLayer()
     private let haloFar = CAShapeLayer()
@@ -101,6 +111,19 @@ final class NotchPresenceView: NSView {
         content.addSublayer(glowLayer)
         content.opacity = 0
         glowLayer.opacity = 0
+        glassMask.opacity = 0
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 0
+            glass.wantsLayer = true
+            glass.isHidden = true
+            // The view isn't flipped, the paths are: turned over about its middle, they line up.
+            glassMask.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
+            glass.layer?.mask = glassMask
+            addSubview(glass)
+            glassView = glass
+        }
+        // Over the glass.
         layer?.addSublayer(content)
     }
 
@@ -113,6 +136,11 @@ final class NotchPresenceView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for layer in [content, surfaceLayer, glowLayer, haloNear, haloFar] { layer.frame = bounds }
+        // The glass runs above the screen's top so its edge isn't drawn there; the mask covers
+        // only this view's part of it.
+        let lift = NotchGlass.raisedTop
+        glassView?.frame = NSRect(x: bounds.minX, y: bounds.minY - lift, width: bounds.width, height: bounds.height + lift)
+        glassMask.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
         CATransaction.commit()
     }
 
@@ -147,6 +175,15 @@ final class NotchPresenceView: NSView {
         CATransaction.setDisableActions(true)
         surfaceLayer.fillColor = new.surface.cgColor
         CATransaction.commit()
+        if let glassView, old?.glass != new.glass || old?.glassDark != new.glassDark {
+            glassView.isHidden = new.glass == nil
+            glassView.appearance = NSAppearance(named: new.glassDark ? .darkAqua : .aqua)
+            if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
+                let material = new.glass.flatMap(NotchGlassMaterial.init) ?? .frosted
+                glass.style = material == .frosted ? .regular : .clear
+                glass.tintColor = material == .dark ? NSColor.black.withAlphaComponent(0.5) : nil
+            }
+        }
 
         if new.presence != showingSurface {
             new.presence ? showSurface(new) : hideSurface(new, animated: new.fadesOut && !new.still)
@@ -175,6 +212,7 @@ final class NotchPresenceView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surfaceLayer.path = showingSurface ? path(c, outset: outset, surface: true, fill: true) : nil
+        glassMask.path = surfaceLayer.path
         let line = path(c, outset: showingSurface ? outset : 0, surface: showingSurface, fill: false)
         haloNear.path = line
         haloFar.path = line
@@ -183,7 +221,7 @@ final class NotchPresenceView: NSView {
 
     private func animatePaths(_ c: Config, from: CGFloat, to: CGFloat, key: String,
                               make: () -> CABasicAnimation) {
-        let pairs: [(CAShapeLayer, Bool)] = [(surfaceLayer, true), (haloNear, false), (haloFar, false)]
+        let pairs: [(CAShapeLayer, Bool)] = [(surfaceLayer, true), (glassMask, true), (haloNear, false), (haloFar, false)]
         for (layer, fill) in pairs {
             let animation = make()
             animation.keyPath = "path"
@@ -196,21 +234,24 @@ final class NotchPresenceView: NSView {
     private func showSurface(_ c: Config) {
         showingSurface = true
         let o = outsets(c)
-        for layer in [surfaceLayer, haloNear, haloFar] { layer.removeAllAnimations() }
-        content.removeAnimation(forKey: "fade")
+        for layer in [surfaceLayer, glassMask, haloNear, haloFar] { layer.removeAllAnimations() }
         let fromOpacity = content.presentation()?.opacity ?? 0
+        let fromGlass = glassMask.presentation()?.opacity ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         content.opacity = 1
+        glassMask.opacity = 1
         CATransaction.commit()
         setOutlines(c, outset: c.still ? 0 : o.grown)
 
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = fromOpacity
-        fade.toValue = 1
-        fade.duration = c.still ? 0.25 : 0.6
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        content.add(fade, forKey: "fade")
+        for (layer, from) in [(content, fromOpacity), (glassMask, fromGlass)] {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = from
+            fade.toValue = 1
+            fade.duration = c.still ? 0.25 : 0.6
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "fade")
+        }
         guard !c.still else { return }
 
         animatePaths(c, from: o.start, to: o.grown, key: "grow") {
@@ -245,19 +286,21 @@ final class NotchPresenceView: NSView {
     private func hideSurface(_ c: Config, animated: Bool) {
         showingSurface = false
         let o = outsets(c)
-        let layers = [surfaceLayer, haloNear, haloFar]
+        let layers = [surfaceLayer, glassMask, haloNear, haloFar]
         guard animated else {
             for layer in layers { layer.removeAllAnimations() }
             content.removeAnimation(forKey: "fade")
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             content.opacity = glowing ? 1 : 0
+            glassMask.opacity = 0
             CATransaction.commit()
             setOutlines(c, outset: 0)
             return
         }
         let current = layers.map { ($0.presentation()?.path ?? $0.path) }
         let fromOpacity = content.presentation()?.opacity ?? 1
+        let fromGlass = glassMask.presentation()?.opacity ?? 1
         for layer in layers { layer.removeAllAnimations() }
         content.removeAnimation(forKey: "fade")
         let duration = c.housing ? 0.4 : 0.3
@@ -269,7 +312,7 @@ final class NotchPresenceView: NSView {
             guard let self, !self.showingSurface, let config = self.config else { return }
             self.setOutlines(config, outset: 0)
         }
-        for (index, (layer, fill)) in [(surfaceLayer, true), (haloNear, false), (haloFar, false)].enumerated() {
+        for (index, (layer, fill)) in [(surfaceLayer, true), (glassMask, true), (haloNear, false), (haloFar, false)].enumerated() {
             let end = path(c, outset: o.end, surface: true, fill: fill)
             let draw = CABasicAnimation(keyPath: "path")
             draw.fromValue = current[index]
@@ -280,12 +323,15 @@ final class NotchPresenceView: NSView {
             layer.add(draw, forKey: "draw")
         }
         content.opacity = 0
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = fromOpacity
-        fade.toValue = 0
-        fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        content.add(fade, forKey: "fade")
+        glassMask.opacity = 0
+        for (layer, from) in [(content, fromOpacity), (glassMask, fromGlass)] {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = from
+            fade.toValue = 0
+            fade.duration = duration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            layer.add(fade, forKey: "fade")
+        }
         CATransaction.commit()
     }
 

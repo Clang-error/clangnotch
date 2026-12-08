@@ -11,9 +11,6 @@ struct NotchSettingsTab: View {
         Binding(get: { settings.notchLook(for: lookDisplay) },
                 set: { look in
                     settings.setNotchLook(look, for: lookDisplay)
-                    if lookDisplay == NotchAppearance.shared.displayID {
-                        NotificationCenter.default.post(name: .notchLookPreview, object: nil)
-                    }
                     // With one display, its look is also where a display plugged in later starts.
                     guard displays.count <= 1 else { return }
                     settings.notchAppearance = look.appearance
@@ -72,6 +69,12 @@ struct NotchSettingsTab: View {
                     }
                     .pickerStyle(.segmented)
                     if look.wrappedValue.liquidGlass {
+                        Picker(L("재질", "Material"), selection: look.glassMaterial) {
+                            Text(L("간유리", "Frosted")).tag(NotchGlassMaterial.frosted.rawValue)
+                            Text(L("맑은 유리", "Clear")).tag(NotchGlassMaterial.clear.rawValue)
+                            Text(L("진한 유리", "Dark")).tag(NotchGlassMaterial.dark.rawValue)
+                        }
+                        .pickerStyle(.segmented)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(L("투명도", "Clarity"))
@@ -85,6 +88,24 @@ struct NotchSettingsTab: View {
                         SettingToggle(L("위쪽 띠", "Top band"),
                                       L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
                                       isOn: look.glassTopBand)
+                        SettingToggle(L("날개도 유리", "Glass wings"),
+                                      L("닫힌 노치와 날개도 유리로 표시. 배터리 절약 모드에서 배터리 사용 시 단색.",
+                                        "Shows the closed notch and its wings as glass too. Solid on battery in battery saver mode."),
+                                      isOn: look.glassWings)
+                        if look.wrappedValue.glassWings {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Picker(L("날개 글자", "Wing text"), selection: look.wingInk) {
+                                    Text(L("흰색", "White")).tag("white")
+                                    Text(L("검은색", "Black")).tag("black")
+                                }
+                                .pickerStyle(.segmented)
+                                SettingToggle(L("미디어 드롭다운", "Media dropdown"), isOn: look.glassMediaCard)
+                                SettingToggle(L("에어팟 드롭다운", "AirPods dropdown"), isOn: look.glassAirPodsCard)
+                                SettingToggle(L("맥 배터리 드롭다운", "Mac battery dropdown"), isOn: look.glassMacCard)
+                                SettingToggle(L("복사 드롭다운", "Copy dropdown"), isOn: look.glassCopyOrb)
+                            }
+                            .padding(.leading, 16)
+                        }
                     }
                 }
             } header: {

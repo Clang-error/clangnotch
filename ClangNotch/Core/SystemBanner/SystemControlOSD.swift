@@ -429,12 +429,3 @@ final class SystemControlOSD: ObservableObject {
         NSScreen.screens.first { displayID(of: $0) == id }
     }
 }
-
-/// Liquid Glass only draws its clear look in a window that appears key and active, so this
-/// answers the appearance checks (two of them private AppKit selectors) without ever becoming
-/// key. If AppKit renames them the glass just turns frosted.
-final class ActiveLookingPanel: NSPanel {
-    @objc(_hasActiveAppearance) private func hasActiveAppearancePrivate() -> Bool { true }
-    @objc(_hasKeyAppearance) private func hasKeyAppearancePrivate() -> Bool { true }
-    @objc(hasKeyAppearance) private func appearsKey() -> Bool { true }
-}

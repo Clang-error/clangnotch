@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Far larger than the visible notch; `UICoordinator` lets clicks through outside it.
-final class NotchPanel: NSPanel {
+final class NotchPanel: ActiveLookingPanel {
     var notchInteractiveSize = CGSize(width: 250, height: 40)
     var notchInteractiveShape: NotchShape?
 

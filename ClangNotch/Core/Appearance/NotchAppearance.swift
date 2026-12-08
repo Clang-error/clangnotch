@@ -26,6 +26,18 @@ struct NotchLook: Codable, Equatable {
     var glassClarity: Double
     /// 위쪽 띠 of 리퀴드 글래스 (`NotchGlassSurface.topBand`).
     var glassTopBand: Bool
+    /// 재질: `NotchGlassMaterial`'s raw value.
+    var glassMaterial = NotchGlassMaterial.frosted.rawValue
+    /// 날개도 유리: the closed notch and its wings are glass too (`NotchGlass.wings`).
+    var glassWings = false
+    /// 날개 글자: the closed notch's text and icons on glass, "white" or "black".
+    var wingInk = "white"
+    /// With 날개도 유리, the dropdowns that come out of the closed notch: 미디어, 에어팟,
+    /// 맥 배터리 and 복사 (the copy orb).
+    var glassMediaCard = true
+    var glassAirPodsCard = true
+    var glassMacCard = true
+    var glassCopyOrb = true
 
     init(appearance: String, wallpaperSource: String, customColor: String, liquidGlass: Bool,
          glassClarity: Double, glassTopBand: Bool) {
@@ -37,7 +49,7 @@ struct NotchLook: Codable, Equatable {
         self.glassTopBand = glassTopBand
     }
 
-    /// Looks saved before 투명도 and 위쪽 띠 existed get their defaults.
+    /// Looks saved before a field existed get its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appearance = try c.decode(String.self, forKey: .appearance)
@@ -46,12 +58,14 @@ struct NotchLook: Codable, Equatable {
         liquidGlass = try c.decode(Bool.self, forKey: .liquidGlass)
         glassClarity = try c.decodeIfPresent(Double.self, forKey: .glassClarity) ?? NotchGlass.defaultClarity
         glassTopBand = try c.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true
+        glassMaterial = try c.decodeIfPresent(String.self, forKey: .glassMaterial) ?? NotchGlassMaterial.frosted.rawValue
+        glassWings = try c.decodeIfPresent(Bool.self, forKey: .glassWings) ?? false
+        wingInk = try c.decodeIfPresent(String.self, forKey: .wingInk) ?? "white"
+        glassMediaCard = try c.decodeIfPresent(Bool.self, forKey: .glassMediaCard) ?? true
+        glassAirPodsCard = try c.decodeIfPresent(Bool.self, forKey: .glassAirPodsCard) ?? true
+        glassMacCard = try c.decodeIfPresent(Bool.self, forKey: .glassMacCard) ?? true
+        glassCopyOrb = try c.decodeIfPresent(Bool.self, forKey: .glassCopyOrb) ?? true
     }
-}
-
-extension Notification.Name {
-    /// 설정 changed the look of the display the notch is on: the notch opens to show it.
-    static let notchLookPreview = Notification.Name("notchLookPreview")
 }
 
 @MainActor
@@ -84,7 +98,9 @@ final class NotchAppearance: ObservableObject {
     }
 
     func look(_ settings: AppSettings) -> NotchLook {
-        settings.notchLook(for: displayID)
+        var look = settings.notchLook(for: displayID)
+        if DemoMode.isActive, DemoMode.scene == .glass { look.glassWings = true }
+        return look
     }
 
     /// The notch moved to another display, or the displays changed under it.
@@ -200,5 +216,25 @@ final class NotchAppearance: ObservableObject {
         }
         let n = CGFloat(width * height) * 255
         return NSColor(srgbRed: CGFloat(r) / n, green: CGFloat(g) / n, blue: CGFloat(b) / n, alpha: 1)
+    }
+}
+
+extension NotchGlass {
+    /// 날개도 유리 for `look`: off while battery saver runs on battery, since the closed notch
+    /// is on screen all the time.
+    @MainActor
+    static func wings(_ look: NotchLook) -> Bool {
+        let settings = AppSettings.shared
+        return available && look.liquidGlass && look.glassWings
+            && !(settings.batterySaverEnabled && !PowerStateMonitor.shared.isCharging)
+    }
+
+    static func material(_ look: NotchLook) -> NotchGlassMaterial {
+        NotchGlassMaterial(rawValue: look.glassMaterial) ?? .frosted
+    }
+
+    /// The scheme the closed notch's text is drawn in on glass (날개 글자).
+    static func wingScheme(_ look: NotchLook) -> ColorScheme {
+        look.wingInk == "black" ? .light : .dark
     }
 }

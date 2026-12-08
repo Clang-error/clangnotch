@@ -37,6 +37,8 @@ final class AirPodsDropdownContainer: NSView {
     private let keepalive = StageSwitchKeepalive(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
     private var geometry: AirPodsBlobGeometry?
     private var settled = false
+    /// 날개도 유리: SwiftUI draws the card as glass (`DropGlassBackground`) and the shapes stay empty.
+    private var glass = false
     private var keepalivePresented = false
     /// The hosting view keeps this height, hung from the top, so the volume row coming or going
     /// never resizes the SwiftUI root: resized under the row's animation, the card drops by half
@@ -50,6 +52,9 @@ final class AirPodsDropdownContainer: NSView {
         hosting = FirstClickHostingView(rootView: AirPodsDropdownContent(model: model))
         super.init(frame: .zero)
         wantsLayer = true
+        // The glass card's spring reaches past the card's own frame while it drops.
+        hosting.wantsLayer = true
+        hosting.layer?.masksToBounds = false
         blobLayer.addSublayer(neckLayer)
         blobLayer.addSublayer(cardLayer)
         blobLayer.mask = blobMask
@@ -63,18 +68,29 @@ final class AirPodsDropdownContainer: NSView {
     /// The panel has just been sized to the full frame.
     /// The keepalive presents on the first drop only: each present has Metal hold about 68 MB of
     /// GPU memory for the second the drop takes.
-    func drop(_ geometry: AirPodsBlobGeometry, color: CGColor) {
+    func drop(_ geometry: AirPodsBlobGeometry, color: CGColor, glass: Bool) {
         if !keepalivePresented {
             keepalive.presentClearFrame()
             keepalivePresented = true
         }
         self.geometry = geometry
+        self.glass = glass
         settled = false
         cardLayer.fillColor = color
         neckLayer.fillColor = color
-        animate(from: 0, to: 1, duration: AirPodsDropdown.dropDuration, easeOut: false)
+        if glass { clearShapes() } else { animate(from: 0, to: 1, duration: AirPodsDropdown.dropDuration, easeOut: false) }
         needsLayout = true
         layoutSubtreeIfNeeded()
+    }
+
+    private func clearShapes() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for shape in [cardLayer, neckLayer] {
+            shape.removeAllAnimations()
+            shape.path = nil
+        }
+        CATransaction.commit()
     }
 
     /// The panel has just shrunk to the card.
@@ -89,6 +105,7 @@ final class AirPodsDropdownContainer: NSView {
     func growSettled(by extra: CGFloat) {
         needsLayout = true
         layoutSubtreeIfNeeded()
+        guard !glass else { return }
         animateCard(from: cardRect(top: extra), to: cardRect(top: 0), completion: nil)
     }
 
@@ -128,7 +145,8 @@ final class AirPodsDropdownContainer: NSView {
             shape.removeAnimation(forKey: "drop")
             shape.frame = bounds
         }
-        cardLayer.path = CGPath(roundedRect: cardRect(top: 0), cornerWidth: Self.corner, cornerHeight: Self.corner, transform: nil)
+        cardLayer.path = glass ? nil
+            : CGPath(roundedRect: cardRect(top: 0), cornerWidth: Self.corner, cornerHeight: Self.corner, transform: nil)
         neckLayer.path = nil
         CATransaction.commit()
     }
@@ -137,7 +155,7 @@ final class AirPodsDropdownContainer: NSView {
     func rise(_ geometry: AirPodsBlobGeometry, from: Double) {
         self.geometry = geometry
         settled = false
-        animate(from: from, to: 0, duration: AirPodsDropdown.riseDuration * from, easeOut: true)
+        if !glass { animate(from: from, to: 0, duration: AirPodsDropdown.riseDuration * from, easeOut: true) }
         needsLayout = true
         layoutSubtreeIfNeeded()
     }
@@ -253,6 +271,8 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 
 private struct MediaCloseOrb: View {
     let visible: Bool
+    /// The orb's glass is `DropGlassBackground`'s, so it can come off the card.
+    var glass = false
     let close: () -> Void
     @ObservedObject private var appearance = NotchAppearance.shared
 
@@ -263,14 +283,15 @@ private struct MediaCloseOrb: View {
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(theme.scheme == .light ? Color.black.opacity(0.7) : Color.white.opacity(0.8))
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(theme.surface ?? .black))
+                .background { if !glass { Circle().fill(theme.surface ?? .black) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(L("닫기", "Close"))
-        .scaleEffect(visible ? 1 : 0.3, anchor: .leading)
+        .scaleEffect(visible || glass ? 1 : 0.3, anchor: .leading)
+        .offset(glass && !visible ? DropGlassBackground.orbTucked : .zero)
         .opacity(visible ? 1 : 0)
-        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: visible)
+        .animation(glass ? DropGlassBackground.orbSpring : .spring(response: 0.35, dampingFraction: 0.6), value: visible)
         .frame(maxWidth: .infinity)
     }
 }
@@ -298,7 +319,7 @@ struct AirPodsDropdownContent: View {
                 .frame(width: AirPodsDropdown.mediaCardSize.width, height: model.currentCardSize.height, alignment: .top)
                 .clipped()
                     .overlay(alignment: .topTrailing) {
-                        MediaCloseOrb(visible: visible && model.phase == .settled && model.hovering) { model.dismiss() }
+                        MediaCloseOrb(visible: model.closeOrbShown, glass: model.glass != nil) { model.dismiss() }
                             .frame(width: AirPodsDropdown.closeOrbSpace)
                             .padding(.top, 4)
                             .offset(x: AirPodsDropdown.closeOrbSpace)
@@ -386,7 +407,14 @@ struct AirPodsDropdownContent: View {
             }
             .onEnded { _ in model.drag(ended: true) })
         .onHover { model.setHovering($0) }
-        .environment(\.colorScheme, appearance.theme(settings).scheme)
+        .background(alignment: .topLeading) {
+            if let glass = model.glass {
+                DropGlassBackground(glass: glass, open: model.glassOpen, size: model.currentCardSize,
+                                    hasOrb: model.card?.media != nil && model.closeOrbReady, orbOut: model.closeOrbShown)
+            }
+        }
+        .environment(\.colorScheme, model.glass != nil
+                        ? NotchGlass.wingScheme(appearance.look(settings)) : appearance.theme(settings).scheme)
     }
 
     private static let artBox: CGFloat = 100
@@ -529,5 +557,54 @@ struct LoopingVideo: NSViewRepresentable {
     static func dismantleNSView(_ view: PlayerView, coordinator: ()) {
         view.player.pause()
         view.looper = nil
+    }
+}
+
+/// 날개도 유리's card: a drop of glass under the notch that swells into the card, and the media
+/// card's close orb, which waits inside the card's corner and splits off it. One container, so
+/// the two stay joined by a thread of glass.
+private struct DropGlassBackground: View {
+    let glass: NotchDropGlass
+    let open: Bool
+    let size: CGSize
+    let hasOrb: Bool
+    let orbOut: Bool
+    @Namespace private var space
+
+    private static let seed: CGFloat = 22
+    private static let orbSize: CGFloat = 26
+    /// From the orb's place right of the card to inside its top-right corner.
+    static let orbTucked = CGSize(width: -(orbSize + 10), height: 6)
+    static let orbSpring = Animation.spring(duration: 0.45, bounce: 0.35)
+
+    var body: some View {
+        if #available(macOS 26, *) {
+            let side = open ? size : CGSize(width: Self.seed, height: Self.seed)
+            GlassEffectContainer(spacing: 18) {
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                        .frame(width: side.width, height: side.height)
+                        .notchDropGlass(glass, in: RoundedRectangle(cornerRadius: min(26, side.height / 2), style: .continuous))
+                        .glassEffectID("card", in: space)
+                        // Folded, the drop waits behind the notch, above the card's place.
+                        .offset(y: open ? 0 : -(AirPodsDropdown.gapBelowMenuBar + Self.seed))
+                        .frame(width: size.width, alignment: .top)
+                    // Only while it is out: it buds off the card's glass and melts back in. Kept
+                    // tucked in the corner, real glass drew it there as a circle of its own.
+                    if hasOrb && open && orbOut {
+                        Color.clear
+                            .frame(width: Self.orbSize, height: Self.orbSize)
+                            .notchDropGlass(glass, in: Circle())
+                            .glassEffectID("orb", in: space)
+                            .glassEffectTransition(.matchedGeometry)
+                            // `MediaCloseOrb`'s place: centred in the room right of the card, 4 pt down.
+                            .offset(x: size.width + (AirPodsDropdown.closeOrbSpace - Self.orbSize) / 2, y: 4)
+                    }
+                }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+            }
+            .animation(Self.orbSpring, value: orbOut)
+            .allowsHitTesting(false)
+        }
     }
 }

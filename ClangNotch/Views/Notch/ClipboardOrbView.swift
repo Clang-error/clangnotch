@@ -8,6 +8,8 @@ struct ClipboardOrbView: View {
     /// Wings included.
     let surfaceWidth: CGFloat
     let surfaceHeight: CGFloat
+    /// 날개도 유리 with 복사 방울: the drop is glass.
+    let glass: NotchDropGlass?
     /// Something black to come out of: a camera housing, or the closed notch drawing its surface.
     let fromSurface: Bool
     let enabled: Bool
@@ -74,7 +76,7 @@ struct ClipboardOrbView: View {
             OrbDropLayer(time: dropTime,
                          pose: OrbPose(distance: distance, radius: radius, neck: neck, extra: extra, tall: tall),
                          attach: r.attach, direction: r.direction, fullDistance: r.distance, fullRadius: r.radius,
-                         style: style, notice: notice, showsCheck: showsCheck, checkID: checkID)
+                         style: style, notice: notice, showsCheck: showsCheck, checkID: checkID, glass: glass)
             .opacity(opacity)
             .onReceive(ClipboardManager.shared.copied) { _ in
                 guard enabled, showsCopies else { return }
@@ -260,6 +262,7 @@ private struct OrbDropLayer: View, Animatable {
     let notice: OrbNotice
     let showsCheck: Bool
     let checkID: Int
+    let glass: NotchDropGlass?
 
     var animatableData: AnimatablePair<Double, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>>> {
         get {
@@ -282,12 +285,22 @@ private struct OrbDropLayer: View, Animatable {
         let centre = CGPoint(x: attach.x + direction.dx * now.distance, y: attach.y + direction.dy * now.distance)
         let checkCentre = CGPoint(x: centre.x - OrbPill.leftShift(extra: now.extra, direction: direction), y: centre.y)
         ZStack(alignment: .topLeading) {
-            ZStack {
-                OrbDropShape(attach: attach, direction: direction, pose: now, part: .neck)
-                OrbDropShape(attach: attach, direction: direction, pose: now, part: .orb)
+            if let glass, #available(macOS 26, *) {
+                // One container, so the neck and the orb melt into one piece of glass.
+                GlassEffectContainer(spacing: 6) {
+                    ZStack {
+                        Color.clear.notchDropGlass(glass, in: OrbDropShape(attach: attach, direction: direction, pose: now, part: .neck))
+                        Color.clear.notchDropGlass(glass, in: OrbDropShape(attach: attach, direction: direction, pose: now, part: .orb))
+                    }
+                }
+            } else {
+                ZStack {
+                    OrbDropShape(attach: attach, direction: direction, pose: now, part: .neck)
+                    OrbDropShape(attach: attach, direction: direction, pose: now, part: .orb)
+                }
+                .foregroundStyle(.black)
+                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
             }
-            .foregroundStyle(.black)
-            .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
             if showsCheck {
                 // Rides with the orb and shrinks with it: removed with a transition it stayed
                 // where it was while the orb went back in.

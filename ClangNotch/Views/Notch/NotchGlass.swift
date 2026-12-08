@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 리퀴드 글래스 (`AppSettings.notchLiquidGlass`): the open notch's surface turns to glass
-/// (`NotchGlassSurface`), and so do the cards and choices on it (slabs). On only while the notch is open or a dropdown
-/// is down, so the closed notch costs nothing more.
+/// (`NotchGlassSurface`), and so do the cards and choices on it (slabs). The closed notch only
+/// with 날개도 유리 (`wings`), which also takes the drops that come out of it.
 enum NotchGlass {
     static var available: Bool {
         if #available(macOS 26, *) { return true }
@@ -14,6 +14,67 @@ enum NotchGlass {
     static let slabShade = NotchPalette.inkInverse.opacity(0.6)
     /// 투명도 in the middle: the 2026-12-04 draft's glass.
     static let defaultClarity = 0.5
+    /// How far a glass surface flush with the screen's top runs above it (`NotchGlassSurface.raisedTop`).
+    static let raisedTop: CGFloat = 60
+}
+
+/// 재질 of 리퀴드 글래스 (`NotchLook.glassMaterial`). 간유리 is `.regular`, frosted; 맑은 유리 is
+/// `.clear`, which bends what is behind it and lights its edge; 진한 유리 is that darkened for
+/// text. Each draws as itself only in an `ActiveLookingPanel`.
+enum NotchGlassMaterial: String {
+    case frosted, clear, dark
+
+    /// 간유리's own lit rim: the other two have the glass's edge light.
+    var rimmed: Bool { self == .frosted }
+
+    @available(macOS 26, *)
+    func glass(tint: Color? = nil) -> Glass {
+        switch self {
+        case .frosted: return tint.map { Glass.regular.tint($0) } ?? .regular
+        case .clear: return tint.map { Glass.clear.tint($0) } ?? .clear
+        case .dark: return .clear.tint(.black.opacity(0.5))
+        }
+    }
+}
+
+private struct NotchGlassMaterialKey: EnvironmentKey {
+    static let defaultValue = NotchGlassMaterial.frosted
+}
+
+extension EnvironmentValues {
+    var notchGlassMaterial: NotchGlassMaterial {
+        get { self[NotchGlassMaterialKey.self] }
+        set { self[NotchGlassMaterialKey.self] = newValue }
+    }
+}
+
+/// A drop out of the closed notch with 날개도 유리 (the cards, the copy orb): glass with the notch
+/// colour laid in as thick as the surface's middle at `clarity`.
+struct NotchDropGlass: Equatable {
+    let color: Color
+    let clarity: Double
+    /// The notch colour's own scheme: 날개 글자 changes the text's, and glass follows the scheme
+    /// it is drawn in (light glass under black text).
+    let scheme: ColorScheme
+    var material = NotchGlassMaterial.frosted
+
+    var shade: Double {
+        let denser = max(0, 0.5 - clarity) * 2, clearer = max(0, clarity - 0.5) * 2
+        return (0.55 + 0.35 * denser) * (1 - clearer)
+    }
+}
+
+extension View {
+    /// Shapes with the same `glassEffectID` in one `GlassEffectContainer` melt into each other.
+    @ViewBuilder
+    func notchDropGlass<S: Shape>(_ glass: NotchDropGlass, in shape: S) -> some View {
+        if #available(macOS 26, *) {
+            background(shape.fill(glass.color.opacity(glass.shade))).glassEffect(glass.material.glass(), in: shape)
+                .environment(\.colorScheme, glass.scheme)
+        } else {
+            background(shape.fill(glass.color))
+        }
+    }
 }
 
 private struct NotchGlassKey: EnvironmentKey {
@@ -37,12 +98,13 @@ private struct NotchPieceBackground<S: Shape>: ViewModifier {
     let tint: Color?
     let slab: Bool
     @Environment(\.notchGlass) private var glass
+    @Environment(\.notchGlassMaterial) private var material
 
     func body(content: Content) -> some View {
         if glass, slab, #available(macOS 26, *) {
             content
                 .background { shape.fill(NotchGlass.slabShade) }
-                .glassEffect(.regular.tint(tint ?? NotchGlass.slabTint), in: shape)
+                .glassEffect(material.glass(tint: tint ?? NotchGlass.slabTint), in: shape)
         } else {
             content.background(fill, in: shape)
         }
@@ -65,6 +127,18 @@ extension View {
 /// `clarity` is 설정's 투명도 (0…1, `NotchGlass.defaultClarity` the draft): below the middle the
 /// notch colour thickens toward 틴트, above it the colour thins away, and at 1 only the glass
 /// is left. Glass can't be made less frosted: `glassEffect` has only `.regular` and `.clear`.
+/// `base` below a full-width band `lift` tall.
+private struct RaisedTop<S: Shape>: Shape {
+    let base: S
+    let lift: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let body = base.path(in: CGRect(x: rect.minX, y: rect.minY + lift, width: rect.width, height: rect.height - lift))
+        guard lift > 0 else { return body }
+        return body.union(Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: lift + 1)))
+    }
+}
+
 struct NotchGlassSurface<S: Shape>: View {
     let color: Color
     let shape: S
@@ -72,6 +146,10 @@ struct NotchGlassSurface<S: Shape>: View {
     /// 위쪽 띠: the top 12% the notch colour solid whatever `clarity`, joining a MacBook's camera
     /// housing; off, the top is as clear as the middle.
     var topBand = true
+    /// For a surface flush with the screen's top: the glass runs this far above it, so its lit
+    /// and bending edge is off screen instead of a ragged line along the top.
+    var raisedTop: CGFloat = 0
+    @Environment(\.notchGlassMaterial) private var material
 
     var body: some View {
         let denser = max(0, 0.5 - clarity) * 2
@@ -81,14 +159,18 @@ struct NotchGlassSurface<S: Shape>: View {
         let bottom = (0.3 + 0.5 * denser) * (1 - clearer)
         ZStack {
             if #available(macOS 26, *) {
-                Color.clear.glassEffect(.regular.tint(color.opacity(0.35 * (1 - clearer))), in: shape)
+                Color.clear.glassEffect(material.glass(tint: color.opacity(0.35 * (1 - clearer))),
+                                        in: RaisedTop(base: shape, lift: raisedTop))
+                    .padding(.top, -raisedTop)
             }
             LinearGradient(stops: Self.stops(color, top: top, middle: middle, bottom: bottom, clearer: clearer),
                            startPoint: .top, endPoint: .bottom)
                 .clipShape(shape)
             // Half of it is outside the notch's mask.
-            shape.stroke(LinearGradient(colors: [NotchPalette.ink.opacity(0.05), NotchPalette.ink.opacity(0.3)],
-                                        startPoint: .top, endPoint: .bottom), lineWidth: 3)
+            if material.rimmed {
+                shape.stroke(LinearGradient(colors: [NotchPalette.ink.opacity(0.05), NotchPalette.ink.opacity(0.3)],
+                                            startPoint: .top, endPoint: .bottom), lineWidth: 3)
+            }
         }
         .allowsHitTesting(false)
     }

@@ -89,6 +89,13 @@ final class AirPodsDropdown: ObservableObject {
         }
     }
     @Published private(set) var contentVisible = false
+    /// 날개도 유리 for this drop (`DropGlassBackground`), fixed when it comes down.
+    @Published private(set) var glass: NotchDropGlass?
+    /// The glass card swollen out; animated, the drop between.
+    @Published private(set) var glassOpen = false
+    /// The card is down and still: the glass close orb may sit tucked in its corner.
+    var closeOrbReady: Bool { contentVisible && phase == .settled }
+    var closeOrbShown: Bool { closeOrbReady && hovering }
 
     static let cardSize = CGSize(width: 340, height: 192)
     static let mediaCardSize = CGSize(width: 340, height: 168)
@@ -106,6 +113,21 @@ final class AirPodsDropdown: ObservableObject {
     static let gapBelowMenuBar: CGFloat = 10
     static let dropDuration: TimeInterval = 0.9
     static let riseDuration: TimeInterval = 0.65
+    /// Glass swells and shrinks back on a spring, without the neck's long pull.
+    static let glassDropDuration: TimeInterval = 0.5
+    static let glassRiseDuration: TimeInterval = 0.4
+    private var dropTime: TimeInterval { glass == nil ? Self.dropDuration : Self.glassDropDuration }
+    private var riseTime: TimeInterval { glass == nil ? Self.riseDuration : Self.glassRiseDuration }
+
+    private func dropGlass(for card: Card) -> NotchDropGlass? {
+        let appearance = NotchAppearance.shared, settings = AppSettings.shared
+        let look = appearance.look(settings)
+        guard NotchGlass.wings(look) else { return nil }
+        let on = card.media != nil ? look.glassMediaCard : card.isThisMac ? look.glassMacCard : look.glassAirPodsCard
+        let theme = appearance.theme(settings)
+        return on ? NotchDropGlass(color: theme.surface ?? .black, clarity: look.glassClarity, scheme: theme.scheme,
+                                   material: NotchGlass.material(look)) : nil
+    }
     /// Counted from when the card has settled.
     private static var visibleDuration: TimeInterval { TimeInterval(AppSettings.shared.foldSecondsAirPods) }
     /// Headphones fold after this even with 자동으로 접기 off: they're on the head by then.
@@ -257,17 +279,28 @@ final class AirPodsDropdown: ObservableObject {
             if pinned { frame.origin = NSPoint(x: panel.frame.minX, y: panel.frame.maxY - frame.height) }
             return frame
         }
+        // Glass follows `volumeExtra` itself (`DropGlassBackground`), so it moves on a spring.
+        let glassSpring = Animation.spring(duration: 0.3, bounce: 0)
         if shown {
             guard volumeExtra == 0 else { return }
-            volumeExtra = extra
+            if glass != nil { withAnimation(glassSpring) { volumeExtra = extra } } else { volumeExtra = extra }
             panel.setFrame(frame(), display: false)
             container?.growSettled(by: extra)
         } else {
             guard volumeExtra > 0 else { return }
-            container?.shrinkSettled(by: extra) { [weak self] in
+            let shrunk = { [weak self] in
                 guard let self, self.volumeResizes == resize, self.phase == .settled else { return }
                 self.volumeExtra = 0
                 panel.setFrame(frame(), display: false)
+            }
+            if glass != nil {
+                withAnimation(glassSpring) { volumeExtra = 0 }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(0.3))
+                    shrunk()
+                }
+            } else {
+                container?.shrinkSettled(by: extra, completion: shrunk)
             }
         }
     }
@@ -548,17 +581,26 @@ final class AirPodsDropdown: ObservableObject {
         self.panel = panel
         panel.ignoresMouseEvents = true
         panel.setFrame(fullFrame(on: screen), display: false)
+        glass = dropGlass(for: new)
+        glassOpen = false
         phase = .dropping(Date())
-        container?.drop(geometry, color: fillColor)
+        container?.drop(geometry, color: fillColor, glass: glass != nil)
         panel.orderFrontRegardless()
         // Same Space trap as the 조절창 (`SystemControlOSD.show`).
         NotchOverlaySpace.pin(panel)
+        if glass != nil {
+            // A turn later, so the folded drop is drawn once before it swells.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == current else { return }
+                withAnimation(.spring(duration: Self.glassDropDuration, bounce: 0.3)) { self.glassOpen = true }
+            }
+        }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dropDuration * 0.82) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + dropTime * 0.82) { [weak self] in
             guard let self, self.generation == current else { return }
             self.contentVisible = true
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dropDuration) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + dropTime) { [weak self] in
             guard let self, self.generation == current else { return }
             self.settle(on: screen)
         }
@@ -600,7 +642,7 @@ final class AirPodsDropdown: ObservableObject {
         generation += 1
         let current = generation
         var from = 1.0
-        if case .dropping(let start) = phase { from = min(Date().timeIntervalSince(start) / Self.dropDuration, 1) }
+        if case .dropping(let start) = phase { from = min(Date().timeIntervalSince(start) / dropTime, 1) }
         contentVisible = false
         phase = .rising
         if isMedia {
@@ -611,7 +653,10 @@ final class AirPodsDropdown: ObservableObject {
         panel.ignoresMouseEvents = true
         panel.setFrame(fullFrame(on: screen), display: false)
         container?.rise(geometry, from: from)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.riseDuration * from) { [weak self] in
+        if glass != nil {
+            withAnimation(.spring(duration: riseTime * from, bounce: 0)) { glassOpen = false }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + riseTime * from) { [weak self] in
             guard let self, self.generation == current else { return }
             panel.orderOut(nil)
             self.phase = .hidden
@@ -731,7 +776,7 @@ final class AirPodsDropdown: ObservableObject {
     }
 }
 
-private final class AirPodsDropdownPanel: NSPanel {
+private final class AirPodsDropdownPanel: ActiveLookingPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
