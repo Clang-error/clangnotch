@@ -77,6 +77,8 @@ extension MobileAgent {
 struct AgentMark: View {
     let agent: MobileAgent
     var size: CGFloat = 12
+    /// Codex's mark takes it (a template image); the others keep their colours.
+    var ink: Color = NotchPalette.ink
 
     var body: some View {
         // The wing's icons are drawn for 12 pt (24 px at most); larger (settings' 30 pt) takes
@@ -85,7 +87,7 @@ struct AgentMark: View {
         Group {
             switch agent {
             case .claude: Image(large ? "ClaudeLogo" : "ClaudeIcon").resizable()
-            case .codex: Image(large ? "ChatGPTLogo" : "ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
+            case .codex: Image(large ? "ChatGPTLogo" : "ChatGPTIcon").resizable().foregroundColor(ink)
             case .gemini: Image(large ? "GeminiLogo" : "GeminiIcon").resizable()
             }
         }
@@ -99,28 +101,29 @@ struct AgentsPageBar: View {
     let pick: (AgentsPage) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             ForEach(pages) { page in
                 let picked = page == selection
+                let ink = picked ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.55)
                 Button { pick(page) } label: {
                     HStack(spacing: 5) {
                         if let agent = page.agent {
-                            AgentMark(agent: agent)
+                            AgentMark(agent: agent, ink: ink)
                         } else {
                             Image(systemName: "square.grid.2x2").font(.system(size: 9.5, weight: .semibold))
                         }
                         Text(page.title).font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.55))
+                    .foregroundStyle(ink)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(picked ? 0.12 : 0.05),
-                                tint: picked ? NotchPalette.ink.opacity(0.16) : nil)
+                    .frame(height: HeaderChipMetrics.height - 4)
+                    .background { if picked { Capsule().fill(NotchChoiceStyle.picked) } }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPressButtonStyle())
             }
         }
+        .notchChoiceGroup()
     }
 }
 
@@ -131,22 +134,22 @@ struct NotchChoice: View {
     let pick: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(options, id: \.id) { option in
                 let picked = option.id == selection
                 Button { pick(option.id) } label: {
                     Text(option.title)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.5))
+                        .foregroundStyle(picked ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
                         .padding(.horizontal, 9)
-                        .frame(height: 19)
-                        .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(picked ? 0.12 : 0.04),
-                                    tint: picked ? NotchPalette.ink.opacity(0.16) : nil)
+                        .frame(height: 17)
+                        .background { if picked { Capsule().fill(NotchChoiceStyle.picked) } }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .notchChoiceGroup()
     }
 }
 

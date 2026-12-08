@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 리퀴드 글래스 (`AppSettings.notchLiquidGlass`): the open notch's surface turns to glass
-/// (`NotchGlassSurface`) and the pieces on it too. On only while the notch is open or a dropdown
+/// (`NotchGlassSurface`), and so do the cards and choices on it (slabs). On only while the notch is open or a dropdown
 /// is down, so the closed notch costs nothing more.
 enum NotchGlass {
     static var available: Bool {
@@ -16,25 +16,8 @@ enum NotchGlass {
     static let defaultClarity = 0.5
 }
 
-/// 버튼 모양 under 리퀴드 글래스 (`NotchLook.buttonStyle`, 2026-12-06 drafts A, B, D, E): how the
-/// buttons and chips on the glass surface are drawn. Cards and choices (`slab`) keep their dark glass.
-enum NotchGlassButtonStyle: String, CaseIterable {
-    /// Clear glass, a light edge on top, a soft shadow; a coloured button stays clearly its colour.
-    case clear
-    /// The first look (2026-12-04): regular glass darkened. On the dark surface it reads as a flat fill.
-    case dark
-    /// No glass: the button's own fill, as under 틴트.
-    case flat
-    /// Clear glass with a sheen on its top half, a brighter edge and a deeper shadow.
-    case glossy
-}
-
 private struct NotchGlassKey: EnvironmentKey {
     static let defaultValue = false
-}
-
-private struct NotchGlassButtonsKey: EnvironmentKey {
-    static let defaultValue = NotchGlassButtonStyle.clear
 }
 
 extension EnvironmentValues {
@@ -43,66 +26,32 @@ extension EnvironmentValues {
         get { self[NotchGlassKey.self] }
         set { self[NotchGlassKey.self] = newValue }
     }
-
-    var notchGlassButtons: NotchGlassButtonStyle {
-        get { self[NotchGlassButtonsKey.self] }
-        set { self[NotchGlassButtonsKey.self] = newValue }
-    }
 }
 
-/// `fill` in `shape`, or a piece of glass when the surface is glass. `tint` is a coloured
-/// button's colour; nil for the plain ones.
+/// A slab (a card or choice, which carries text) turns to dark glass on a glass surface;
+/// buttons and chips keep their plain `fill` everywhere. Glass on them added a lit rim, an edge
+/// line and a shadow, and the buttons drawn plainly beside them stopped matching.
 private struct NotchPieceBackground<S: Shape>: ViewModifier {
     let shape: S
     let fill: Color
     let tint: Color?
     let slab: Bool
     @Environment(\.notchGlass) private var glass
-    @Environment(\.notchGlassButtons) private var style
 
     func body(content: Content) -> some View {
-        if glass, #available(macOS 26, *) {
-            if slab {
-                content
-                    .background { shape.fill(NotchGlass.slabShade) }
-                    .glassEffect(.regular.tint(tint ?? NotchGlass.slabTint), in: shape)
-            } else {
-                switch style {
-                case .clear:
-                    content
-                        .overlay { edge([0.45, 0.08]) }
-                        .glassEffect(.clear.tint(tint ?? NotchPalette.ink.opacity(0.08)).interactive(), in: shape)
-                        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-                case .dark:
-                    content.glassEffect(.regular.tint(tint ?? NotchPalette.inkInverse.opacity(0.25)), in: shape)
-                case .flat:
-                    content.background(fill, in: shape)
-                case .glossy:
-                    content
-                        .background {
-                            shape.fill(LinearGradient(colors: [NotchPalette.ink.opacity(0.28), NotchPalette.ink.opacity(0.02)],
-                                                      startPoint: .top, endPoint: .center))
-                        }
-                        .overlay { edge([0.7, 0.1, 0.25]) }
-                        .glassEffect(.clear.tint(tint ?? NotchPalette.ink.opacity(0.05)).interactive(), in: shape)
-                        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
-                }
-            }
+        if glass, slab, #available(macOS 26, *) {
+            content
+                .background { shape.fill(NotchGlass.slabShade) }
+                .glassEffect(.regular.tint(tint ?? NotchGlass.slabTint), in: shape)
         } else {
             content.background(fill, in: shape)
         }
     }
-
-    /// The light along the edge, top to bottom.
-    private func edge(_ opacities: [Double]) -> some View {
-        shape.stroke(LinearGradient(colors: opacities.map { NotchPalette.ink.opacity($0) }, startPoint: .top, endPoint: .bottom),
-                     lineWidth: 1)
-    }
 }
 
 extension View {
-    /// A card, button or chip's own background: `fill`, or glass on a glass surface; `slab`
-    /// for a card or choice, which carries text.
+    /// A card, button or chip's own background: `fill`, or for a `slab` (a card or choice) dark
+    /// glass on a glass surface, tinted with `tint` when given.
     func notchPiece<S: Shape>(_ shape: S, fill: Color, tint: Color? = nil, slab: Bool = false) -> some View {
         modifier(NotchPieceBackground(shape: shape, fill: fill, tint: tint, slab: slab))
     }

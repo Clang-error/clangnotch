@@ -102,12 +102,12 @@ struct SessionCardPages<Sessions: View>: View {
                 } label: {
                     Text(item.title)
                         .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                        .foregroundStyle(NotchPalette.ink.opacity(on ? 0.9 : 0.45))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
                         .padding(.horizontal, 7)
                         .frame(height: 18)
                         .background {
                             if on {
-                                Color.clear.notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.12))
+                                Capsule().fill(NotchChoiceStyle.picked)
                                     .matchedGeometryEffect(id: "tab", in: tabPill)
                             }
                         }
@@ -116,6 +116,7 @@ struct SessionCardPages<Sessions: View>: View {
                 .buttonStyle(.plain)
             }
         }
+        .notchChoiceGroup()
     }
 
     private func turn(_ step: Int) {
@@ -211,13 +212,13 @@ struct SessionCardPages<Sessions: View>: View {
                 } label: {
                     Text(span.title)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchPalette.ink.opacity(on ? 0.9 : 0.45))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
                         .padding(.horizontal, 10)
                         .frame(height: 20)
                         .background {
                             if on {
                                 Capsule()
-                                    .fill(NotchPalette.ink.opacity(0.16))
+                                    .fill(NotchChoiceStyle.picked)
                                     .matchedGeometryEffect(id: "span", in: spanPill)
                             }
                         }
@@ -226,8 +227,7 @@ struct SessionCardPages<Sessions: View>: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.07))
+        .notchChoiceGroup()
     }
 
     private func stat(_ value: Text, _ name: String) -> some View {

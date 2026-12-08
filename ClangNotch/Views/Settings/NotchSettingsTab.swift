@@ -22,7 +22,6 @@ struct NotchSettingsTab: View {
                     settings.notchLiquidGlass = look.liquidGlass
                     settings.notchGlassClarity = look.glassClarity
                     settings.notchGlassTopBand = look.glassTopBand
-                    settings.notchGlassButtonStyle = look.buttonStyle
                 })
     }
 
@@ -83,13 +82,6 @@ struct NotchSettingsTab: View {
                             }
                             Slider(value: look.glassClarity, in: 0...1)
                         }
-                        Picker(L("버튼 모양", "Buttons"), selection: look.buttonStyle) {
-                            Text(L("맑은 유리", "Clear glass")).tag(NotchGlassButtonStyle.clear.rawValue)
-                            Text(L("진한 유리", "Dark glass")).tag(NotchGlassButtonStyle.dark.rawValue)
-                            Text(L("단색", "Solid")).tag(NotchGlassButtonStyle.flat.rawValue)
-                            Text(L("광택", "Glossy")).tag(NotchGlassButtonStyle.glossy.rawValue)
-                        }
-                        .pickerStyle(.segmented)
                         SettingToggle(L("위쪽 띠", "Top band"),
                                       L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
                                       isOn: look.glassTopBand)

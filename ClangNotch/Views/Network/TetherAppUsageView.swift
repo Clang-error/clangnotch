@@ -81,13 +81,13 @@ struct TetherAppUsageView: View {
                 } label: {
                     Text(period.title)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchPalette.ink.opacity(on ? 0.9 : 0.45))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
                         .padding(.horizontal, 10)
                         .frame(height: 20)
                         .background {
                             if on {
                                 Capsule()
-                                    .fill(NotchPalette.ink.opacity(0.16))
+                                    .fill(NotchChoiceStyle.picked)
                                     .matchedGeometryEffect(id: "period", in: periodPill)
                             }
                         }
@@ -96,8 +96,7 @@ struct TetherAppUsageView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.07))
+        .notchChoiceGroup()
     }
 
     private func row(_ app: TetherAppUsage.App, share: Double) -> some View {

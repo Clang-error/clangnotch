@@ -171,14 +171,12 @@ public final class AppSettings: ObservableObject {
     /// wings stay solid either way.
     @AppStorage("notchLiquidGlass") public var notchLiquidGlass: Bool = true
     /// 노치 색 per display since 2026-12-06: `[display UUID: NotchLook]` as JSON. A display
-    /// without a look of its own wears the four settings above, and the three `notchGlass…` below.
+    /// without a look of its own wears the four settings above, and the two `notchGlass…` below.
     @AppStorage("notchLooks") public var notchLooks: String = ""
     /// 리퀴드 글래스 투명도 (`NotchGlassSurface.clarity`), the fifth of those settings.
     @AppStorage("notchGlassClarity") public var notchGlassClarity: Double = NotchGlass.defaultClarity
     /// 리퀴드 글래스 위쪽 띠 (`NotchGlassSurface.topBand`), the sixth.
     @AppStorage("notchGlassTopBand") public var notchGlassTopBand: Bool = true
-    /// 리퀴드 글래스 버튼 모양 (`NotchGlassButtonStyle`), the seventh.
-    @AppStorage("notchGlassButtonStyle") public var notchGlassButtonStyle: String = "clear"
     @AppStorage("notchHapticsEnabled") public var notchHapticsEnabled: Bool = true
     @AppStorage("doneHapticsEnabled") public var doneHapticsEnabled: Bool = true
     /// 1 (lightest) … 8 (firmest); 7 and 8 repeat the firmest tap.
@@ -233,7 +231,7 @@ public final class AppSettings: ObservableObject {
         if let display, let look = decodedNotchLooks[display] { return look }
         return NotchLook(appearance: notchAppearance, wallpaperSource: notchWallpaperSource,
                          customColor: notchCustomColor, liquidGlass: notchLiquidGlass, glassClarity: notchGlassClarity,
-                         glassTopBand: notchGlassTopBand, buttonStyle: notchGlassButtonStyle)
+                         glassTopBand: notchGlassTopBand)
     }
 
     func setNotchLook(_ look: NotchLook, for display: String) {

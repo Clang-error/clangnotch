@@ -32,8 +32,7 @@ struct DropdownButton: View {
                 .foregroundColor(filled ? .black : tint)
                 .padding(.horizontal, 12 * scale)
                 .padding(.vertical, 5 * scale)
-                .notchPiece(Capsule(), fill: filled ? tint.opacity(hovering ? 1 : 0.9) : NotchPalette.ink.opacity(hovering ? 0.16 : 0.09),
-                            tint: filled ? tint.opacity(0.9) : nil)
+                .notchPiece(Capsule(), fill: filled ? tint.opacity(hovering ? 1 : 0.9) : NotchPalette.ink.opacity(hovering ? 0.16 : 0.09))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -686,19 +685,13 @@ struct PeekBarButton: View {
                         .background(shape.fill(fill))
                         .overlay(shape.stroke(NotchPalette.ink.opacity(0.22)))
                 } else {
-                    label.notchPiece(shape, fill: fill, tint: glassTint)
+                    label.notchPiece(shape, fill: fill)
                 }
             }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-    }
-
-    /// A tinted button stays its colour on glass; the others take the usual piece of glass.
-    private var glassTint: Color? {
-        if case .tint(let color) = style { return color.opacity(hovering ? 0.45 : 0.35) }
-        return nil
     }
 
     private var foreground: Color {

@@ -97,6 +97,25 @@ struct NotchSectionTitle: View {
     }
 }
 
+/// A group of choices in one capsule, drawn as the tab bar and the header's bell, settings and
+/// power group: the same fill and edge everywhere, the picked choice a filled pill as the tab bar's
+/// picked tab.
+enum NotchChoiceStyle {
+    static let groupFill = NotchPalette.ink.opacity(0.08)
+    static let edge = NotchPalette.ink.opacity(0.1)
+    static let picked = NotchPalette.ink.opacity(0.92)
+    static let pickedText = NotchPalette.inkInverse
+}
+
+extension View {
+    /// The capsule around a group of choices.
+    func notchChoiceGroup(inset: CGFloat = 2) -> some View {
+        padding(inset)
+            .background(Capsule().fill(NotchChoiceStyle.groupFill))
+            .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
+    }
+}
+
 struct NotchPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

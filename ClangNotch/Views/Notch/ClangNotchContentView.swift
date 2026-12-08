@@ -919,7 +919,6 @@ struct ClangNotchContentView: View {
         }
         .compositingGroup()
         .environment(\.notchGlass, surfaceIsGlass)
-        .environment(\.notchGlassButtons, appearance.look(settings).glassButtons)
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
@@ -2676,8 +2675,7 @@ struct ClangNotchContentView: View {
                             .padding(.horizontal, 14)
                             .frame(height: 28 * scale)
                             .notchPiece(RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                        fill: ready ? accentColor : NotchPalette.ink.opacity(0.08),
-                                        tint: ready ? accentColor : nil)
+                                        fill: ready ? accentColor : NotchPalette.ink.opacity(0.08))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2850,9 +2848,8 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, Self.inset)
             .frame(height: HeaderChipMetrics.height)
-            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.08))
-            // Edged as the dock is (header draft C).
-            .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 1))
+            .background(Capsule().fill(NotchChoiceStyle.groupFill))
+            .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
         }
 
         private struct Cell: View {

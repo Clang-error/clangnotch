@@ -416,8 +416,7 @@ private struct MacEnergyPanel: View {
                             }
                             .foregroundColor(selected ? .black.opacity(0.8) : NotchPalette.ink.opacity(0.75))
                             .frame(maxWidth: .infinity, minHeight: 26)
-                            .notchPiece(Capsule(), fill: selected ? mode.tint : NotchPalette.ink.opacity(0.08),
-                                        tint: selected ? mode.tint : nil)
+                            .notchPiece(Capsule(), fill: selected ? mode.tint : NotchPalette.ink.opacity(0.08))
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)

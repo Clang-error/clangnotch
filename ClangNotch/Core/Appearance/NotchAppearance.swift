@@ -26,21 +26,18 @@ struct NotchLook: Codable, Equatable {
     var glassClarity: Double
     /// 위쪽 띠 of 리퀴드 글래스 (`NotchGlassSurface.topBand`).
     var glassTopBand: Bool
-    /// 버튼 모양 of 리퀴드 글래스 (`NotchGlassButtonStyle` raw value).
-    var buttonStyle: String
 
     init(appearance: String, wallpaperSource: String, customColor: String, liquidGlass: Bool,
-         glassClarity: Double, glassTopBand: Bool, buttonStyle: String) {
+         glassClarity: Double, glassTopBand: Bool) {
         self.appearance = appearance
         self.wallpaperSource = wallpaperSource
         self.customColor = customColor
         self.liquidGlass = liquidGlass
         self.glassClarity = glassClarity
         self.glassTopBand = glassTopBand
-        self.buttonStyle = buttonStyle
     }
 
-    /// Looks saved before 투명도, 위쪽 띠 and 버튼 모양 existed get their defaults.
+    /// Looks saved before 투명도 and 위쪽 띠 existed get their defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appearance = try c.decode(String.self, forKey: .appearance)
@@ -49,10 +46,7 @@ struct NotchLook: Codable, Equatable {
         liquidGlass = try c.decode(Bool.self, forKey: .liquidGlass)
         glassClarity = try c.decodeIfPresent(Double.self, forKey: .glassClarity) ?? NotchGlass.defaultClarity
         glassTopBand = try c.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true
-        buttonStyle = try c.decodeIfPresent(String.self, forKey: .buttonStyle) ?? NotchGlassButtonStyle.clear.rawValue
     }
-
-    var glassButtons: NotchGlassButtonStyle { NotchGlassButtonStyle(rawValue: buttonStyle) ?? .clear }
 }
 
 extension Notification.Name {
