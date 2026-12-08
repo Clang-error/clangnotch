@@ -401,6 +401,19 @@ struct GeminiChecks {
         precondition(unused.fiveHour?.resetsAt == nil && unused.fiveHour?.usedPercent == 0 && unused.weekly == nil)
         precondition(GeminiUsage.parse(["plan_tier": "Google AI Pro"], at: now) == nil)
         precondition(GeminiUsage.parse(["quota": ["3p-5h": ["remaining_fraction": 0.5]]], at: now) == nil, "Only Gemini's own windows")
+
+        // The weekly window read 2, 1, 2, 1 for two hours under one reset.
+        func reading(_ remaining: Double, reset: String) -> GeminiUsage {
+            GeminiUsage.parse(["quota": ["gemini-weekly": ["remaining_fraction": remaining, "reset_time": reset]]], at: now)!
+        }
+        let two = reading(0.9899, reset: "2026-12-14T14:00:31Z")
+        precondition(two.weekly?.usedPercent == 2)
+        let dip = reading(0.9919788, reset: "2026-12-14T14:00:31Z").holdingHigher(than: two)
+        precondition(dip.weekly?.usedPercent == 2, "A lower reading for the same reset keeps the higher one")
+        precondition(reading(0.97, reset: "2026-12-14T14:00:31Z").holdingHigher(than: two).weekly?.usedPercent == 3, "Usage still grows")
+        precondition(reading(0.9919788, reset: "2026-12-21T14:00:31Z").holdingHigher(than: two).weekly?.usedPercent == 1,
+                     "A new window starts from its own reading")
+        precondition(reading(0.9919788, reset: "2026-12-14T14:00:31Z").holdingHigher(than: nil).weekly?.usedPercent == 1)
     }
 
     /// Each agent its own stretch of the sweep, Gemini's four inside one; two tones keep 0.3/0.7.

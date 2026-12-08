@@ -269,6 +269,7 @@ final class GeminiManager: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + usageSettleTime, execute: stop)
         }
         parsed.plan = parsed.plan ?? usage?.plan
+        parsed = parsed.holdingHigher(than: usage)
         var same = parsed
         same.updatedAt = usage?.updatedAt ?? parsed.updatedAt
         guard same != usage else { return }

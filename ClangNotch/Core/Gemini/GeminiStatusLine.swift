@@ -124,4 +124,20 @@ struct GeminiUsage: Equatable, Codable {
                                 fiveHour: window("gemini-5h"), weekly: window("gemini-weekly"), updatedAt: now)
         return usage.hasData ? usage : nil
     }
+
+    /// Within one window (the same reset) usage only grows, but agy's whole percent went 1, 2, 1,
+    /// 2… for hours, and 28, 29, 28 within a minute: a lower reading for the same reset keeps the
+    /// higher one.
+    func holdingHigher(than previous: GeminiUsage?) -> GeminiUsage {
+        func hold(_ new: Window?, _ old: Window?) -> Window? {
+            guard let new, let old, new.usedPercent < old.usedPercent,
+                  let reset = new.resetsAt, let oldReset = old.resetsAt,
+                  abs(reset.timeIntervalSince(oldReset)) < 60 else { return new }
+            return Window(usedPercent: old.usedPercent, resetsAt: reset)
+        }
+        var held = self
+        held.fiveHour = hold(fiveHour, previous?.fiveHour)
+        held.weekly = hold(weekly, previous?.weekly)
+        return held
+    }
 }
