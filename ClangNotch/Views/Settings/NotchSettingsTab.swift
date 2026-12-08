@@ -47,7 +47,7 @@ struct NotchSettingsTab: View {
                     // The picked one unplugged: it stays picked, and the notch is on the main display.
                     if settings.notchDisplay != NotchDetector.mainDisplay,
                        !displays.contains(where: { $0.uuid == settings.notchDisplay }) {
-                        Text(L("연결 안 된 디스플레이", "Disconnected display")).tag(settings.notchDisplay)
+                        Text(L("연결이 끊긴 디스플레이", "Disconnected display")).tag(settings.notchDisplay)
                     }
                 }
                 .onChange(of: settings.notchDisplay) { _, _ in NotchDetector.displayChoiceChanged() }
@@ -91,7 +91,7 @@ struct NotchSettingsTab: View {
                         }
                         .pickerStyle(.segmented)
                         SettingToggle(L("위쪽 띠", "Top band"),
-                                      L("펼친 노치 위쪽을 노치 색 단색으로 채움.", "Fills the top of the open notch with the notch colour."),
+                                      L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
                                       isOn: look.glassTopBand)
                     }
                 }
@@ -109,8 +109,8 @@ struct NotchSettingsTab: View {
             }
 
             Section {
-                SettingToggle(L("누를 때만 열기", "Open only on click"),
-                              L("커서를 올려 두기만 해서는 열리지 않음.", "Resting the cursor on the notch doesn't open it."),
+                SettingToggle(L("클릭 시에만 열기", "Open only on click"),
+                              L("노치에 커서를 올려도 열리지 않음.", "Resting the cursor on the notch doesn't open it."),
                               isOn: $settings.notchOpensOnClick)
                 if !settings.notchOpensOnClick {
                 VStack(alignment: .leading, spacing: 4) {
@@ -122,17 +122,17 @@ struct NotchSettingsTab: View {
                             .monospacedDigit()
                     }
                     Slider(value: $settings.notchOpenDelay, in: 0...1, step: 0.05)
-                    Text(L("커서를 노치에 위 시간만큼 올려 둬야 열림.",
+                    Text(L("커서를 설정 시간만큼 노치에 올려 두면 열림.",
                            "Opens after the cursor rests on the notch this long."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 }
-                SettingToggle(L("노치앱으로 인해 가려진 메뉴 막대 아이콘 보이기", "Show menu bar icons the notch app covers"),
+                SettingToggle(L("노치에 가려진 메뉴 막대 아이콘 표시", "Show menu bar icons the notch app covers"),
                               settings.notchOpensOnClick
-                                ? L("보고자 하는 부분이 노치로 인해 가려졌을 시, 커서를 통해 메뉴 막대 조작. 노치는 가운데를 눌러 펼침.",
+                                ? L("노치에 가린 메뉴 막대를 커서로 조작 가능. 노치 열기는 가운데 클릭.",
                                     "Where the notch covers what you want, the cursor works the menu bar behind it. Click the notch's middle to open it.")
-                                : L("보고자 하는 부분이 노치로 인해 가려졌을 시, 커서를 통해 메뉴 막대 조작. 노치는 가운데에 올려 펼침.",
+                                : L("노치에 가린 메뉴 막대를 커서로 조작 가능. 노치 열기는 가운데에 커서 올리기.",
                                     "Where the notch covers what you want, the cursor works the menu bar behind it. Rest the cursor on the notch's middle to open it."),
                               isOn: $settings.wingStepAside)
                 SettingToggle(L("툴팁 표시", "Show the tooltip"),
@@ -185,7 +185,7 @@ struct NotchSettingsTab: View {
                 foldRow(L("테더링", "Tethering"), $settings.foldSecondsTether)
                 foldRow(L("속도", "Speed test"), $settings.foldSecondsSpeed)
                 foldRow(L("복사", "Copy"), $settings.foldSecondsCopy, range: 1...60)
-                Text(L("다 내려온 뒤부터 카운트 시작. 커서를 올려 두면 멈춤. 에어팟, 맥 드롭다운은 '자동으로 접기'를 켰을 때만(에어팟 맥스, 헤드셋, 뚜껑 닫힌 채 낀 에어팟은 늘 접힘).",
+                Text(L("완전히 열린 후부터 측정, 커서를 올릴 시 일시 정지. 에어팟과 맥 드롭다운은 자동 접기 사용 시 적용(에어팟 맥스, 헤드셋, 케이스 닫힌 에어팟은 항상 접힘).",
                        "Counted from when it is all the way down. Paused while the cursor is on it. AirPods and Mac dropdowns only with their auto-fold on (AirPods Max, headsets and buds worn with the lid shut always fold)."))
                     .font(.caption).foregroundColor(.secondary)
             } header: {
@@ -378,7 +378,7 @@ private struct WallpaperColorSource: View {
                 }
             }
         } else if onNotchDisplay, appearance.wallpaperUnreadable {
-            Text(L("폴더로 바뀌는 바탕화면은 지금 사진을 알 수 없어 다크로 표시. 직접 지정 권장.",
+            Text(L("자동 전환 배경화면 폴더는 현재 사진 확인 불가로 다크 표시. 직접 지정 권장.",
                    "A rotating wallpaper folder doesn't say which picture is showing, so the notch stays dark. Use Custom."))
                 .font(.caption)
                 .foregroundStyle(.secondary)

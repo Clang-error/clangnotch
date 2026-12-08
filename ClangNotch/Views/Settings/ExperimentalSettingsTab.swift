@@ -9,7 +9,7 @@ struct ExperimentalSettingsTab: View {
         Form {
             Section {
                 SettingToggle(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"),
-                              L("Codex 앱 또는 터미널 Codex(Plan)가 질문 시 노치를 통해 대답 가능.",
+                              L("Codex 앱이나 터미널의 Codex(Plan)에서 질문 시 노치에서 답변 가능.",
                                 "Answer questions from the Codex app or Codex in a terminal (Plan) from the notch."),
                               isOn: $settings.experimentalCodexAppAnswers)
                     .disabled(!settings.showSourceCodex)
@@ -19,26 +19,26 @@ struct ExperimentalSettingsTab: View {
 
             Section {
                 SettingToggle(L("Claude 다음 단계에 노치에서 답하기", "Answer Claude next steps from the notch"),
-                              L("Claude 앱이 다음 단계 상자로 질문 시 노치를 통해 대답 가능.",
+                              L("Claude 앱의 다음 단계 질문에 노치에서 답변 가능.",
                                 "Answer the Claude app's next-step box from the notch."),
                               isOn: $settings.experimentalClaudeNextStepAnswers)
                     .disabled(!settings.showSourceClaudeCode)
                     .onChange(of: settings.experimentalClaudeNextStepAnswers) { SettingEffects.claudeHooksChanged() }
                 SettingToggle(L("Claude 새 세션 제안에 노치에서 답하기", "Answer Claude new session offers from the notch"),
-                              L("Claude 앱이 새 세션으로 할지 물을 시 노치를 통해 대답 가능.",
+                              L("Claude 앱의 새 세션 제안에 노치에서 답변 가능.",
                                 "Answer the Claude app's \"New session / Do it here\" card from the notch."),
                               isOn: $settings.experimentalClaudeSessionOffers)
                     .disabled(!settings.showSourceClaudeCode)
                     .onChange(of: settings.experimentalClaudeSessionOffers) { SettingEffects.claudeHooksChanged() }
                 SettingToggle(L("Claude 아이콘에 모자 씌우기", "Hats on the Claude icon"),
-                              L("닫힌 노치 날개의 Claude 아이콘이 세션마다 하는 일에 따라 모자를 씀. 서브에이전트 1~2개는 실크해트, 3개 이상은 마법사 모자, 2분 넘게 이어지는 세션은 안전모, 서브에이전트 아이콘은 프로펠러 모자, Done은 왕관.",
+                              L("닫힌 노치 날개의 Claude 아이콘에 상태별 모자 표시. 서브에이전트 1~2개는 실크해트, 3개 이상은 마법사 모자, 2분 초과 세션은 안전모, 서브에이전트 아이콘은 프로펠러 모자, Done은 왕관.",
                                 "Each Claude icon in the closed notch's wings wears a hat for what its session is doing: a top hat with one or two subagents, a wizard hat with three or more, a hard hat on a session past two minutes, a propeller cap on each subagent's icon, a crown on Done."),
                               isOn: $settings.experimentalClaudeIconHats)
                     .disabled(!settings.showSourceClaudeCode)
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text(L("다른 앱의 내부 동작에 의존하므로, 해당 앱이 업데이트될 시 동작하지 않을 수 있음.",
+                Text(L("다른 앱의 내부 동작에 의존하므로 해당 앱 업데이트 시 동작 중단 가능.",
                        "These rely on other apps' internals and may stop working when those apps update."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -46,12 +46,12 @@ struct ExperimentalSettingsTab: View {
 
             Section {
                 SettingToggle(L("외부 모니터에서 다이내믹 아일랜드", "Dynamic Island on external displays"),
-                              L("외부 모니터에 띄운 노치를 OLED 맥북 프로의 다이내믹 아일랜드 모양과 크기로 표시.",
+                              L("외부 모니터 노치를 OLED 맥북 프로 다이내믹 아일랜드 모양과 크기로 표시.",
                                 "On an external display, the notch takes the OLED MacBook Pro's Dynamic Island shape and size."),
                               isOn: $settings.experimentalExternalIsland)
                     .onChange(of: settings.experimentalExternalIsland) { _, _ in NotchDetector.displayChoiceChanged() }
-                SettingToggle(L("쉴 때도 표시", "Show while idle"),
-                              L("아무 일도 없을 때도 검은 알약 표시.", "The black pill stays with nothing going on."),
+                SettingToggle(L("대기 시에도 표시", "Show while idle"),
+                              L("대기 중에도 검은 알약 모양 유지.", "The black pill stays with nothing going on."),
                               isOn: $settings.experimentalExternalIslandIdle)
                     .disabled(!settings.experimentalExternalIsland)
             } header: {
@@ -60,7 +60,7 @@ struct ExperimentalSettingsTab: View {
 
             Section {
                 SettingToggle(L("입력 효과음", "Typing sounds"),
-                              L("키보드와 마우스 버튼을 누를 때마다 소리 팩 폴더에 넣은 소리를 냄.",
+                              L("키보드나 마우스 버튼 입력 시 소리 팩 폴더의 효과음 재생.",
                                 "A sound from your sound pack folder for every key and mouse button pressed."),
                               isOn: $settings.experimentalTypingSounds)
                     .onChange(of: settings.experimentalTypingSounds) { _, _ in typingSounds.syncWithSettings() }
@@ -69,24 +69,24 @@ struct ExperimentalSettingsTab: View {
                     TypingSoundShortcutRow(settings: settings)
                 }
                 if settings.experimentalTypingSounds {
-                    Toggle(L("헤드폰, 이어폰일 때만", "Only on headphones"),
+                    Toggle(L("헤드폰, 이어폰 연결 시에만", "Only on headphones"),
                            isOn: $settings.experimentalTypingSoundsHeadphonesOnly)
                         .onChange(of: settings.experimentalTypingSoundsHeadphonesOnly) { _, _ in typingSounds.syncWithSettings() }
                     if let output = typingSounds.askedOutput {
-                        Toggle(L("\(output.name)에서도 소리 내기", "Also on \(output.name)"),
+                        Toggle(L("\(output.name)에서도 재생", "Also on \(output.name)"),
                                isOn: Binding(get: { typingSounds.allows(output.uid) },
                                              set: { typingSounds.allow(output.uid, $0) }))
                     }
-                    typingVolume(L("키보드 소리 크기", "Key sound volume"), $settings.experimentalTypingSoundsKeyVolume, .letter)
-                    typingVolume(L("클릭 소리 크기", "Click sound volume"), $settings.experimentalTypingSoundsMouseVolume, .mouse)
+                    typingVolume(L("키보드 효과음 크기", "Key sound volume"), $settings.experimentalTypingSoundsKeyVolume, .letter)
+                    typingVolume(L("클릭 효과음 크기", "Click sound volume"), $settings.experimentalTypingSoundsMouseVolume, .mouse)
                     LabeledContent {
                         Button(L("소리 팩 폴더 열기", "Open Sound Pack Folder")) { typingSounds.openPackFolder() }
                     } label: {
                         if typingSounds.status == .noPermission {
-                            Text(L("손쉬운 사용이나 입력 모니터링 권한이 필요함.", "Needs Accessibility or Input Monitoring permission."))
+                            Text(L("손쉬운 사용 또는 입력 모니터링 권한 필요.", "Needs Accessibility or Input Monitoring permission."))
                                 .font(.callout)
                         } else if typingSounds.status == .noPack {
-                            Text(L("폴더에 소리 파일이 없음", "No sound files in the folder"))
+                            Text(L("폴더에 소리 파일 없음", "No sound files in the folder"))
                                 .font(.callout)
                         }
                     }
@@ -94,7 +94,7 @@ struct ExperimentalSettingsTab: View {
             } header: {
                 Text(L("소리", "Sound"))
             } footer: {
-                Text(L("소리는 앱에 들어 있지 않음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣고 스위치를 껐다 켜면 읽음. 없는 종류는 소리가 안 남. 누른 키는 소리를 고르는 데만 쓰고 남기지 않음.",
+                Text(L("기본 효과음 없음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣은 뒤 기능을 껐다 켜서 불러오기. 파일이 없는 입력은 무음. 입력한 키는 효과음 선택에만 사용하며 저장하지 않음.",
                        "No sounds come with the app. Put letter.wav, punctuation.wav, space.wav, special.wav and mouse.wav in the sound pack folder, then turn the switch off and on to read them. A kind without its file is silent. The key pressed only picks the sound and is not kept."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -129,7 +129,7 @@ private struct TypingSoundShortcutRow: View {
     var body: some View {
         LabeledContent(L("켜고 끄는 단축키", "Shortcut to turn on and off")) {
             HStack(spacing: 6) {
-                Button(recording ? L("키를 누르세요", "Press the keys")
+                Button(recording ? L("단축키 입력", "Press the keys")
                        : settings.experimentalTypingSoundsShortcutKey < 0 ? L("지정", "Set")
                        : settings.experimentalTypingSoundsShortcutLabel) {
                     recording ? stop() : start()

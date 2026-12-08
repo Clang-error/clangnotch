@@ -96,7 +96,7 @@ struct DisplayArrangementCard: View {
                 screen(display, focused: display.id == focus)
                     .frame(width: width, height: height)
                     .contextMenu {
-                        Button(L("주 화면으로 사용", "Use as Main Display")) {
+                        Button(L("주 디스플레이로 사용", "Use as Main Display")) {
                             let layout = displays
                             Task.detached(priority: .userInitiated) { Self.makeMain(display.id, in: layout) }
                         }

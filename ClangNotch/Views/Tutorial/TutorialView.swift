@@ -78,7 +78,7 @@ struct TutorialView: View {
              title: L("노치 열기, 탭 이동", "Open the notch, switch tabs"),
              caption: (settings.notchOpensOnClick
                         ? L("노치 클릭 시 열림.", "Opens when the notch is clicked.")
-                        : L("노치에 마우스 올릴 시 열림.", "Opens when the pointer rests on the notch."))
+                        : L("노치에 커서 올릴 시 열림.", "Opens when the pointer rests on the notch."))
                 + L(" 열린 동안 ⌘1~⌘7로 탭 이동. 단, 단축키는 손쉬운 사용 권한 필요.",
                     " ⌘1–⌘7 switch tabs while it's open. The shortcuts need Accessibility.")) {
             EmptyView()
@@ -139,7 +139,7 @@ struct TutorialView: View {
     private var questionsPage: some View {
         page(.questions,
              title: L("권한, 질문 드롭다운", "Permission and question dropdowns"),
-             caption: L("Claude가 허락을 구하거나 질문 시 노치에서 바로 답하기 가능.",
+             caption: L("Claude 권한 요청, 질문 시 노치에서 바로 답변 가능.",
                         "When Claude asks for permission or asks a question, answer it right in the notch.")) {
             switchRow(L("권한 대기 표시 (날개의 Needs OK)", "Show permission indicator (Needs OK on the wing)"),
                       $settings.showPermissionIndicator)
@@ -269,7 +269,7 @@ struct TutorialView: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel(L("\(Page.allCases.count)쪽 중 \(page.rawValue + 1)쪽", "Page \(page.rawValue + 1) of \(Page.allCases.count)"))
+            .accessibilityLabel(L("\(page.rawValue + 1)/\(Page.allCases.count)쪽", "Page \(page.rawValue + 1) of \(Page.allCases.count)"))
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 24)

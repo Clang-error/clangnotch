@@ -119,7 +119,7 @@ private struct ClipboardRowView: View {
             if hovering && !copied {
                 HStack(spacing: 2) {
                     rowAction(item.isPinned ? "pin.slash" : "pin",
-                              help: item.isPinned ? L("고정 풀기", "Unpin") : L("고정", "Pin")) {
+                              help: item.isPinned ? L("고정 해제", "Unpin") : L("고정", "Pin")) {
                         manager.togglePin(item)
                     }
                     rowAction("xmark", help: L("지우기", "Delete")) {

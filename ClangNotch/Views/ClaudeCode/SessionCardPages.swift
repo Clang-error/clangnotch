@@ -83,12 +83,12 @@ struct SessionCardPages<Sessions: View>: View {
         .onDisappear { swipe.stop() }
     }
 
-    /// "작업 중 2 · 답 대기 1", as the header says it.
+    /// "작업 중 2, 응답 대기 1", as the header says it.
     private var counts: String {
         var parts: [String] = []
         if working > 0 { parts.append(L("작업 중 \(working)", "\(working) working")) }
-        if asking > 0 { parts.append(L("답 대기 \(asking)", "\(asking) waiting")) }
-        return parts.joined(separator: " · ")
+        if asking > 0 { parts.append(L("응답 대기 \(asking)", "\(asking) waiting")) }
+        return parts.joined(separator: ", ")
     }
 
     private var tabs: some View {
@@ -153,7 +153,7 @@ struct SessionCardPages<Sessions: View>: View {
             TokenWeekChart(days: ledger.days, span: span)
             HStack(alignment: .top, spacing: 0) {
                 stat(Text("\(totals.sessions)"), L("세션", "Sessions"))
-                stat(Text(Self.duration(totals.seconds)), L("일한 시간", "Agents at work"))
+                stat(Text(Self.duration(totals.seconds)), L("작업 시간", "Agents at work"))
                 stat(Text(ledgerTokens(span).map { Self.count(Int($0)) } ?? "-"), L("토큰", "Tokens"))
                 stat(lines(totals.usage), L("고친 줄", "Lines changed"))
             }
@@ -273,7 +273,7 @@ struct SessionCardPages<Sessions: View>: View {
                 Button { open(entry, listed: isListed) } label: { finishRow(entry, listed: isListed) }
                     .buttonStyle(NotchHoverButtonStyle())
                     .help(isListed ? L("세션 화면 열기", "Open the session")
-                          : entry.inApp ? L("앱에서 이어 가기", "Continue in the app") : L("이어 가는 명령 복사", "Copy the command that resumes it"))
+                          : entry.inApp ? L("앱에서 이어 가기", "Continue in the app") : L("재개 명령 복사", "Copy the command that resumes it"))
             }
         }
     }

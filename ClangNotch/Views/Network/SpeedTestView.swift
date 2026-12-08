@@ -20,7 +20,7 @@ struct SpeedTestView: View {
 
     private var statusText: String {
         switch manager.phase {
-        case .idle:     return L("측정을 눌러 시작", "Tap Test to measure")
+        case .idle:     return L("측정 대기", "Tap Test to measure")
         case .ping:     return L("지연 시간 측정 중…", "Measuring latency…")
         case .download: return L("다운로드 중…", "Downloading…")
         case .upload:   return L("업로드 중…", "Uploading…")
@@ -79,7 +79,7 @@ struct SpeedTestView: View {
             if network.ssidBlocked {
                 // macOS only reveals the SSID with Location Services.
                 Button { network.requestAccess() } label: {
-                    Text(L("네트워크 이름을 보려면 위치 서비스 허용", "Allow Location Services to see the network name"))
+                    Text(L("네트워크 이름 표시에 위치 권한 필요", "Allow Location Services to see the network name"))
                         .font(.system(size: 10))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .lineLimit(1)
@@ -98,7 +98,7 @@ struct SpeedTestView: View {
                 Text(verdict.headline)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(verdict.tone)
-                Text(L("— 가능한 용도", "— good for"))
+                Text(L("가능한 용도", "— good for"))
                     .font(.system(size: 11))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
                 Spacer(minLength: 0)
@@ -400,7 +400,7 @@ struct SpeedVerdict {
         }
 
         capabilities = [
-            Capability(name: L("웹·이메일", "Web & email"), ok: download >= 1),
+            Capability(name: L("웹, 이메일", "Web & email"), ok: download >= 1),
             Capability(name: L("음악 스트리밍", "Music streaming"), ok: download >= 2),
             Capability(name: L("영상 통화", "Video calls"), ok: download >= 4 && up >= 3 && latency <= 200),
             Capability(name: L("HD 스트리밍", "HD streaming"), ok: download >= 8),

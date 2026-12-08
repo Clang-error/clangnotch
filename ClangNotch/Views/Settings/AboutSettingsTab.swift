@@ -69,7 +69,7 @@ struct AboutSettingsTab: View {
                     .onChange(of: settings.checkForUpdates) { _, _ in updates.syncWithSettings() }
                 if settings.checkForUpdates {
                     SettingToggle(L("받은 업데이트 자동으로 설치", "Install downloaded updates automatically"),
-                                  L("에이전트 세션이 유휴 상태, 노치가 닫혀 있을 때 자동으로 설치.",
+                                  L("세션이 모두 대기 중이고 노치가 닫힌 상태에서 자동 설치.",
                                     "Installs by itself while your agent sessions are idle and the notch is closed."),
                                   isOn: $settings.autoInstallUpdates)
                         .onChange(of: settings.autoInstallUpdates) { _, _ in updates.syncAutoInstall() }
@@ -103,8 +103,8 @@ struct AboutSettingsTab: View {
                 if updates.availableVersion == nil && updates.readyVersion == nil {
                     HStack {
                         Text(updates.isChecking ? L("확인 중…", "Checking…")
-                             : updates.checkFailed ? L("확인하지 못함. 인터넷 연결을 확인하세요", "Couldn't check. Check your connection")
-                             : updates.upToDate ? L("최신 버전입니다", "You're up to date")
+                             : updates.checkFailed ? L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection")
+                             : updates.upToDate ? L("최신 버전 사용 중", "You're up to date")
                              : L("새 버전 확인", "Check for a new version"))
                         Spacer()
                         Button(L("지금 확인", "Check Now")) { updates.checkNow() }
@@ -117,7 +117,7 @@ struct AboutSettingsTab: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("베타 버전", "Beta"))
-                            Text(L("\(beta.version)이 나왔습니다", "\(beta.version) is out"))
+                            Text(L("\(beta.version) 출시", "\(beta.version) is out"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -134,12 +134,12 @@ struct AboutSettingsTab: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("정식 버전", "Release"))
                             Text(findingStable ? L("확인 중…", "Checking…")
-                                 : stableMessage ?? L("최신 정식 버전으로 돌아갑니다", "Back to the latest release"))
+                                 : stableMessage ?? L("최신 정식 버전으로 복귀.", "Back to the latest release"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(L("정식으로 되돌리기", "Back to Release")) {
+                        Button(L("정식 버전으로 되돌리기", "Back to Release")) {
                             findingStable = true
                             stableMessage = nil
                             Task {
@@ -150,7 +150,7 @@ struct AboutSettingsTab: View {
                                     updates.clearOfferInstall()
                                     offer = found
                                 case .none, .failed:
-                                    stableMessage = L("확인하지 못함. 인터넷 연결을 확인하세요", "Couldn't check. Check your connection")
+                                    stableMessage = L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection")
                                 }
                             }
                         }
@@ -198,9 +198,9 @@ private struct OfferSheet: View {
                 Text(back ? L("정식 \(offer.version)으로 되돌리기", "Back to \(offer.version)") : "ClangNotch \(offer.version)")
                     .font(.title3.weight(.semibold))
                 Text(back
-                     ? L("베타 \(UpdateChecker.currentVersion)에서 정식 \(offer.version)으로 돌아갑니다. 베타에서만 있던 기능은 제거됩니다.",
+                     ? L("베타 \(UpdateChecker.currentVersion)에서 정식 \(offer.version)으로 복귀. 베타 전용 기능 제거.",
                          "From beta \(UpdateChecker.currentVersion) back to \(offer.version). What only the beta had is removed.")
-                     : L("시험판이라 문제가 있을 수 있습니다.",
+                     : L("시험판으로 일부 기능에 문제 발생 가능.",
                          "A test version, so something may break."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -213,12 +213,12 @@ private struct OfferSheet: View {
             if back {
                 Spacer(minLength: 0)
             } else {
-                Text(L("이 베타에 들어간 내용", "What's in this beta"))
+                Text(L("베타 변경 사항", "What's in this beta"))
                     .font(.headline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 28)
                 ScrollView {
-                    ReleaseNotesText(notes: offer.notes.isEmpty ? L("적힌 변경 사항이 없습니다.", "No notes were written for it.") : offer.notes)
+                    ReleaseNotesText(notes: offer.notes.isEmpty ? L("변경 사항 기록 없음.", "No notes were written for it.") : offer.notes)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 8)
                 }

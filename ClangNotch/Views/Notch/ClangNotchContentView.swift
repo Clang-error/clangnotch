@@ -1741,7 +1741,7 @@ struct ClangNotchContentView: View {
                 .frame(height: HeaderChipMetrics.height)
                 .background(Capsule().fill(Color.red.opacity(0.85)))
                 .modifier(Breathing(active: true))
-                .help(L("답변·승인 대기", "Waiting for your response"))
+                .help(L("응답 대기", "Waiting for your response"))
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -1751,7 +1751,7 @@ struct ClangNotchContentView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var overviewAskingText: String { L("답 대기 \(attentionCount)", "\(attentionCount) waiting") }
+    private var overviewAskingText: String { L("응답 대기 \(attentionCount)", "\(attentionCount) waiting") }
 
     /// The agents at work, in the wings' order.
     private var overviewWorkingAgents: [MobileAgent] {
@@ -1810,13 +1810,13 @@ struct ClangNotchContentView: View {
         switch agent {
         case .claude:
             if settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
-                NotchSection(title: claudeCodeManager.selectedSession.map { L("할 일 · \($0.displayName)", "CURRENT TASKS · \($0.displayName)") } ?? L("할 일", "CURRENT TASKS")) {
+                NotchSection(title: claudeCodeManager.selectedSession.map { L("\($0.displayName) 할 일", "\($0.displayName) TASKS") } ?? L("할 일", "CURRENT TASKS")) {
                     TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
                 }
             }
         case .gemini:
             if let (session, steps) = geminiPlan {
-                NotchSection(title: L("할 일 · \(session.displayName)", "CURRENT TASKS · \(session.displayName)")) {
+                NotchSection(title: L("\(session.displayName) 할 일", "\(session.displayName) TASKS")) {
                     TodoListView(todos: steps, maxItems: 4)
                 }
             }
@@ -1837,13 +1837,13 @@ struct ClangNotchContentView: View {
             }
         case .tasks:
             if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
-                NotchSection(title: claudeCodeManager.selectedSession.map { L("할 일 · \($0.displayName)", "CURRENT TASKS · \($0.displayName)") } ?? L("할 일", "CURRENT TASKS")) {
+                NotchSection(title: claudeCodeManager.selectedSession.map { L("\($0.displayName) 할 일", "\($0.displayName) TASKS") } ?? L("할 일", "CURRENT TASKS")) {
                     TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
                 }
             }
             // Gemini's plan: its switch is Gemini's own; 할 일 목록 표시 is Claude Code's.
             if settings.showSourceGemini, let (session, steps) = geminiPlan {
-                NotchSection(title: L("할 일 · \(session.displayName)", "CURRENT TASKS · \(session.displayName)")) {
+                NotchSection(title: L("\(session.displayName) 할 일", "\(session.displayName) TASKS")) {
                     TodoListView(todos: steps, maxItems: 4)
                 }
             }
@@ -2281,7 +2281,7 @@ struct ClangNotchContentView: View {
                     if codexManager.isRefreshingRateLimits {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.clockwise")
-                            Text(L("갱신 중", "Refreshing"))
+                            Text(L("새로고침 중", "Refreshing"))
                         }
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
@@ -2354,7 +2354,7 @@ struct ClangNotchContentView: View {
                     if geminiManager.isRefreshingUsage {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.clockwise")
-                            Text(L("갱신 중", "Refreshing"))
+                            Text(L("새로고침 중", "Refreshing"))
                         }
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
@@ -2463,7 +2463,7 @@ struct ClangNotchContentView: View {
             VStack(alignment: .leading, spacing: 8 * scale) {
                 VStack(alignment: .leading, spacing: 4 * scale) {
                     if question.multiSelect || (onSubmit == nil && questions.count > 1) {
-                        Text(question.multiSelect ? L("\(question.header) · 복수 선택", "\(question.header) · multiple choice") : question.header)
+                        Text(question.multiSelect ? L("\(question.header) (복수 선택)", "\(question.header) (multiple choice)") : question.header)
                             .font(.system(size: 10.5 * scale, weight: .semibold))
                             .foregroundColor(accentColor)
                     }
@@ -2576,7 +2576,7 @@ struct ClangNotchContentView: View {
                     .buttonStyle(.plain)
                 } else if let onOpen {
                     Button(action: onOpen) {
-                        Label(openTitle ?? L("\(sourceName)에서 응답", "Answer in \(sourceName)"),
+                        Label(openTitle ?? L("\(sourceName)에서 답하기", "Answer in \(sourceName)"),
                               systemImage: "arrow.up.right.square")
                             .font(.system(size: 11 * scale, weight: .semibold))
                             .foregroundColor(accentColor)
@@ -2590,7 +2590,7 @@ struct ClangNotchContentView: View {
                     // The go button beside it does the going; this only says where to answer.
                     // With 직접 입력 there are no other answers to give elsewhere.
                     if onSubmit == nil || !allowsCustom {
-                        Text(onSubmit == nil ? L("\(sourceName)에서 응답", "Answer in \(sourceName)")
+                        Text(onSubmit == nil ? L("\(sourceName)에서 답하기", "Answer in \(sourceName)")
                                              : L("다른 답은 \(sourceName)에서", "Other answers in \(sourceName)"))
                             .font(.system(size: 11.5 * scale))
                             .foregroundColor(NotchPalette.ink.opacity(0.4))
@@ -2598,7 +2598,7 @@ struct ClangNotchContentView: View {
                 } else if onSubmit != nil && allowsCustom {
                     EmptyView()
                 } else {
-                    Label(onSubmit == nil ? L("\(sourceName)에서 응답", "Answer in \(sourceName)")
+                    Label(onSubmit == nil ? L("\(sourceName)에서 답하기", "Answer in \(sourceName)")
                                           : L("다른 답은 \(sourceName)에서", "Other answers in \(sourceName)"),
                           systemImage: "arrow.up.right.square")
                         .font(.system(size: 10 * scale, weight: .medium))
@@ -2626,7 +2626,7 @@ struct ClangNotchContentView: View {
                     PeekBarButton(title: goTitle, icon: "terminal", height: 28 * scale, action: onGo)
                         .fixedSize()
                         .newHighlight(cornerRadius: 10, delay: 0.25)
-                        .help(L("질문한 에이전트가 실행 중인 터미널이나 앱으로 이동", "Go to the terminal or app running the agent that asked"))
+                        .help(L("질문이 나온 터미널이나 앱으로 이동", "Go to the terminal or app running the agent that asked"))
                         // Clear of the 크기 손잡이 in the corner.
                         .padding(.trailing, onSubmit != nil ? 18 : 0)
                 }

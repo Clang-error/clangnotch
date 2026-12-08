@@ -71,7 +71,7 @@ struct KeyboardLockView: View {
             .buttonStyle(.plain)
 
             if manager.isLocked {
-                Text(L("메뉴바 아이콘으로도 해제", "Or unlock from the menu bar icon"))
+                Text(L("메뉴 막대 아이콘으로도 해제", "Or unlock from the menu bar icon"))
                     .font(.system(size: 10))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .multilineTextAlignment(.center)

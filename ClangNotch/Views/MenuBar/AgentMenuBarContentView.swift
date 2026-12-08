@@ -22,9 +22,9 @@ enum MenuBarActivity: Equatable {
     var label: String {
         switch self {
         case .idle: return L("대기 중", "Idle")
-        case .working(_, _, _, let count): return L("작업 중 · \(count)", "Working · \(count)")
-        case .needsPermission(let count): return L("권한 승인 대기 · \(count)", "Waiting for permission · \(count)")
-        case .awaitingAnswer(let count): return L("답변 대기 · \(count)", "Waiting for your answer · \(count)")
+        case .working(_, _, _, let count): return L("작업 중 \(count)", "Working \(count)")
+        case .needsPermission(let count): return L("권한 대기 \(count)", "Waiting for permission \(count)")
+        case .awaitingAnswer(let count): return L("답변 대기 \(count)", "Waiting for your answer \(count)")
         }
     }
 

@@ -26,7 +26,7 @@ struct TetherAppUsageView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .monospacedDigit()
             if usage.unavailable {
-                Text(L("이 macOS에서 읽을 수 없음.", "Can't be read on this macOS."))
+                Text(L("이 macOS에서 조회 불가", "Can't be read on this macOS."))
                     .font(.system(size: 10))
                     .foregroundColor(.orange)
             }
@@ -41,8 +41,8 @@ struct TetherAppUsageView: View {
                     shownApps += Self.moreApps
                 } label: {
                     HStack(spacing: 3) {
-                        Text(L("그 밖 \(rest.count)개 · \(Self.bytes(rest.reduce(0) { $0 + $1.bytes }))",
-                               "\(rest.count) more · \(Self.bytes(rest.reduce(0) { $0 + $1.bytes }))"))
+                        Text(L("외 \(rest.count)개 (\(Self.bytes(rest.reduce(0) { $0 + $1.bytes })))",
+                               "\(rest.count) more (\(Self.bytes(rest.reduce(0) { $0 + $1.bytes })))"))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .semibold))
                     }

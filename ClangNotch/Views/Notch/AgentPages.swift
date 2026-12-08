@@ -338,7 +338,7 @@ struct OverviewLimitsCard: View {
                         .foregroundStyle(Color.red.opacity(0.9))
                 } else if let tier {
                     (Text(Self.label(tier)).fontWeight(.semibold).foregroundStyle(Self.color(tier).opacity(0.9))
-                        + Text(forecast.map { " · \($0.text)" } ?? "")
+                        + Text(forecast.map { ", \($0.text)" } ?? "")
                             .fontWeight(forecast?.warns == true ? .semibold : .regular)
                             .foregroundStyle(forecast?.warns == true ? Color.orange : NotchPalette.ink.opacity(0.4)))
                         .font(.system(size: 9.5))
@@ -375,7 +375,7 @@ struct OverviewLimitsCard: View {
             let left = UsagePace.duration(max(0, limitAt.timeIntervalSinceNow))
             return (L("\(left) 뒤 한도 도달", "limit in \(left)"), true)
         }
-        return pace.atReset.map { (L("리셋 때 약 \($0)%", "about \($0)% at reset"), false) }
+        return pace.atReset.map { (L("리셋 시 약 \($0)%", "about \($0)% at reset"), false) }
     }
 
     static func label(_ tier: MobileUsage.Pace.Tier) -> String {
@@ -673,7 +673,7 @@ struct AgentLimitsCard: View {
                 if let plan { PlanBadge(text: plan, tint: agent.notchTint, stops: agent.notchStops) }
                 Spacer(minLength: 0)
                 if loading {
-                    Text(L("갱신 중", "Refreshing"))
+                    Text(L("새로고침 중", "Refreshing"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                 } else if let nextRefresh {
@@ -729,7 +729,7 @@ struct AgentLimitsCard: View {
                     Text(L("한도 도달", "Limit reached")).foregroundStyle(Color.red.opacity(0.9))
                 } else if let pace {
                     Text(pace.tier.label).fontWeight(.semibold).foregroundStyle(pace.tier.color.opacity(0.9))
-                        + Text(" · \(pace.detail)")
+                        + Text(", \(pace.detail)")
                             .fontWeight(warns ? .semibold : .medium)
                             .foregroundStyle(warns ? Color.orange : NotchPalette.ink.opacity(0.4))
                 }
@@ -995,8 +995,8 @@ struct AgentActivityCard: View {
                             .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : agent.notchTint(at: along(column, of: weeks.count)).opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
-                            .help(L("\(Self.date(weeks[column][0]))부터 한 주 · \(AgentTokensCard.short(value)) 토큰",
-                                    "Week of \(Self.date(weeks[column][0])) · \(AgentTokensCard.short(value)) tokens"))
+                            .help(L("\(Self.date(weeks[column][0])) 주, \(AgentTokensCard.short(value)) 토큰",
+                                    "Week of \(Self.date(weeks[column][0])), \(AgentTokensCard.short(value)) tokens"))
                     }
                 }
                 .frame(height: Self.gridHeight, alignment: .bottom)
@@ -1011,8 +1011,8 @@ struct AgentActivityCard: View {
                                 let value = tokens(day)
                                 square(level: Self.level(value, top: top), future: day > today,
                                        along: along(column, of: weeks.count))
-                                    .help(day > today ? "" : L("\(Self.date(day)) · \(AgentTokensCard.short(value)) 토큰",
-                                                               "\(Self.date(day)) · \(AgentTokensCard.short(value)) tokens"))
+                                    .help(day > today ? "" : L("\(Self.date(day)), \(AgentTokensCard.short(value)) 토큰",
+                                                               "\(Self.date(day)), \(AgentTokensCard.short(value)) tokens"))
                             }
                         }
                     }

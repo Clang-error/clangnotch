@@ -270,8 +270,8 @@ private struct PinButton: View {
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: dropdown.pinned)
         }
         .buttonStyle(.plain)
-        .help(dropdown.pinned ? L("핀 풀기: 원래 자리로", "Unpin: back under the notch")
-                              : L("핀 꽂기: 접히지 않고 끌어서 옮길 수 있음", "Pin: stays up and can be dragged anywhere"))
+        .help(dropdown.pinned ? L("고정 해제: 노치 아래로", "Unpin: back under the notch")
+                              : L("고정: 접히지 않음, 드래그로 이동", "Pin: stays up and can be dragged anywhere"))
     }
 }
 
@@ -411,7 +411,7 @@ struct AudioOutputMenu: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("소리 출력 장치", "Sound output"))
+        .help(L("출력 기기", "Sound output"))
     }
 }
 

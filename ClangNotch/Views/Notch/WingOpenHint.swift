@@ -9,8 +9,8 @@ struct WingOpenHint: View {
     /// call the wings too.
     private static var words: String {
         AppSettings.shared.notchOpensOnClick
-            ? L("가운데를 눌러서 펼치기", "Click the middle to open")
-            : L("가운데에 올려서 펼치기", "Hover the middle to open")
+            ? L("가운데를 눌러 열기", "Click the middle to open")
+            : L("가운데에 올려 열기", "Hover the middle to open")
     }
     private static let font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
     private static let arrowWidth: CGFloat = 9

@@ -20,14 +20,14 @@ struct AgentsSettingsTab: View {
                     Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
                 }
                 .disabled(!settings.notchSoundsEnabled)
-                Picker(L("답을 기다리면 다시 알림", "Remind while waiting"), selection: $settings.attentionReminderMinutes) {
+                Picker(L("답변 대기 시 다시 알림", "Remind while waiting"), selection: $settings.attentionReminderMinutes) {
                     Text(L("안 함", "Never")).tag(0)
                     Text(L("3분마다", "Every 3 min")).tag(3)
                     Text(L("5분마다", "Every 5 min")).tag(5)
                     Text(L("10분마다", "Every 10 min")).tag(10)
                 }
                 .disabled(!settings.notchSoundsEnabled)
-                Toggle(L("화면이 잠겨 있으면 소리 끄기", "Mute while the screen is locked"), isOn: $settings.muteSoundsWhenLocked)
+                Toggle(L("화면 잠금 시 소리 끄기", "Mute while the screen is locked"), isOn: $settings.muteSoundsWhenLocked)
                     .disabled(!settings.notchSoundsEnabled)
             } header: {
                 Text(L("소리", "Sound"))
@@ -40,7 +40,7 @@ struct AgentsSettingsTab: View {
                         && !(settings.showSourceCodex && settings.showCodexBackgroundShells)
                         && !(settings.showSourceGemini && settings.showGeminiBackgroundShells))
                 SettingToggle(L("컨텍스트 막대 표시", "Show context bar"),
-                              L("세션 화면 맨 위에 컨텍스트 사용량 표시.",
+                              L("세션 화면 상단에 컨텍스트 사용량 표시.",
                                 "Context usage atop the session view."),
                               isOn: $settings.showContextProgress)
                 // Covers Codex approvals too, so it isn't on Claude Code's page.
@@ -52,7 +52,7 @@ struct AgentsSettingsTab: View {
 
             Section {
                 SettingToggle(L("5시간, 주간 한도 함께 표시", "Show 5-hour and weekly limits together"),
-                              L("Agents의 전체 탭에서 에이전트별 한도를 한 번에 표시.",
+                              L("Agents 전체 탭에서 에이전트별 두 한도를 함께 표시.",
                                 "See both limits for each agent in the Agents overview."),
                               isOn: $settings.agentsShowBothLimitWindows)
                 Picker(L("한도 표시 방식", "Limit display"), selection: $settings.agentsUseLimitGauges) {
@@ -60,7 +60,7 @@ struct AgentsSettingsTab: View {
                     Text(L("게이지", "Gauges")).tag(true)
                 }
                 SettingToggle(L("사용량 추정", "Usage forecast"),
-                              L("지금 속도로 쓰면 리셋 시 몇 %일지 예측.",
+                              L("현재 사용 속도 기준 리셋 시 사용률 예측.",
                                 "Predicts the % at reset at the current pace."),
                               isOn: $settings.usagePaceEnabled)
             } header: {
@@ -94,7 +94,7 @@ struct AgentsCardsSettingsPage: View {
                         Text(L("자동", "Automatic")).tag("")
                         ForEach(KnownTerminals.installed, id: \.bundleID) { Text($0.name).tag($0.bundleID) }
                     }
-                    Text(L("세션 카드의 시작에서 여는 터미널. 자동은 세션이 마지막으로 돌던 터미널.",
+                    Text(L("세션 카드 '시작'으로 여는 터미널. 자동은 마지막 실행 터미널.",
                            "The terminal the Sessions card's Start opens. Automatic: the one your sessions last ran in."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -186,7 +186,7 @@ struct ClaudeSettingsPage: View {
             Section {
                 Toggle(L("할 일 카드 표시", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
                 SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
-                              L("Claude가 백그라운드에서 돌리는 셸을 표시.",
+                              L("Claude가 백그라운드에서 실행 중인 셸 표시.",
                                 "Shows the shells Claude runs in the background."),
                               isOn: $settings.showClaudeBackgroundShells)
             } header: {
@@ -196,12 +196,12 @@ struct ClaudeSettingsPage: View {
 
             Section {
                 SettingToggle(L("사용량 한도 추적", "Enable usage quota tracking"),
-                              L("Claude Code 로그인 정보의 한도 확인. 키체인 확인 창이 한 번 뜰 수 있음.",
+                              L("Claude Code 로그인 정보로 한도 확인. 최초 1회 키체인 접근 확인 가능.",
                                 "Checks the limits with Claude Code's sign-in. Keychain may ask once."),
                               isOn: $settings.enableClaudeUsage)
                 ClaudeUsageSettingsView()
                     .disabled(!settings.enableClaudeUsage)
-                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showClaudePlan)
+                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showClaudePlan)
                     .disabled(!enabled || !settings.enableClaudeUsage)
             } header: {
                 Text(L("사용량", "Usage"))
@@ -236,7 +236,7 @@ struct CodexSettingsPage: View {
                                  status: enabled
                                     ? sessionCount(manager.availableSessions.count, on: true) + ", " + detected(signedIn, L("계정", "account"))
                                     : sessionCount(0, on: false),
-                                 info: L("Codex가 이 맥에 남긴 로그인 확인. 감지 안 되면 Codex에서 로그인.",
+                                 info: L("이 맥의 Codex 로그인 정보 확인. 미감지 시 Codex에서 로그인.",
                                          "Checks the sign-in Codex left on this Mac. Sign in with Codex if not detected."),
                                  isOn: $settings.showSourceCodex)
                     .onChange(of: settings.showSourceCodex) { SettingEffects.codexChanged() }
@@ -253,11 +253,11 @@ struct CodexSettingsPage: View {
 
             Section {
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
-                              L("Codex의 한도를 사용량 카드에 표시. 따로 로그인 없이 세션 기록과 해당 맥의 Codex에서 읽음.",
+                              L("세션 기록과 이 맥의 Codex에서 한도를 읽어 사용량 카드에 표시. 별도 로그인 불필요.",
                                 "Shows Codex's limits in the usage card, read from its session logs and the Codex on this Mac. No extra sign-in."),
                               isOn: $settings.showCodexUsage)
                     .onChange(of: settings.showCodexUsage) { _, on in if on { CodexManager.shared.refresh() } }
-                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
+                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
                     .disabled(!settings.showCodexUsage)
             } header: {
                 Text(L("사용량", "Usage"))
@@ -293,7 +293,7 @@ struct GeminiSettingsPage: View {
                                     ? sessionCount(manager.availableSessions.count, on: true) + ", "
                                         + detected(GeminiManager.agyExecutable != nil, "Antigravity CLI")
                                     : sessionCount(0, on: false),
-                                 info: L("사용량을 읽을 agy 확인. 감지 안 되면 Antigravity CLI 설치.",
+                                 info: L("사용량 조회용 agy 확인. 미감지 시 Antigravity CLI 설치.",
                                          "Checks for the agy the usage is read from. Install Antigravity CLI if not detected."),
                                  isOn: $settings.showSourceGemini)
                 if enabled && settings.showGeminiUsage { AgentUsageRow(agent: .gemini) }
@@ -308,11 +308,11 @@ struct GeminiSettingsPage: View {
 
             Section {
                 SettingToggle(L("사용량 한도 표시", "Show usage limits"),
-                              L("Gemini의 한도를 사용량 카드에 표시. 해당 맥의 Antigravity CLI에서 5분마다 읽음.",
+                              L("이 맥의 Antigravity CLI에서 5분마다 Gemini 한도를 읽어 사용량 카드에 표시.",
                                 "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),
                               isOn: $settings.showGeminiUsage)
                     .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
-                Toggle(L("플랜 표시 (사용량 카드)", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
+                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
                     .disabled(!settings.showGeminiUsage)
             } header: {
                 Text(L("사용량", "Usage"))
@@ -338,7 +338,7 @@ struct ClaudeRemoteSettingsPage: View {
         Form {
             Section {
                 SettingToggle(L("SSH 원격 세션", "Remote sessions over SSH"),
-                              L("SSH로 접속되는 다른 컴퓨터에서 도는 Claude Code 세션도 이 노치에 표시.",
+                              L("SSH로 연결한 다른 컴퓨터의 Claude Code 세션도 노치에 표시.",
                                 "Also shows Claude Code sessions running on other computers you reach over SSH."),
                               isOn: $settings.remoteClaudeEnabled)
                     .onChange(of: settings.remoteClaudeEnabled) { remote.sync() }
@@ -346,13 +346,13 @@ struct ClaudeRemoteSettingsPage: View {
                     RemoteHostsEditor(
                         hosts: $settings.remoteClaudeHosts, statuses: remote.statuses,
                         details: [
-                            L("리눅스, 맥 컴퓨터: 그 컴퓨터의 ~/.claude에 훅 스크립트(clangnotch-hook.sh)를 넣고 settings.json에 훅 항목을 추가함. 원래 파일은 settings.json.clangnotch-bak으로 남음. 작업 중, 질문, 권한 대기, 완료를 모두 표시함. 선택지가 있는 질문은 노치에서 바로 답할 수 있음.",
+                            L("리눅스, macOS: 원격 ~/.claude에 훅 스크립트(clangnotch-hook.sh) 설치 후 settings.json에 항목 추가. 원본은 settings.json.clangnotch-bak으로 백업. 작업 중, 질문, 권한 대기, 완료 모두 표시하며 선택지 질문은 노치에서 바로 답변 가능.",
                               "Linux and macOS: puts a hook script (clangnotch-hook.sh) in that computer's ~/.claude and adds hook entries to settings.json. The original is kept as settings.json.clangnotch-bak. Working, questions, approvals and Done all show, and a question with options can be answered from the notch."),
-                            L("윈도우 컴퓨터(또는 curl, jq가 없어 훅을 못 넣는 컴퓨터): 아무것도 설치하지 않고 Claude Code가 남기는 대화 기록과 세션 상태만 읽어 옴. 질문과 권한 대기는 기다린다는 것만 표시하고 내용은 표시할 수 없음.",
+                            L("윈도우(또는 curl, jq가 없어 훅 설치 불가한 환경): 별도 설치 없이 Claude Code 대화 기록과 세션 상태만 조회. 질문과 권한 대기는 내용 없이 대기 상태만 표시.",
                               "Windows (or a computer without curl and jq, where the hooks can't go): installs nothing and only reads the transcripts and session state Claude Code writes. A question or an approval shows only as waiting, without its text."),
-                            L("어느 환경인지는 연결할 때 확인해 상태에 표시함.",
+                            L("연결 시 원격 환경을 확인해 상태에 표시.",
                               "The kind of computer is checked when connecting and shown in the state."),
-                            L("이 맥이 켜져 있는 동안 SSH 연결 하나를 열어 둠.",
+                            L("이 맥이 켜져 있는 동안 SSH 연결 1개 유지.",
                               "One SSH connection stays open while this Mac is on."),
                         ],
                         sync: { remote.sync(asking: $0) }, reconnect: remote.reconnect)
@@ -373,7 +373,7 @@ struct CodexRemoteSettingsPage: View {
         Form {
             Section {
                 SettingToggle(L("SSH 원격 세션", "Remote sessions over SSH"),
-                              L("SSH로 접속되는 다른 컴퓨터에서 도는 Codex 세션도 이 노치에 표시.",
+                              L("SSH로 연결한 다른 컴퓨터의 Codex 세션도 노치에 표시.",
                                 "Also shows Codex sessions running on other computers you reach over SSH."),
                               isOn: $settings.remoteCodexEnabled)
                     .onChange(of: settings.remoteCodexEnabled) { remoteCodex.sync() }
@@ -381,13 +381,13 @@ struct CodexRemoteSettingsPage: View {
                     RemoteHostsEditor(
                         hosts: $settings.remoteCodexHosts, statuses: remoteCodex.statuses,
                         details: [
-                            L("리눅스, 맥, 윈도우 컴퓨터. 그 컴퓨터에는 아무것도 설치하거나 바꾸지 않고 Codex가 남기는 세션 기록만 읽어 옴.",
+                            L("리눅스, macOS, 윈도우 지원. 원격 설치나 변경 없이 Codex 세션 기록만 조회.",
                               "Linux, macOS and Windows. Installs and changes nothing there, only reads the session logs Codex writes."),
-                            L("작업 중, 질문, 완료가 표시됨. 권한 요청 알림과 노치에서 답하기는 안 됨.",
+                            L("작업 중, 질문, 완료 표시. 권한 요청 알림과 노치 답변 미지원.",
                               "Working, questions and Done show. No approval requests or answering from the notch."),
-                            L("어느 환경인지는 연결할 때 확인함.",
+                            L("연결 시 원격 환경 확인.",
                               "The kind of computer is checked when connecting."),
-                            L("이 맥이 켜져 있는 동안 SSH 연결 하나를 열어 둠.",
+                            L("이 맥이 켜져 있는 동안 SSH 연결 1개 유지.",
                               "One SSH connection stays open while this Mac is on."),
                         ],
                         sync: { remoteCodex.sync(asking: $0) }, reconnect: remoteCodex.reconnect)
@@ -440,18 +440,18 @@ struct SecuritySettingsTab: View {
     var body: some View {
         Form {
             Section {
-                SettingToggle(L("위험 표시가 떠도 허용", "Allow despite a danger sign"),
-                              L("받은 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 같은 위험 표시가 떠도 노치에서 허용 가능.",
+                SettingToggle(L("위험 표시가 있는 명령도 허용", "Allow despite a danger sign"),
+                              L("다운로드 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시 시에도 노치에서 허용 가능.",
                                 "Allow from the notch even when it flags a downloaded script, administrator rights (sudo) or secrets."),
                               isOn: $settings.permissionAllowFlagged)
                 SettingToggle(L("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them"),
-                              L("3줄이나 180자를 넘는 명령을 전체 보기로 끝까지 보지 않아도 허용 가능.",
+                              L("3줄 또는 180자 초과 명령을 전체 보기 확인 없이 허용 가능.",
                                 "Allow a command longer than 3 lines or 180 characters without reading it to the end in Show all."),
                               isOn: $settings.permissionAllowUnread)
             } header: {
                 Text(L("노치에서 허용", "Allowing from the notch"))
             } footer: {
-                Text(L("기본 노치 동작은 위험해 보이거나 다 보이지 않는 명령은 다 읽은 뒤에 허용, 또는 터미널에서 허용하게 됩니다. 설정을 허용한 뒤 발생하는 명령의 결과는 사용자 책임입니다.",
+                Text(L("기본 설정에서는 위험 표시가 있거나 잘린 명령을 끝까지 확인한 뒤 노치에서 허용하거나 터미널에서 허용. 위 옵션 사용 시 명령 실행 결과는 사용자 책임.",
                        "By default the notch allows a command that looks dangerous or doesn't show in full only once it has been read, or in the terminal. What a command does after you turn these on is your own responsibility."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -496,7 +496,7 @@ private struct RemoteHostsEditor: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
                     Button { reconnect(host) } label: { Image(systemName: "arrow.clockwise") }
-                        .help(L("다시 연결 (처음 보는 호스트 확인과 비밀번호를 물을 수 있음)", "Reconnect (may ask to confirm a new host, or for a password)"))
+                        .help(L("다시 연결 (새 호스트 확인이나 비밀번호 요청 가능)", "Reconnect (may ask to confirm a new host, or for a password)"))
                     Button {
                         hosts = list.filter { $0 != host }.joined(separator: ", ")
                         // Its saved password and host keys go with it once neither agent lists it.
@@ -535,9 +535,9 @@ private struct RemoteHostsEditor: View {
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(details + [
-                    L("주소: 사용자@주소 (포트가 22가 아니면 사용자@주소:포트), 또는 ~/.ssh/config에 만들어 둔 별칭.",
+                    L("주소: 사용자@주소(22 외 포트는 사용자@주소:포트) 또는 ~/.ssh/config 별칭.",
                       "Address: user@address (user@address:port if the port isn't 22), or an alias from ~/.ssh/config."),
-                    L("처음 연결하는 컴퓨터면 신뢰할지 묻고, 키로 로그인이 안 되면 비밀번호를 물음.",
+                    L("첫 연결 시 호스트 신뢰 여부 확인. 키 인증 실패 시 비밀번호 요청.",
                       "A computer seen for the first time is confirmed once, and the password is asked when key login doesn't work."),
                 ], id: \.self) { line in
                     Text(line)
@@ -557,7 +557,7 @@ private struct SessionCardHistoryReset: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L("세션 카드 기록", "Sessions card history"))
-                Text(L("오늘, 7일, 전체 숫자와 완료 기록.", "The Today, 7 days and All numbers and Finished."))
+                Text(L("오늘, 7일, 전체 통계와 완료 기록.", "The Today, 7 days and All numbers and Finished."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -691,7 +691,7 @@ private struct ShellWaitTimeRow: View {
                     }
                 }
             }
-            let (line, more) = SettingCaption.split(L("세션이 끝난 뒤 셸이 도는 동안 날개 표시, 완료 보류. 기본은 출력 없이 10분 또는 총 30분.",
+            let (line, more) = SettingCaption.split(L("세션 종료 후 셸 실행 중에는 날개 유지, 완료 표시 보류. 기본은 무출력 10분 또는 총 30분.",
                                                       "After a session ends, the wing stays and Done waits while its shells run. Default: 10 min without output or 30 min in all."))
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(line)

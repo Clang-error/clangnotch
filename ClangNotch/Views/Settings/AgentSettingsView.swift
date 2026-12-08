@@ -407,8 +407,8 @@ private struct SettingsSidebar: View {
 
     /// The about card's second line: where updates stand, then the version (as Rex's "Running").
     private var updateState: String {
-        if updates.readyVersion != nil { return L("업데이트 준비됨, 버전 \(version)", "Update ready, version \(version)") }
-        if updates.availableVersion != nil { return L("새 버전 있음, 버전 \(version)", "Update available, version \(version)") }
+        if updates.readyVersion != nil { return L("버전 \(version) 설치 준비 완료", "Update ready, version \(version)") }
+        if updates.availableVersion != nil { return L("새 버전 \(version)", "Update available, version \(version)") }
         return L("버전 \(version)", "Version \(version)")
     }
 

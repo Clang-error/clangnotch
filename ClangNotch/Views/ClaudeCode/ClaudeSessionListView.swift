@@ -293,7 +293,7 @@ private struct UnifiedWorkspaceSessionRow: View {
 
     private var preview: String? {
         if awaitingAnswer { return L("Claude: 답변 대기", "Claude: Waiting for your answer") }
-        if needsPermission { return L("Claude: 권한 승인 대기", "Claude: Waiting for permission") }
+        if needsPermission { return L("Claude: 권한 대기", "Claude: Waiting for permission") }
         if let tool = group.claude.compactMap({ manager.sessionStates[$0.id]?.currentToolName }).first {
             return "Claude: \(tool)"
         }
@@ -527,7 +527,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                     Image(systemName: "bell.slash.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .help(L("소리 꺼둔 세션", "Sounds muted"))
+                        .help(L("소리 끈 세션", "Sounds muted"))
                 }
                 if isQuiet {
                     Image(systemName: "rectangle.slash.fill")

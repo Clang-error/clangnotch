@@ -9,7 +9,7 @@ struct NetworkSettingsTab: View {
         Form {
             Section {
                 SettingToggle(L("Wi-Fi 이름 표시", "Show Wi-Fi name"),
-                              L("macOS의 '위치 권한' 설정 필요.",
+                              L("macOS 위치 권한 필요.",
                                 "Needs macOS's Location access."),
                               isOn: $settings.enableNetworkName)
                     .onChange(of: settings.enableNetworkName) { _, on in
@@ -34,12 +34,12 @@ struct NetworkSettingsTab: View {
 
             Section {
                 SettingToggle(L("테더링 앱별 사용량", "Data by app while tethering"),
-                              L("테더링 중 앱마다 쓴 데이터를 Speed 탭의 테더링 아래에 표시. 아이폰 핫스팟 SSID 목록의 Wi-Fi에 연결된 동안 측정.",
+                              L("테더링 중 앱별 데이터 사용량을 속도 탭 테더링 아래에 표시. 아이폰 핫스팟 SSID 목록의 Wi-Fi 연결 시 측정.",
                                 "Shows how much data each app used while tethering, under tethering in the Speed tab. Measured while on a Wi-Fi in the iPhone hotspot SSID list."),
                               isOn: $settings.experimentalTetherAppUsage)
                     .onChange(of: settings.experimentalTetherAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }
                 SettingToggle(L("Wi-Fi 앱별 사용량", "Data by app on Wi-Fi"),
-                              L("Wi-Fi에서 앱마다 쓴 데이터를 Speed 탭에 표시.",
+                              L("Wi-Fi 앱별 데이터 사용량을 속도 탭에 표시.",
                                 "Shows how much data each app used on Wi-Fi in the Speed tab."),
                               isOn: $settings.experimentalWifiAppUsage)
                     .onChange(of: settings.experimentalWifiAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }

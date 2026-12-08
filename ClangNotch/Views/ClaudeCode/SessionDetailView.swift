@@ -262,7 +262,7 @@ struct SessionDetailView: View {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
                         .accessibilityHidden(true)
-                    Text(L("곧 압축될 수 있음", "May compact soon"))
+                    Text(L("곧 압축 예정", "May compact soon"))
                 }
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.orange)

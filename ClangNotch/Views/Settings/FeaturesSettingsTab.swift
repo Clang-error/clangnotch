@@ -36,7 +36,7 @@ struct FeaturesSettingsTab: View {
     private var notchTabs: some View {
         Section {
             SettingToggle(L("클립보드 기록", "Clipboard history"),
-                          L("최근 복사한 글, 이미지, 파일. 파일은 위치만 기억하고 이미지는 앱이 종료되면 클립보드 기록은 삭제됨.",
+                          L("최근 복사한 텍스트, 이미지, 파일 표시. 파일은 경로만 저장하며 이미지는 앱 종료 시 삭제.",
                             "Recently copied text, images and files. Files by their location; images leave the history when the app quits."),
                           isOn: $settings.enableClipboardHistory)
                 .onChange(of: settings.enableClipboardHistory) { SettingEffects.clipboardHistoryChanged() }
@@ -52,16 +52,16 @@ struct FeaturesSettingsTab: View {
                           isOn: $settings.enableSidecar)
                 .onChange(of: settings.enableSidecar) { _, on in SettingEffects.sidecarChanged(on) }
             SettingToggle(L("배터리 잔량", "Battery levels"),
-                          L("맥, 블루투스 기기, 아이폰의 배터리.", "The Mac, Bluetooth accessories and iPhone."),
+                          L("맥, 블루투스 기기, 아이폰의 배터리 잔량 표시.", "The Mac, Bluetooth accessories and iPhone."),
                           isOn: $settings.enableBattery)
                 .onChange(of: settings.enableBattery) { _, on in SettingEffects.batteryChanged(on) }
             EnergyHelperRow()
             SettingToggle(L("인터넷 속도 측정", "Internet speed test"),
-                          L("측정 시에 네트워크 사용.", "Uses the network while testing."),
+                          L("측정 시 네트워크 사용.", "Uses the network while testing."),
                           isOn: $settings.enableSpeedTest)
             if !keyboardLock.hasAccessibilityPermission && settings.enableKeyboardLock {
                 AccessibilityMissingRow(permission: keyboardLock,
-                                        what: L("손쉬운 사용 권한이 없어 아래 키보드 잠금이 동작하지 않음.",
+                                        what: L("손쉬운 사용 권한 없음. 아래 키보드 잠금 사용 불가.",
                                                 "Without Accessibility, Keyboard lock below does nothing."))
             }
             SettingToggle(L("키보드 잠금", "Keyboard lock"),
@@ -76,11 +76,11 @@ struct FeaturesSettingsTab: View {
             if !keyboardLock.hasAccessibilityPermission
                 && (settings.centerSystemBanners || settings.enableSoftwareVolume) {
                 AccessibilityMissingRow(permission: keyboardLock,
-                                        what: L("손쉬운 사용 권한이 없어 아래 볼륨, 밝기 표시 바꾸기와 모니터 소리 줄이기가 동작하지 않음.",
+                                        what: L("손쉬운 사용 권한 없음. 아래 볼륨, 밝기 조절창 바꾸기와 볼륨 미지원 모니터 소리 조절 사용 불가.",
                                                 "Without Accessibility, the volume and brightness HUD and monitor volume below do nothing."))
             }
             SettingToggle(L("볼륨, 밝기 표시 바꾸기", "Replace volume and brightness HUD"),
-                          L("기존의 macOS 표시 대신, 메뉴 막대 아래에 조절창을 표시. 에어팟, 에어팟 맥스에서 크라운, 제스처에서 조작 시엔 기존 방식으로도 함께 표시.",
+                          L("macOS 조절창 대신 메뉴 막대 아래에 조절창 표시. 단, 에어팟, 에어팟 맥스의 크라운이나 제스처로 볼륨 조절 시 macOS 조절창도 표시.",
                             "A HUD under the menu bar in place of macOS's display. Volume changed on AirPods or AirPods Max (crown, gestures) shows macOS's display too."), note: needsAccessibility,
                           isOn: $settings.centerSystemBanners)
                 .onChange(of: settings.centerSystemBanners) { _, on in SettingEffects.systemBannersChanged(on) }
@@ -91,18 +91,18 @@ struct FeaturesSettingsTab: View {
                     Text(L("오른쪽", "Right")).tag("right")
                 }
                 .pickerStyle(.segmented)
-                SettingToggle(L("밝기 조절키를 다른 앱에 넘기기", "Leave the brightness keys to other apps"),
-                              L("MonitorControl, Lunar, BetterDisplay로 외부 모니터 밝기까지 조절. 단, 외부 모니터 연결 시에만 넘김.",
+                SettingToggle(L("밝기 조절 키를 다른 앱에 넘기기", "Leave the brightness keys to other apps"),
+                              L("MonitorControl, Lunar, BetterDisplay로 외부 모니터 밝기 조절 가능. 단, 외부 모니터 연결 시에만 적용.",
                                 "For MonitorControl, Lunar or BetterDisplay setting external displays too. Only while an external display is connected."),
                               isOn: $settings.passBrightnessKeys)
-                SettingToggle(L("노치앱의 밝기 조절창 보이기", "Show the notch app's brightness HUD"),
+                SettingToggle(L("ClangNotch 밝기 조절창 표시", "Show the notch app's brightness HUD"),
                               isOn: $settings.showPassedBrightnessHUD)
                     .disabled(!settings.passBrightnessKeys)
             }
             .disabled(!settings.centerSystemBanners)
             // Its own switch: it keeps the volume key tap up even with the HUD switch off.
-            SettingToggle(L("볼륨 조절 안 되는 모니터 소리 줄이기", "Volume for monitors without volume control"),
-                          L("HDMI, DisplayPort 스피커로 가는 소리를 가로채, 줄여서 다시 재생.",
+            SettingToggle(L("볼륨 조절이 안 되는 모니터 소리 줄이기", "Volume for monitors without volume control"),
+                          L("HDMI, DisplayPort로 출력하는 소리를 받아 낮은 볼륨으로 다시 재생.",
                             "Intercepts sound headed to HDMI or DisplayPort speakers and replays it quieter."), note: needsAccessibility,
                           isOn: $settings.enableSoftwareVolume)
                 .onChange(of: settings.enableSoftwareVolume) { _, on in
@@ -128,22 +128,22 @@ struct FeaturesSettingsTab: View {
                             "Battery levels when AirPods or a Bluetooth headset connect. Only with Battery levels on."),
                           isOn: $settings.enableAirPodsDropdown)
                 .disabled(!settings.enableBattery)
-            SettingToggle(L("에어팟 연결 알림 자동으로 접기", "Fold the AirPods dropdown by itself"),
+            SettingToggle(L("에어팟 연결 알림 자동 접기", "Fold the AirPods dropdown by itself"),
                           isOn: $settings.airPodsDropdownAutoHide)
                 .disabled(!settings.enableBattery || !settings.enableAirPodsDropdown)
             SettingToggle(L("에어팟, 헤드셋 배터리 부족 시 드롭다운 표시", "Show a dropdown when AirPods or a headset run low"),
-                          L("에어팟, 에어팟 맥스, 헤드셋이 20%, 10%마다 한 번씩. 30% 이상으로 충전될 때까지 다시 안 뜸.",
+                          L("에어팟, 에어팟 맥스, 헤드셋 20%, 10% 도달 시 1회 표시. 30% 이상 충전 전까지 재표시 안 함.",
                             "Once at 20% and once at 10% for AirPods, AirPods Max and headsets. Not again until charged back to 30%."),
                           isOn: $settings.airPodsLowBatteryDropdown)
                 .disabled(!settings.enableBattery)
-            SettingToggle(L("알림센터로 보내기", "Send to Notification Center"),
-                          L("알림센터로 표시.", "Shows in Notification Center."),
+            SettingToggle(L("알림 센터로 보내기", "Send to Notification Center"),
+                          L("알림 센터에 표시.", "Shows in Notification Center."),
                           isOn: $settings.airPodsLowBatteryNotification)
                 .disabled(!settings.enableBattery || !settings.airPodsLowBatteryDropdown)
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("맥 배터리 부족 시 드롭다운", "Dropdown when this Mac runs low"))
-                    Text(L("이 맥의 모델 그림으로 20%, 10%마다 한 번씩. 충전 중엔 안 뜸.",
+                    Text(L("맥 배터리 부족 시 드롭다운 표시", "Dropdown when this Mac runs low"))
+                    Text(L("잔량 20%, 10%에 맥 모델 이미지와 함께 각각 한 번 표시. 단, 충전 중에는 표시 안 함.",
                            "Drawn as this Mac's model, once at 20% and once at 10%. Not while charging."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -153,7 +153,7 @@ struct FeaturesSettingsTab: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .disabled(!settings.enableBattery)
-            SettingToggle(L("맥 배터리 부족 드롭다운 자동으로 접기", "Fold this Mac's dropdown by itself"),
+            SettingToggle(L("맥 배터리 부족 드롭다운 자동 접기", "Fold this Mac's dropdown by itself"),
                           isOn: $settings.macLowBatteryAutoHide)
                 .disabled(!settings.enableBattery || !settings.macLowBatteryDropdown)
         }
@@ -162,7 +162,7 @@ struct FeaturesSettingsTab: View {
     private var media: some View {
         Section {
             SettingToggle(L("지금 재생 표시", "Show what's playing"),
-                          L("음악, 영상이 재생되면 닫힌 노치 왼쪽에 앨범 표지, 오른쪽에 음파 표시. 에이전트가 일하거나 테더링 중이면 오른쪽 끝에 작은 음파만. macOS의 '지금 재생'을 읽음.",
+                          L("음악, 영상 재생 시 닫힌 노치 왼쪽에 앨범 표지, 오른쪽에 음파 표시. 에이전트 작업이나 테더링 시 오른쪽 끝에 작은 음파만 표시. macOS '지금 재생' 정보 사용.",
                             "While music or a video plays, the closed notch shows the album cover on the left and bars on the right. While the agents work or you tether, just small bars at the right edge. Reads macOS's Now Playing."),
                           isOn: $settings.enableNowPlaying)
                 .onChange(of: settings.enableNowPlaying) { NowPlayingMonitor.shared.sync() }
@@ -173,23 +173,23 @@ struct FeaturesSettingsTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 SettingToggle(L("소리에 맞춰 음파 움직이기", "Move the bars with the sound"),
-                              L("재생 중인 앱의 소리를 읽어 음파를 표시.", "Reads the playing app's sound to draw the bars.")
+                              L("재생 중인 앱 소리를 읽어 음파 표시.", "Reads the playing app's sound to draw the bars.")
                                 + L(" 소리를 녹음하거나 저장하지 않음.", " Nothing is recorded or saved."),
                               note: needsAudioCapture,
                               isOn: $settings.enableNowPlayingLevels)
                     .onChange(of: settings.enableNowPlayingLevels) {
                         NowPlayingLevels.shared.follow(NowPlayingMonitor.shared.nowPlaying)
                     }
-                SettingToggle(L("에이전트가 일할 때도 작은 음파 표시", "Small bars while the agents work"),
-                              L("에이전트가 일하거나 테더링 중이면 날개 오른쪽 끝에 작은 음파를 표시.",
+                SettingToggle(L("에이전트 작업 중에도 작은 음파 표시", "Small bars while the agents work"),
+                              L("에이전트 작업이나 테더링 시 날개 오른쪽 끝에 작은 음파 표시.",
                                 "While the agents work or you tether, small bars show at the right wing's edge."),
                               isOn: $settings.nowPlayingMiniWhileWorking)
-                Picker(L("재생을 멈추면 날개 숨기기", "When playback stops, hide the wings"), selection: $settings.nowPlayingHideAfterStop) {
+                Picker(L("재생이 멈추면 날개 숨기기", "When playback stops, hide the wings"), selection: $settings.nowPlayingHideAfterStop) {
                     Text(L("즉시", "Immediately")).tag("now")
                     Text(L("잠시 뒤 (1.5초)", "After a moment (1.5 s)")).tag("later")
                 }
                 .pickerStyle(.segmented)
-                SecondsRow(title: L("멈춘 곡이 펼친 노치에 남는 시간", "How long a paused track stays in the open notch"),
+                SecondsRow(title: L("멈춘 곡이 열린 노치에 남는 시간", "How long a paused track stays in the open notch"),
                            seconds: $settings.nowPlayingBandPausedSeconds, range: 1...600)
                     .onChange(of: settings.nowPlayingBandPausedSeconds) { NowPlayingMonitor.shared.pausedLimitChanged() }
             }
@@ -210,7 +210,7 @@ private struct AccessibilityMissingRow: View {
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(what)
-                Text(L("이미 켜져 있는데도 이 줄이 보이면 목록에서 ClangNotch를 −로 지우고 다시 추가.",
+                Text(L("이미 켜져 있을 시 목록에서 ClangNotch를 −로 제거 후 다시 추가.",
                        "If ClangNotch is already on there, remove it with − and add it again."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -517,8 +517,8 @@ private struct EnergyHelperRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("에너지 모드 변경 헬퍼", "Energy mode helper"))
                         Text(battery.energyHelper == .installed
-                             ? L("배터리 탭에서 에너지 모드를 바꿀 수 있게 해줌.", "Lets the Battery tab change the energy mode.")
-                             : L("시스템 설정 → 로그인 항목에서 허용을 기다리는 중.", "Waiting to be allowed in System Settings → Login Items."))
+                             ? L("배터리 탭에서 에너지 모드 변경 가능.", "Lets the Battery tab change the energy mode.")
+                             : L("시스템 설정 → 로그인 항목에서 허용 필요.", "Waiting to be allowed in System Settings → Login Items."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

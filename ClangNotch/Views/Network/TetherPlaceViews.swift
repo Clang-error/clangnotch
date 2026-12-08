@@ -37,10 +37,10 @@ struct TetherPeekContent: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(L("\(placeName)에서 아이폰 테더링 사용 중", "Tethering to iPhone at \(placeName)"))
+            Text(L("\(placeName)에서 아이폰 테더링 중", "Tethering to iPhone at \(placeName)"))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
-            Text(L("Wi-Fi로 바꾸면 데이터 절약", "Switch to Wi-Fi to save data"))
+            Text(L("Wi-Fi 전환 시 데이터 절약", "Switch to Wi-Fi to save data"))
                 .font(.system(size: 11))
                 .foregroundColor(NotchPalette.ink.opacity(0.55))
         }
@@ -103,7 +103,7 @@ struct TetherPlacesSettingsView: View {
                     Button(L("삭제", "Delete"), role: .destructive) { monitor.remove(place.id) }
                     Button(L("취소", "Cancel"), role: .cancel) {}
                 } message: {
-                    Text(L("다시 추가하려면 그 장소에서 '현재 위치 추가' 클릭.",
+                    Text(L("재추가 시 해당 장소에서 '현재 위치 추가' 클릭.",
                            "To add it back, click Add current location while there."))
                 }
             }
@@ -119,7 +119,7 @@ struct TetherPlacesSettingsView: View {
                     Button(L("위치 권한 허용…", "Allow location access…")) { network.requestAccess() }
                 }
             }
-            Text(L("저장한 장소(집, 회사…)에서 테더링 시 노치에서 알림 표시. 통신사 제한 없음.",
+            Text(L("저장한 장소(집, 회사 등)에서 테더링 시 노치에 알림 표시. 통신사 제한 없음.",
                    "Tethering at a saved place (home, office…) shows an alert in the notch. Any carrier."))
                 .font(.caption).foregroundColor(.secondary)
             if let error = monitor.lastError {

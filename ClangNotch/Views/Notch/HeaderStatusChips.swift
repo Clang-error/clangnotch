@@ -95,7 +95,7 @@ struct TetherHeaderChip: View {
         .foregroundColor(.red)
         .modifier(Breathing(active: true))
         .modifier(HeaderChip(fill: Color.red.opacity(0.16), stroke: Color.red.opacity(0.35)))
-        .help(L("테더링 연결 중 · 해제 권장", "Tethering on · disconnect advised"))
+        .help(L("테더링 중, 해제 권장", "Tethering on, disconnect advised"))
     }
 }
 

@@ -219,9 +219,9 @@ struct PermissionDropdownView: View {
             }
 
             HStack(spacing: 6) {
-                PeekBarButton(title: inTerminal ? L("터미널에서", "In terminal") : L("GUI에서", "In app"),
+                PeekBarButton(title: inTerminal ? L("터미널에서", "In terminal") : L("앱에서", "In app"),
                               icon: inTerminal ? "terminal" : "macwindow", style: .ghost) { onDecide(.terminal) }
-                    .help(L("노치에서 답하지 않고 에이전트의 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
+                    .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
                 PeekBarButton(title: L("거부", "Deny")) { onDecide(.deny) }
                 allowButton
                     .frame(minWidth: 160)
@@ -247,7 +247,7 @@ struct PermissionDropdownView: View {
                     if canAllow {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             let left = Int(max(0, PermissionRequestCenter.waitLimit - context.date.timeIntervalSince(item.receivedAt)).rounded(.up))
-                            Text(L("허용 · \(left)초", "Allow · \(left)s")).monospacedDigit()
+                            Text(L("허용 (\(left)초)", "Allow (\(left)s)")).monospacedDigit()
                         }
                     } else {
                         Text(lockReason)
@@ -265,8 +265,8 @@ struct PermissionDropdownView: View {
         .help(canAllow ? "" : blockedByRisk
               ? L("터미널에서 확인", "Check it in the terminal")
               : text.isTooLong
-              ? L("노치에서 허용하기엔 긴 명령 (보안)", "Too long to allow from the notch (security)")
-              : L("전체 보기로 끝까지 본 뒤 허용", "Show all of it before allowing"))
+              ? L("긴 명령은 노치에서 허용 불가", "Too long to allow from the notch (security)")
+              : L("전체 보기 확인 후 허용", "Show all of it before allowing"))
         .onAppear {
             let remaining = max(0, PermissionRequestCenter.waitLimit - Date().timeIntervalSince(item.receivedAt))
             timeLeft = remaining / PermissionRequestCenter.waitLimit
@@ -276,8 +276,8 @@ struct PermissionDropdownView: View {
 
     private var lockReason: String {
         if blockedByRisk { return L("터미널에서 확인", "Check in terminal") }
-        if text.isTooLong { return L("너무 길어 불가", "Too long") }
-        return L("끝까지 보면 허용", "Read it all first")
+        if text.isTooLong { return L("길이 초과", "Too long") }
+        return L("끝까지 확인 후 허용", "Read it all first")
     }
 
     private var riskBanner: some View {
@@ -349,14 +349,14 @@ struct PermissionDropdownView: View {
                 if text.isTooLong, settings.permissionAllowUnread {
                     EmptyView()
                 } else if text.isTooLong {
-                    Text(L("… 너무 길어 노치에서는 허용할 수 없음(보안) · 터미널에서 확인", "… Too long to allow here (security) · check in the terminal"))
+                    Text(L("… 노치 허용 길이 초과, 터미널에서 확인", "… Too long to allow here (security), check in the terminal"))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .padding(.top, 2)
                 } else {
                     Button(action: onExpand) {
-                        Text(L("… \(text.lines.count > 1 ? "\(text.lines.count)줄" : "\(text.full.count)자") · 전체 보기",
-                               "… \(text.lines.count > 1 ? "\(text.lines.count) lines" : "\(text.full.count) chars") · Show all"))
+                        Text(L("… \(text.lines.count > 1 ? "\(text.lines.count)줄" : "\(text.full.count)자") 전체 보기",
+                               "… Show all \(text.lines.count > 1 ? "\(text.lines.count) lines" : "\(text.full.count) chars")"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(accent)
                             .padding(.top, 2)
@@ -443,7 +443,7 @@ struct DoneDropdownView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text([projectName, failure?.exitCode.map { L("종료 코드 \($0)", "Exit code \($0)") }]
-                        .compactMap { $0 }.joined(separator: " · "))
+                        .compactMap { $0 }.joined(separator: ", "))
                         .font(.system(size: 12))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .lineLimit(1)
@@ -519,7 +519,7 @@ struct SessionOfferDropdownView: View {
                 PeekBarButton(title: L("여기서 하기", "Do it here")) { onDecide(.deny) }
                 PeekBarButton(title: L("새 세션", "New session"), style: .tint(accent)) { onDecide(.allow) }
                 PeekBarButton(title: L("앱에서 고르기", "Choose in app"), icon: "macwindow", style: .ghost) { onDecide(.terminal) }
-                    .help(L("Claude 앱의 카드에서 워크트리, 모델과 함께 고르기", "Pick in the Claude app's card, with its worktree and model"))
+                    .help(L("Claude 앱 카드에서 워크트리와 모델 선택", "Pick in the Claude app's card, with its worktree and model"))
             }
             .popIn(delay: 0.07)
         }
@@ -567,7 +567,7 @@ struct PermissionPeekHeader: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(L("노치에서 답하지 않고 에이전트의 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
+            .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
         }
         .popIn()
     }

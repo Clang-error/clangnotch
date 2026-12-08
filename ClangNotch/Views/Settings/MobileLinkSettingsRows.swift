@@ -9,7 +9,7 @@ struct MobileSettingsTab: View {
         Form {
             Section {
                 SettingToggle(L("모바일 앱 연결", "Mobile app"),
-                              L("Tailscale로 연결한 아이폰, 아이패드의 ClangNotch 앱에 세션과 사용량을 표시.",
+                              L("Tailscale로 연결한 아이폰, 아이패드 ClangNotch 앱에 세션과 사용량 표시.",
                                 "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
                               isOn: $settings.experimentalMobileLink)
                     .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
@@ -65,7 +65,7 @@ struct MobileLinkSettingsRows: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("아이폰, 아이패드의 ClangNotch 앱으로 QR을 찍어 연결.", "Scan the QR with ClangNotch on the iPhone or iPad."))
+                Text(L("아이폰, 아이패드의 ClangNotch 앱에서 QR 코드 스캔.", "Scan the QR with ClangNotch on the iPhone or iPad."))
                 let left = Int(pairing.expires.timeIntervalSince(now).rounded(.up))
                 Text(L("코드 \(pairing.code), \(left / 60):\(String(format: "%02d", left % 60)) 남음",
                        "Code \(pairing.code), \(left / 60):\(String(format: "%02d", left % 60)) left"))

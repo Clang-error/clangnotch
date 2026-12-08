@@ -114,7 +114,7 @@ enum UsagePace {
         var detail: String {
             switch self {
             case .limitIn(let seconds): return L("\(UsagePace.duration(seconds)) 뒤 한도 도달", "limit in \(UsagePace.duration(seconds))")
-            case .atReset(let percent): return L("리셋 때 약 \(percent)%", "about \(percent)% at reset")
+            case .atReset(let percent): return L("리셋 시 약 \(percent)%", "about \(percent)% at reset")
             }
         }
     }
@@ -184,7 +184,7 @@ struct UsagePaceLine: View {
     var body: some View {
         if let pace = UsagePace.summary(series: series, percent: percent, resetsAt: resetsAt, window: window) {
             (Text(pace.tier.label).foregroundColor(pace.tier.color)
-                + Text(" · \(pace.detail)").foregroundColor(pace.tier == .fast ? .orange : NotchPalette.ink.opacity(0.4)))
+                + Text(", \(pace.detail)").foregroundColor(pace.tier == .fast ? .orange : NotchPalette.ink.opacity(0.4)))
                 .font(.system(size: 10, weight: pace.tier == .fast ? .semibold : .regular))
         }
     }
@@ -215,7 +215,7 @@ struct UsageWindowRow: View {
                     .contentTransition(.numericText(value: usedPercent))
                     .animation(.smooth, value: usedPercent)
                 if let resetsAt {
-                    Text("• \(relativeResetText(resetsAt)) · \(resetsAt, format: .dateTime.hour().minute())")
+                    Text("• \(relativeResetText(resetsAt)) (\(resetsAt, format: .dateTime.hour().minute()))")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }
@@ -283,7 +283,7 @@ struct UsageBarRow: View {
                     .animation(.smooth, value: data.percentage)
 
                 if let resetsAt = data.resetsAt {
-                    Text("• \(data.formattedRemaining) · \(resetsAt, format: .dateTime.hour().minute())")
+                    Text("• \(data.formattedRemaining) (\(resetsAt, format: .dateTime.hour().minute()))")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }
@@ -378,7 +378,7 @@ struct ClaudeUsageNotchSection: View {
             Button(action: refreshNow) {
                 HStack(spacing: 3) {
                     Image(systemName: "lock.fill")
-                    Text(L("인증 필요 · 인증하기", "Sign-in needed · Sign in"))
+                    Text(L("로그인 필요", "Sign-in needed"))
                 }
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.orange)
@@ -387,7 +387,7 @@ struct ClaudeUsageNotchSection: View {
         } else if usageManager.isLoading {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.clockwise")
-                Text(L("갱신 중", "Refreshing"))
+                Text(L("새로고침 중", "Refreshing"))
             }
             .font(.system(size: 10, weight: .medium))
             .foregroundColor(NotchPalette.ink.opacity(0.5))
@@ -458,13 +458,13 @@ struct ClaudeUsageNotchSection: View {
     }
 
     private var statusText: String {
-        if needsReauth { return L("눌러서 인증하기 (사용량 새로고침)", "Click to sign in (refreshes usage)") }
+        if needsReauth { return L("눌러서 로그인", "Click to sign in (refreshes usage)") }
         if !usageManager.isConfigured { return L("Claude Code 로그인 필요", "Sign in to Claude Code") }
         if let error = usageManager.lastError {
             switch error {
-            case .tokenExpired: return L("토큰 만료 — Claude Code 실행 후 누르기", "Token expired — run Claude Code, then click")
-            case .unauthorized: return L("인증 거부됨 — 눌러서 재시도", "Sign-in rejected — click to retry")
-            case .rateLimited: return L("요청 한도 도달 — 잠시 후 재시도", "Rate limited — retrying shortly")
+            case .tokenExpired: return L("토큰 만료, Claude Code 실행 후 재시도", "Token expired — run Claude Code, then click")
+            case .unauthorized: return L("로그인 거부됨, 다시 시도", "Sign-in rejected — click to retry")
+            case .rateLimited: return L("요청 한도 도달, 잠시 후 재시도", "Rate limited — retrying shortly")
             default: return L("사용량 불러오기 실패", "Couldn't load usage")
             }
         }
@@ -509,7 +509,7 @@ struct ClaudeUsageSettingsView: View {
                     }
                 }
 
-                Text(L("Claude Code가 이 Mac에 저장한 토큰 사용 · 따로 로그인이나 API 키 필요 없음 · 감지 안 되면 Claude Code에서 로그인", "Uses the token Claude Code stored on this Mac · no login or API key needed · sign in with Claude Code if not detected"))
+                Text(L("이 맥에 저장된 Claude Code 토큰 사용. 별도 로그인이나 API 키 불필요. 미감지 시 Claude Code에서 로그인.", "Uses the token Claude Code stored on this Mac. No login or API key needed. If not detected, sign in with Claude Code."))
                     .font(.caption2)
                     .foregroundColor(.secondary.opacity(0.7))
             }
@@ -563,8 +563,8 @@ struct ClaudeUsageSettingsView: View {
     private var monitoringModeText: String {
         let minutes = Int(usageManager.cadence.interval / 60)
         return !usageManager.cadence.resting
-            ? L("활성 · \(minutes)분마다", "Active · every \(minutes) min")
-            : L("대기 · \(minutes)분마다", "Idle · every \(minutes) min")
+            ? L("활성 (\(minutes)분마다)", "Active (every \(minutes) min)")
+            : L("대기 (\(minutes)분마다)", "Idle (every \(minutes) min)")
     }
 }
 

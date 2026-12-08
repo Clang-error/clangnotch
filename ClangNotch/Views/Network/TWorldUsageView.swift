@@ -61,7 +61,7 @@ struct TWorldUsageView: View {
                 .font(.system(size: 10))
                 .foregroundColor(NotchPalette.ink.opacity(0.65))
             } else if session.isRefreshing {
-                Text(L("잔여량 확인 중…", "Checking balance…")).font(.system(size: 10))
+                Text(L("잔량 확인 중…", "Checking balance…")).font(.system(size: 10))
             }
             if let error = session.errorMessage {
                 Text((session.balance == nil ? "" : L("이전 조회값 · ", "Last reading · ")) + error)
@@ -91,9 +91,9 @@ struct TWorldUsageView: View {
     }
 
     private var refreshHelp: String {
-        guard !session.canRefresh, let last = session.lastAttempt else { return L("지금 다시 조회 · 10분마다 자동 조회", "Check now · auto-checks every 10 min") }
+        guard !session.canRefresh, let last = session.lastAttempt else { return L("지금 조회 (10분마다 자동)", "Check now (auto every 10 min)") }
         let wait = max(0, Int(180 - now.timeIntervalSince(last)))
-        return L("수동 조회는 3분 간격 · \(wait)초 남음", "Manual checks every 3 min · \(wait)s left")
+        return L("수동 조회 3분 간격 (\(wait)초 남음)", "Manual checks every 3 min (\(wait)s left)")
     }
 
     private func refresh() {
@@ -116,13 +116,13 @@ struct TWorldSettingsView: View {
     var body: some View {
         Section {
             SettingToggle(L("사용", "Enabled"),
-                          L("한국 SKT 가입자용. 테더링 공유 한도를 속도 탭과 메뉴 막대에 표시(10분 단위로 갱신).",
+                          L("SKT 가입자 전용. 남은 공유 데이터를 속도 탭과 메뉴 막대에 표시 (10분마다 갱신).",
                             "For SKT (Korea) subscribers. Shows the tethering share left in the Speed tab and the menu bar (updated every 10 min)."),
                           isOn: $settings.enableTWorld)
                 .onChange(of: settings.enableTWorld) { _, _ in Task { await session.syncWithSettings() } }
             // Tethering detection reads the same SSIDs, so they stay editable with the switch off.
             HotspotSSIDList(settings: settings)
-            Text(L("목록의 Wi-Fi(아이폰 개인용 핫스팟) 중 하나에 연결 시 테더링 중으로 인식. 잔량 표시, 테더링 장소 알림에 사용.",
+            Text(L("목록의 Wi-Fi(아이폰 개인용 핫스팟) 연결 시 테더링으로 인식. 잔량 표시, 테더링 장소 알림에 사용.",
                    "On any Wi-Fi listed here (an iPhone's Personal Hotspot), the Mac counts as tethering. Used by the balance and the tethering place alerts."))
                 .font(.caption).foregroundColor(.secondary)
             if settings.enableTWorld {

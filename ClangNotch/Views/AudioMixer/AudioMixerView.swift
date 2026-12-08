@@ -10,7 +10,7 @@ struct AudioMixerView: View {
             VStack(spacing: 8) {
                 if let holder = manager.micHolder { micWarningBanner(holder) }
                 if manager.apps.isEmpty {
-                    Text(L("소리를 내는 앱 없음", "No apps playing audio"))
+                    Text(L("재생 중인 앱 없음", "No apps playing audio"))
                         .font(.system(size: 12))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

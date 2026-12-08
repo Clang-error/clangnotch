@@ -53,7 +53,7 @@ struct SidecarView: View {
             Image(systemName: "ipad.and.arrow.forward")
                 .font(.system(size: 30, weight: .light))
                 .foregroundColor(NotchPalette.ink.opacity(0.25))
-            Text(L("연결할 수 있는 iPad 없음", "No available iPad"))
+            Text(L("연결 가능한 아이패드 없음", "No available iPad"))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
             Text(L("같은 Apple 계정, 같은 Wi-Fi", "Same Apple Account and Wi-Fi"))
