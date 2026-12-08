@@ -57,6 +57,12 @@ for check in "$ROOT"/tests/*.py; do
     python3 "$check" >/dev/null || { echo "Check failed: $check" >&2; exit 1; }
 done
 "$ROOT"/tools/check.sh --all >/dev/null || { "$ROOT"/tools/check.sh --all >&2; exit 1; }
+# UI text that is new or rewritten since the last release goes out only once the user has
+# reviewed it (ui-text-review lives outside the repo, on the maintainer's Mac).
+if [ -x "$HOME/bin/ui-text-review" ]; then
+    marketing=$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' "$ROOT/ClangNotch.xcodeproj/project.pbxproj" | head -1)
+    "$HOME/bin/ui-text-review" --check "$marketing" || exit 1
+fi
 
 work=$(mktemp -d)
 # The app copies in here get registered with LaunchServices; take them out with the folder.
