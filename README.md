@@ -25,7 +25,7 @@ ClangNotch sits in the notch and shows what your coding agents are doing: which 
 
 Download `ClangNotch.dmg` from [Releases](../../releases) and drag it into your Applications folder.
 
-The app is notarized by Apple, so it opens without a warning. From then on it downloads new versions itself and installs one when you click **Restart to Update** (Settings -> About). Settings -> About also offers the newest beta (**Get Beta**), and a copy that is a beta gets newer betas the same way.
+The app is notarized by Apple, so it opens without a warning. From then on it downloads new versions itself and installs one when you click **Restart to Update** (Settings → About). Settings → About also offers the newest beta (**Get Beta**), and a copy that is a beta gets newer betas the same way.
 
 Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same shape at the top of the screen.
 
@@ -119,13 +119,13 @@ When your Mac runs low, the same dropdown comes down at 20% and again at 10%, dr
 - How long to wait before opening, haptics on open and on finish, show over full-screen apps
 - Battery saver mode with less glow on battery
 - Menu bar icon (session count, keyboard lock, settings)
-- Settings search, and Check Now in Settings -> About
+- Settings search, and Check Now in Settings → About
 
 <p align="center">
   <img src="assets/demo-wings.webp" width="60%" alt="Pointing at a closed wing: it fades to show the menu bar icons under it, and a tab under the notch says where to point to open">
 </p>
 
-The app's interface follows your system language: Korean on a Korean system, English on any other. To pick one yourself, use **Settings -> General -> Display language**.
+The app's interface follows your system language: Korean on a Korean system, English on any other. To pick one yourself, use **Settings → General → Display language**.
 
 ## ClangNotch Mobile (beta)
 

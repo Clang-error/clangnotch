@@ -12,7 +12,7 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 
 ## 짝짓기
 
-맥의 ClangNotch에서 **설정 -> 모바일 -> 모바일 앱 연결 -> 기기 추가**를 열면 QR이 뜹니다. 아이폰 앱으로 찍거나 링크를 붙여 넣으면 됩니다.
+맥의 ClangNotch에서 **설정 → 모바일 → 모바일 앱 연결 → 기기 추가**를 열면 QR이 뜹니다. 아이폰 앱으로 찍거나 링크를 붙여 넣으면 됩니다.
 
 <p align="center">
   <img src="assets/mobile/ko-0-pairing.webp" width="30%" alt="아이폰 앱의 짝짓기 화면">

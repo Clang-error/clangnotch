@@ -454,7 +454,7 @@ final class PermissionRequestCenter: ObservableObject {
             if toolName == "apply_patch" {
                 for line in command.split(separator: "\n") {
                     if line.hasPrefix("*** Move to: "), let last = files.popLast() {
-                        files.append("\(last) -> \(line.dropFirst("*** Move to: ".count))")
+                        files.append("\(last) → \(line.dropFirst("*** Move to: ".count))")
                     }
                     for prefix in ["*** Add File: ", "*** Update File: ", "*** Delete File: "] where line.hasPrefix(prefix) {
                         files.append(String(line.dropFirst(prefix.count)))

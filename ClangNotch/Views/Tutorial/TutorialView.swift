@@ -56,7 +56,7 @@ struct TutorialView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("ClangNotch")
                 .font(.title2.weight(.semibold))
-            Text(L("언어 선택. 설정 -> 일반에서도 변경 가능.", "Pick a language. Also in Settings -> General."))
+            Text(L("언어 선택. 설정 → 일반에서도 변경 가능.", "Pick a language. Also in Settings → General."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)

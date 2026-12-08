@@ -104,8 +104,8 @@ struct BatteryView: View {
                 Text(L("USB 없이 보기", "Without USB"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.85))
-                Text(L("Finder에서 이 \(model) -> 'Wi-Fi에 연결되어 있을 때 이 \(model) 보기' 켜기",
-                       "Finder, this \(model) -> 'Show this \(model) when on Wi-Fi'"))
+                Text(L("Finder에서 이 \(model) → 'Wi-Fi에 연결되어 있을 때 이 \(model) 보기' 켜기",
+                       "Finder, this \(model) → 'Show this \(model) when on Wi-Fi'"))
                     .font(.system(size: 11))
                     .foregroundColor(NotchPalette.ink.opacity(0.65))
                     .fixedSize(horizontal: false, vertical: true)
@@ -433,7 +433,7 @@ private struct MacEnergyPanel: View {
                 if manager.energyHelper != .installed {
                     Button { manager.installEnergyHelper() } label: {
                         Text(manager.energyHelper == .needsApproval
-                             ? L("시스템 설정 -> 로그인 항목에서 ClangNotch 허용", "Allow ClangNotch in System Settings -> Login Items")
+                             ? L("시스템 설정 → 로그인 항목에서 ClangNotch 허용", "Allow ClangNotch in System Settings → Login Items")
                              : L("에너지 모드를 바꾸려면 헬퍼 설치", "Install the helper to change the energy mode"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(NotchPalette.ink.opacity(0.85))

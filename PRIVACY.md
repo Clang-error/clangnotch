@@ -61,7 +61,7 @@ In the TestFlight beta, Apple may collect crash reports and usage information un
 ## 7. Your rights
 
 - The relay keeps no personal information, so there is nothing left to see, correct or delete.
-- You can withdraw consent at any time: turn off the mobile app or remove the device in the Mac app's Settings -> Mobile, and after one last push that takes the Live Activity off the iPhone, nothing more goes to the relay.
+- You can withdraw consent at any time: turn off the mobile app or remove the device in the Mac app's Settings → Mobile, and after one last push that takes the Live Activity off the iPhone, nothing more goes to the relay.
 
 ## 8. Security
 

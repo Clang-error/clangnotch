@@ -33,8 +33,12 @@ report() {  # level, message, hits
     [ "$1" = "error" ] && errors=$((errors + 1))
 }
 
-report error 'Settings text: write menu paths with "->" and lists with commas, not ›, → or ·. The notch screens are the exception.' \
-    "$(lines "ClangNotch/Views/Settings ClangNotch/Views/Tutorial" 'L\("[^"]*(›|→|·)')"
+report error 'Settings text: write menu paths with "→" and lists with commas, not ->, › or ·. The notch screens may use · (not ->).' \
+    "$(lines "ClangNotch/Views/Settings ClangNotch/Views/Tutorial" 'L\("[^"]*(›|->|·)')"
+
+ARROW='Paths and renames in the apps and the public documents take "→", not "->" (user, 2026-12-08).'
+report error "$ARROW" "$(lines "ClangNotch/Views ClangNotchMobile/Sources" 'L\("[^"]*->')"
+report error "$ARROW" "$(lines "README.md README.ko.md MOBILE.md MOBILE.ko.md PRIVACY.md PRIVACY.ko.md SECURITY.md" ' -> ')"
 
 # The settings views plus the two network ones that live outside Settings/.
 SETTINGS_TEXT="ClangNotch/Views/Settings ClangNotch/Views/Network/TWorldUsageView.swift ClangNotch/Views/Network/TetherPlaceViews.swift"

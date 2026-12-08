@@ -518,7 +518,7 @@ private struct EnergyHelperRow: View {
                         Text(L("에너지 모드 변경 헬퍼", "Energy mode helper"))
                         Text(battery.energyHelper == .installed
                              ? L("배터리 탭에서 에너지 모드를 바꿀 수 있게 해줌.", "Lets the Battery tab change the energy mode.")
-                             : L("시스템 설정 -> 로그인 항목에서 허용을 기다리는 중.", "Waiting to be allowed in System Settings -> Login Items."))
+                             : L("시스템 설정 → 로그인 항목에서 허용을 기다리는 중.", "Waiting to be allowed in System Settings → Login Items."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
