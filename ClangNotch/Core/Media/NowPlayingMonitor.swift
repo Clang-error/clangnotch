@@ -220,7 +220,9 @@ final class NowPlayingMonitor: ObservableObject {
         new = artworkStore.filling(new.keepingArtwork(of: old))
         guard new != old else { return }
         let change = policy.change(from: old, to: new)
-        if case .started(let key) = change, AppSettings.shared.enableNowPlayingDropdown,
+        // Music that played on under a paused video comes back without a card: it never stopped.
+        let behind = json["behind"] as? Bool ?? false
+        if case .started(let key) = change, !behind, AppSettings.shared.enableNowPlayingDropdown,
            AirPodsDropdown.media.canDropMedia,
            policy.wouldAllowCard(for: new, key: key,
                                  frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier, now: Date()) {
@@ -230,7 +232,7 @@ final class NowPlayingMonitor: ObservableObject {
         switch change {
         case .started(let key):
             AirPodsDropdown.media.refreshMedia(new)
-            scheduleCard(for: key)
+            if !behind { scheduleCard(for: key) }
         case .sameTrack: AirPodsDropdown.media.refreshMedia(new)
         case .nothing: break
         }

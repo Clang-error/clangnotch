@@ -17,11 +17,15 @@ typedef void (*GetBoolFn)(dispatch_queue_t, void (^)(BOOL));
 typedef void (*RegisterFn)(dispatch_queue_t);
 typedef Boolean (*SendCommandFn)(int, NSDictionary *);
 typedef void (*SetElapsedFn)(double);
+typedef void (*GetClientsFn)(dispatch_queue_t, void (^)(NSArray *));
+typedef void (*GetInfoForPlayerFn)(id, void *, dispatch_queue_t, void (^)(NSDictionary *, NSError *));
 
 static GetInfoFn getInfo;
 static GetBoolFn getPlaying;
 static SendCommandFn sendCommand;
 static SetElapsedFn setElapsed;
+static GetClientsFn getClients;
+static GetInfoForPlayerFn getInfoForPlayer;
 static unsigned long generation;
 static NSData *lastArtSource;
 static NSString *lastTrack;
@@ -31,11 +35,14 @@ static pid_t parent;
 static BOOL lastPlaying;
 
 /// macOS 14 may not have `MRNowPlayingRequest`, and then no app is sent.
-static NSDictionary *client(void) {
+static id electedClient(void) {
     Class request = NSClassFromString(@"MRNowPlayingRequest");
-    if (!request || ![request respondsToSelector:@selector(localNowPlayingPlayerPath)]) return @{};
+    if (!request || ![request respondsToSelector:@selector(localNowPlayingPlayerPath)]) return nil;
     id path = [request performSelector:@selector(localNowPlayingPlayerPath)];
-    id c = [path respondsToSelector:@selector(client)] ? [path performSelector:@selector(client)] : nil;
+    return [path respondsToSelector:@selector(client)] ? [path performSelector:@selector(client)] : nil;
+}
+
+static NSDictionary *fields(id c) {
     if (!c) return @{};
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     if ([c respondsToSelector:@selector(processIdentifier)]) {
@@ -79,50 +86,110 @@ static void put(NSMutableDictionary *o, NSString *key, id value) {
     if ([value isKindOfClass:[NSString class]] && [value length]) o[key] = value;
 }
 
+static void emit(void);
+
+/// `behind`: not the app macOS calls now playing, but one still playing under it (see `emit`).
+static void send(NSDictionary *info, BOOL playing, NSDictionary *c, BOOL behind) {
+    NSMutableDictionary *o = [NSMutableDictionary dictionary];
+    o[@"playing"] = @(playing);
+    if (behind) o[@"behind"] = @YES;
+    lastPlaying = playing;
+    put(o, @"title", info[@"kMRMediaRemoteNowPlayingInfoTitle"]);
+    put(o, @"artist", info[@"kMRMediaRemoteNowPlayingInfoArtist"]);
+    NSString *track = [NSString stringWithFormat:@"%@\x1f%@\x1f%@", c[@"parentApplicationBundleIdentifier"] ?: c[@"bundleIdentifier"],
+                       info[@"kMRMediaRemoteNowPlayingInfoTitle"], info[@"kMRMediaRemoteNowPlayingInfoArtist"]];
+    BOOL newTrack = ![track isEqualToString:lastTrack];
+    // A new track's title comes a notification before its artwork: when macOS says there is
+    // artwork, wait for it (up to 0.6 s) and send both at once.
+    NSData *artData = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
+    BOOL artComing = info[@"kMRMediaRemoteNowPlayingInfoArtworkMIMEType"] || info[@"kMRMediaRemoteNowPlayingInfoArtworkIdentifier"];
+    if (newTrack && !artData.length && artComing && artWaits < 5) {
+        artWaits++;
+        unsigned long mine = generation;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (mine == generation) emit();
+        });
+        return;
+    }
+    artWaits = 0;
+    if (newTrack) { lastTrack = track; lastArtSource = nil; }
+    put(o, @"bundle", c[@"bundleIdentifier"]);
+    put(o, @"parent", c[@"parentApplicationBundleIdentifier"]);
+    put(o, @"app", c[@"displayName"]);
+    if (c[@"pid"]) o[@"pid"] = c[@"pid"];
+    // Where playback was at `ts`; the app moves it on by `rate` from there.
+    for (NSString *key in @[@"Duration", @"ElapsedTime", @"PlaybackRate"]) {
+        id value = info[[@"kMRMediaRemoteNowPlayingInfo" stringByAppendingString:key]];
+        if ([value isKindOfClass:[NSNumber class]]) o[key.lowercaseString] = value;
+    }
+    NSDate *stamp = info[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
+    if ([stamp isKindOfClass:[NSDate class]]) o[@"ts"] = @(stamp.timeIntervalSince1970);
+    NSString *art = artwork(info[@"kMRMediaRemoteNowPlayingInfoArtworkData"]);
+    if (art) o[@"art"] = art;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:o options:0 error:nil];
+    if (!json) return;
+    fwrite(json.bytes, 1, json.length, stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
+/// macOS names one app as now playing and keeps it after it pauses: a short video in Safari stays
+/// "now playing" over music that never stopped, until the music app reports its next track. So
+/// while that app is paused, every other player is asked, and the first one still playing is sent.
+static void playingBehind(id elected, void (^done)(id client, NSDictionary *info)) {
+    Class pathClass = NSClassFromString(@"MRPlayerPath"), originClass = NSClassFromString(@"MROrigin");
+    SEL make = NSSelectorFromString(@"initWithOrigin:client:player:"), local = NSSelectorFromString(@"localOrigin");
+    if (!getClients || !getInfoForPlayer || ![pathClass instancesRespondToSelector:make] || ![originClass respondsToSelector:local]) {
+        done(nil, nil);
+        return;
+    }
+    id origin = [originClass performSelector:local];
+    getClients(dispatch_get_main_queue(), ^(NSArray *clients) {
+        NSMutableArray *others = [NSMutableArray array];
+        for (id c in clients) if (![c isEqual:elected]) [others addObject:c];
+        NSMutableArray *answers = [NSMutableArray arrayWithCapacity:others.count];
+        dispatch_group_t group = dispatch_group_create();
+        for (NSUInteger i = 0; i < others.count; i++) {
+            [answers addObject:[NSNull null]];
+            id path = ((id (*)(id, SEL, id, id, id))objc_msgSend)([pathClass alloc], make, origin, others[i], nil);
+            dispatch_group_enter(group);
+            __block BOOL answered = NO;
+            void (^answer)(NSDictionary *) = ^(NSDictionary *info) {
+                if (answered) return;
+                answered = YES;
+                if ([info isKindOfClass:[NSDictionary class]]) answers[i] = info;
+                dispatch_group_leave(group);
+            };
+            getInfoForPlayer(path, NULL, dispatch_get_main_queue(), ^(NSDictionary *info, NSError *error) { answer(info); });
+            // A player that never answers (Safari's doesn't) must not hold the rest.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ answer(nil); });
+        }
+        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+            for (NSUInteger i = 0; i < others.count; i++) {
+                NSDictionary *info = answers[i] == [NSNull null] ? nil : answers[i];
+                NSNumber *rate = info[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"];
+                NSString *title = info[@"kMRMediaRemoteNowPlayingInfoTitle"];
+                if ([rate isKindOfClass:[NSNumber class]] && rate.doubleValue > 0 && [title isKindOfClass:[NSString class]] && title.length) {
+                    done(others[i], info);
+                    return;
+                }
+            }
+            done(nil, nil);
+        });
+    });
+}
+
 static void emit(void) {
+    unsigned long mine = generation;
     getInfo(dispatch_get_main_queue(), ^(NSDictionary *info) {
         getPlaying(dispatch_get_main_queue(), ^(BOOL playing) {
-            NSMutableDictionary *o = [NSMutableDictionary dictionary];
-            o[@"playing"] = @(playing);
-            lastPlaying = playing;
-            put(o, @"title", info[@"kMRMediaRemoteNowPlayingInfoTitle"]);
-            put(o, @"artist", info[@"kMRMediaRemoteNowPlayingInfoArtist"]);
-            NSDictionary *c = client();
-            NSString *track = [NSString stringWithFormat:@"%@\x1f%@\x1f%@", c[@"parentApplicationBundleIdentifier"] ?: c[@"bundleIdentifier"],
-                               info[@"kMRMediaRemoteNowPlayingInfoTitle"], info[@"kMRMediaRemoteNowPlayingInfoArtist"]];
-            BOOL newTrack = ![track isEqualToString:lastTrack];
-            // A new track's title comes a notification before its artwork: when macOS says there is
-            // artwork, wait for it (up to 0.6 s) and send both at once.
-            NSData *artData = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
-            BOOL artComing = info[@"kMRMediaRemoteNowPlayingInfoArtworkMIMEType"] || info[@"kMRMediaRemoteNowPlayingInfoArtworkIdentifier"];
-            if (newTrack && !artData.length && artComing && artWaits < 5) {
-                artWaits++;
-                unsigned long mine = generation;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                    if (mine == generation) emit();
-                });
-                return;
-            }
-            artWaits = 0;
-            if (newTrack) { lastTrack = track; lastArtSource = nil; }
-            put(o, @"bundle", c[@"bundleIdentifier"]);
-            put(o, @"parent", c[@"parentApplicationBundleIdentifier"]);
-            put(o, @"app", c[@"displayName"]);
-            if (c[@"pid"]) o[@"pid"] = c[@"pid"];
-            // Where playback was at `ts`; the app moves it on by `rate` from there.
-            for (NSString *key in @[@"Duration", @"ElapsedTime", @"PlaybackRate"]) {
-                id value = info[[@"kMRMediaRemoteNowPlayingInfo" stringByAppendingString:key]];
-                if ([value isKindOfClass:[NSNumber class]]) o[key.lowercaseString] = value;
-            }
-            NSDate *stamp = info[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
-            if ([stamp isKindOfClass:[NSDate class]]) o[@"ts"] = @(stamp.timeIntervalSince1970);
-            NSString *art = artwork(info[@"kMRMediaRemoteNowPlayingInfoArtworkData"]);
-            if (art) o[@"art"] = art;
-            NSData *json = [NSJSONSerialization dataWithJSONObject:o options:0 error:nil];
-            if (!json) return;
-            fwrite(json.bytes, 1, json.length, stdout);
-            fputc('\n', stdout);
-            fflush(stdout);
+            id elected = electedClient();
+            if (playing) { send(info, YES, fields(elected), NO); return; }
+            playingBehind(elected, ^(id other, NSDictionary *otherInfo) {
+                if (mine != generation) return;
+                if (other) send(otherInfo, YES, fields(other), YES);
+                else send(info, NO, fields(elected), NO);
+            });
         });
     });
 }
@@ -179,6 +246,8 @@ void cn_stream(void) {
     getPlaying = (GetBoolFn)dlsym(mr, "MRMediaRemoteGetNowPlayingApplicationIsPlaying");
     RegisterFn reg = (RegisterFn)dlsym(mr, "MRMediaRemoteRegisterForNowPlayingNotifications");
     sendCommand = (SendCommandFn)dlsym(mr, "MRMediaRemoteSendCommand");
+    getClients = (GetClientsFn)dlsym(mr, "MRMediaRemoteGetNowPlayingClients");
+    getInfoForPlayer = (GetInfoForPlayerFn)dlsym(mr, "MRMediaRemoteGetNowPlayingInfoForPlayer");
     setElapsed = (SetElapsedFn)dlsym(mr, "MRMediaRemoteSetElapsedTime");
     if (!getInfo || !getPlaying || !reg || !sendCommand) { fputs("MediaRemote calls missing\n", stderr); exit(2); }
     listen();
