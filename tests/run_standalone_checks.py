@@ -62,6 +62,7 @@ checks = [
     ("CodexActivityScanChecks", ["ClangNotch/Models/CodexActivityScan.swift", "ClangNotch/Models/JSONLLineBuffer.swift"], ""),
     ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift"], ""),
     ("TokenLedgerChecks", ["ClangNotch/Core/Usage/TokenLedger.swift"], ""),
+    ("UsagePaceChecks", ["ClangNotch/Core/Usage/UsagePace.swift"], "import SwiftUI\n" + L + DEMO),
     ("MobileResetAlertChecks", ["ClangNotch/Core/Mobile/MobileResetAlerts.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("FuzzChecks", ["ClangNotch/Core/Hooks/HookHTTPServer.swift", "ClangNotch/Core/Permission/PermissionText.swift",
                     "ClangNotch/Core/Permission/PermissionRisk.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
