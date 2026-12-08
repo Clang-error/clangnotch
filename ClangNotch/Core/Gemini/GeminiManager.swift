@@ -41,7 +41,8 @@ final class GeminiManager: ObservableObject {
 
     /// Keeps the wing up between one turn's `Stop` and the next `PreInvocation`.
     private let activityGracePeriod: TimeInterval = 1
-    private var lastActivityTime = Date.distantPast
+    /// When each session last finished a turn: the moment after it still counts as active.
+    private var finishedAt: [String: Date] = [:]
     private var pids: [String: pid_t] = [:]
     /// Quiet this long, a running turn whose process isn't known yet is looked for again.
     private let quietBeforeProcessCheck: TimeInterval = 60
@@ -71,9 +72,13 @@ final class GeminiManager: ObservableObject {
         if AppSettings.shared.showSourceGemini { setTrackingEnabled(true) }
     }
 
-    var hasAnySessionActivity: Bool {
-        if sessionStates.values.contains(where: \.isActive) { return true }
-        return Date().timeIntervalSince(lastActivityTime) < activityGracePeriod
+    var hasAnySessionActivity: Bool { hasSessionActivity(hiding: []) }
+
+    /// `hidden`: sessions left out (이 세션 노치에서 숨기기); their finishes don't count either.
+    func hasSessionActivity(hiding hidden: Set<String>) -> Bool {
+        let now = Date()
+        return sessionStates.contains { !hidden.contains($0.key) && $0.value.isActive }
+            || finishedAt.contains { !hidden.contains($0.key) && now.timeIntervalSince($0.value) < activityGracePeriod }
     }
 
     var workingIconCount: Int {
@@ -299,7 +304,8 @@ final class GeminiManager: ObservableObject {
 
     private func finish(_ finishes: [GeminiTurns.Finish], at now: Date) {
         guard !finishes.isEmpty else { return }
-        lastActivityTime = now
+        finishedAt = finishedAt.filter { now.timeIntervalSince($0.value) < activityGracePeriod }
+        for finished in finishes { finishedAt[finished.id] = now }
         scheduleGraceRedraw()
         for finish in finishes {
             let summary = availableSessions.first { $0.id == finish.id }.flatMap { GeminiTranscript.read($0.transcript) }
@@ -328,7 +334,7 @@ final class GeminiManager: ObservableObject {
                 state.shellWaitSince = nil
                 for index in state.backgroundShells.indices { state.backgroundShells[index].holdsDone = false }
             }
-            lastActivityTime = now
+            finishedAt[id] = now
             scheduleGraceRedraw()
             lastCompletedTurn = turn
         }
@@ -494,7 +500,7 @@ final class GeminiManager: ObservableObject {
                     endTurn(id)
                     updateTasks(id)
                     if let held {
-                        lastActivityTime = now
+                        finishedAt[id] = now
                         scheduleGraceRedraw()
                         lastCompletedTurn = held
                     }

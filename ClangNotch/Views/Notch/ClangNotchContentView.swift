@@ -228,18 +228,72 @@ struct ClangNotchContentView: View {
         return NotchIsland.isOn()
     }
 
+    // MARK: - What the notch shows (이 세션 노치에서 숨기기 leaves a session out)
+
+    private var hiddenSessions: Set<String> { HiddenSessions.ids }
+
+    private func shown<Value>(_ states: [String: Value]) -> [String: Value] {
+        let hidden = hiddenSessions
+        return hidden.isEmpty ? states : states.filter { !hidden.contains($0.key) }
+    }
+
+    private func shown<Session: Identifiable>(_ sessions: [Session]) -> [Session] where Session.ID == String {
+        let hidden = hiddenSessions
+        return hidden.isEmpty ? sessions : sessions.filter { !hidden.contains($0.id) }
+    }
+
+    private var claudeStates: [String: ClaudeCodeState] { shown(claudeCodeManager.sessionStates) }
+
+    private var claudeState: ClaudeCodeState {
+        HiddenSessions.contains(claudeCodeManager.selectedSession?.id) ? ClaudeCodeState() : claudeCodeManager.state
+    }
+
+    private var claudeSessions: [ClaudeSession] { shown(claudeCodeManager.availableSessions) }
+    private var claudeActive: Bool { claudeCodeManager.hasSessionActivity(hiding: hiddenSessions) }
+    private var claudePermissionSessions: [ClaudeSession] { shown(claudeCodeManager.sessionsNeedingPermission) }
+    private var claudeAwaitingSessions: [ClaudeSession] { shown(claudeCodeManager.sessionsAwaitingInput) }
+
+    private var claudeQuestions: [ClaudeInputRequest] {
+        hiddenSessions.isEmpty ? claudeCodeManager.pendingInputRequests
+            : claudeSessions.flatMap { claudeCodeManager.sessionStates[$0.id]?.pendingInputRequests ?? [] }
+    }
+
+    private var codexStates: [String: CodexState] { shown(codexManager.sessionStates) }
+
+    private var codexState: CodexState {
+        HiddenSessions.contains(codexManager.selectedSession?.id) ? CodexState() : codexManager.state
+    }
+
+    private var codexSessions: [CodexSession] { shown(codexManager.availableSessions) }
+    private var codexActive: Bool { codexManager.hasSessionActivity(hiding: hiddenSessions) }
+
+    private var codexQuestions: [CodexInputRequest] {
+        let hiding = Set(codexManager.sessionStates.filter { hiddenSessions.contains($0.key) }
+            .compactMap { $0.value.pendingInputRequest?.id })
+        return hiding.isEmpty ? codexManager.pendingInputRequests : codexManager.pendingInputRequests.filter { !hiding.contains($0.id) }
+    }
+
+    private var geminiStates: [String: GeminiState] { shown(geminiManager.sessionStates) }
+    private var geminiSessions: [GeminiSession] { shown(geminiManager.availableSessions) }
+    private var geminiActive: Bool { geminiManager.hasSessionActivity(hiding: hiddenSessions) }
+
+    private var geminiWorkingIcons: Int {
+        hiddenSessions.isEmpty ? geminiManager.workingIconCount
+            : geminiStates.values.filter(\.isActive).count + geminiManager.workingSubagents.count
+    }
+
     private var claudeHasRealActivity: Bool {
-        claudeCodeManager.state.isActive
-            || claudeCodeManager.sessionStates.values.contains { $0.isActive }
+        claudeState.isActive
+            || claudeStates.values.contains { $0.isActive }
     }
 
     private var codexHasRealActivity: Bool {
-        settings.showSourceCodex && (codexManager.state.isActive
-            || codexManager.sessionStates.values.contains { $0.isActive })
+        settings.showSourceCodex && (codexState.isActive
+            || codexStates.values.contains { $0.isActive })
     }
 
     private var geminiHasRealActivity: Bool {
-        settings.showSourceGemini && geminiManager.sessionStates.values.contains { $0.isActive }
+        settings.showSourceGemini && geminiStates.values.contains { $0.isActive }
     }
 
     private var hasSimultaneousClaudeCodexActivity: Bool {
@@ -247,9 +301,9 @@ struct ClangNotchContentView: View {
     }
 
     private var anyAIActive: Bool {
-        claudeCodeManager.hasAnySessionActivity
-            || (settings.showSourceCodex && codexManager.hasAnySessionActivity)
-            || (settings.showSourceGemini && geminiManager.hasAnySessionActivity)
+        claudeActive
+            || (settings.showSourceCodex && codexActive)
+            || (settings.showSourceGemini && geminiActive)
     }
 
     private var hasLiveAgentActivity: Bool {
@@ -364,9 +418,9 @@ struct ClangNotchContentView: View {
             || anyAIActive
             || keyboardLockManager.isLocked
             || tetherMonitor.activePlaceName != nil
-            || !claudeCodeManager.sessionsNeedingPermission.isEmpty
-            || !claudeCodeManager.sessionsAwaitingInput.isEmpty
-            || (settings.showSourceCodex && !codexManager.pendingInputRequests.isEmpty)
+            || !claudePermissionSessions.isEmpty
+            || !claudeAwaitingSessions.isEmpty
+            || (settings.showSourceCodex && !codexQuestions.isEmpty)
             || batteryManager.closedNotchLowBattery != nil
             || doneFlash != nil
             || nowPlayingMonitor.isShowing
@@ -387,9 +441,9 @@ struct ClangNotchContentView: View {
         if notchVM.notchState == .peeking && doneNotice != nil {
             return claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
         }
-        return claudeCodeManager.hasAnySessionActivity
-            || (settings.showSourceCodex && codexManager.hasAnySessionActivity)
-            || (settings.showSourceGemini && geminiManager.hasAnySessionActivity)
+        return claudeActive
+            || (settings.showSourceCodex && codexActive)
+            || (settings.showSourceGemini && geminiActive)
     }
 
     /// Opening from closed, the tethering glow is the same closed-sweep view it already was,
@@ -472,9 +526,9 @@ struct ClangNotchContentView: View {
             return codexGlowColor
         } else if geminiHasRealActivity {
             return GlowTone.gemini[0].glow
-        } else if settings.showSourceCodex && codexManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+        } else if settings.showSourceCodex && codexActive && !claudeActive {
             return codexGlowColor
-        } else if settings.showSourceGemini && geminiManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+        } else if settings.showSourceGemini && geminiActive && !claudeActive {
             return GlowTone.gemini[0].glow
         }
         return claudeGlowColor
@@ -493,9 +547,9 @@ struct ClangNotchContentView: View {
             return codexBrightColor
         } else if geminiHasRealActivity {
             return GlowTone.gemini[0].bright
-        } else if settings.showSourceCodex && codexManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+        } else if settings.showSourceCodex && codexActive && !claudeActive {
             return codexBrightColor
-        } else if settings.showSourceGemini && geminiManager.hasAnySessionActivity && !claudeCodeManager.hasAnySessionActivity {
+        } else if settings.showSourceGemini && geminiActive && !claudeActive {
             return GlowTone.gemini[0].bright
         }
         return claudeBrightColor
@@ -794,35 +848,35 @@ struct ClangNotchContentView: View {
                         }
                     }
                 }
-                .onChange(of: claudeCodeManager.pendingInputRequests, initial: true) { old, requests in
+                .onChange(of: claudeQuestions, initial: true) { old, requests in
                     if let request = requests.first, request != claudeInputRequest {
                         // `old == requests` is the launch pass: a question already waiting stays quiet.
                         // A next-step box comes seconds before its turn's end, which plays the
                         // done sound; chiming for the box too made every such turn ring twice.
                         if old != requests, request.id != claudeInputRequest?.id, !request.isWrapUp {
-                            let sessionId = claudeCodeManager.sessionStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
+                            let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
                             NotchSounds.playAttention(for: sessionId)
                         }
                         triggerClaudeInputNotice(request)
                     } else if requests.isEmpty, claudeInputRequest != nil {
                         claudeInputRequest = nil
-                        if let request = codexManager.pendingInputRequests.first {
+                        if let request = codexQuestions.first {
                             triggerCodexInputNotice(request)
                         } else {
                             dismissQuestionNotice()
                         }
                     }
                 }
-                .onChange(of: codexManager.pendingInputRequests, initial: true) { old, requests in
+                .onChange(of: codexQuestions, initial: true) { old, requests in
                     if let request = requests.first, request != codexInputRequest {
                         if old != requests, request.id != codexInputRequest?.id {
-                            let sessionId = codexManager.sessionStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
+                            let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
                             NotchSounds.playAttention(for: sessionId)
                         }
                         triggerCodexInputNotice(request)
                     } else if requests.isEmpty, codexInputRequest != nil {
                         codexInputRequest = nil
-                        if let request = claudeCodeManager.pendingInputRequests.first {
+                        if let request = claudeQuestions.first {
                             triggerClaudeInputNotice(request)
                         } else {
                             dismissQuestionNotice()
@@ -1032,8 +1086,8 @@ struct ClangNotchContentView: View {
     }
 
     private var geminiPlan: (GeminiSession, [ClaudeTodoItem])? {
-        let planned = geminiManager.availableSessions.compactMap { session -> (GeminiSession, GeminiState)? in
-            guard let state = geminiManager.sessionStates[session.id], !state.steps.isEmpty else { return nil }
+        let planned = geminiSessions.compactMap { session -> (GeminiSession, GeminiState)? in
+            guard let state = geminiStates[session.id], !state.steps.isEmpty else { return nil }
             return (session, state)
         }
         let newest = planned.max { a, b in
@@ -1044,17 +1098,17 @@ struct ClangNotchContentView: View {
 
     private var claudeWingShells: Int {
         settings.showClaudeBackgroundShells
-            ? claudeCodeManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
+            ? claudeStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
     private var geminiWingShells: Int {
         settings.showSourceGemini && settings.showGeminiBackgroundShells
-            ? geminiManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
+            ? geminiStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
     private var codexWingShells: Int {
         settings.showSourceCodex && settings.showCodexBackgroundShells
-            ? codexManager.sessionStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
+            ? codexStates.values.filter(\.isActive).reduce(0) { $0 + $1.backgroundShells.count } : 0
     }
 
     /// In the order the wing draws its icons: the selected session in front while it works, the
@@ -1064,8 +1118,8 @@ struct ClangNotchContentView: View {
         _ = hatClock
         let now = Date()
         let selected = claudeCodeManager.selectedSession?.id
-        let working = claudeCodeManager.availableSessions
-            .compactMap { session in claudeCodeManager.sessionStates[session.id].map { (id: session.id, state: $0) } }
+        let working = claudeSessions
+            .compactMap { session in claudeStates[session.id].map { (id: session.id, state: $0) } }
             .filter { $0.state.isActive }
         let sessions: [ClaudeIconHat?] = working
             .sorted { a, b in
@@ -1081,7 +1135,7 @@ struct ClangNotchContentView: View {
     private var claudeHardhatDue: Date? {
         guard settings.experimentalClaudeIconHats else { return nil }
         let now = Date()
-        return claudeCodeManager.sessionStates.values
+        return claudeStates.values
             .filter(\.isActive)
             .compactMap { ClaudeIconHat.hardhatDue($0, now: now) }
             .min()
@@ -1096,72 +1150,72 @@ struct ClangNotchContentView: View {
             .init(name: $0.toolName, isRunning: $0.isRunning, duration: $0.isRunning ? "" : $0.formattedDuration)
         }
 
-        let claudeActiveTool = claudeCodeManager.state.activeTools.first
-            ?? claudeCodeManager.sessionStates.values.compactMap { $0.activeTools.first }.first
-            ?? claudeCodeManager.sessionStates.values.compactMap { $0.subagents.compactMap(\.tool).first }.first
+        let claudeActiveTool = claudeState.activeTools.first
+            ?? claudeStates.values.compactMap { $0.activeTools.first }.first
+            ?? claudeStates.values.compactMap { $0.subagents.compactMap(\.tool).first }.first
             ?? (settings.showClaudeBackgroundShells
-                ? claudeCodeManager.sessionStates.values
+                ? claudeStates.values
                     .first { $0.shellWaitSince != nil && $0.turnStartTime == nil }?.backgroundShells.first?.asTool
                 : nil)
         // Only while the session is still active — once activity ends, notchActive goes
         // false (clear background), so drawing wings here would ghost over the desktop.
         let recentClaudeTool: ClaudeToolExecution? = {
-            guard claudeCodeManager.hasAnySessionActivity,
-                  !claudeCodeManager.state.isThinking,
-                  let recent = claudeCodeManager.state.recentTools.first,
+            guard claudeActive,
+                  !claudeState.isThinking,
+                  let recent = claudeState.recentTools.first,
                   let endTime = recent.endTime,
                   Date().timeIntervalSince(endTime) < 5.0 else { return nil }
             return recent
         }()
-        input.claude.isActive = claudeCodeManager.hasAnySessionActivity
+        input.claude.isActive = claudeActive
         input.claude.isWorking = claudeHasRealActivity
         input.claude.activeTool = claudeActiveTool.map(claudeTool)
         input.claude.recentTool = recentClaudeTool.map(claudeTool)
-        input.claude.isQuestionWaiting = settings.showSourceClaudeCode && !claudeCodeManager.pendingInputRequests.isEmpty
-        input.claude.iconCount = claudeCodeManager.availableSessions
-            .filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count
-            + claudeCodeManager.availableSessions
-            .reduce(0) { $0 + (claudeCodeManager.sessionStates[$1.id].map { $0.isActive ? $0.subagents.count : 0 } ?? 0) }
+        input.claude.isQuestionWaiting = settings.showSourceClaudeCode && !claudeQuestions.isEmpty
+        input.claude.iconCount = claudeSessions
+            .filter { claudeStates[$0.id]?.isActive == true }.count
+            + claudeSessions
+            .reduce(0) { $0 + (claudeStates[$1.id].map { $0.isActive ? $0.subagents.count : 0 } ?? 0) }
         input.claude.shells = claudeWingShells
-        input.claude.turnStart = claudeCodeManager.state.turnStartTime
-            ?? claudeCodeManager.sessionStates.values.compactMap(\.turnStartTime).max()
+        input.claude.turnStart = claudeState.turnStartTime
+            ?? claudeStates.values.compactMap(\.turnStartTime).max()
 
         let codexActiveTool: CodexToolExecution? = settings.showSourceCodex
-            ? (codexManager.state.activeTools.first
-                ?? codexManager.sessionStates.values.compactMap { $0.activeTools.first }.first)
+            ? (codexState.activeTools.first
+                ?? codexStates.values.compactMap { $0.activeTools.first }.first)
             : nil
         let recentCodexTool: CodexToolExecution? = {
             guard settings.showSourceCodex,
-                  codexManager.hasAnySessionActivity,
-                  !codexManager.state.isThinking,
-                  let recent = codexManager.state.recentTools.first,
+                  codexActive,
+                  !codexState.isThinking,
+                  let recent = codexState.recentTools.first,
                   let endTime = recent.endTime,
                   Date().timeIntervalSince(endTime) < 5.0 else { return nil }
             return recent
         }()
-        input.codex.isActive = settings.showSourceCodex && codexManager.hasAnySessionActivity
+        input.codex.isActive = settings.showSourceCodex && codexActive
         input.codex.isWorking = codexHasRealActivity
         input.codex.activeTool = codexActiveTool.map(codexTool)
         input.codex.recentTool = recentCodexTool.map(codexTool)
-        input.codex.isQuestionWaiting = settings.showSourceCodex && !codexManager.pendingInputRequests.isEmpty
-        input.codex.iconCount = codexManager.availableSessions
-            .filter { codexManager.sessionStates[$0.id]?.isActive == true }.count
+        input.codex.isQuestionWaiting = settings.showSourceCodex && !codexQuestions.isEmpty
+        input.codex.iconCount = codexSessions
+            .filter { codexStates[$0.id]?.isActive == true }.count
         input.codex.shells = codexWingShells
-        input.codex.turnStart = codexManager.state.turnStartTime
-            ?? codexManager.sessionStates.values.compactMap(\.turnStartTime).max()
+        input.codex.turnStart = codexState.turnStartTime
+            ?? codexStates.values.compactMap(\.turnStartTime).max()
 
         // Gemini: only the tool its transcript shows running; no hook says a tool started.
-        let geminiStates = settings.showSourceGemini ? Array(geminiManager.sessionStates.values) : []
-        input.gemini.isActive = settings.showSourceGemini && geminiManager.hasAnySessionActivity
+        let geminiShown = settings.showSourceGemini ? Array(geminiStates.values) : []
+        input.gemini.isActive = settings.showSourceGemini && geminiActive
         input.gemini.isWorking = geminiHasRealActivity
-        input.gemini.activeTool = geminiStates.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
+        input.gemini.activeTool = geminiShown.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
             .map { .init(name: $0.displayName) }
-        input.gemini.iconCount = max(geminiManager.workingIconCount, 1)
+        input.gemini.iconCount = max(geminiWorkingIcons, 1)
         input.gemini.shells = geminiWingShells
-        input.gemini.turnStart = geminiStates.compactMap(\.turnStartTime).max()
+        input.gemini.turnStart = geminiShown.compactMap(\.turnStartTime).max()
 
         input.needsPermission = settings.showPermissionIndicator
-            && (!claudeCodeManager.sessionsNeedingPermission.isEmpty || !codexManager.pendingInputRequests.isEmpty)
+            && (!claudePermissionSessions.isEmpty || !codexQuestions.isEmpty)
         input.isKeyboardLocked = keyboardLockManager.isLocked
         input.done = doneFlash.map {
             switch $0.source {
@@ -1645,23 +1699,23 @@ struct ClangNotchContentView: View {
     }
 
     private var attentionCount: Int {
-        (settings.showSourceClaudeCode ? claudeCodeManager.sessionsNeedingPermission.count : 0)
-            + (settings.showSourceClaudeCode ? claudeCodeManager.sessionsAwaitingInput.count : 0)
-            + (settings.showSourceCodex ? codexManager.pendingInputRequests.count : 0)
+        (settings.showSourceClaudeCode ? claudePermissionSessions.count : 0)
+            + (settings.showSourceClaudeCode ? claudeAwaitingSessions.count : 0)
+            + (settings.showSourceCodex ? codexQuestions.count : 0)
     }
 
     private var waitingSessionIDs: [String] {
         var ids: [String] = []
         if settings.showSourceClaudeCode {
             if settings.showPermissionIndicator {
-                ids += claudeCodeManager.sessionsNeedingPermission.map(\.id)
+                ids += claudePermissionSessions.map(\.id)
             }
-            ids += claudeCodeManager.availableSessions
-                .filter { claudeCodeManager.sessionStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
+            ids += claudeSessions
+                .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
                 .map(\.id)
         }
         if settings.showSourceCodex {
-            ids += codexManager.sessionStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
+            ids += codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
         }
         return ids
     }
@@ -1673,10 +1727,10 @@ struct ClangNotchContentView: View {
 
     private var overviewStatusText: String {
         let working = (settings.showSourceClaudeCode
-                       ? claudeCodeManager.availableSessions.filter { claudeCodeManager.sessionStates[$0.id]?.isActive == true }.count : 0)
+                       ? claudeSessions.filter { claudeStates[$0.id]?.isActive == true }.count : 0)
             + (settings.showSourceCodex
-               ? codexManager.availableSessions.filter { codexManager.sessionStates[$0.id]?.isActive == true }.count : 0)
-            + (settings.showSourceGemini ? geminiManager.sessionStates.values.filter(\.isActive).count : 0)
+               ? codexSessions.filter { codexStates[$0.id]?.isActive == true }.count : 0)
+            + (settings.showSourceGemini ? geminiStates.values.filter(\.isActive).count : 0)
         return !overviewHasActivity ? L("대기 중", "Quiet")
             : working > 0 ? L("작업 중 \(working)", "Working \(working)") : L("작업 중", "Working")
     }
@@ -1809,9 +1863,9 @@ struct ClangNotchContentView: View {
         }
         switch agent {
         case .claude:
-            if settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
+            if settings.showTodoList && !claudeState.todos.isEmpty {
                 NotchSection(title: claudeCodeManager.selectedSession.map { L("\($0.displayName) 할 일", "\($0.displayName) TASKS") } ?? L("할 일", "CURRENT TASKS")) {
-                    TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
+                    TodoListView(todos: claudeState.todos, maxItems: 4)
                 }
             }
         case .gemini:
@@ -1836,9 +1890,9 @@ struct ClangNotchContentView: View {
                 }
             }
         case .tasks:
-            if settings.showSourceClaudeCode && settings.showTodoList && !claudeCodeManager.state.todos.isEmpty {
+            if settings.showSourceClaudeCode && settings.showTodoList && !claudeState.todos.isEmpty {
                 NotchSection(title: claudeCodeManager.selectedSession.map { L("\($0.displayName) 할 일", "\($0.displayName) TASKS") } ?? L("할 일", "CURRENT TASKS")) {
-                    TodoListView(todos: claudeCodeManager.state.todos, maxItems: 4)
+                    TodoListView(todos: claudeState.todos, maxItems: 4)
                 }
             }
             // Gemini's plan: its switch is Gemini's own; 할 일 목록 표시 is Claude Code's.
@@ -1908,8 +1962,8 @@ struct ClangNotchContentView: View {
                 AgentsPageBar(pages: AgentsPage.shown(settings), selection: agentsPage) { page in
                     withAnimation(modeSwitchAnimation) { agentsPagePicked = page }
                 }
-                if settings.showSourceCodex, let request = codexManager.pendingInputRequests.first {
-                    let sessionId = codexManager.sessionStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
+                if settings.showSourceCodex, let request = codexQuestions.first {
+                    let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
                     NotchSection(title: "NEEDS YOU · Codex", rail: codexGlowColor, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
                         QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: .blue,
                                             onSubmit: codexQuestionAnswer(for: request),
@@ -1924,13 +1978,13 @@ struct ClangNotchContentView: View {
                                             } })
                     }
                 }
-                if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudeCodeManager.sessionsNeedingPermission.isEmpty {
+                if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudePermissionSessions.isEmpty {
                     NotchSection(title: "NEEDS YOU · Claude", rail: claudeGlowColor, onDismiss: {
-                        if let session = claudeCodeManager.sessionsNeedingPermission.first {
+                        if let session = claudePermissionSessions.first {
                             claudeCodeManager.dismissPermission(sessionId: session.id)
                         }
                     }) {
-                        let permissionSession = claudeCodeManager.sessionsNeedingPermission.first
+                        let permissionSession = claudePermissionSessions.first
                         Button {
                             if let permissionSession {
                                 if acknowledgesOnly(.claude, permissionSession.id) {
@@ -1952,8 +2006,8 @@ struct ClangNotchContentView: View {
                         .buttonStyle(NotchHoverButtonStyle())
                     }
                 }
-                if settings.showSourceClaudeCode, let request = claudeCodeManager.pendingInputRequests.first {
-                    let sessionId = claudeCodeManager.sessionStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
+                if settings.showSourceClaudeCode, let request = claudeQuestions.first {
+                    let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
                     NotchSection(title: "NEEDS YOU · Claude", rail: claudeGlowColor, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
                         QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
                                             onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
@@ -2092,7 +2146,7 @@ struct ClangNotchContentView: View {
         // 실험 기능: it rides Codex's internal sockets, which an update can change.
         // The demo shows it switched on without touching the saved setting.
         guard settings.experimentalCodexAppAnswers || DemoMode.isActive,
-              let sessionId = codexManager.sessionStates.first(where: {
+              let sessionId = codexStates.first(where: {
                   $0.value.pendingInputRequest?.id == request.id
               })?.key,
               codexManager.canAnswerFromNotch(request, sessionId: sessionId) else { return nil }
@@ -2131,20 +2185,20 @@ struct ClangNotchContentView: View {
 
     private var askingSessionOrigin: (label: String, host: String?)? {
         if let request = codexInputRequest,
-           let session = codexManager.availableSessions.first(where: {
-               codexManager.sessionStates[$0.id]?.pendingInputRequest?.id == request.id
+           let session = codexSessions.first(where: {
+               codexStates[$0.id]?.pendingInputRequest?.id == request.id
            }) {
             return (sessionLabel(.codex, session.id), session.remoteHost)
         }
         if let request = claudeInputRequest, let sessionId = claudeSessionId(asking: request) {
             return (sessionLabel(.claude, sessionId),
-                    claudeCodeManager.availableSessions.first { $0.id == sessionId }?.remoteHost)
+                    claudeSessions.first { $0.id == sessionId }?.remoteHost)
         }
         return nil
     }
 
     private func claudeSessionId(asking request: ClaudeInputRequest) -> String? {
-        claudeCodeManager.sessionStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
+        claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
     }
 
     private func nextStepAnswer(for request: ClaudeInputRequest, sessionId: String?) -> ((AgentInputOption) -> Void)? {
@@ -3065,14 +3119,14 @@ struct ClangNotchContentView: View {
 
     private var askingSessionOpenTitle: String {
         if let request = codexInputRequest,
-           let session = codexManager.availableSessions.first(where: {
-               codexManager.sessionStates[$0.id]?.pendingInputRequest?.id == request.id
+           let session = codexSessions.first(where: {
+               codexStates[$0.id]?.pendingInputRequest?.id == request.id
            }) {
             return openTitle(.codex, session.id)
         }
         if let request = claudeInputRequest,
-           let session = claudeCodeManager.sessionsAwaitingInput.first(where: {
-               claudeCodeManager.sessionStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
+           let session = claudeAwaitingSessions.first(where: {
+               claudeStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
            }) {
             return openTitle(.claude, session.id)
         }
@@ -3081,8 +3135,8 @@ struct ClangNotchContentView: View {
 
     private func goToAskingSession() {
         if let request = codexInputRequest,
-           let session = codexManager.availableSessions.first(where: {
-               codexManager.sessionStates[$0.id]?.pendingInputRequest?.id == request.id
+           let session = codexSessions.first(where: {
+               codexStates[$0.id]?.pendingInputRequest?.id == request.id
            }) {
             if acknowledgesOnly(.codex, session.id) {
                 codexManager.dismissInputRequest(id: request.id)
@@ -3091,8 +3145,8 @@ struct ClangNotchContentView: View {
             }
             dismissQuestionNotice()
         } else if let request = claudeInputRequest,
-                  let session = claudeCodeManager.sessionsAwaitingInput.first(where: {
-                      claudeCodeManager.sessionStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
+                  let session = claudeAwaitingSessions.first(where: {
+                      claudeStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
                   }) {
             if acknowledgesOnly(.claude, session.id) {
                 acknowledgeClaude(request.id, sessionId: session.id)
@@ -3470,7 +3524,7 @@ struct ClangNotchContentView: View {
         // Gemini's turns aren't logged: 오늘 and 완료 기록 know Claude and Codex.
         guard !DemoMode.isActive, source != .gemini else { return }
         let title: String? = switch source {
-        case .claude: claudeCodeManager.sessionStates[turn.sessionId]?.title
+        case .claude: claudeStates[turn.sessionId]?.title
         case .codex: codexManager.threadNames[turn.sessionId]
         case .gemini: nil
         }
@@ -3481,15 +3535,15 @@ struct ClangNotchContentView: View {
         }
         switch source {
         case .claude:
-            let session = claudeCodeManager.availableSessions.first { $0.id == turn.sessionId }
+            let session = claudeSessions.first { $0.id == turn.sessionId }
             AgentActivityLog.shared.record(turn, agent: .claude,
                                            conversationId: session.flatMap { claudeCodeManager.conversationId(for: $0) },
                                            title: title ?? folder, folder: folder,
-                                           model: claudeCodeManager.sessionStates[turn.sessionId]?.model,
+                                           model: claudeStates[turn.sessionId]?.model,
                                            inApp: destination == .claude)
         case .codex:
             AgentActivityLog.shared.record(turn, agent: .codex, conversationId: nil, title: title ?? folder, folder: folder,
-                                           model: codexManager.sessionStates[turn.sessionId]?.model,
+                                           model: codexStates[turn.sessionId]?.model,
                                            inApp: destination == .codex)
         case .gemini:
             break
@@ -3497,14 +3551,13 @@ struct ClangNotchContentView: View {
     }
 
     private func handleCompletedTurn(_ turn: CompletedTurn, _ source: DoneFlash.Source) {
-        guard notchVM.notchState != .open else { return }
+        guard notchVM.notchState != .open, !HiddenSessions.contains(turn.sessionId) else { return }
         NotchSounds.playDone(for: turn.sessionId)
         if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {
             TrackpadHaptics.tap(strength: settings.notchHapticStrength)
         }
-        // In front, the finish is on screen; a session with its dropdowns off (이 세션 드롭다운
-        // 끄기) gets the wing's Done alone too.
-        if isSessionAppFrontmost(source, turn.sessionId) || QuietSessions.isQuiet(turn.sessionId) {
+        // In front, the finish is on screen: the wing's Done alone.
+        if isSessionAppFrontmost(source, turn.sessionId) {
             showDoneFlash(source, turn: turn)
             return
         }
@@ -3518,7 +3571,7 @@ struct ClangNotchContentView: View {
 
     private func handleShellFailure(_ failure: ShellFailure, _ source: DoneFlash.Source) {
         guard notchVM.notchState != .open, !isSessionAppFrontmost(source, failure.sessionId),
-              !QuietSessions.isQuiet(failure.sessionId) else { return }
+              !HiddenSessions.contains(failure.sessionId) else { return }
         let shown = [doneNotice, pendingDoneNotice].compactMap { $0 }.first { $0.failure?.id == failure.id }
         // A merged one only updates the dropdown still down or waiting; once that has gone,
         // the loop it belongs to drops nothing more.
@@ -3575,7 +3628,7 @@ struct ClangNotchContentView: View {
 
     private func sessionLabel(_ source: DoneFlash.Source, _ sessionId: String) -> String {
         let title: String? = switch source {
-        case .claude: claudeCodeManager.sessionStates[sessionId]?.title
+        case .claude: claudeStates[sessionId]?.title
         case .codex: codexManager.threadNames[sessionId]
         case .gemini: nil
         }
@@ -3585,9 +3638,9 @@ struct ClangNotchContentView: View {
 
     private func projectName(_ source: DoneFlash.Source, _ sessionId: String) -> String {
         let cwd: String? = switch source {
-        case .claude: claudeCodeManager.sessionStates[sessionId]?.cwd
-        case .codex: codexManager.availableSessions.first { $0.id == sessionId }?.cwd
-        case .gemini: geminiManager.availableSessions.first { $0.id == sessionId }?.cwd
+        case .claude: claudeStates[sessionId]?.cwd
+        case .codex: codexSessions.first { $0.id == sessionId }?.cwd
+        case .gemini: geminiSessions.first { $0.id == sessionId }?.cwd
         }
         guard let cwd, !cwd.isEmpty else { return "" }
         return URL(fileURLWithPath: cwd).lastPathComponent
@@ -3596,10 +3649,10 @@ struct ClangNotchContentView: View {
     private func sessionDestination(_ source: DoneFlash.Source, _ sessionId: String) -> SessionAppDestination? {
         switch source {
         case .claude:
-            guard let session = claudeCodeManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
+            guard let session = claudeSessions.first(where: { $0.id == sessionId }) else { return nil }
             return claudeCodeManager.appDestination(for: session)
         case .codex:
-            guard let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) else { return nil }
+            guard let session = codexSessions.first(where: { $0.id == sessionId }) else { return nil }
             return codexManager.appDestination(for: session)
         case .gemini:
             return geminiManager.destination(for: sessionId)
@@ -3609,7 +3662,7 @@ struct ClangNotchContentView: View {
     private func sessionTerminal(_ source: DoneFlash.Source, _ sessionId: String) -> TerminalLocation? {
         switch source {
         case .claude:
-            return claudeCodeManager.availableSessions.first { $0.id == sessionId }
+            return claudeSessions.first { $0.id == sessionId }
                 .flatMap { claudeCodeManager.terminalLocation(for: $0) }
         case .codex:
             return codexManager.sessionTerminals[sessionId]
@@ -3648,11 +3701,11 @@ struct ClangNotchContentView: View {
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
         switch source {
         case .claude:
-            if let session = claudeCodeManager.availableSessions.first(where: { $0.id == sessionId }) {
+            if let session = claudeSessions.first(where: { $0.id == sessionId }) {
                 claudeCodeManager.focusIDE(for: session)
             }
         case .codex:
-            if let session = codexManager.availableSessions.first(where: { $0.id == sessionId }) {
+            if let session = codexSessions.first(where: { $0.id == sessionId }) {
                 codexManager.focusApp(for: session)
             }
         case .gemini:

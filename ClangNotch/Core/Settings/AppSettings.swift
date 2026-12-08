@@ -191,7 +191,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("notchSoundsVolume") public var notchSoundsVolume: Double = 0.7
     /// Newline-separated, as are the other session ID lists.
     @AppStorage("mutedSoundSessionIDs") public var mutedSoundSessionIDs: String = ""
-    @AppStorage("quietDropdownSessionIDs") public var quietDropdownSessionIDs: String = ""
+    @AppStorage("hiddenNotchSessionIDs") public var hiddenNotchSessionIDs: String = ""
     /// 1–240.
     @AppStorage(SessionRetention.minutesKey) public var sessionKeepMinutes: Int = SessionRetention.defaultMinutes
     @AppStorage(SessionRetention.pinnedKey) public var pinnedSessionIDs: String = ""

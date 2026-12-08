@@ -97,13 +97,28 @@ final class CodexManager: ObservableObject {
     }
 
     private var lastActivityTime: Date = Date.distantPast
+    private var notchActivityTime: Date = Date.distantPast
     private let activityGracePeriod: TimeInterval = 1.0
 
     /// A session works, or did a moment ago: every look that finds one busy moves the moment on.
     var hasAnySessionActivity: Bool {
-        let busy = ([state] + sessionStates.values).contains(where: \.isActive)
-        if busy { lastActivityTime = Date() }
-        return busy || Date().timeIntervalSince(lastActivityTime) < activityGracePeriod
+        Self.activity(busy: isBusy(hiding: []), lastSeen: &lastActivityTime, grace: activityGracePeriod)
+    }
+
+    /// The same for the notch, leaving out the sessions hidden from it, on a clock of its own:
+    /// a hidden session at work must not keep the notch's moment going.
+    func hasSessionActivity(hiding hidden: Set<String>) -> Bool {
+        Self.activity(busy: isBusy(hiding: hidden), lastSeen: &notchActivityTime, grace: activityGracePeriod)
+    }
+
+    private func isBusy(hiding hidden: Set<String>) -> Bool {
+        let selected = selectedSession.map { hidden.contains($0.id) } == true ? [] : [state]
+        return (selected + sessionStates.filter { !hidden.contains($0.key) }.values).contains(where: \.isActive)
+    }
+
+    private static func activity(busy: Bool, lastSeen: inout Date, grace: TimeInterval) -> Bool {
+        if busy { lastSeen = Date() }
+        return busy || Date().timeIntervalSince(lastSeen) < grace
     }
 
     // MARK: - Private Properties

@@ -80,4 +80,19 @@ struct FixtureSession { let id: String }
     var claudeHasRealActivity: Bool { claudeReal ?? claudeCodeManager.state.isActive }
     var codexHasRealActivity: Bool { settings.showSourceCodex && (codexReal ?? codexManager.state.isActive) }
     var geminiHasRealActivity: Bool { settings.showSourceGemini && (geminiReal ?? geminiManager.hasAnySessionActivity) }
+    // The view's names for what the notch shows; nothing is hidden here.
+    var claudeState: ClaudeCodeState { claudeCodeManager.state }
+    var claudeStates: [String: ClaudeCodeState] { claudeCodeManager.sessionStates }
+    var claudeSessions: [FixtureSession] { claudeCodeManager.availableSessions }
+    var claudeActive: Bool { claudeCodeManager.hasAnySessionActivity }
+    var claudePermissionSessions: [Int] { claudeCodeManager.sessionsNeedingPermission }
+    var claudeQuestions: [ClaudeInputRequest] { claudeCodeManager.pendingInputRequests }
+    var codexState: CodexState { codexManager.state }
+    var codexStates: [String: CodexState] { codexManager.sessionStates }
+    var codexSessions: [FixtureSession] { codexManager.availableSessions }
+    var codexActive: Bool { codexManager.hasAnySessionActivity }
+    var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
+    var geminiStates: [String: GeminiState] { geminiManager.sessionStates }
+    var geminiActive: Bool { geminiManager.hasAnySessionActivity }
+    var geminiWorkingIcons: Int { geminiManager.workingIconCount }
 }

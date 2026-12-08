@@ -95,6 +95,9 @@ questions += '''
     struct NowPlaying { var isShowing = false }
     var nowPlayingMonitor = NowPlaying()
     var airPodsWingContent: ClosedAirPodsWings?
+    var claudePermissionSessions: [Int] { claudeCodeManager.sessionsNeedingPermission }
+    var claudeAwaitingSessions: [Int] { claudeCodeManager.sessionsAwaitingInput }
+    var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
 '''
 questions += block("private var baseNotchActive:").replace("private var", "var", 1) + "\n}\n"
 # The wings: the view's `closedWingInput`, laid out by ClosedWingLayout over ClosedWingFixture.swift.

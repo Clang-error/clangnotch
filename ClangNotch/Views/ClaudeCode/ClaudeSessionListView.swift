@@ -392,8 +392,8 @@ private struct UnifiedWorkspaceSessionRow: View {
         sessionIDs.contains(where: NotchSounds.isMuted)
     }
 
-    private var isQuiet: Bool {
-        sessionIDs.contains(where: QuietSessions.isQuiet)
+    private var isHidden: Bool {
+        sessionIDs.contains(where: HiddenSessions.contains)
     }
 
     private var sessionIDs: [String] { group.claude.map(\.id) + group.codex.map(\.id) + group.gemini.map(\.id) }
@@ -529,11 +529,11 @@ private struct UnifiedWorkspaceSessionRow: View {
                         .foregroundStyle(.secondary)
                         .help(L("소리 끈 세션", "Sounds muted"))
                 }
-                if isQuiet {
+                if isHidden {
                     Image(systemName: "rectangle.slash.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
-                        .help(L("드롭다운 꺼둔 세션", "Dropdowns off"))
+                        .help(L("노치에서 숨긴 세션", "Hidden from the notch"))
                 }
             }
             .padding(.horizontal, 8)
@@ -560,17 +560,17 @@ private struct UnifiedWorkspaceSessionRow: View {
                     Button(L("Claude 세션 ID 복사 (\(id.prefix(8)))", "Copy Claude Session ID (\(id.prefix(8)))")) { copyToPasteboard(id) }
                 }
                 muteButton(session.id)
-                quietButton(session.id)
+                hideButton(session.id)
             }
             ForEach(group.codex) { session in
                 Button(L("Codex 세션 ID 복사 (\(session.id.prefix(8)))", "Copy Codex Session ID (\(session.id.prefix(8)))")) { copyToPasteboard(session.id) }
                 muteButton(session.id)
-                quietButton(session.id)
+                hideButton(session.id)
             }
             ForEach(group.gemini) { session in
                 Button(L("Gemini 세션 ID 복사 (\(session.id.prefix(8)))", "Copy Gemini Session ID (\(session.id.prefix(8)))")) { copyToPasteboard(session.id) }
                 muteButton(session.id)
-                quietButton(session.id)
+                hideButton(session.id)
             }
         }
     }
@@ -582,10 +582,10 @@ private struct UnifiedWorkspaceSessionRow: View {
         }
     }
 
-    private func quietButton(_ sessionId: String) -> some View {
-        Button(QuietSessions.isQuiet(sessionId) ? L("이 세션 드롭다운 켜기", "Show Dropdowns for This Session")
-                                                : L("이 세션 드롭다운 끄기", "Hide Dropdowns for This Session")) {
-            QuietSessions.toggle(sessionId)
+    private func hideButton(_ sessionId: String) -> some View {
+        Button(HiddenSessions.contains(sessionId) ? L("이 세션 노치에 표시", "Show This Session in the Notch")
+                                                  : L("이 세션 노치에서 숨기기", "Hide This Session from the Notch")) {
+            HiddenSessions.toggle(sessionId)
         }
     }
 

@@ -135,6 +135,11 @@ final class PermissionRequestCenter: ObservableObject {
         case .codex: CodexManager.shared.availableSessions.first { $0.jsonlFile.path == transcript }?.id
         case .gemini: nil
         }
+        // Hidden from the notch: no decision, so the agent asks in its own window.
+        guard !HiddenSessions.contains(sessionId) else {
+            reply.send(nil)
+            return
+        }
         let cwd = json["cwd"] as? String ?? ""
         let detail = Self.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)
         let item = PermissionRequestItem(
@@ -183,6 +188,13 @@ final class PermissionRequestCenter: ObservableObject {
 
     private static let allowBody = Data(#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#.utf8)
 
+    /// The session was just hidden from the notch: what it waits on goes back to its own window.
+    func letGo(of sessionId: String) {
+        for item in queue where item.sessionId == sessionId { decide(item.id, .terminal) }
+        releaseQuestion(sessionId)
+        releaseNextStep(sessionId)
+    }
+
     func decide(_ id: UUID, _ decision: Decision) {
         if let title = queue.first(where: { $0.id == id })?.offerTitle {
             if decision != .deny, let transcript = offerTranscripts[id] {
@@ -221,14 +233,16 @@ final class PermissionRequestCenter: ObservableObject {
             return
         }
         let transcript = json["transcript_path"] as? String ?? ""
-        guard let title = SessionOffer.offerTitle(input), UICoordinator.shared.isVisible, queue.count < Self.maxQueued else {
+        let sessionId = ClaudeCodeManager.shared.sessionId(forTranscript: transcript)
+        guard let title = SessionOffer.offerTitle(input), UICoordinator.shared.isVisible, queue.count < Self.maxQueued,
+              !HiddenSessions.contains(sessionId) else {
             reply.send(nil)
             return
         }
         let cwd = json["cwd"] as? String ?? ""
         let item = PermissionRequestItem(
             agent: .claude,
-            sessionId: ClaudeCodeManager.shared.sessionId(forTranscript: transcript),
+            sessionId: sessionId,
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: SessionOffer.toolName,
             text: PermissionText(""),
@@ -272,6 +286,10 @@ final class PermissionRequestCenter: ObservableObject {
     // MARK: Questions
 
     private func holdQuestion(sessionId: String, input: [String: Any], reply: HookReply) {
+        guard !HiddenSessions.contains(sessionId) else {
+            reply.send(nil)
+            return
+        }
         releaseQuestion(sessionId)
         let timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.questionWaitLimit))
@@ -355,6 +373,10 @@ final class PermissionRequestCenter: ObservableObject {
     }
 
     private func holdNextStep(sessionId: String, reply: HookReply) {
+        guard !HiddenSessions.contains(sessionId) else {
+            reply.send(nil)
+            return
+        }
         releaseNextStep(sessionId)
         let timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.nextStepWaitLimit))
