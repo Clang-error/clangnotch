@@ -100,13 +100,12 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     var remoteSessionsDir = URL(fileURLWithPath: "/nonexistent-clangnotch-remote-codex")
     var availableSessions: [CodexSession] = []
     var sessionWatchers: [String: Bool] = [:]
-    var sessionActivityCache: [URL: (modifiedAt: Date, fileSize: UInt64, activity: Date?)] = [:]
+    var sessionActivityCache: [URL: CodexScan.Activity] = [:]
     var rateLimits = CodexRateLimits()
     var lastCompletedTurn: CompletedTurn?
     var heldDone: [String: CompletedTurn] = [:]
     func clearEndedSessions() {}
     func loadThreadNames(for sessionIDs: [String]) {}
-    func loadLatestRateLimits(from: URL) {}
     func selectSession(_ session: CodexSession) { selectedSession = Selection(id: session.id) }
     func startWatchingSession(_ session: CodexSession) {
         sessionWatchers[session.id] = true
@@ -117,6 +116,8 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     func markUsageLimitExceeded(at: Date) {}
     func mergeRateLimits(_ limits: CodexRateLimits, at: Date) {}
     func isRemote(_ sessionId: String) -> Bool { false }
+    // The app reads off the main thread; the checks read in place, one pass at a time.
+    func scanForSessions() { if let input = scanInput() { applyScan(CodexScan.read(input)) } }
     // The record methods these checks once called directly, now one record through the reader.
     func parseResponseItem(_ payload: [String: Any], sessionState: inout CodexState, sessionId: String, eventTimestamp: Date) {
         let record = CodexRecord(at: eventTimestamp, kind: CodexRecord(["type": "response_item", "payload": payload]).kind)
@@ -127,11 +128,8 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
         if let effects = read(record, into: &sessionState, sessionId: sessionId) { handle(effects, sessionId: sessionId) }
     }
 '''
-swift += formatter(codex, 'iso8601Formatter') + '\n'
-for name in ['scanForSessions','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
+for name in ['scanInput','applyScan','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
     swift += method(codex, name) + '\n'
-if '    private func latestCodexActivityDate(' in codex:
-    swift += method(codex, 'latestCodexActivityDate') + '\n'
 swift += '''}
 @main struct Checks {
     static func main() throws {
@@ -956,6 +954,7 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
                     str(root/'ClangNotch/Models/JSONLLineBuffer.swift'),
                     str(root/'ClangNotch/Models/SessionFileTail.swift'),
                     str(root/'ClangNotch/Models/CodexActivityScan.swift'),
+                    str(root/'ClangNotch/Core/Codex/CodexScan.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexRollout.swift'),
                     str(root/'ClangNotch/Core/ClaudeCode/ClaudeTurnReader.swift'),

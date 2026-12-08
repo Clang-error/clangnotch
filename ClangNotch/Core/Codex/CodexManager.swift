@@ -154,7 +154,12 @@ final class CodexManager: ObservableObject {
     private var isLoadingHistoryBySession: [String: Bool] = [:]
     /// Each session's reader keeps what its records leave behind between lines.
     private var turnReaders: [String: CodexTurnReader] = [:]
-    private var sessionActivityCache: [URL: (modifiedAt: Date, fileSize: UInt64, activity: Date?)] = [:]
+    private var sessionActivityCache: [URL: CodexScan.Activity] = [:]
+    /// A pass reads off the main thread; a call during one asks for another after it.
+    private var scanning = false
+    private var scanAgain = false
+    /// Moves on when tracking stops, so a pass still reading can't list sessions afterwards.
+    private var scanGeneration = 0
 
     private var endedCheckTimes: [String: Date] = [:]
 
@@ -163,12 +168,6 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Date Formatters
 
-    /// The limits' own times, which Codex writes with fractional seconds.
-    private static let iso8601Formatter: ISO8601DateFormatter = {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions.insert(.withFractionalSeconds)
-        return parser
-    }()
 
     // MARK: - Initialization
 
@@ -247,73 +246,53 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Public Methods
 
+    /// The rollouts are read off the main thread (`CodexScan`); what they hold is applied here.
     func scanForSessions() {
-        let fm = FileManager.default
-        var sessions: [CodexSession] = []
-        // Only read while no limits are known, and no window is longer than a week.
-        let needsRateLimits = !rateLimits.hasData
-        let rateLimitThreshold = Date().addingTimeInterval(-7 * 86_400)
-        var rateLimitFiles: [URL] = []
-
-        guard fm.fileExists(atPath: sessionsDir.path) else {
-            availableSessions = []
-            return
+        guard !scanning else { scanAgain = true; return }
+        scanning = true
+        Task { @MainActor in
+            repeat {
+                scanAgain = false
+                let generation = scanGeneration
+                guard let input = scanInput() else { break }
+                let scan = await Task.detached(priority: .utility) { CodexScan.read(input) }.value
+                guard generation == scanGeneration else { break }
+                applyScan(scan)
+            } while scanAgain
+            scanning = false
         }
+    }
 
+    /// What a pass needs from here; nil, with nothing listed, while Codex has no sessions folder.
+    private func scanInput() -> CodexScan.Input? {
+        guard FileManager.default.fileExists(atPath: sessionsDir.path) else {
+            availableSessions = []
+            return nil
+        }
         clearEndedSessions()
-
-        let recentThreshold = Date().addingTimeInterval(-SessionRetention.keepSeconds)
-        let pinned = SessionRetention.pinned
-        let retainedFiles = Set(availableSessions.compactMap { session -> URL? in
+        let now = Date()
+        // A quiet working session or an unanswered question must not expire.
+        let retained = Set(availableSessions.compactMap { session -> URL? in
             guard let state = sessionStates[session.id],
                   state.isActive || state.pendingInputRequest != nil else { return nil }
             return session.jsonlFile
         })
+        return CodexScan.Input(roots: [.init(url: sessionsDir, isRemote: false), .init(url: remoteSessionsDir, isRemote: true)],
+                               now: now, recentAfter: now.addingTimeInterval(-SessionRetention.keepSeconds),
+                               retained: retained, pinned: SessionRetention.pinned,
+                               readsRateLimits: !rateLimits.hasData, activity: sessionActivityCache)
+    }
 
-        for (root, isRemote) in [(sessionsDir, false), (remoteSessionsDir, true)] {
-            let enumerator = fm.enumerator(
-                at: root,
-                includingPropertiesForKeys: [.contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            )
-
-            while let fileURL = enumerator?.nextObject() as? URL {
-                // Take the name apart once: this loop passes every rollout there is, every 10 s.
-                let fileName = fileURL.lastPathComponent
-                guard fileName.hasSuffix(".jsonl"), fileName.hasPrefix("rollout-") else {
-                    continue
-                }
-
-                let modDate = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                // A host's sessions may run under another account: its limits aren't this Mac's.
-                if needsRateLimits, !isRemote, modDate > rateLimitThreshold { rateLimitFiles.append(fileURL) }
-
-                // A quiet working session or unanswered question must not expire, nor a pinned
-                // one: a rollout's name ends with its thread id.
-                let name = fileName.dropLast(6)
-                if retainedFiles.contains(fileURL)
-                    || pinned.contains(where: { name.hasSuffix($0) })
-                    || (modDate > recentThreshold
-                        && (latestCodexActivityDate(in: fileURL, modifiedAt: modDate) ?? .distantPast) > recentThreshold) {
-                    // The same thread here and on a host (a synced home folder): this Mac's wins.
-                    if let session = CodexSession.fromRollout(fileURL), !sessions.contains(where: { $0.id == session.id }) {
-                        debugLog("[Codex] Found session: \(session.displayName) (id: \(session.id.prefix(8))...)")
-                        sessions.append(session)
-                    }
-                }
+    private func applyScan(_ scan: CodexScan) {
+        sessionActivityCache = scan.activity
+        for event in scan.limitEvents {
+            switch event {
+            case .limits(let limits, let at): mergeRateLimits(limits, at: at)
+            case .outOfUsage(let at): markUsageLimitExceeded(at: at)
             }
         }
-        sessionActivityCache = sessionActivityCache.filter { $0.value.modifiedAt > recentThreshold }
-
-        // File modification order is not account-usage order when several tasks are open;
-        // each loader compares the JSONL event timestamp, so every rollout may contribute.
-        for file in rateLimitFiles {
-            loadLatestRateLimits(from: file)
-        }
-
-        loadThreadNames(for: sessions.map(\.id))
-
-        sessions.sort { $0.timestamp > $1.timestamp }
+        loadThreadNames(for: scan.sessions.map(\.id))
+        let sessions = scan.sessions.sorted { $0.timestamp > $1.timestamp }
 
         // A rescan that found the same sessions must not publish and rebuild the notch.
         if availableSessions != sessions { availableSessions = sessions }
@@ -454,6 +433,7 @@ final class CodexManager: ObservableObject {
             state = CodexState()
             sessionStates = [:]
             sessionActivityCache.removeAll()
+            scanGeneration &+= 1
             lastActivityTime = .distantPast
             rateLimits = CodexRateLimits()
             primaryRateLimitUpdatedAt = .distantPast
@@ -738,20 +718,6 @@ final class CodexManager: ObservableObject {
         )
     }
 
-    /// File writes from opening/settings/importing a conversation are not Codex work.
-    private func latestCodexActivityDate(in file: URL, modifiedAt: Date) -> Date? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-        let fileSize = handle.seekToEndOfFile()
-        if let cached = sessionActivityCache[file], cached.modifiedAt == modifiedAt, cached.fileSize == fileSize {
-            return cached.activity
-        }
-        let recent = Date().addingTimeInterval(-SessionRetention.keepSeconds)
-        let activity = CodexActivityScan.latestActivity(in: handle, fileSize: fileSize, recentAfter: recent)
-        sessionActivityCache[file] = (modifiedAt, fileSize, activity)
-        return activity
-    }
-
     // MARK: - Session Watching
 
     private func startWatchingSession(_ session: CodexSession) {
@@ -956,43 +922,6 @@ final class CodexManager: ObservableObject {
         }
         merged.planType = incoming.planType ?? merged.planType
         rateLimits = merged
-    }
-
-    private func loadLatestRateLimits(from file: URL) {
-        let maximumBytes: UInt64 = 256 * 1024
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return }
-        defer { try? handle.close() }
-
-        let fileSize = handle.seekToEndOfFile()
-        handle.seek(toFileOffset: fileSize > maximumBytes ? fileSize - maximumBytes : 0)
-        guard let data = try? handle.readToEnd(),
-              let content = String(data: data, encoding: .utf8) else { return }
-
-        for line in content.components(separatedBy: .newlines).reversed() {
-            guard let lineData = line.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-                  json["type"] as? String == "event_msg",
-                  let payload = json["payload"] as? [String: Any] else { continue }
-            let timestamp = (json["timestamp"] as? String).flatMap {
-                Self.iso8601Formatter.date(from: $0)
-            } ?? .distantPast
-
-            if payload["type"] as? String == "task_complete",
-               let error = payload["error"] as? [String: Any],
-               error["codex_error_info"] as? String == "usage_limit_exceeded" {
-                markUsageLimitExceeded(at: timestamp)
-                continue
-            }
-
-            guard payload["type"] as? String == "token_count",
-                  let rawRateLimits = payload["rate_limits"] as? [String: Any],
-                  rawRateLimits["limit_id"] as? String == "codex" else { continue }
-
-            let parsed = CodexRecord.rateLimits(rawRateLimits)
-            if parsed.hasData {
-                mergeRateLimits(parsed, at: timestamp)
-            }
-        }
     }
 
     // MARK: - Cleanup
