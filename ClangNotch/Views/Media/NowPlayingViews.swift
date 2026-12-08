@@ -220,18 +220,7 @@ struct MediaDropdownCardContent: View {
                 MediaTimeline(playing: playing)
             }
             Spacer(minLength: attached ? 4 : 10)
-            ZStack {
-                HStack(spacing: 34) {
-                    control("backward.fill", size: 19) { NowPlayingMonitor.shared.send(.prev) }
-                    control(playing.isPlaying ? "pause.fill" : "play.fill", size: 25) { NowPlayingMonitor.shared.send(.toggle) }
-                    control("forward.fill", size: 19) { NowPlayingMonitor.shared.send(.next) }
-                }
-                HStack {
-                    if !attached { PinButton() }
-                    Spacer()
-                    AudioOutputMenu()
-                }
-            }
+            MediaControlsRow(playing: playing, leading: attached ? .none : .pin)
         }
         // 20 from the visible edge. The notch insets its content 35 from the window, whose first
         // 19 are the top corners' curve, so 16 from the body's edge already.
@@ -241,6 +230,43 @@ struct MediaDropdownCardContent: View {
         .scaleEffect(visible ? 1 : 0.94)
         .opacity(visible ? 1 : 0)
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: visible)
+    }
+
+}
+
+/// The player's bottom row: back, play, forward in the middle; on the left the 핀 or 확장
+/// 플레이어's collapse, on the right the sound output.
+struct MediaControlsRow: View {
+    enum Leading { case none, pin, collapse(() -> Void) }
+    let playing: NowPlaying
+    let leading: Leading
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 34) {
+                control("backward.fill", size: 19) { NowPlayingMonitor.shared.send(.prev) }
+                control(playing.isPlaying ? "pause.fill" : "play.fill", size: 25) { NowPlayingMonitor.shared.send(.toggle) }
+                control("forward.fill", size: 19) { NowPlayingMonitor.shared.send(.next) }
+            }
+            HStack {
+                switch leading {
+                case .none: EmptyView()
+                case .pin: PinButton()
+                case .collapse(let collapse):
+                    Button(action: collapse) {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("플레이어 접기", "Collapse player"))
+                }
+                Spacer()
+                AudioOutputMenu()
+            }
+        }
     }
 
     private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
@@ -253,6 +279,37 @@ struct MediaDropdownCardContent: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 확장 플레이어: the song beside the open notch's tabs, the cover large on top and the volume
+/// always under the buttons.
+struct SidePlayerView: View {
+    let playing: NowPlaying
+    let collapse: () -> Void
+    @ObservedObject private var band = MediaVolumeBand.shared
+
+    var body: some View {
+        VStack(spacing: 10) {
+            MediaArtwork(playing: playing, size: 108, keepsShape: true)
+                // Tinted with the cover: black barely showed on the dark notch.
+                .shadow(color: playing.accent.map { Color(nsColor: $0).opacity(0.5) } ?? .black.opacity(0.35),
+                        radius: 16, y: 8)
+            VStack(spacing: 1) {
+                FadingLine(text: playing.title, font: .system(size: 15, weight: .semibold), color: .primary, centered: true)
+                FadingLine(text: playing.artist?.isEmpty == false ? playing.artist! : (playing.appName ?? ""),
+                           font: .system(size: 13), color: .secondary, centered: true)
+            }
+            if playing.duration != nil {
+                MediaTimeline(playing: playing)
+            }
+            MediaControlsRow(playing: playing, leading: .collapse(collapse))
+            if let reading = band.reading {
+                MediaVolumeRow(reading: reading, inset: 0)
+            }
+        }
+        .onAppear { band.sidePlayerIsOpen = true }
+        .onDisappear { band.sidePlayerIsOpen = false }
     }
 }
 
@@ -281,6 +338,8 @@ struct FadingLine: View {
     let text: String
     let font: Font
     let color: HierarchicalShapeStyle
+    /// In the middle while it fits; a long line still flows from the left.
+    var centered = false
     @State private var textWidth: CGFloat = 0
     @State private var room: CGFloat = 0
     @State private var shift: CGFloat = 0
@@ -307,7 +366,7 @@ struct FadingLine: View {
         .offset(x: -shift)
         // minWidth 0: without it the frame took the whole title's width, and a long title
         // pushed the card's content out past both its edges.
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: centered && !overflows ? .center : .leading)
         .background(GeometryReader { geometry in
             Color.clear.onAppear { room = geometry.size.width }
                 .onChange(of: geometry.size.width) { _, width in room = width }
@@ -419,13 +478,14 @@ struct AudioOutputMenu: View {
 struct NotchBandNowPlaying: View {
     @ObservedObject private var monitor = NowPlayingMonitor.shared
     let housingWidth: CGFloat
-    let showCard: (NowPlaying) -> Void
+    /// The song: 확장 플레이어 beside the tabs.
+    let expand: () -> Void
 
     var body: some View {
         if monitor.showsInBand, let playing = monitor.nowPlaying {
             HStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Button { showCard(playing) } label: {
+                    Button { expand() } label: {
                         HStack(spacing: 7) {
                             ZStack(alignment: .bottom) {
                                 MediaArtwork(playing: playing, size: 22)
@@ -443,7 +503,7 @@ struct NotchBandNowPlaying: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(L("재생 카드 보기", "Show the player card"))
+                    .help(L("플레이어 펼치기", "Expand player"))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Color.clear.frame(width: housingWidth + 16)

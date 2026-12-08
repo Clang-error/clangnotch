@@ -64,6 +64,8 @@ public final class AppSettings: ObservableObject {
     @AppStorage("enableNowPlayingDropdown") public var enableNowPlayingDropdown: Bool = true
     // With enableNowPlayingDropdown it makes the three choices 끔, 떨어지는 카드, 노치에 붙음.
     @AppStorage("mediaDropdownAttached") public var mediaDropdownAttached: Bool = false
+    /// 확장 플레이어: the open notch's song in a player beside the tabs (the `<` on its left edge).
+    @AppStorage("mediaSidePlayer") public var mediaSidePlayer: Bool = false
     // Off: no audio capture tap, the bars bounce by themselves.
     @AppStorage("enableNowPlayingLevels") public var enableNowPlayingLevels: Bool = true
     // "now" or "later" (1.5 s).

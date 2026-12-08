@@ -68,6 +68,7 @@ struct ClangNotchContentView: View {
     @State private var headerPlacement: HeaderPlacement = .rows
     @State private var headerPlacementTask: Task<Void, Never>?
     @State private var hoverExitNotBefore = Date.distantPast
+    @State private var detachedDockSize = CGSize.zero
     @State private var isMenuTracking = false
     @State private var showStartupGlow = false
     @State private var startupGlowTask: Task<Void, Never>?
@@ -205,7 +206,13 @@ struct ClangNotchContentView: View {
 
     /// 날개 글자 while the closed notch is glass.
     private var notchScheme: ColorScheme {
-        notchVM.notchState == .closed && surfaceIsGlass ? NotchGlass.wingScheme(appearance.look(settings)) : theme.scheme
+        if readableGlass { return .dark }
+        return notchVM.notchState == .closed && surfaceIsGlass ? NotchGlass.wingScheme(appearance.look(settings)) : theme.scheme
+    }
+
+    /// 가독성 높이기 on the open notch.
+    private var readableGlass: Bool {
+        notchVM.notchState == .open && surfaceIsGlass && appearance.look(settings).glassReadable
     }
 
     private var corners: (top: CGFloat, bottom: CGFloat) {
@@ -343,15 +350,32 @@ struct ClangNotchContentView: View {
         return notchVM.closedNotchSize.height + (headerPlacement == .rows ? openHeaderHeight : 0)
     }
 
+    /// 확장 플레이어 for the open notch: the stored choice, while a song shows in the 노치 띠, and
+    /// not on the 세션 화면.
+    private var sidePlayerWanted: Bool {
+        settings.mediaSidePlayer && nowPlayingMonitor.showsInBand && sessionDetail == nil
+    }
+
+    private var sidePlayerShown: Bool { notchVM.notchState == .open && sidePlayerWanted }
+
+    /// The open notch's size with the tabs on screen (not the 세션 화면).
+    private var openSize: CGSize {
+        guard sidePlayerWanted else { return activeMode.expandedSize }
+        // The header goes up into the band and the tab dock hangs below the notch, so the tab's
+        // content has the column's whole height.
+        return CGSize(width: openNotchSize.width + sidePlayerGap + sidePlayerWidth,
+                      height: notchVM.closedNotchSize.height + Self.sidePlayerBodyHeight)
+    }
+
     /// The open notch's header row: up in the 노치 띠 beside the camera (`band`) or the row under
     /// it (`rows`). `compact` is the band's shorter form.
     enum HeaderPlacement: Equatable { case band(compact: Bool), rows }
 
     /// 4 pt to spare before going up, so a width right at the edge doesn't flap.
     private var desiredHeaderPlacement: HeaderPlacement {
-        guard !nowPlayingMonitor.showsInBand else { return .rows }
+        guard !nowPlayingMonitor.showsInBand || sidePlayerWanted else { return .rows }
         // The open width also while closed, so the placement is ready before the notch opens.
-        let width = notchVM.notchState == .open ? notchVM.notchSize.width : openNotchSize.width
+        let width = notchVM.notchState == .open ? notchVM.notchSize.width : openSize.width
         let side = (width - 2 * expandedNotchInset - notchVM.closedNotchSize.width) / 2 - 10
         let room = side - (headerPlacement == .rows ? 4 : 0)
         let tethering = tetherMonitor.activePlaceName != nil
@@ -628,14 +652,14 @@ struct ClangNotchContentView: View {
                     }
                     // Out of the tree while closed, with the glass on it.
                     if surfaceIsGlass {
-                        NotchGlassSurface(color: theme.surface ?? .black,
+                        NotchGlassSurface(color: readableGlass ? .black : theme.surface ?? .black,
                                           shape: NotchShape(topCornerRadius: topCornerRadius,
                                                             bottomCornerRadius: bottomCornerRadius, island: isIsland),
-                                          clarity: appearance.look(settings).glassClarity,
+                                          clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
                                           topBand: appearance.look(settings).glassTopBand,
                                           raisedTop: isIsland ? 0 : NotchGlass.raisedTop)
                             // 날개 글자 sets the closed notch's scheme for its text only.
-                            .environment(\.colorScheme, theme.scheme)
+                            .environment(\.colorScheme, readableGlass ? .dark : theme.scheme)
                             .transition(.opacity)
                     }
                 }
@@ -657,6 +681,14 @@ struct ClangNotchContentView: View {
                                  surface: theme.surface ?? .black,
                                  glassClarity: surfaceIsGlass ? appearance.look(settings).glassClarity : nil,
                                  surfaceScheme: theme.scheme)
+                }
+            }
+            .overlay(alignment: .top) {
+                if dockDetached {
+                    modeSwitcher
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { detachedDockSize = $0 }
+                        .padding(.top, islandGap + notchSurfaceSize.height + Self.detachedDockGap)
+                        .transition(.opacity)
                 }
             }
             .overlay(alignment: .top) {
@@ -734,7 +766,7 @@ struct ClangNotchContentView: View {
                     }
                     // Opening goes back to the tabs' size (a 세션 화면 left it wider).
                     if newState == .open {
-                        notchVM.resizeOpen(to: activeMode.expandedSize)
+                        notchVM.resizeOpen(to: openSize)
                     }
                     updateInteractiveRegion()
                 }
@@ -765,10 +797,17 @@ struct ClangNotchContentView: View {
             .onChange(of: notchVM.notchState == .open && activeMode == .volume, initial: true) { _, visible in
                 audioMixer.setTabVisible(visible)
             }
+            // The toggle, a song that ends or starts, and the 세션 화면 all move it.
+            .onChange(of: sidePlayerWanted) {
+                guard notchVM.notchState == .open, sessionDetail == nil else { return }
+                notchVM.resizeOpen(to: openSize)
+            }
+            .onChange(of: dockDetached) { updateInteractiveRegion() }
+            .onChange(of: detachedDockSize) { updateInteractiveRegion() }
             .onChange(of: activeMode) { _, mode in
                 hoverExitNotBefore = Date().addingTimeInterval(0.55)
                 sessionDetail = nil
-                notchVM.resizeOpen(to: mode.expandedSize)
+                notchVM.resizeOpen(to: openSize)
             }
             .onChange(of: permissionCenter.queue) { _, queue in
                 handlePermissionQueue(queue)
@@ -1049,9 +1088,19 @@ struct ClangNotchContentView: View {
                 .zIndex(1)
 
             if notchVM.notchState == .open {
-                expandedContent
-                    .frame(height: max(0, notchVM.notchSize.height - headerHeight - 12))
-                    .transition(reduceMotion ? .opacity : .blurFade(radius: 10))
+                HStack(alignment: .top, spacing: sidePlayerGap) {
+                    if sidePlayerShown, let playing = nowPlayingMonitor.nowPlaying {
+                        // In the middle of the column's height, which the tab content sets.
+                        SidePlayerView(playing: playing) { toggleSidePlayer() }
+                            .frame(width: sidePlayerWidth)
+                            .padding(.top, 8)
+                            .frame(maxHeight: .infinity)
+                            .transition(.opacity)
+                    }
+                    expandedContent
+                }
+                .frame(height: max(0, notchVM.notchSize.height - headerHeight - 12))
+                .transition(reduceMotion ? .opacity : .blurFade(radius: 10))
             } else if notchVM.notchState == .peeking {
                 peekContent
                     .frame(height: max(0, notchVM.notchSize.height - notchVM.closedNotchSize.height - 12))
@@ -1570,22 +1619,10 @@ struct ClangNotchContentView: View {
         // group the right edge in both places, so nothing crosses the camera.
         let top = inBand ? max(0, (band - row) / 2 + 2) : band + (openHeaderHeight - row) / 2
         return ZStack(alignment: .top) {
-            if !inBand && settings.enableNowPlaying {
+            if !inBand && settings.enableNowPlaying && !sidePlayerWanted {
                 ZStack {
                     Color.clear
-                    NotchBandNowPlaying(housingWidth: notchVM.closedNotchSize.width) { playing in
-                        notchVM.close()
-                        Task { @MainActor in
-                            // Once the notch is back in place, so the card doesn't drop through it.
-                            try? await Task.sleep(for: .seconds(notchCloseDuration))
-                            let current = nowPlayingMonitor.nowPlaying ?? playing
-                            if settings.mediaDropdownAttached {
-                                _ = showMediaNotice(current)
-                            } else {
-                                AirPodsDropdown.media.showMedia(current)
-                            }
-                        }
-                    }
+                    NotchBandNowPlaying(housingWidth: notchVM.closedNotchSize.width) { toggleSidePlayer() }
                     // A little lower than the housing's middle, nearer the header under it.
                     .offset(y: 5)
                 }
@@ -1617,9 +1654,11 @@ struct ClangNotchContentView: View {
     /// content runs to the bottom and fades out under it, and every scroll view gets room at its
     /// end to bring its last line above the dock. The dock's row used to keep 59 pt for itself.
     private var expandedContent: some View {
-        let docked = visibleModes.count > 1
+        let docked = visibleModes.count > 1 && !sidePlayerShown
         return ZStack(alignment: .bottom) {
             selectedModeContent
+                .remembersScroll(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
+                                 active: sidePlayerShown)
                 .id(activeMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(modeContentTransition)
@@ -3189,7 +3228,7 @@ struct ClangNotchContentView: View {
         } else {
             expandedMode = .ai
             resetClosedJellyReveal()
-            notchVM.open(size: NotchMode.ai.expandedSize)
+            notchVM.open(size: openSize)
         }
     }
 
@@ -3749,7 +3788,7 @@ struct ClangNotchContentView: View {
         // read as leaving the notch.
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
         withAnimation(modeSwitchAnimation) { sessionDetail = target }
-        notchVM.resizeOpen(to: target == nil ? activeMode.expandedSize : sessionDetailNotchSize)
+        notchVM.resizeOpen(to: target == nil ? openSize : sessionDetailNotchSize)
     }
 
     private func handleNotchTap(at location: CGPoint) {
@@ -3783,7 +3822,21 @@ struct ClangNotchContentView: View {
     private func openSelectedMode() {
         expandedMode = keyboardLockManager.isLocked ? .keyboardLock : activeMode
         resetClosedJellyReveal()
-        notchVM.open(size: activeMode.expandedSize)
+        notchVM.open(size: openSize)
+    }
+
+    /// 확장 플레이어's notch under the 노치 띠: content inset, room for five usage rows, margin.
+    static let sidePlayerBodyHeight: CGFloat = 290
+
+    /// The tab dock hangs this far below the notch while 확장 플레이어 is out.
+    static let detachedDockGap: CGFloat = 8
+
+    private var dockDetached: Bool { sidePlayerShown && visibleModes.count > 1 }
+
+    private func toggleSidePlayer() {
+        // Folding the player back pulls the left edge out from under the cursor.
+        hoverExitNotBefore = Date().addingTimeInterval(1.5)
+        withAnimation(notchOpenSpring) { settings.mediaSidePlayer.toggle() }
     }
 
     private func updateInteractiveRegion() {
@@ -3793,7 +3846,12 @@ struct ClangNotchContentView: View {
             notchVM.notchSize,
             shape: isExpanded ? NotchShape(topCornerRadius: topCornerRadius,
                                           bottomCornerRadius: bottomCornerRadius, island: isIsland) : nil,
-            wingsBeyond: hasWings && settings.wingStepAside ? notchVM.closedNotchSize.width : nil
+            wingsBeyond: hasWings && settings.wingStepAside ? notchVM.closedNotchSize.width : nil,
+            // With the gap to it, so going over doesn't leave the notch.
+            beside: dockDetached
+                ? [CGRect(x: (notchVM.notchSize.width - detachedDockSize.width) / 2, y: notchVM.notchSize.height,
+                          width: detachedDockSize.width, height: Self.detachedDockGap + detachedDockSize.height)]
+                : []
         )
     }
 
@@ -3919,5 +3977,55 @@ private struct AttachedMediaDropdown: View {
             // Held at the top while the notch grows to it: the peek's frame centres its content,
             // and the player sat cut off above and slid down as the notch grew.
             .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+private extension View {
+    /// 확장 플레이어's tabs (and each agents page) come back where they were scrolled; the plain
+    /// open notch starts at the top as before. Not on macOS 14, which has no scroll position API.
+    @ViewBuilder
+    func remembersScroll(key: String, active: Bool) -> some View {
+        if #available(macOS 15, *) {
+            modifier(RemembersScroll(key: key, active: active))
+        } else {
+            self
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct RemembersScroll: ViewModifier {
+    let key: String
+    let active: Bool
+    @State private var position = ScrollPosition()
+    @State private var restoring = true
+    @MainActor private static var offsets: [String: CGFloat] = [:]
+
+    private struct Spot: Equatable {
+        var offset: CGFloat
+        var contentHeight: CGFloat
+        var room: CGFloat
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Spot.self) { geometry in
+                Spot(offset: geometry.contentOffset.y, contentHeight: geometry.contentSize.height,
+                     room: geometry.contentSize.height - geometry.containerSize.height)
+            } action: { _, spot in
+                guard active else { return }
+                if restoring {
+                    // Once the content has a height: before that there is nowhere to go.
+                    guard spot.contentHeight > 0 else { return }
+                    restoring = false
+                    if let saved = Self.offsets[key], saved > 0, spot.room > 0 {
+                        position.scrollTo(y: min(saved, spot.room))
+                    }
+                } else {
+                    Self.offsets[key] = spot.offset
+                }
+            }
+            .onChange(of: key) { restoring = true }
     }
 }

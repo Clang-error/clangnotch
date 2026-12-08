@@ -88,6 +88,10 @@ struct NotchSettingsTab: View {
                         SettingToggle(L("위쪽 띠", "Top band"),
                                       L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
                                       isOn: look.glassTopBand)
+                        SettingToggle(L("가독성 높이기", "Increase legibility"),
+                                      L("펼친 노치를 검은색, 투명도 50%로 표시.",
+                                        "Shows the open notch in black at 50% clarity."),
+                                      isOn: look.glassReadable)
                         SettingToggle(L("날개도 유리", "Glass wings"),
                                       L("닫힌 노치와 날개도 유리로 표시. 배터리 절약 모드에서 배터리 사용 시 단색.",
                                         "Shows the closed notch and its wings as glass too. Solid on battery in battery saver mode."),

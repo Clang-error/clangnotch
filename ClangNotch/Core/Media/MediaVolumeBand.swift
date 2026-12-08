@@ -10,8 +10,23 @@ final class MediaVolumeBand: ObservableObject {
     static let rowHeight: CGFloat = 26
     private static let visibleTime: TimeInterval = 2
 
-    var cardIsDown = false { didSet { if !cardIsDown, !attachedIsDown { hideNow() } } }
-    var attachedIsDown = false { didSet { if !cardIsDown, !attachedIsDown { hideNow() } } }
+    var cardIsDown = false { didSet { hideIfNothingHolds() } }
+    var attachedIsDown = false { didSet { hideIfNothingHolds() } }
+    /// 확장 플레이어 shows the row the whole time it is out.
+    var sidePlayerIsOpen = false {
+        didSet {
+            guard sidePlayerIsOpen != oldValue else { return }
+            if sidePlayerIsOpen, let current = SystemControlOSD.outputVolumeReading() {
+                show(current, scheduling: false)
+            } else {
+                hideIfNothingHolds()
+            }
+        }
+    }
+
+    private func hideIfNothingHolds() {
+        if !cardIsDown, !attachedIsDown, !sidePlayerIsOpen { hideNow() }
+    }
 
     @Published private(set) var reading: SystemControlReading?
     /// Bumped when a key is pressed again at an end of the range, to bounce that icon (as the 조절창).
@@ -28,7 +43,7 @@ final class MediaVolumeBand: ObservableObject {
     /// From the 조절창 (`SystemControlOSD.show`): true when the row shows `reading` instead.
     /// `polls`: the crown's banner gives one event for a whole turn, so the value is followed.
     func take(_ reading: SystemControlReading, polls: Bool) -> Bool {
-        guard reading.kind != .brightness, cardIsDown || attachedIsDown else { return false }
+        guard reading.kind != .brightness, cardIsDown || attachedIsDown || sidePlayerIsOpen else { return false }
         show(reading)
         pollTimer?.invalidate()
         pollTimer = nil
@@ -51,7 +66,7 @@ final class MediaVolumeBand: ObservableObject {
             guard cardIsDown || attachedIsDown, let current = SystemControlOSD.outputVolumeReading() else { return }
             hideWork?.cancel()
             if reading != current { show(current, scheduling: false) }
-        } else if reading != nil, !dragging {
+        } else if reading != nil, !dragging, !sidePlayerIsOpen {
             hideNow()
         }
     }
@@ -79,7 +94,7 @@ final class MediaVolumeBand: ObservableObject {
 
     private func scheduleHide() {
         hideWork?.cancel()
-        guard !hovering else { return }
+        guard !hovering, !sidePlayerIsOpen else { return }
         let work = DispatchWorkItem { MainActor.assumeIsolated { MediaVolumeBand.shared.hideNow() } }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleTime, execute: work)

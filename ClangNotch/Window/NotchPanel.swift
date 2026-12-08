@@ -5,6 +5,9 @@ import SwiftUI
 final class NotchPanel: ActiveLookingPanel {
     var notchInteractiveSize = CGSize(width: 250, height: 40)
     var notchInteractiveShape: NotchShape?
+    /// Spots outside the notch that count as the notch (확장 플레이어's button and tab dock), in
+    /// the notch box's coordinates: origin at its top-left, y down.
+    var notchInteractiveBeside: [CGRect] = []
 
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect,

@@ -28,6 +28,8 @@ struct NotchLook: Codable, Equatable {
     var glassTopBand: Bool
     /// 재질: `NotchGlassMaterial`'s raw value.
     var glassMaterial = NotchGlassMaterial.frosted.rawValue
+    /// 가독성 높이기: the open notch black at 투명도 50%, whatever the colour and 투명도 above.
+    var glassReadable = false
     /// 날개도 유리: the closed notch and its wings are glass too (`NotchGlass.wings`).
     var glassWings = false
     /// 날개 글자: the closed notch's text and icons on glass, "white" or "black".
@@ -59,6 +61,7 @@ struct NotchLook: Codable, Equatable {
         glassClarity = try c.decodeIfPresent(Double.self, forKey: .glassClarity) ?? NotchGlass.defaultClarity
         glassTopBand = try c.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true
         glassMaterial = try c.decodeIfPresent(String.self, forKey: .glassMaterial) ?? NotchGlassMaterial.frosted.rawValue
+        glassReadable = try c.decodeIfPresent(Bool.self, forKey: .glassReadable) ?? false
         glassWings = try c.decodeIfPresent(Bool.self, forKey: .glassWings) ?? false
         wingInk = try c.decodeIfPresent(String.self, forKey: .wingInk) ?? "white"
         glassMediaCard = try c.decodeIfPresent(Bool.self, forKey: .glassMediaCard) ?? true

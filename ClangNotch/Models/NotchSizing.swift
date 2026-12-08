@@ -10,6 +10,9 @@ let closedNotchGlowPadding: CGFloat = 24
 let openNotchSize: CGSize = .init(width: 600, height: 540)
 let questionNotchWidth: CGFloat = 420
 let sessionDetailNotchSize: CGSize = .init(width: 720, height: openNotchSize.height)
+/// 확장 플레이어's column left of the tabs and the gap after it.
+let sidePlayerWidth: CGFloat = 320
+let sidePlayerGap: CGFloat = 30
 let permissionNotchWidth: CGFloat = 520
 /// The card's 340 (`AirPodsDropdown.mediaCardSize`) plus 19 each side for the notch's top
 /// corners (`cornerRadiusInsets.opened.top`).

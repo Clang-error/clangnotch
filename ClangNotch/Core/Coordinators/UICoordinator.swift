@@ -66,7 +66,10 @@ public final class UICoordinator: ObservableObject {
         // Every mouse move on screen comes here: outside the notch's box, skip building its shape.
         var over = false
         var wing: NotchWing?
-        if region.contains(mouse) {
+        let besidePoint = CGPoint(x: mouse.x - region.minX, y: f.maxY - inset - mouse.y)
+        if panel.notchInteractiveBeside.contains(where: { $0.contains(besidePoint) }) {
+            over = !MissionControlDetector.isActive()
+        } else if region.contains(mouse) {
             let localPoint = CGPoint(x: mouse.x - region.minX, y: max(0.001, f.maxY - inset - mouse.y))
             let insideShape = panel.notchInteractiveShape?.path(in: CGRect(origin: .zero, size: panel.notchInteractiveSize))
                 .contains(localPoint) ?? true
@@ -216,9 +219,11 @@ public final class UICoordinator: ObservableObject {
     }
 
     /// `wingsBeyond`: the physical notch's width when the closed notch shows wings.
-    func setInteractiveSize(_ size: CGSize, shape: NotchShape? = nil, wingsBeyond: CGFloat? = nil) {
+    func setInteractiveSize(_ size: CGSize, shape: NotchShape? = nil, wingsBeyond: CGFloat? = nil,
+                            beside: [CGRect] = []) {
         notchPanel?.notchInteractiveSize = size
         notchPanel?.notchInteractiveShape = shape
+        notchPanel?.notchInteractiveBeside = beside
         self.wingsBeyond = wingsBeyond
         if wingsBeyond == nil, hoveredWing != nil { hoveredWing = nil }
     }
