@@ -171,7 +171,7 @@ struct NotchLayoutChecks {
         let pairedShells = wings.layout()
         wings.claudeWingShells = 0
         let pairedNone = wings.layout()
-        check(pairedShells.claudeOnRight && pairedShells.rightWidth == pairedNone.rightWidth + ClosedShellCount.width(for: 2) + 4
+        check(pairedShells.claudeOnRight && pairedShells.rightWidth == pairedNone.rightWidth + ClosedShellCount.width(for: 2) + 6
               && pairedShells.leftWidth == pairedNone.leftWidth, "Beside Codex, the shells lead Claude's right wing")
         wings.codexManager.state.isThinking = false
         wings.claudeCodeManager.state.isThinking = false
@@ -201,8 +201,8 @@ struct NotchLayoutChecks {
               && three.rightWidth == hidden.rightWidth + 16 && three.leftWidth == hidden.leftWidth,
               "All three: Codex left, Claude right, Gemini's small icon (6 + 10 pt) riding Claude's wing")
         wings.settings.showSourceGemini = true
-        // Each agent's shells on its own wing.
-        let two = ClosedShellCount.width(for: 2) + 4
+        // Each agent's shells on its own wing, the row's 6 pt from the label.
+        let two = ClosedShellCount.width(for: 2) + 6
         wings.geminiWingShells = 2
         let threeShells = wings.layout()
         check(threeShells.rightWidth == three.rightWidth + 6 + ClosedShellCount.width(for: 2, small: true) && threeShells.leftWidth == three.leftWidth,
@@ -231,7 +231,8 @@ struct NotchLayoutChecks {
         wings.geminiWingShells = 2
         let aloneShells = wings.layout()
         wings.geminiWingShells = 0
-        check(aloneShells.rightWidth == aloneNone.rightWidth + two && aloneShells.leftWidth == aloneNone.leftWidth,
+        // Beside the elapsed time the shells keep its 4 pt.
+        check(aloneShells.rightWidth == aloneNone.rightWidth + ClosedShellCount.width(for: 2) + 4 && aloneShells.leftWidth == aloneNone.leftWidth,
               "Gemini alone: its shells before the time, as Claude's")
         wings.claudeCodeManager.state.isThinking = false
         wings.codexManager.state.isThinking = false
@@ -268,8 +269,8 @@ struct NotchLayoutChecks {
         check(ClosedShellCount.width(for: 1) < ClosedShellCount.width(for: 2), "One shell: the terminal alone")
         // The wing is sized from this number: one short of the drawn view cut the label beside it.
         for count in [1, 2, 9, 10, 99] {
-            for (leads, small) in [(false, false), (true, false), (false, true)] {
-                let drawn = NSHostingView(rootView: ClosedShellCount(count: count, dotLeads: leads, small: small)).fittingSize.width
+            for small in [false, true] {
+                let drawn = NSHostingView(rootView: ClosedShellCount(count: count, small: small, tint: .orange)).fittingSize.width
                 check(drawn == ClosedShellCount.width(for: count, small: small),
                       "셸 표시 \(count)\(small ? " small" : ""): drawn \(drawn), sized \(ClosedShellCount.width(for: count, small: small))")
             }

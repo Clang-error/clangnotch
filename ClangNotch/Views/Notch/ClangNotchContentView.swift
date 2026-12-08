@@ -190,7 +190,7 @@ struct ClangNotchContentView: View {
     private struct DoneNotice: Equatable {
         let source: DoneFlash.Source
         let turn: CompletedTurn
-        let projectName: String
+        let projectName: SessionLabel
         var failure: ShellFailure? = nil
         let at = Date()
     }
@@ -1060,13 +1060,13 @@ struct ClangNotchContentView: View {
     /// Both in the room the two reserve, pushed to its end, so the shells stay beside the time
     /// as "1m 05s" turns back into "4s".
     @ViewBuilder
-    private func elapsedWithShells(since start: Date?, shells: Int) -> some View {
+    private func elapsedWithShells(since start: Date?, shells: Int, of agent: ClosedWingAgent) -> some View {
         if shells > 0 {
             HStack(spacing: 4) {
-                ClosedShellCount(count: shells)
+                ClosedShellCount(count: shells, tint: wingColor(agent))
                 if let start { ClosedElapsedLabel(since: start, reservesWidth: false) }
             }
-            .frame(width: ClosedWingPart.time(start: start, shells: shells).width, alignment: .trailing)
+            .frame(width: ClosedWingPart.time(start: start, shells: shells, of: agent).width, alignment: .trailing)
             .transition(.opacity)
         } else if let start {
             ClosedElapsedLabel(since: start)
@@ -1354,17 +1354,16 @@ struct ClangNotchContentView: View {
                 trackColors: tone == .gemini ? geminiTrackColors : nil,
                 isPaused: paused
             )
-        case .shells(let count, let place):
-            ClosedShellCount(count: count, dotLeads: place == .afterLabel, small: place == .small)
-                .padding(place == .afterLabel ? .leading : .trailing, part.tuck)
+        case .shells(let count, let place, let agent):
+            ClosedShellCount(count: count, small: place == .small, tint: wingColor(agent))
                 .transition(.opacity)
         case .geminiMark:
             Image("GeminiIcon")
                 .resizable()
                 .frame(width: part.width, height: part.width)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-        case .time(let start, let shells):
-            elapsedWithShells(since: start, shells: shells)
+        case .time(let start, let shells, let agent):
+            elapsedWithShells(since: start, shells: shells, of: agent)
         case .spinner:
             ProgressView()
                 .scaleEffect(0.3)
@@ -1964,7 +1963,7 @@ struct ClangNotchContentView: View {
                 }
                 if settings.showSourceCodex, let request = codexQuestions.first {
                     let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
-                    NotchSection(title: "NEEDS YOU · Codex", rail: codexGlowColor, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
+                    NotchSection(title: "NEEDS YOU", agent: .codex, rail: codexGlowColor, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
                         QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: .blue,
                                             onSubmit: codexQuestionAnswer(for: request),
                                             openTitle: sessionId.map { openTitle(.codex, $0) },
@@ -1979,7 +1978,7 @@ struct ClangNotchContentView: View {
                     }
                 }
                 if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudePermissionSessions.isEmpty {
-                    NotchSection(title: "NEEDS YOU · Claude", rail: claudeGlowColor, onDismiss: {
+                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: claudeGlowColor, onDismiss: {
                         if let session = claudePermissionSessions.first {
                             claudeCodeManager.dismissPermission(sessionId: session.id)
                         }
@@ -2008,7 +2007,7 @@ struct ClangNotchContentView: View {
                 }
                 if settings.showSourceClaudeCode, let request = claudeQuestions.first {
                     let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
-                    NotchSection(title: "NEEDS YOU · Claude", rail: claudeGlowColor, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
+                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: claudeGlowColor, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
                         QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
                                             onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
                                                 : claudeQuestionAnswer(for: request),
@@ -2160,21 +2159,16 @@ struct ClangNotchContentView: View {
 
     private var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
 
+    /// The agent, then where the question comes from as chips: the SSH host, the session's
+    /// title, its folder.
     private var questionHeader: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Text(codexInputRequest == nil ? "Claude" : "Codex")
+                .fontWeight(.semibold)
             if let origin = askingSessionOrigin {
-                if let host = origin.host {
-                    Text("·")
-                    Image(systemName: "network")
-                        .font(.system(size: 10 * questionScale, weight: .semibold))
-                    Text(host)
-                }
-                if !origin.label.isEmpty {
-                    Text("·")
-                    Text(origin.label)
-                        .truncationMode(.middle)
-                }
+                if let host = origin.host { questionChip(host, symbol: "network") }
+                if let title = origin.label.title, !title.isEmpty { questionChip(title) }
+                if !origin.label.folder.isEmpty { questionChip(origin.label.folder) }
             }
             Spacer(minLength: 0)
         }
@@ -2183,7 +2177,19 @@ struct ClangNotchContentView: View {
         .lineLimit(1)
     }
 
-    private var askingSessionOrigin: (label: String, host: String?)? {
+    private func questionChip(_ text: String, symbol: String? = nil) -> some View {
+        HStack(spacing: 3) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 8.5 * questionScale, weight: .semibold)) }
+            Text(text).truncationMode(.middle)
+        }
+        .font(.system(size: 10 * questionScale, weight: .semibold))
+        .foregroundColor(NotchPalette.ink.opacity(0.7))
+        .padding(.horizontal, 6 * questionScale)
+        .frame(height: 16 * questionScale)
+        .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+    }
+
+    private var askingSessionOrigin: (label: SessionLabel, host: String?)? {
         if let request = codexInputRequest,
            let session = codexSessions.first(where: {
                codexStates[$0.id]?.pendingInputRequest?.id == request.id
@@ -2225,7 +2231,7 @@ struct ClangNotchContentView: View {
         let sessionId = claudeSessionId(asking: request)
         return WrapUpDropdownView(
             request: request,
-            projectName: sessionId.map { sessionLabel(.claude, $0) } ?? "",
+            projectName: sessionId.map { sessionLabel(.claude, $0) } ?? SessionLabel(folder: ""),
             accent: agentAccent(.claude),
             openTitle: askingSessionOpenTitle,
             onOpen: { goToAskingSession() },
@@ -2766,13 +2772,16 @@ struct ClangNotchContentView: View {
 
     private struct NotchSection<Content: View>: View {
         let title: String?
+        /// Its icon before the title: whose card it is.
+        var agent: MobileAgent? = nil
         var rail: Color? = nil
         var onDismiss: (() -> Void)? = nil
         let content: Content
 
-        init(title: String? = nil, rail: Color? = nil,
+        init(title: String? = nil, agent: MobileAgent? = nil, rail: Color? = nil,
              onDismiss: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
             self.title = title
+            self.agent = agent
             self.rail = rail
             self.onDismiss = onDismiss
             self.content = content()
@@ -2782,6 +2791,17 @@ struct ClangNotchContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let title {
                     HStack(spacing: 0) {
+                        if let agent {
+                            Group {
+                                switch agent {
+                                case .claude: Image("ClaudeIcon").resizable()
+                                case .codex: Image("ChatGPTIcon").resizable().foregroundColor(NotchPalette.ink)
+                                case .gemini: Image("GeminiIcon").resizable()
+                                }
+                            }
+                            .frame(width: 11, height: 11)
+                            .padding(.trailing, 6)
+                        }
                         NotchSectionTitle(text: title)
                         if let onDismiss {
                             Spacer(minLength: 0)
@@ -3280,7 +3300,7 @@ struct ClangNotchContentView: View {
     @ViewBuilder
     private func permissionDropdown(_ item: PermissionRequestItem, expanded: Bool? = nil) -> some View {
         if let title = item.offerTitle {
-            SessionOfferDropdownView(title: title, sessionLabel: item.sessionId.map { sessionLabel(.claude, $0) } ?? item.projectName,
+            SessionOfferDropdownView(title: title, sessionLabel: item.sessionId.map { sessionLabel(.claude, $0) } ?? SessionLabel(folder: item.projectName),
                                      accent: agentAccent(.claude)) { decision in
                 permissionCenter.decide(item.id, decision)
                 // 앱에서 고르기 brings the app forward, where its card shows now.
@@ -3626,14 +3646,13 @@ struct ClangNotchContentView: View {
         }
     }
 
-    private func sessionLabel(_ source: DoneFlash.Source, _ sessionId: String) -> String {
+    private func sessionLabel(_ source: DoneFlash.Source, _ sessionId: String) -> SessionLabel {
         let title: String? = switch source {
         case .claude: claudeStates[sessionId]?.title
         case .codex: codexManager.threadNames[sessionId]
         case .gemini: nil
         }
-        return [title, projectName(source, sessionId)].compactMap { $0 }.filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        return SessionLabel(title: title, folder: projectName(source, sessionId))
     }
 
     private func projectName(_ source: DoneFlash.Source, _ sessionId: String) -> String {

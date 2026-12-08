@@ -51,11 +51,10 @@ struct TWorldUsageView: View {
                     Text(L(String(format: "%.2f GB 사용", balance.usedGB), String(format: "%.2f GB used", balance.usedGB)))
                     Spacer()
                     Text(balance.fetchedAt, style: .time)
-                    Text(L("조회", "checked"))
+                    Text(session.nextAutoRefresh == nil ? L("조회", "checked") : L("조회,", "checked,"))
                     if let next = session.nextAutoRefresh {
-                        Text("·")
+                        Text(L("다음", "next"))
                         Text(next, style: .time)
-                        Text(L("갱신", "next"))
                     }
                 }
                 .font(.system(size: 10))

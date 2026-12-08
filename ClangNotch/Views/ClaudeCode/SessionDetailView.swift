@@ -181,10 +181,10 @@ struct SessionDetailView: View {
             if waitingShells > 0 {
                 Text(L("셸 \(waitingShells)개 기다리는 중", "Waiting on \(waitingShells) shell\(waitingShells == 1 ? "" : "s")"))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Self.shellBlue)
+                    .foregroundColor(NotchPalette.shellBlue)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Self.shellBlue.opacity(0.15)))
+                    .background(Capsule().fill(NotchPalette.shellBlue.opacity(0.15)))
             } else if isActive {
                 Text(L("작업 중", "Working"))
                     .font(.system(size: 10, weight: .semibold))
@@ -356,7 +356,7 @@ struct SessionDetailView: View {
                         Image(systemName: "apple.terminal")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
-                            .shadow(color: Self.shellBlue.opacity(0.9), radius: 3)
+                            .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
                     } else if step.isRunning {
                         ProgressView().controlSize(.mini)
                     } else if step.failed {
@@ -385,7 +385,7 @@ struct SessionDetailView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(picked ? (step.shell != nil ? Self.shellBlue : accent).opacity(0.14) : Color.clear))
+                .fill(picked ? (step.shell != nil ? NotchPalette.shellBlue : accent).opacity(0.14) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -421,7 +421,7 @@ struct SessionDetailView: View {
                 HStack(spacing: 6) {
                     Text(step.name)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundColor(step.shell != nil ? Self.shellBlue : accent)
+                        .foregroundColor(step.shell != nil ? NotchPalette.shellBlue : accent)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if let shell = step.shell {
@@ -473,7 +473,6 @@ struct SessionDetailView: View {
         .popIn(delay: 0.07)
     }
 
-    private static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
 
     private func diffLine(_ line: ToolChange.Line) -> some View {
         let removed = line.kind == .removed

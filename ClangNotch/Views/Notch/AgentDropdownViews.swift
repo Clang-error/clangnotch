@@ -373,7 +373,7 @@ struct PermissionDropdownView: View {
 /// unless `onPick` is set.
 struct WrapUpDropdownView: View {
     let request: ClaudeInputRequest
-    let projectName: String
+    let projectName: SessionLabel
     let accent: Color
     let openTitle: String
     let onOpen: () -> Void
@@ -388,9 +388,10 @@ struct WrapUpDropdownView: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 if let recap = request.recap, !recap.isEmpty {
-                    (Text(projectName.isEmpty ? "" : projectName + " · ").foregroundColor(NotchPalette.ink).fontWeight(.semibold)
-                        + Text(recap).foregroundColor(NotchPalette.ink.opacity(0.55)))
+                    if !projectName.isEmpty { SessionLabelText(label: projectName, size: 11) }
+                    Text(recap)
                         .font(.system(size: 12.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.55))
                         .lineSpacing(2)
                         .lineLimit(3)
                 }
@@ -421,7 +422,7 @@ struct WrapUpDropdownView: View {
 /// 완료 드롭다운: what a turn ended with, and the way back to its terminal or app.
 struct DoneDropdownView: View {
     let agent: PermissionRequestItem.Agent
-    let projectName: String
+    let projectName: SessionLabel
     let turn: CompletedTurn
     let accent: Color
     var openTitle = L("터미널 열기", "Open terminal")
@@ -442,18 +443,25 @@ struct DoneDropdownView: View {
                     DoneCheckmarkView(color: accent, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text([projectName, failure?.exitCode.map { L("종료 코드 \($0)", "Exit code \($0)") }]
-                        .compactMap { $0 }.joined(separator: ", "))
-                        .font(.system(size: 12))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        .lineLimit(1)
-                    Text(failure.map { failure in
-                        failure.count > 1 ? L("\(failure.title) 외 \(failure.count - 1)개", "\(failure.title) and \(failure.count - 1) more")
-                            : failure.title
-                    } ?? turn.headline ?? L("작업 완료", "Finished"))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(NotchPalette.ink)
-                        .lineLimit(2)
+                    SessionLabelText(label: projectName)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(failure.map { failure in
+                            failure.count > 1 ? L("\(failure.title) 외 \(failure.count - 1)개", "\(failure.title) and \(failure.count - 1) more")
+                                : failure.title
+                        } ?? turn.headline ?? L("작업 완료", "Finished"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink)
+                            .lineLimit(2)
+                        if let code = failure?.exitCode {
+                            Text(L("종료 코드 \(code)", "Exit code \(code)"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(accent)
+                                .padding(.horizontal, 6)
+                                .frame(height: 16)
+                                .background(accent.opacity(0.15), in: Capsule())
+                                .fixedSize()
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -489,12 +497,31 @@ struct WingHeader<Left: View, Right: View>: View {
     }
 }
 
+/// A session's title strong and its folder dim, side by side instead of joined by a dot.
+struct SessionLabelText: View {
+    let label: SessionLabel
+    var size: CGFloat = 12
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let title = label.title, !title.isEmpty {
+                Text(title).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(0.75))
+            }
+            if !label.folder.isEmpty {
+                Text(label.folder).foregroundColor(NotchPalette.ink.opacity(0.45))
+            }
+        }
+        .font(.system(size: size))
+        .lineLimit(1)
+    }
+}
+
 /// 새 세션 드롭다운: a Claude app session's offer to start a new session (`SessionOffer`).
 /// Its answers are the permission queue's decisions: 여기서 하기 `.deny`, 새 세션 `.allow`,
 /// 앱에서 고르기 `.terminal`, which allows the tool so the app draws its own card.
 struct SessionOfferDropdownView: View {
     let title: String
-    let sessionLabel: String
+    let sessionLabel: SessionLabel
     let accent: Color
     let onDecide: (PermissionRequestCenter.Decision) -> Void
 
@@ -502,10 +529,7 @@ struct SessionOfferDropdownView: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 if !sessionLabel.isEmpty {
-                    Text(sessionLabel)
-                        .font(.system(size: 12))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        .lineLimit(1)
+                    SessionLabelText(label: sessionLabel)
                 }
                 Text(title)
                     .font(.system(size: 14.5, weight: .semibold))

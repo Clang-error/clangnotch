@@ -158,11 +158,19 @@ struct SessionCardPages<Sessions: View>: View {
                 stat(Text(ledgerTokens(span).map { Self.count(Int($0)) } ?? "-"), L("토큰", "Tokens"))
                 stat(lines(totals.usage), L("고친 줄", "Lines changed"))
             }
-            if let most = mostUsed(totals) {
-                Text(most)
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.4))
-                    .lineLimit(1)
+            let most = mostUsed(totals)
+            if !most.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(most, id: \.label) { row in
+                        HStack(spacing: 8) {
+                            Text(row.label).foregroundStyle(NotchPalette.ink.opacity(0.4))
+                            Spacer(minLength: 0)
+                            Text(row.value).foregroundStyle(NotchPalette.ink.opacity(0.7))
+                        }
+                    }
+                }
+                .font(.system(size: 10))
+                .lineLimit(1)
             }
         }
         .padding(.vertical, 4)
@@ -174,13 +182,12 @@ struct SessionCardPages<Sessions: View>: View {
         }
     }
 
-    /// "가장 많이 쓴 폴더 orbit-api · 모델 Opus 5.5", either half alone, or nothing.
-    private func mostUsed(_ totals: AgentActivityLog.Totals) -> String? {
-        let folder = totals.topFolder.map { L("가장 많이 쓴 폴더 \($0)", "Busiest folder \($0)") }
-        let model = totals.usage.topModel.map { folder == nil ? L("가장 많이 쓴 모델 \($0)", "Top model \($0)") : L("모델 \($0)", "model \($0)") }
-        let parts = [folder, model].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// The busiest folder and the most used model, a line each, label left and value right.
+    private func mostUsed(_ totals: AgentActivityLog.Totals) -> [(label: String, value: String)] {
+        [totals.topFolder.map { (L("가장 많이 쓴 폴더", "Busiest folder"), $0) },
+         totals.usage.topModel.map { (L("가장 많이 쓴 모델", "Top model"), $0) }].compactMap { $0 }
     }
+
 
     /// All agents' tokens over the span (오늘, the last 7 days, all); nil while the first read runs.
     private func ledgerTokens(_ span: AgentActivityLog.Span) -> Int64? {

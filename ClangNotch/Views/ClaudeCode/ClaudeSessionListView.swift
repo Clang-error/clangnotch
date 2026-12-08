@@ -344,12 +344,13 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    private var subtitle: (text: String, warns: Bool)? {
+    /// `note`: the context close to compaction, drawn as its own orange chip after the text.
+    private var subtitle: (text: String, warns: Bool, note: String?)? {
         if let note = compactionNote {
-            if let preview { return ("\(preview) · \(note.text)", true) }
-            return ("\(note.agent): \(note.text)", true)
+            if let preview { return (preview, false, note.text) }
+            return ("\(note.agent): \(note.text)", true, nil)
         }
-        return (preview ?? sessionHint).map { ($0, needsPermission || awaitingAnswer) }
+        return (preview ?? sessionHint).map { ($0, needsPermission || awaitingAnswer, nil) }
     }
 
     /// Tells rows of one folder apart when nothing is running: the session's last prompt,
@@ -483,7 +484,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     subagentCount == 1 ? "Running 1 subagent" : "Running \(subagentCount) subagents"))
                         }
                         HStack(spacing: 3) {
-                            Image(systemName: destination?.iconName ?? "macwindow")
+                            Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
                                 .accessibilityHidden(true)
                             Text(destinationLabel)
                         }
@@ -509,11 +510,22 @@ private struct UnifiedWorkspaceSessionRow: View {
                         }
                     }
                     if let subtitle {
-                        Text(subtitle.text)
-                            .font(.system(size: 11))
-                            .foregroundColor(subtitle.warns ? .orange : .secondary)
-                            .lineLimit(1)
-                            .padding(.top, sessionTitle == nil ? 0 : 3)
+                        HStack(spacing: 6) {
+                            Text(subtitle.text)
+                                .font(.system(size: 11))
+                                .foregroundColor(subtitle.warns ? .orange : .secondary)
+                                .lineLimit(1)
+                            if let note = subtitle.note {
+                                Text(note)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.orange)
+                                    .padding(.horizontal, 6)
+                                    .frame(height: 16)
+                                    .background(Color.orange.opacity(0.14), in: Capsule())
+                                    .fixedSize()
+                            }
+                        }
+                        .padding(.top, sessionTitle == nil ? 0 : 3)
                     }
                 }
                 Spacer(minLength: 0)
@@ -605,9 +617,10 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
+    private var remoteHost: String? { group.claude.first?.remoteHost ?? group.codex.first?.remoteHost }
+
     private var destinationLabel: String {
-        if let host = group.claude.first?.remoteHost ?? group.codex.first?.remoteHost { return "SSH · \(host)" }
-        return destination?.label ?? group.claude.first?.ideName ?? "app"
+        remoteHost ?? destination?.label ?? group.claude.first?.ideName ?? "app"
     }
 
     private var sessionTitle: String? {
@@ -640,7 +653,6 @@ private struct SubagentRows: View {
     @ObservedObject private var settings = AppSettings.shared
     /// Rows shown before "+N개 더", subagents first.
     private let limit = 4
-    private static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
 
     private var shownShells: [ClaudeBackgroundShell] {
         showsShells ? Array(shells.prefix(max(0, limit - subagents.count))) : []
@@ -682,9 +694,8 @@ private struct SubagentRows: View {
                                         .fixedSize()
                                 }
                             }
-                            Text(activity(of: subagent))
+                            activity(of: subagent)
                                 .font(.system(size: 10))
-                                .foregroundColor(.secondary)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -725,7 +736,7 @@ private struct SubagentRows: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
                 .frame(width: 10, height: 10)
-                .shadow(color: Self.shellBlue.opacity(0.9), radius: 3)
+                .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(shell.title)
@@ -735,10 +746,10 @@ private struct SubagentRows: View {
                     if shell.isMonitor {
                         Text("Monitor")
                             .font(.system(size: 9.5, weight: .medium))
-                            .foregroundColor(Self.shellBlue)
+                            .foregroundColor(NotchPalette.shellBlue)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1.5)
-                            .background(Self.shellBlue.opacity(0.18), in: Capsule())
+                            .background(NotchPalette.shellBlue.opacity(0.18), in: Capsule())
                             .fixedSize()
                     }
                 }
@@ -757,12 +768,15 @@ private struct SubagentRows: View {
         .padding(.trailing, 8)
         .padding(.vertical, 6)
         .background(NotchPalette.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 7))
-        .overlay { TracingGlowOutline(cornerRadius: 7, color: Self.shellBlue, since: shell.startTime) }
+        .overlay { TracingGlowOutline(cornerRadius: 7, color: NotchPalette.shellBlue, since: shell.startTime) }
     }
 
-    private func activity(of subagent: ClaudeSubagent) -> String {
-        guard let tool = subagent.tool else { return L("생각 중", "Thinking") }
-        return [tool.displayName, tool.description ?? tool.argument].compactMap { $0 }.joined(separator: " · ")
+    /// The tool's name, then what it works on, set apart by weight instead of a dot.
+    private func activity(of subagent: ClaudeSubagent) -> Text {
+        guard let tool = subagent.tool else { return Text(L("생각 중", "Thinking")).foregroundColor(.secondary) }
+        let name = Text(tool.displayName).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(0.7))
+        guard let detail = tool.description ?? tool.argument else { return name }
+        return name + Text("  " + detail).foregroundColor(NotchPalette.ink.opacity(0.45))
     }
 }
 

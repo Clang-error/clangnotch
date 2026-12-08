@@ -67,9 +67,10 @@ enum ClosedWingPart: Equatable {
     /// No agent's icon fits (a tool outlasting its agent's activity): the plain dot.
     case dot(active: Bool)
     case label(String, strong: Bool, tone: ClosedWingAgent, paused: Bool)
-    case shells(Int, ShellPlace)
+    /// The agent whose shells they are: the badge takes its colour.
+    case shells(Int, ShellPlace, ClosedWingAgent)
     case geminiMark
-    case time(start: Date?, shells: Int)
+    case time(start: Date?, shells: Int, of: ClosedWingAgent)
     case spinner
     case duration(String)
     case bars
@@ -93,9 +94,9 @@ enum ClosedWingPart: Equatable {
         case .dot: return 8
         case .label(let text, _, _, _):
             return min(ClosedWingLayout.labelCap, ClosedWingLayout.textWidth(text, 10, .medium) + 12)
-        case .shells(let count, let place): return ClosedShellCount.width(for: count, small: place == .small)
+        case .shells(let count, let place, _): return ClosedShellCount.width(for: count, small: place == .small)
         case .geminiMark: return ClosedWingLayout.geminiMarkSize
-        case .time(let start, let shells):
+        case .time(let start, let shells, _):
             if shells > 0 { return ClosedShellCount.width(for: shells) + (start == nil ? 0 : 4 + ClosedElapsedLabel.width) }
             return start == nil ? 0 : ClosedElapsedLabel.width
         case .spinner: return 8
@@ -105,14 +106,6 @@ enum ClosedWingPart: Equatable {
         case .bars: return MediaWaveform.Style.wing.width
         case .miniBars: return MediaWaveform.Style.mini.width
         case .batteryBadge(let showsIcon): return ClosedLowBatteryBadge.width(showsIcon: showsIcon)
-        }
-    }
-
-    /// The 셸 표시 beside a label sits 2 pt closer to it than the row's spacing: its dot is the gap.
-    var tuck: CGFloat {
-        switch self {
-        case .shells(_, .afterLabel), .shells(_, .beforeLabel): return -2
-        default: return 0
         }
     }
 }
@@ -164,7 +157,7 @@ struct ClosedWingLayout {
     }
 
     private static func width(_ items: [Item], spacing: CGFloat) -> CGFloat {
-        items.reduce(0) { $0 + $1.width + $1.part.tuck } + spacing * CGFloat(max(items.count - 1, 0))
+        items.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(items.count - 1, 0))
     }
 
     // MARK: Widths
@@ -271,10 +264,10 @@ struct ClosedWingLayout {
                 : toolName != nil || (geminiIcon && geminiTool != nil)
             agentLeft.append(Item(id: "work.label", part: .label(shownLabel, strong: namesTool, tone: tone, paused: false)))
             if geminiShells > 0, geminiIcon, geminiOnLeft {
-                agentLeft.append(Item(id: "work.geminiShells", part: .shells(geminiShells, .afterLabel)))
+                agentLeft.append(Item(id: "work.geminiShells", part: .shells(geminiShells, .afterLabel, .gemini)))
             }
             if codexShells > 0, isPaired {
-                agentLeft.append(Item(id: "work.codexShells", part: .shells(codexShells, .afterLabel)))
+                agentLeft.append(Item(id: "work.codexShells", part: .shells(codexShells, .afterLabel, .codex)))
             }
         }
 
@@ -288,17 +281,18 @@ struct ClosedWingLayout {
         let claudeShells = !noShells && (claudeWing || claudeIcon && !isPaired) ? claude.shells : 0
         let timeShells = claudeShells > 0 ? claudeShells : geminiShells > 0 && geminiAlone ? geminiShells
             : isPaired ? 0 : codexShells
+        let timeShellsAgent: ClosedWingAgent = claudeShells > 0 ? .claude : geminiShells > 0 && geminiAlone ? .gemini : .codex
         let thinkingStart = codexShown ? codex.turnStart : geminiAlone ? gemini.turnStart : claude.turnStart
 
         var agentRight: [Item] = []
         var group = ""
         var spacing: CGFloat = 4
-        func running(_ prefix: String, start: Date?, shells: Int) -> [Item] {
-            (start != nil || shells > 0 ? [Item(id: prefix + "time", part: .time(start: start, shells: shells))] : [])
+        func running(_ prefix: String, start: Date?, shells: Int, of agent: ClosedWingAgent) -> [Item] {
+            (start != nil || shells > 0 ? [Item(id: prefix + "time", part: .time(start: start, shells: shells, of: agent))] : [])
                 + [Item(id: prefix + "spinner", part: .spinner)]
         }
-        func finished(_ tool: ClosedWingInput.Tool, shells: Int) -> [Item] {
-            (shells > 0 ? [Item(id: "finished.shells", part: .shells(shells, .beforeDuration))] : [])
+        func finished(_ tool: ClosedWingInput.Tool, shells: Int, of agent: ClosedWingAgent) -> [Item] {
+            (shells > 0 ? [Item(id: "finished.shells", part: .shells(shells, .beforeDuration, agent))] : [])
                 + [Item(id: "finished.duration", part: .duration(tool.duration))]
         }
         if isLocked {
@@ -313,17 +307,17 @@ struct ClosedWingLayout {
         } else if claudeWing {
             group = "claudeWing"
             spacing = 6
-            if claudeShells > 0 { agentRight.append(Item(id: "shells", part: .shells(claudeShells, .beforeLabel))) }
+            if claudeShells > 0 { agentRight.append(Item(id: "shells", part: .shells(claudeShells, .beforeLabel, .claude))) }
             agentRight.append(Item(id: "label", part: .label(claudeLabel, strong: claudeTool != nil, tone: .claude, paused: false)))
             agentRight.append(Item(id: "icons", part: .icons(.claude, count: claude.iconCount, leading: false)))
             if geminiBesideClaude {
                 agentRight.append(Item(id: "geminiMark", part: .geminiMark))
-                if geminiShells > 0 { agentRight.append(Item(id: "geminiShells", part: .shells(geminiShells, .small))) }
+                if geminiShells > 0 { agentRight.append(Item(id: "geminiShells", part: .shells(geminiShells, .small, .gemini))) }
             }
         } else if geminiWing {
             group = "geminiWing"
             spacing = 6
-            if geminiShells > 0 { agentRight.append(Item(id: "shells", part: .shells(geminiShells, .beforeLabel))) }
+            if geminiShells > 0 { agentRight.append(Item(id: "shells", part: .shells(geminiShells, .beforeLabel, .gemini))) }
             agentRight.append(Item(id: "label", part: .label(geminiLabel, strong: geminiTool != nil, tone: .gemini, paused: false)))
             agentRight.append(Item(id: "icons", part: .icons(.gemini, count: gemini.iconCount, leading: false)))
         } else if needsPermission {
@@ -331,19 +325,19 @@ struct ClosedWingLayout {
             agentRight = [Item(id: "needsOK", part: .needsOK)]
         } else if geminiAlone, geminiTool != nil {
             group = "geminiTool"
-            agentRight = running("", start: gemini.turnStart, shells: geminiShells)
+            agentRight = running("", start: gemini.turnStart, shells: geminiShells, of: .gemini)
         } else if let tool = shownCodexTool {
             group = "codexTool"
             let shells = isPaired ? 0 : codexShells
-            agentRight = tool.isRunning ? running("running.", start: codex.turnStart, shells: shells)
-                : finished(tool, shells: shells)
+            agentRight = tool.isRunning ? running("running.", start: codex.turnStart, shells: shells, of: .codex)
+                : finished(tool, shells: shells, of: .codex)
         } else if let tool = claudeTool {
             group = "claudeTool"
-            agentRight = tool.isRunning ? running("running.", start: claude.turnStart, shells: claudeShells)
-                : finished(tool, shells: claudeShells)
+            agentRight = tool.isRunning ? running("running.", start: claude.turnStart, shells: claudeShells, of: .claude)
+                : finished(tool, shells: claudeShells, of: .claude)
         } else if isThinking {
             group = "thinking"
-            agentRight = running("", start: thinkingStart, shells: timeShells)
+            agentRight = running("", start: thinkingStart, shells: timeShells, of: timeShellsAgent)
         }
 
         // MARK: The wings with the agents quiet, and what rides the edge
@@ -370,7 +364,7 @@ struct ClosedWingLayout {
         case .tether:
             left = [Item(id: "tether.icon", part: .hotspot), Item(id: "tether.title", part: .tetherTitle(input.tetherTitle))]
             if let tether = input.tether {
-                right = [Item(id: "status", part: .tetherStatus("\(tether.place) · \(tether.connected)"))]
+                right = [Item(id: "status", part: .tetherStatus("\(tether.place) \(tether.connected)"))]
                 rightGroup = "tether"
             }
         case .media:

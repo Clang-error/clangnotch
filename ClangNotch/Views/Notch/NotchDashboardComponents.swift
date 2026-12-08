@@ -6,6 +6,8 @@ enum NotchPalette {
     /// Text and line colour inside the notch; follows the `colorScheme` the notch sets.
     static let ink = dynamic(dark: .white, light: .black)
     static let inkInverse = dynamic(dark: .black, light: .white)
+    /// Background shells: the 셸 줄 and the 세션 화면's shell steps.
+    static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
 
     private static func dynamic(dark: NSColor, light: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in

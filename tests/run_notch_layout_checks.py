@@ -30,7 +30,7 @@ struct DismissPill: View {
     var questionExpanded = false
     var questionDismissOpen = false
     var questionStep = 0
-    var askingSessionOrigin: (label: String, host: String?)? { nil }
+    var askingSessionOrigin: (label: SessionLabel, host: String?)? { nil }
     func clearQuestionNotice() {}
     var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
     var showPermissionNotice = false
@@ -67,6 +67,7 @@ if "private var questionHeader:" in view:
                   .replace("dismissQuestionNotice()", "self.dismissQuestionNotice()")
                   .replace("clearQuestionNotice()", "self.clearQuestionNotice()")
                   .replace("$questionDismissOpen", ".constant(self.questionDismissOpen)")) + "\n"
+    questions += block("private func questionChip(").replace("private func", "func", 1) + "\n"
 for signature in ["private func triggerCodexInputNotice(", "private func triggerClaudeInputNotice(",
                   "private func showInputNotice(",
                   "private func dismissQuestionNotice("]:

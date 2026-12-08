@@ -86,9 +86,18 @@ struct AgentMenuBarContentView: View {
 
                     Spacer()
 
-                    Text("Claude \(claudeCodeManager.availableSessions.count) · Codex \(codexManager.availableSessions.count)")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 10) {
+                        HStack(spacing: 3) {
+                            Image("ClaudeIcon").resizable().frame(width: 11, height: 11)
+                            Text("\(claudeCodeManager.availableSessions.count)")
+                        }
+                        HStack(spacing: 3) {
+                            Image("ChatGPTIcon").resizable().frame(width: 11, height: 11)
+                            Text("\(codexManager.availableSessions.count)")
+                        }
+                    }
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundColor(.secondary)
                 }
             }
 

@@ -126,19 +126,24 @@ struct ClosedAgentIconStack: View {
     }
 }
 
+/// 셸 표시: the terminal, and from two shells on their number in a badge of the agent's colour
+/// on its top-right corner. The badge hangs past the icon by `overhang`, which the width counts.
 struct ClosedShellCount: View {
     let count: Int
-    var dotLeads = false
     var small = false
+    let tint: Color
 
-    /// Measured as the view lays out: each text is rounded up to a whole point on its own. Fixed
-    /// numbers came out 1 to 3 pt short, and the wing's label was cut to make room ("Ba…").
+    private struct Metrics {
+        let icon: CGFloat, badge: CGFloat, digits: CGFloat, overhang: CGFloat
+    }
+
+    private static func metrics(small: Bool) -> Metrics {
+        small ? Metrics(icon: 8, badge: 7, digits: 5.5, overhang: 3) : Metrics(icon: 10, badge: 9, digits: 7, overhang: 4)
+    }
+
     static func width(for count: Int, small: Bool = false) -> CGFloat {
-        let size: CGFloat = small ? 7 : 9
-        var width = small ? terminalWidth.small : terminalWidth.regular
-        if count > 1 { width += (small ? 1 : 1.5) + textWidth("\(count)", digitFont(size)) }
-        if !small { width += 3 + textWidth("·", .systemFont(ofSize: 9, weight: .bold)) }
-        return ceil(width)
+        let metrics = metrics(small: small)
+        return ceil((small ? terminalWidth.small : terminalWidth.regular) + (count > 1 ? metrics.overhang : 0))
     }
 
     private static let terminalWidth: (small: CGFloat, regular: CGFloat) = {
@@ -146,43 +151,27 @@ struct ClosedShellCount: View {
             NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .medium))?.size.width ?? size
         }
-        return (measured(7), measured(9))
+        return (measured(metrics(small: true).icon), measured(metrics(small: false).icon))
     }()
 
-    private static func digitFont(_ size: CGFloat) -> NSFont {
-        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let monospaced = font.fontDescriptor.addingAttributes([.featureSettings: [[
-            NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
-            NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
-        ]]])
-        return NSFont(descriptor: monospaced, size: size) ?? font
-    }
-
-    private static func textWidth(_ text: String, _ font: NSFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
-
-    private var dot: some View {
-        Text("·")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundColor(NotchPalette.ink.opacity(0.3))
-    }
-
     var body: some View {
-        HStack(spacing: 3) {
-            if dotLeads && !small { dot }
-            HStack(spacing: small ? 1 : 1.5) {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: small ? 7 : 9, weight: .medium))
+        let metrics = Self.metrics(small: small)
+        Image(systemName: "apple.terminal")
+            .font(.system(size: metrics.icon, weight: .medium))
+            .foregroundColor(NotchPalette.ink.opacity(0.6))
+            .padding(.trailing, count > 1 ? metrics.overhang : 0)
+            .padding(.vertical, count > 1 ? metrics.overhang : 0)
+            .overlay(alignment: .topTrailing) {
                 if count > 1 {
                     Text("\(count)")
-                        .font(.system(size: small ? 7 : 9, weight: .semibold).monospacedDigit())
+                        .font(.system(size: metrics.digits, weight: .bold).monospacedDigit())
+                        .foregroundColor(.black)
+                        .padding(.horizontal, count > 9 ? 2 : 0)
+                        .frame(minWidth: metrics.badge, minHeight: metrics.badge)
+                        .background(Capsule().fill(tint))
+                        .fixedSize()
                 }
             }
-            .foregroundColor(NotchPalette.ink.opacity(0.6))
-            if !dotLeads && !small { dot }
-        }
-        .lineLimit(1)
-        .fixedSize()
+            .fixedSize()
     }
 }

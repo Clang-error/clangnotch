@@ -1,5 +1,13 @@
 import Foundation
 
+/// A session as the dropdowns name it: its title when it has one, and its folder.
+struct SessionLabel: Equatable {
+    var title: String?
+    var folder: String
+
+    var isEmpty: Bool { (title ?? "").isEmpty && folder.isEmpty }
+}
+
 struct AgentInputOption: Equatable {
     let label: String
     let description: String
