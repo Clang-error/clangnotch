@@ -17,7 +17,6 @@ struct BatteryView: View {
                     ForEach(manager.devices) { device in
                         BatteryRow(device: device, pinned: headerIDs.contains(device.id),
                                    closedRank: closedIDs.firstIndex(of: device.id),
-                                   energyMode: device.id == "mac" ? manager.macEnergyMode : nil,
                                    opened: device.id == "mac" ? macOpen : nil)
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -186,7 +185,6 @@ private struct BatteryRow: View {
     /// 0 = 1순위.
     let closedRank: Int?
     /// The Mac's row only.
-    var energyMode: MacEnergyMode? = nil
     /// The Mac's row only.
     var opened: Bool? = nil
 
@@ -271,21 +269,6 @@ private struct BatteryRow: View {
                     .font(.system(size: 8))
                     .foregroundColor(color)
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
-            }
-            if let energyMode {
-                // The same in both passes (on the track and on the fill), so its own dark capsule
-                // and colours, not the passes' ink.
-                HStack(spacing: 3) {
-                    Image(systemName: energyMode.symbol)
-                        .font(.system(size: 7.5, weight: .semibold))
-                    Text(energyMode.label)
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .foregroundColor(energyMode.tint)
-                .padding(.horizontal, 6)
-                .frame(height: 14)
-                .background(Capsule().fill(Color.black.opacity(0.55)))
-                .fixedSize()
             }
             if pinned {
                 Image(systemName: "pin.fill")
@@ -392,20 +375,34 @@ private struct MacEnergyPanel: View {
     var body: some View {
         VStack(spacing: 6) {
             let onCharger = manager.macPower?.onCharger ?? (manager.macAdapterWatts != nil)
+            let adapter = onCharger ? manager.macAdapterWatts : nil
             HStack {
-                Text(onCharger ? L("입력 전력", "Power in") : L("소비 전력", "Power use"))
+                Text(onCharger ? L("들어오는 전력", "Power in") : L("소비 전력", "Power use"))
                 Spacer()
                 Text(manager.macPower.map { String(format: "%.1fW", $0.watts) } ?? "-")
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                if onCharger, let adapter = manager.macAdapterWatts {
-                    Text(L("의 \(adapter)W", "of \(adapter)W"))
+                if let adapter {
+                    Text("/ \(adapter)W")
                         .foregroundColor(NotchPalette.ink.opacity(0.4))
                 }
             }
             .font(.system(size: 10, weight: .medium))
             .foregroundColor(NotchPalette.ink.opacity(0.6))
             .padding(.horizontal, 6)
+            // How much of the charger's most it takes now.
+            if let adapter, adapter > 0, let power = manager.macPower {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(NotchPalette.ink.opacity(0.1))
+                        Capsule().fill(Color.green.opacity(0.8))
+                            .frame(width: geometry.size.width * min(1, max(0, power.watts / Double(adapter))))
+                    }
+                }
+                .frame(height: 4)
+                .padding(.horizontal, 6)
+                .animation(.smooth(duration: 0.3), value: power.watts)
+            }
             if manager.macEnergyCapabilities != nil {
                 HStack(spacing: 4) {
                     ForEach(modes, id: \.label) { mode in
