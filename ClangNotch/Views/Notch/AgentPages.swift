@@ -50,8 +50,8 @@ extension MobileAgent {
         }
     }
 
-    /// The plan badge and the 작업량 card's colours, oldest week to newest. Gemini takes the
-    /// 2024 Gemini star's blue, violet and pink (2026-12-04, 시안 B): its blue alone was Codex's.
+    /// The 작업량 card's colours, fewest tokens to most. Gemini takes the 2024 Gemini star's blue,
+    /// violet and pink (2026-12-04, 시안 B): its blue alone was Codex's.
     var notchStops: [Color] {
         switch self {
         case .gemini: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.61, green: 0.45, blue: 0.80),
@@ -60,7 +60,12 @@ extension MobileAgent {
         }
     }
 
-    /// `notchStops` at 0…1 along the card.
+    /// The plan badge's colours: Gemini's four, as its model badge on the 세션 줄.
+    var badgeStops: [Color] {
+        self == .gemini ? GlowTone.gemini.map(\.glow) : notchStops
+    }
+
+    /// `notchStops` at 0…1.
     func notchTint(at x: Double) -> Color {
         let stops = notchStops.map { NSColor($0).usingColorSpace(.sRGB) ?? .gray }
         guard stops.count > 1 else { return notchTint }
@@ -673,7 +678,7 @@ struct AgentLimitsCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 NotchCardTitle(text: L("한도", "LIMITS"))
-                if let plan { PlanBadge(text: plan, tint: agent.notchTint, stops: agent.notchStops) }
+                if let plan { PlanBadge(text: plan, tint: agent.notchTint, stops: agent.badgeStops) }
                 Spacer(minLength: 0)
                 if loading {
                     Text(L("새로고침 중", "Refreshing"))
@@ -995,7 +1000,7 @@ struct AgentActivityCard: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         let value = weekTotals[column]
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : agent.notchTint(at: along(column, of: weeks.count)).opacity(0.85))
+                            .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : agent.notchTint(at: Double(value) / Double(top)).opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
                             .help(L("\(Self.date(weeks[column][0])) 주, \(AgentTokensCard.short(value)) 토큰",
@@ -1012,8 +1017,7 @@ struct AgentActivityCard: View {
                         VStack(spacing: Self.gap) {
                             ForEach(weeks[column], id: \.self) { day in
                                 let value = tokens(day)
-                                square(level: Self.level(value, top: top), future: day > today,
-                                       along: along(column, of: weeks.count))
+                                square(level: Self.level(value, top: top), future: day > today)
                                     .help(day > today ? "" : L("\(Self.date(day)), \(AgentTokensCard.short(value)) 토큰",
                                                                "\(Self.date(day)), \(AgentTokensCard.short(value)) tokens"))
                             }
@@ -1049,7 +1053,7 @@ struct AgentActivityCard: View {
             Spacer(minLength: 0)
             Text(L("적음", "Less")).padding(.trailing, 2)
             ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { level in
-                square(level: level, future: false, along: (level - 0.25) / 0.75)
+                square(level: level, future: false)
             }
             Text(L("많음", "More")).padding(.leading, 2)
         }
@@ -1057,17 +1061,12 @@ struct AgentActivityCard: View {
         .foregroundStyle(NotchPalette.ink.opacity(0.4))
     }
 
-    /// `along`: where the cell's week sits, 0 oldest to 1 newest. The legend runs it with the
-    /// level, so a colour that changes along the card shows there too.
-    private func square(level: Double, future: Bool, along: Double) -> some View {
-        let tint = agent.notchTint(at: along)
+    /// The colour runs with the tokens, as the legend shows.
+    private func square(level: Double, future: Bool) -> some View {
+        let tint = agent.notchTint(at: level)
         return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
             .fill(future ? .clear : level == 0 ? NotchPalette.ink.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)
-    }
-
-    private func along(_ column: Int, of count: Int) -> Double {
-        count > 1 ? Double(column) / Double(count - 1) : 1
     }
 
     /// Square root: one heavy day doesn't wash the rest out.
