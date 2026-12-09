@@ -454,7 +454,8 @@ final class ClosedToolTrackView: NSView {
 /// Layers, not a `TimelineView`: that took 30% of the main thread with eight sessions working.
 struct TracingGlowOutline: NSViewRepresentable {
     var cornerRadius: CGFloat
-    var color: Color
+    /// Never empty; several (Gemini) lie along the trace's tail, as on the phone's session card.
+    var colors: [Color]
     /// The lap counts from here, so rows don't all go round in step.
     var since: Date? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -462,11 +463,21 @@ struct TracingGlowOutline: NSViewRepresentable {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var powerMonitor = PowerStateMonitor.shared
 
+    init(cornerRadius: CGFloat, colors: [Color], since: Date? = nil) {
+        self.cornerRadius = cornerRadius
+        self.colors = colors
+        self.since = since
+    }
+
+    init(cornerRadius: CGFloat, color: Color, since: Date? = nil) {
+        self.init(cornerRadius: cornerRadius, colors: [color], since: since)
+    }
+
     func makeNSView(context: Context) -> TracingGlowOutlineView { TracingGlowOutlineView() }
 
     func updateNSView(_ view: TracingGlowOutlineView, context: Context) {
         view.update(TracingGlowOutlineView.Config(
-            cornerRadius: cornerRadius, color: NSColor(color), since: since,
+            cornerRadius: cornerRadius, colors: colors.map { NSColor($0) }, since: since,
             reduceMotion: reduceMotion, hidden: !ui.isVisible,
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0))
     }
@@ -475,7 +486,7 @@ struct TracingGlowOutline: NSViewRepresentable {
 final class TracingGlowOutlineView: NSView {
     struct Config: Equatable {
         var cornerRadius: CGFloat
-        var color: NSColor
+        var colors: [NSColor]
         var since: Date?
         var reduceMotion: Bool
         var hidden: Bool
@@ -506,9 +517,6 @@ final class TracingGlowOutlineView: NSView {
         spinner.type = .conic
         spinner.startPoint = CGPoint(x: 0.5, y: 0.5)
         spinner.endPoint = CGPoint(x: 1, y: 0.5)
-        // The conic layer's stops run against the turn, so they are mirrored: unmirrored, the
-        // long fade trailed the lap.
-        spinner.locations = [0, 0.75, 0.9, 1]
         trace.addSublayer(spinner)
         layer?.addSublayer(rim)
         layer?.addSublayer(trace)
@@ -526,9 +534,20 @@ final class TracingGlowOutlineView: NSView {
         CATransaction.setDisableActions(true)
         rim.cornerRadius = new.cornerRadius
         border.cornerRadius = new.cornerRadius
-        rim.borderColor = new.color.withAlphaComponent(0.22).cgColor
-        let clear = new.color.withAlphaComponent(0).cgColor
-        spinner.colors = [clear, clear, new.color.withAlphaComponent(0.55).cgColor, clear]
+        let first = new.colors[0]
+        rim.borderColor = first.withAlphaComponent(0.22).cgColor
+        // The conic layer's stops run against the turn, so they are mirrored: unmirrored, the
+        // long fade trailed the lap. Several colours lie along the tail, the last at its head.
+        let clear = first.withAlphaComponent(0).cgColor
+        let bright = new.colors.map { $0.withAlphaComponent(0.55).cgColor }
+        if bright.count == 1 {
+            spinner.colors = [clear, clear, bright[0], clear]
+            spinner.locations = [0, 0.75, 0.9, 1]
+        } else {
+            let step = 0.35 / Double(bright.count - 1)
+            spinner.colors = [clear, clear] + bright + [new.colors[new.colors.count - 1].withAlphaComponent(0).cgColor]
+            spinner.locations = ([0, 0.55] + bright.indices.map { 0.6 + Double($0) * step } + [1]).map { NSNumber(value: $0) }
+        }
         trace.isHidden = new.reduceMotion
         CATransaction.commit()
         if old?.since != new.since || old?.reduceMotion != new.reduceMotion || old?.hidden != new.hidden

@@ -371,10 +371,10 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    private var activeOutline: Color? {
-        if claudeActive { return Color(red: 0.9, green: 0.4, blue: 0.1) }
-        if codexActive { return Color(red: 0.2, green: 0.5, blue: 1.0) }
-        if geminiActive { return GlowTone.gemini[0].glow }
+    private var activeOutline: [Color]? {
+        if claudeActive { return [Color(red: 0.9, green: 0.4, blue: 0.1)] }
+        if codexActive { return [Color(red: 0.2, green: 0.5, blue: 1.0)] }
+        if geminiActive { return GlowTone.gemini.map(\.glow) }
         return nil
     }
 
@@ -446,7 +446,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                             }
                     }
                     if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: .blue, active: codexActive) }
-                    if !group.gemini.isEmpty { sourceIcon("GeminiIcon", glow: GlowTone.gemini[0].glow, active: geminiActive) }
+                    if !group.gemini.isEmpty { geminiIcon }
                 }
                 .frame(width: 26, alignment: .leading)
 
@@ -466,7 +466,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                         }
                         if let session = group.gemini.first {
                             SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini",
-                                        color: GlowTone.gemini[0].glow, active: geminiActive)
+                                        colors: GlowTone.gemini.map(\.glow), active: geminiActive)
                         }
                         if subagentCount > 0 {
                             HStack(spacing: 2) {
@@ -554,7 +554,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                         in: RoundedRectangle(cornerRadius: 9))
             .overlay {
                 if let activeOutline {
-                    TracingGlowOutline(cornerRadius: 9, color: activeOutline, since: workStart)
+                    TracingGlowOutline(cornerRadius: 9, colors: activeOutline, since: workStart)
                 } else if isSelected {
                     RoundedRectangle(cornerRadius: 9).stroke(Color.orange.opacity(0.35), lineWidth: 1)
                 }
@@ -632,6 +632,14 @@ private struct UnifiedWorkspaceSessionRow: View {
     private var displayName: String {
         let name = URL(fileURLWithPath: group.path).lastPathComponent
         return name.isEmpty ? group.path : name
+    }
+
+    /// Its glow is the icon itself blurred, as the phone's widget draws it, so it holds all four colours.
+    private var geminiIcon: some View {
+        let icon = Image("GeminiIcon").resizable().frame(width: 12, height: 12)
+        return icon
+            .opacity(geminiActive ? 1 : 0.55)
+            .background { if geminiActive { icon.blur(radius: 4).opacity(0.9) } }
     }
 
     private func sourceIcon(_ name: String, glow: Color, active: Bool) -> some View {
@@ -793,15 +801,31 @@ private struct FolderElbow: Shape {
 
 private struct SourceBadge: View {
     let label: String
-    let color: Color
+    /// Never empty; several (Gemini) lie side by side, left to right.
+    let colors: [Color]
     let active: Bool
+
+    init(label: String, colors: [Color], active: Bool) {
+        self.label = label
+        self.colors = colors
+        self.active = active
+    }
+
+    init(label: String, color: Color, active: Bool) {
+        self.init(label: label, colors: [color], active: active)
+    }
 
     var body: some View {
         Text(label)
             .font(.system(size: 10, weight: .medium))
-            .foregroundColor(color.opacity(active ? 1 : 0.75))
+            .foregroundStyle(fill(active ? 1 : 0.75))
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
-            .background(color.opacity(active ? 0.18 : 0.08), in: Capsule())
+            .background(fill(active ? 0.18 : 0.08), in: Capsule())
+    }
+
+    private func fill(_ opacity: Double) -> LinearGradient {
+        LinearGradient(colors: (colors.count > 1 ? colors : colors + colors).map { $0.opacity(opacity) },
+                       startPoint: .leading, endPoint: .trailing)
     }
 }
