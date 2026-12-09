@@ -72,7 +72,7 @@ struct NotchSettingsTab: View {
                     .pickerStyle(.segmented)
                     if look.wrappedValue.liquidGlass {
                         Picker(L("재질", "Material"), selection: look.glassMaterial) {
-                            Text(L("간유리", "Frosted")).tag(NotchGlassMaterial.frosted.rawValue)
+                            Text(L("불투명 유리", "Opaque")).tag(NotchGlassMaterial.frosted.rawValue)
                             Text(L("맑은 유리", "Clear")).tag(NotchGlassMaterial.clear.rawValue)
                             Text(L("진한 유리", "Dark")).tag(NotchGlassMaterial.dark.rawValue)
                         }
@@ -91,16 +91,16 @@ struct NotchSettingsTab: View {
                                       L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
                                       isOn: look.glassTopBand)
                         SettingToggle(L("가독성 높이기", "Increase legibility"),
-                                      L("펼친 노치를 검은색, 투명도 50%로 표시.",
-                                        "Shows the open notch in black at 50% clarity."),
+                                      L("펼친 노치를 검은색, 투명도 50%로 고정.",
+                                        "Keeps the open notch black at 50% clarity."),
                                       isOn: look.glassReadable)
-                        SettingToggle(L("날개도 유리", "Glass wings"),
-                                      L("닫힌 노치와 날개도 유리로 표시. 배터리 절약 모드에서 배터리 사용 시 단색.",
-                                        "Shows the closed notch and its wings as glass too. Solid on battery in battery saver mode."),
+                        SettingToggle(L("리퀴드 글래스 날개", "Liquid Glass wings"),
+                                      L("닫힌 노치와 날개도 유리로 표시.",
+                                        "Shows the closed notch and its wings as glass too."),
                                       isOn: look.glassWings)
                         if look.wrappedValue.glassWings {
                             VStack(alignment: .leading, spacing: 10) {
-                                Picker(L("날개 글자", "Wing text"), selection: look.wingInk) {
+                                Picker(L("날개 글자 색상", "Wing text color"), selection: look.wingInk) {
                                     Text(L("흰색", "White")).tag("white")
                                     Text(L("검은색", "Black")).tag("black")
                                 }
