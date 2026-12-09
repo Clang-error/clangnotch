@@ -1679,33 +1679,16 @@ struct ClangNotchContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The tab dock floats over the bottom of the tab's content (2026-12-06, drafts D + C): the
-    /// content runs to the bottom and fades out under it, and every scroll view gets room at its
-    /// end to bring its last line above the dock. The dock's row used to keep 59 pt for itself.
+    /// The tab dock hangs below the notch (`dockDetached`), so the content has the notch to itself.
     private var expandedContent: some View {
-        let docked = visibleModes.count > 1 && !sidePanelShown
-        return ZStack(alignment: .bottom) {
-            selectedModeContent
-                .remembersScroll(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
-                                 active: sidePanelShown)
-                .id(activeMode)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .transition(modeContentTransition)
-                .contentMargins(.bottom, docked ? Self.dockHeight + 6 : 0, for: .scrollContent)
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .black.opacity(docked ? 0 : 1)], startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.dockHeight)
-                    }
-                }
-            if docked { modeSwitcher }
-        }
-        .padding(.top, 8)
+        selectedModeContent
+            .remembersScroll(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
+                             active: sidePanelShown)
+            .id(activeMode)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(modeContentTransition)
+            .padding(.top, 8)
     }
-
-    /// The dock's height: a 40 pt tab and 4 pt round it.
-    private static let dockHeight: CGFloat = 48
 
     @ViewBuilder
     private var selectedModeContent: some View {
@@ -1750,13 +1733,11 @@ struct ClangNotchContentView: View {
                 commandHeld = note.userInfo?["held"] as? Bool ?? false
             }
             .padding(4)
-            // Solid, not see-through: content passes under it. On glass, a piece of glass,
-            // which frosts what passes under.
             .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.1))
             .background {
                 if !surfaceIsGlass {
                     Capsule().fill(theme.surface ?? .black)
-                } else if dockDetached {
+                } else {
                     // Out of the notch there is no glass behind it: it takes the notch's own.
                     NotchGlassSurface(color: readableGlass ? .black : theme.surface ?? .black, shape: Capsule(),
                                       clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
@@ -3960,10 +3941,11 @@ struct ClangNotchContentView: View {
     /// 확장 플레이어's notch under the 노치 띠: content inset, room for five usage rows, margin.
     static let sidePlayerBodyHeight: CGFloat = 290
 
-    /// The tab dock hangs this far below the notch while 확장 플레이어 is out.
+    /// The tab dock hangs this far below the open notch.
     static let detachedDockGap: CGFloat = 8
 
-    private var dockDetached: Bool { sidePanelShown && visibleModes.count > 1 }
+    /// Only once the notch has finished opening: put in earlier, it stood ahead of the growing edge.
+    private var dockDetached: Bool { notchVM.notchState == .open && notchVM.isOpenSettled && visibleModes.count > 1 }
 
     private func toggleSongFinder() {
         if songFinder.isActive {

@@ -7,7 +7,8 @@ let shadowPadding: CGFloat = 20
 /// Extra bottom spacing to allow the closed-state glow to render fully
 let closedNotchGlowPadding: CGFloat = 24
 
-let openNotchSize: CGSize = .init(width: 600, height: 540)
+/// The tab dock hangs below it, outside the notch.
+let openNotchSize: CGSize = .init(width: 600, height: 492)
 let questionNotchWidth: CGFloat = 420
 let sessionDetailNotchSize: CGSize = .init(width: 720, height: openNotchSize.height)
 /// 확장 플레이어's column left of the tabs and the gap after it.
@@ -41,7 +42,17 @@ let dropdownFoldAnimation = Animation.timingCurve(0.4, 0, 0.2, 1, duration: drop
 /// never lands before its edge.
 let closedWingResizeAnimation = Animation.timingCurve(0.22, 0.7, 0.25, 1, duration: 0.3)
 
-let notchOpenSpring = Animation.spring(response: 0.5, dampingFraction: 0.72)
+let notchOpenSpring = Animation.spring(response: notchOpenResponse, dampingFraction: notchOpenDamping)
+let notchOpenResponse = 0.5
+let notchOpenDamping = 0.72
+
+/// When an underdamped spring first reaches its target, before its overshoot settles: 0.27 s for
+/// `notchOpenSpring`, where its completion comes about 0.3 s later.
+func springArrival(response: Double, damping: Double) -> TimeInterval {
+    let ratio = (1 - damping * damping).squareRoot()
+    let angular = 2 * Double.pi / response * ratio
+    return (Double.pi - atan(ratio / damping)) / angular
+}
 
 /// The view reserves the physical notch height separately above this toolbar.
 let openHeaderHeight: CGFloat = 56

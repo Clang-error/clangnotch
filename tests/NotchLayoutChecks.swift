@@ -19,7 +19,7 @@ struct NotchLayoutChecks {
             .sidecar: 600, .keyboardLock: 600
         ]
         for (mode, width) in expected {
-            check(mode.expandedSize == CGSize(width: width, height: 540))
+            check(mode.expandedSize == CGSize(width: width, height: 492))
         }
         check(NotchMode.order(from: "battery,ai").prefix(2) == [.battery, .ai])
         check(Set(NotchMode.order(from: "battery,ai")) == Set(NotchMode.allCases))
