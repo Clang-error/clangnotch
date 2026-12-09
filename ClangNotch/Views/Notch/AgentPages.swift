@@ -548,19 +548,25 @@ struct LimitRings: View {
 
 /// A thin limit bar; `projected` (0…1, where usage lands at reset) carries on from the used part
 /// as diagonal hatching, so it can't be read as used: a faint solid stretch looked like usage.
+/// Under 리퀴드 글래스 the track and the used part are glass, as the media bars, 3 pt thicker.
 struct LimitBar: View {
     let fraction: Double
     let color: Color
     var projected: Double? = nil
     var height: CGFloat = 5
+    @ObservedObject private var appearance = NotchAppearance.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
+        let look = appearance.look(settings)
+        let glass = NotchGlass.available && look.liquidGlass
+        let height = glass ? height + 3 : height
         GeometryReader { geometry in
             let width = geometry.size.width
             let used = width * CGFloat(min(max(fraction, 0), 1))
             let ahead: CGFloat = projected.map { width * CGFloat(min(max($0, 0), 1)) } ?? 0
             ZStack(alignment: .leading) {
-                Capsule().fill(NotchPalette.ink.opacity(0.1))
+                track(look, glass: glass)
                 if ahead > used + 2 {
                     LimitHatching(color: color.opacity(0.75))
                         .frame(width: ahead)
@@ -568,12 +574,32 @@ struct LimitBar: View {
                 }
                 // No bar while the label reads 0%: the floor would read as some use.
                 if fraction * 100 >= 0.5 {
-                    Capsule().fill(color)
+                    usedPart(look, glass: glass)
                         .frame(width: max(height, used))
                 }
             }
         }
         .frame(height: height)
+    }
+
+    @ViewBuilder
+    private func track(_ look: NotchLook, glass: Bool) -> some View {
+        if #available(macOS 26, *), glass {
+            Capsule().fill(NotchPalette.inkInverse.opacity(0.22))
+                .glassEffect(NotchGlass.material(look).glass(tint: NotchPalette.inkInverse.opacity(0.2)), in: Capsule())
+        } else {
+            Capsule().fill(NotchPalette.ink.opacity(0.1))
+        }
+    }
+
+    @ViewBuilder
+    private func usedPart(_ look: NotchLook, glass: Bool) -> some View {
+        if #available(macOS 26, *), glass {
+            Capsule().fill(color.opacity(0.6))
+                .glassEffect(NotchGlass.material(look).glass(tint: color.opacity(0.75)), in: Capsule())
+        } else {
+            Capsule().fill(color)
+        }
     }
 }
 
