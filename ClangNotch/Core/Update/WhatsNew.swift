@@ -44,10 +44,15 @@ final class WhatsNew {
         case .tutorial(let linksWhatsNew):
             Tutorial.shared.show(linksWhatsNew: linksWhatsNew)
         case .whatsNew:
-            Task {
-                guard let notes = await Self.notes(for: current), !notes.isEmpty else { return }
-                show(version: current, notes: notes)
-            }
+            showCurrent()
+        }
+    }
+
+    func showCurrent() {
+        let version = UpdateChecker.currentVersion
+        Task {
+            guard let notes = await Self.notes(for: version), !notes.isEmpty else { return }
+            show(version: version, notes: notes)
         }
     }
 

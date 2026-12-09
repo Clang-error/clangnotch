@@ -54,6 +54,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("checkForUpdates", .general, L("업데이트 자동으로 받기", "Download updates automatically"), ["업데이트", "update"]),
             SettingsItem("autoInstallUpdates", .general, L("받은 업데이트 자동으로 설치", "Install downloaded updates automatically"), ["업데이트", "update"], shown: { $0.checkForUpdates }),
             SettingsItem("showWhatsNewAfterUpdate", .general, L("업데이트 후 새로운 점 표시", "Show What's New after an update")),
+            SettingsItem("whatsNew", .general, L("새로운 점", "What's New"), ["변경 사항", "릴리스 노트", "changelog", "release notes"]),
             SettingsItem("batterySaver", .general, L("배터리 절약 모드", "Battery saver mode"), ["글로우", "glow"]),
             SettingsItem("tutorial", .general, L("튜토리얼", "Tutorial")),
 
