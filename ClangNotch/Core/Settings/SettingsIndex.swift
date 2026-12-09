@@ -81,7 +81,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("notchOpensOnClick", .notch, L("클릭 시에만 열기", "Open only on click")),
             SettingsItem("keepNotchInFullScreen", .notch, L("전체 화면에서도 표시", "Show in full screen")),
             SettingsItem("notchHaptics", .notch, L("열릴 때 햅틱", "Haptic on open"), ["햅틱", "haptic"], shown: { !$0.notchOpensOnClick }),
-            tab("speed", L("속도", "Speed"), ["인터넷", "internet"]),
+            tab("speed", L("네트워크", "Network"), ["속도", "speed", "인터넷", "internet"]),
             tab("clipboard", L("클립보드", "Clipboard"), ["복사", "copy"]),
             tab("battery", L("배터리", "Battery")),
             tab("volume", L("볼륨", "Volume"), ["믹서", "mixer"]),

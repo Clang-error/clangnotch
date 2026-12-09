@@ -17,7 +17,7 @@ enum NotchMode: String, CaseIterable, Identifiable {
         case .sidecar:      return "Sidecar"
         case .keyboardLock: return "Keyboard"
         case .battery:      return "Battery"
-        case .speed:        return "Speed"
+        case .speed:        return "Network"
         }
     }
 

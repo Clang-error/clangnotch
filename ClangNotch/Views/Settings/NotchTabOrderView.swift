@@ -64,7 +64,7 @@ struct NotchTabOrderView: View {
                 Text(L("항상", "Always")).foregroundStyle(.secondary)
             }
         case .speed:
-            SettingToggle(L("속도", "Speed"),
+            SettingToggle(L("네트워크", "Network"),
                           L("측정 시 네트워크 사용.", "Uses the network while testing."),
                           isOn: $settings.enableSpeedTest)
         case .clipboard:
