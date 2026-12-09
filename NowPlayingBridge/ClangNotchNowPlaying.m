@@ -123,7 +123,12 @@ static void send(NSDictionary *info, BOOL playing, NSDictionary *c, BOOL behind)
         if ([value isKindOfClass:[NSNumber class]]) o[key.lowercaseString] = value;
     }
     NSDate *stamp = info[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
-    if ([stamp isKindOfClass:[NSDate class]]) o[@"ts"] = @(stamp.timeIntervalSince1970);
+    if ([stamp isKindOfClass:[NSDate class]]) {
+        o[@"ts"] = @(stamp.timeIntervalSince1970);
+        // Left out when it is 0 at the stamp (a player asked directly, from its track's start):
+        // without it the timeline stood at 0:00.
+        if (!o[@"elapsedtime"]) o[@"elapsedtime"] = @0;
+    }
     NSString *art = artwork(info[@"kMRMediaRemoteNowPlayingInfoArtworkData"]);
     if (art) o[@"art"] = art;
     NSData *json = [NSJSONSerialization dataWithJSONObject:o options:0 error:nil];
@@ -133,17 +138,71 @@ static void send(NSDictionary *info, BOOL playing, NSDictionary *c, BOOL behind)
     fflush(stdout);
 }
 
+static BOOL playerPathsWork(void) {
+    return [NSClassFromString(@"MRPlayerPath") instancesRespondToSelector:NSSelectorFromString(@"initWithOrigin:client:player:")]
+        && [NSClassFromString(@"MROrigin") respondsToSelector:NSSelectorFromString(@"localOrigin")];
+}
+
+/// The local player path of `client`, or nil where MediaRemote lacks the classes.
+static id playerPath(id client) {
+    if (!playerPathsWork()) return nil;
+    id origin = [NSClassFromString(@"MROrigin") performSelector:NSSelectorFromString(@"localOrigin")];
+    return ((id (*)(id, SEL, id, id, id))objc_msgSend)([NSClassFromString(@"MRPlayerPath") alloc],
+        NSSelectorFromString(@"initWithOrigin:client:player:"), origin, client, nil);
+}
+
+static NSString *lastBehindArtID;
+static NSData *lastBehindArt;
+
+/// A player's own info carries only the artwork's type and identifier, never its data: a track
+/// that changed behind a paused video had no picture. The data is asked of that player (cached
+/// by identifier, the info is read every few seconds) and put in the info.
+static void withArtwork(id client, NSDictionary *info, void (^done)(NSDictionary *info)) {
+    NSString *artID = info[@"kMRMediaRemoteNowPlayingInfoArtworkIdentifier"];
+    Class requestClass = NSClassFromString(@"MRNowPlayingRequest");
+    SEL make = NSSelectorFromString(@"initWithPlayerPath:"), ask = NSSelectorFromString(@"requestNowPlayingItemArtworkOnQueue:completion:");
+    id path = playerPath(client);
+    if ([info[@"kMRMediaRemoteNowPlayingInfoArtworkData"] length] || ![artID isKindOfClass:[NSString class]] || !path
+        || ![requestClass instancesRespondToSelector:make] || ![requestClass instancesRespondToSelector:ask]) {
+        done(info);
+        return;
+    }
+    void (^fill)(NSData *) = ^(NSData *data) {
+        if (!data.length) { done(info); return; }
+        NSMutableDictionary *full = [info mutableCopy];
+        full[@"kMRMediaRemoteNowPlayingInfoArtworkData"] = data;
+        done(full);
+    };
+    if ([artID isEqualToString:lastBehindArtID]) { fill(lastBehindArt); return; }
+    __block BOOL answered = NO;
+    id request = ((id (*)(id, SEL, id))objc_msgSend)([requestClass alloc], make, path);
+    ((void (*)(id, SEL, id, id))objc_msgSend)(request, ask, dispatch_get_main_queue(), ^(id artwork) {
+        if (answered) return;
+        answered = YES;
+        id data = [artwork respondsToSelector:@selector(imageData)] ? [artwork performSelector:@selector(imageData)] : nil;
+        if ([data isKindOfClass:[NSData class]] && [data length]) {
+            lastBehindArtID = artID;
+            lastBehindArt = data;
+            fill(data);
+        } else {
+            fill(nil);
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (answered) return;
+        answered = YES;
+        fill(nil);
+    });
+}
+
 /// macOS names one app as now playing and keeps it after it pauses: a short video in Safari stays
 /// "now playing" over music that never stopped, until the music app reports its next track. So
 /// while that app is paused, every other player is asked, and the first one still playing is sent.
 static void playingBehind(id elected, void (^done)(id client, NSDictionary *info)) {
-    Class pathClass = NSClassFromString(@"MRPlayerPath"), originClass = NSClassFromString(@"MROrigin");
-    SEL make = NSSelectorFromString(@"initWithOrigin:client:player:"), local = NSSelectorFromString(@"localOrigin");
-    if (!getClients || !getInfoForPlayer || ![pathClass instancesRespondToSelector:make] || ![originClass respondsToSelector:local]) {
+    if (!getClients || !getInfoForPlayer || !playerPathsWork()) {
         done(nil, nil);
         return;
     }
-    id origin = [originClass performSelector:local];
     getClients(dispatch_get_main_queue(), ^(NSArray *clients) {
         NSMutableArray *others = [NSMutableArray array];
         for (id c in clients) if (![c isEqual:elected]) [others addObject:c];
@@ -151,7 +210,7 @@ static void playingBehind(id elected, void (^done)(id client, NSDictionary *info
         dispatch_group_t group = dispatch_group_create();
         for (NSUInteger i = 0; i < others.count; i++) {
             [answers addObject:[NSNull null]];
-            id path = ((id (*)(id, SEL, id, id, id))objc_msgSend)([pathClass alloc], make, origin, others[i], nil);
+            id path = playerPath(others[i]);
             dispatch_group_enter(group);
             __block BOOL answered = NO;
             void (^answer)(NSDictionary *) = ^(NSDictionary *info) {
@@ -187,8 +246,10 @@ static void emit(void) {
             if (playing) { send(info, YES, fields(elected), NO); return; }
             playingBehind(elected, ^(id other, NSDictionary *otherInfo) {
                 if (mine != generation) return;
-                if (other) send(otherInfo, YES, fields(other), YES);
-                else send(info, NO, fields(elected), NO);
+                if (!other) { send(info, NO, fields(elected), NO); return; }
+                withArtwork(other, otherInfo, ^(NSDictionary *full) {
+                    if (mine == generation) send(full, YES, fields(other), YES);
+                });
             });
         });
     });

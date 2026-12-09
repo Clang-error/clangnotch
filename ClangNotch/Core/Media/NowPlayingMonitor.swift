@@ -23,7 +23,7 @@ final class NowPlayingMonitor: ObservableObject {
     /// "now playing" until it quits.
     @Published private(set) var pausedLong = false
     private var pausedWork: DispatchWorkItem?
-    private static var pausedLimit: TimeInterval { TimeInterval(max(1, AppSettings.shared.nowPlayingBandPausedSeconds)) }
+    private static var pausedLimit: TimeInterval { max(0.5, AppSettings.shared.nowPlayingBandPausedTime) }
 
     func pausedLimitChanged() { updatePausedLong() }
 

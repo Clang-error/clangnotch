@@ -70,8 +70,8 @@ public final class AppSettings: ObservableObject {
     @AppStorage("enableNowPlayingLevels") public var enableNowPlayingLevels: Bool = true
     // "now" or "later" (1.5 s).
     @AppStorage("nowPlayingHideAfterStop") public var nowPlayingHideAfterStop: String = "later"
-    // 1–600. An app such as Music keeps a paused track "now playing" until it quits.
-    @AppStorage("nowPlayingBandPausedSeconds") public var nowPlayingBandPausedSeconds: Int = 180
+    // 0.5–600. An app such as Music keeps a paused track "now playing" until it quits.
+    @AppStorage("nowPlayingBandPausedTime") public var nowPlayingBandPausedTime: Double = 1.5
     @AppStorage("nowPlayingMiniWhileWorking") public var nowPlayingMiniWhileWorking: Bool = true
 
     // Seconds, counted from when the dropdown is all the way down.
@@ -260,6 +260,14 @@ public final class AppSettings: ObservableObject {
         guard !defaults.bool(forKey: "notchLiquidGlassDefaulted") else { return }
         defaults.set(true, forKey: "notchLiquidGlassDefaulted")
         notchLiquidGlass = true
+    }
+
+    /// A time picked under the whole-second key carries over; its default, 180, takes the new one.
+    func migrateNowPlayingPausedTime() {
+        let defaults = UserDefaults.standard
+        guard let old = defaults.object(forKey: "nowPlayingBandPausedSeconds") as? Int else { return }
+        defaults.removeObject(forKey: "nowPlayingBandPausedSeconds")
+        if old != 180 { nowPlayingBandPausedTime = Double(old) }
     }
 
     /// A host list filled in before the switch existed turns its switch on.

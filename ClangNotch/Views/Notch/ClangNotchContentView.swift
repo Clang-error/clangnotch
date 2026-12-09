@@ -58,6 +58,7 @@ struct ClangNotchContentView: View {
     @StateObject private var batteryManager = BatteryManager.shared
     @StateObject private var tetherMonitor = TetherPlaceMonitor.shared
     @StateObject private var nowPlayingMonitor = NowPlayingMonitor.shared
+    @ObservedObject private var songFinder = SongFinder.shared
     @StateObject private var speedTest = SpeedTestManager.shared
     @ObservedObject private var ui = UICoordinator.shared
     /// Battery saver on battery takes 날개도 유리 off (`NotchGlass.wings`).
@@ -103,6 +104,9 @@ struct ClangNotchContentView: View {
     @State private var doneNotice: DoneNotice?
     @State private var mediaNotice: NowPlaying?
     @State private var mediaNoticeTask: Task<Void, Never>?
+    /// 노래 찾기's answer for a notch that wasn't open, down or waiting its turn.
+    @State private var songNotice: SongFinder.Phase?
+    @State private var songNoticeTask: Task<Void, Never>?
     @State private var airPodsWingContent: ClosedAirPodsWings?
     @State private var notchHovered = false
     /// Handed down from here: a reading observed further down came in a render or two later,
@@ -356,11 +360,16 @@ struct ClangNotchContentView: View {
         settings.mediaSidePlayer && nowPlayingMonitor.showsInBand && sessionDetail == nil
     }
 
-    private var sidePlayerShown: Bool { notchVM.notchState == .open && sidePlayerWanted }
+    /// The column left of the tabs: 노래 찾기 while it is in use, else 확장 플레이어.
+    private var sidePanelWanted: Bool {
+        sidePlayerWanted || (songFinder.isActive && sessionDetail == nil)
+    }
+
+    private var sidePanelShown: Bool { notchVM.notchState == .open && sidePanelWanted }
 
     /// The open notch's size with the tabs on screen (not the 세션 화면).
     private var openSize: CGSize {
-        guard sidePlayerWanted else { return activeMode.expandedSize }
+        guard sidePanelWanted else { return activeMode.expandedSize }
         // The header goes up into the band and the tab dock hangs below the notch, so the tab's
         // content has the column's whole height.
         return CGSize(width: openNotchSize.width + sidePlayerGap + sidePlayerWidth,
@@ -373,7 +382,7 @@ struct ClangNotchContentView: View {
 
     /// 4 pt to spare before going up, so a width right at the edge doesn't flap.
     private var desiredHeaderPlacement: HeaderPlacement {
-        guard !nowPlayingMonitor.showsInBand || sidePlayerWanted else { return .rows }
+        guard !nowPlayingMonitor.showsInBand || sidePanelWanted else { return .rows }
         // The open width also while closed, so the placement is ready before the notch opens.
         let width = notchVM.notchState == .open ? notchVM.notchSize.width : openSize.width
         let side = (width - 2 * expandedNotchInset - notchVM.closedNotchSize.width) / 2 - 10
@@ -798,9 +807,26 @@ struct ClangNotchContentView: View {
                 audioMixer.setTabVisible(visible)
             }
             // The toggle, a song that ends or starts, and the 세션 화면 all move it.
-            .onChange(of: sidePlayerWanted) {
+            .onChange(of: sidePanelWanted) {
                 guard notchVM.notchState == .open, sessionDetail == nil else { return }
                 notchVM.resizeOpen(to: openSize)
+            }
+            .onChange(of: songFinder.phase) { _, phase in
+                switch phase {
+                case .idle: return
+                case .listening: dismissSongNotice()
+                case .found, .notFound: showSongNotice(phase)
+                }
+            }
+            // Open, the panel shows the answer; an answer seen there goes when the notch closes.
+            .onChange(of: notchVM.notchState) { old, state in
+                if state == .open, songNotice != nil {
+                    songNoticeTask?.cancel()
+                    songNotice = nil
+                } else if old == .open, state == .closed, songNotice == nil,
+                          songFinder.isActive, songFinder.phase != .listening {
+                    songFinder.cancel()
+                }
             }
             .onChange(of: dockDetached) { updateInteractiveRegion() }
             .onChange(of: detachedDockSize) { updateInteractiveRegion() }
@@ -1089,13 +1115,19 @@ struct ClangNotchContentView: View {
 
             if notchVM.notchState == .open {
                 HStack(alignment: .top, spacing: sidePlayerGap) {
-                    if sidePlayerShown, let playing = nowPlayingMonitor.nowPlaying {
-                        // In the middle of the column's height, which the tab content sets.
-                        SidePlayerView(playing: playing) { toggleSidePlayer() }
-                            .frame(width: sidePlayerWidth)
-                            .padding(.top, 8)
-                            .frame(maxHeight: .infinity)
-                            .transition(.opacity)
+                    if sidePanelShown {
+                        Group {
+                            if songFinder.isActive {
+                                SongFinderPanel { closeSongFinder() }
+                            } else if let playing = nowPlayingMonitor.nowPlaying {
+                                // In the middle of the column's height, which the tab content sets.
+                                SidePlayerView(playing: playing) { toggleSidePlayer() }
+                            }
+                        }
+                        .frame(width: sidePlayerWidth)
+                        .padding(.top, 8)
+                        .frame(maxHeight: .infinity)
+                        .transition(.opacity)
                     }
                     expandedContent
                 }
@@ -1619,7 +1651,7 @@ struct ClangNotchContentView: View {
         // group the right edge in both places, so nothing crosses the camera.
         let top = inBand ? max(0, (band - row) / 2 + 2) : band + (openHeaderHeight - row) / 2
         return ZStack(alignment: .top) {
-            if !inBand && settings.enableNowPlaying && !sidePlayerWanted {
+            if !inBand && settings.enableNowPlaying && !sidePanelWanted {
                 ZStack {
                     Color.clear
                     NotchBandNowPlaying(housingWidth: notchVM.closedNotchSize.width) { toggleSidePlayer() }
@@ -1637,7 +1669,8 @@ struct ClangNotchContentView: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     HeaderStatusChips(compact: compact)
-                    NotchControlGroup(soundsOn: settings.notchSoundsEnabled,
+                    NotchControlGroup(finding: songFinder.isActive, findSong: { toggleSongFinder() },
+                                      soundsOn: settings.notchSoundsEnabled,
                                       toggleSounds: { settings.notchSoundsEnabled.toggle() },
                                       openSettings: { openSettings() },
                                       quit: { confirmQuit() })
@@ -1654,11 +1687,11 @@ struct ClangNotchContentView: View {
     /// content runs to the bottom and fades out under it, and every scroll view gets room at its
     /// end to bring its last line above the dock. The dock's row used to keep 59 pt for itself.
     private var expandedContent: some View {
-        let docked = visibleModes.count > 1 && !sidePlayerShown
+        let docked = visibleModes.count > 1 && !sidePanelShown
         return ZStack(alignment: .bottom) {
             selectedModeContent
                 .remembersScroll(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
-                                 active: sidePlayerShown)
+                                 active: sidePanelShown)
                 .id(activeMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(modeContentTransition)
@@ -1724,7 +1757,16 @@ struct ClangNotchContentView: View {
             // Solid, not see-through: content passes under it. On glass, a piece of glass,
             // which frosts what passes under.
             .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.1))
-            .background { if !surfaceIsGlass { Capsule().fill(theme.surface ?? .black) } }
+            .background {
+                if !surfaceIsGlass {
+                    Capsule().fill(theme.surface ?? .black)
+                } else if dockDetached {
+                    // Out of the notch there is no glass behind it: it takes the notch's own.
+                    NotchGlassSurface(color: readableGlass ? .black : theme.surface ?? .black, shape: Capsule(),
+                                      clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
+                                      topBand: false)
+                }
+            }
             .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 1))
             .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
             .fixedSize()
@@ -2128,15 +2170,15 @@ struct ClangNotchContentView: View {
                                label: doneNotice.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
                     dismissDoneNotice()
                 }
-            } else if mediaNotice != nil {
+            } else if mediaNotice != nil || songNotice != nil {
                 HStack {
                     Spacer()
-                    Button { dismissMediaNotice() } label: {
+                    Button { if mediaNotice != nil { dismissMediaNotice() } else { dismissSongNotice() } } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(NotchPalette.ink.opacity(0.7))
                             .frame(width: 22, height: 22)
-                            .notchPiece(Circle(), fill: theme.surface ?? .black)
+                            .background { dropdownCloseBackground }
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -2167,6 +2209,8 @@ struct ClangNotchContentView: View {
                 doneDropdown(doneNotice)
             } else if let mediaNotice {
                 mediaDropdown(nowPlayingMonitor.nowPlaying ?? mediaNotice)
+            } else if let songNotice {
+                AttachedSongDropdown(phase: songNotice)
             }
         }
     }
@@ -2881,6 +2925,8 @@ struct ClangNotchContentView: View {
     }
 
     private struct NotchControlGroup: View {
+        let finding: Bool
+        let findSong: () -> Void
         let soundsOn: Bool
         let toggleSounds: () -> Void
         let openSettings: () -> Void
@@ -2888,10 +2934,13 @@ struct ClangNotchContentView: View {
 
         private static let cell: CGFloat = 26
         private static let inset: CGFloat = 2
-        static var width: CGFloat { 3 * cell + 2 * inset }
+        static var width: CGFloat { 4 * cell + 2 * inset }
 
         var body: some View {
             HStack(spacing: 0) {
+                Cell(systemName: SongFinderStyle.symbol,
+                     tint: finding ? Color(nsColor: SongFinderStyle.blue) : nil, action: findSong)
+                    .help(finding ? L("노래 찾기 멈추기", "Stop finding the song") : L("노래 찾기", "Find the song"))
                 Cell(systemName: soundsOn ? "bell" : "bell.slash",
                      tint: soundsOn ? nil : NotchPalette.ink.opacity(0.45), action: toggleSounds)
                     .help(soundsOn ? L("효과음 끄기", "Mute sounds") : L("효과음 켜기", "Turn sounds on"))
@@ -2951,6 +3000,10 @@ struct ClangNotchContentView: View {
                 watchHousing()
                 return
             }
+            if notchVM.notchState == .peeking && dropdownNotices.next == .song {
+                songNoticeTask?.cancel()
+                return
+            }
             guard notchVM.notchState != .open, !settings.notchOpensOnClick else { return }
 
             hoverTask = Task {
@@ -2979,6 +3032,10 @@ struct ClangNotchContentView: View {
                 housingWatch?.cancel()
                 // The volume row holds it; it folds after the row goes.
                 if mediaVolumeReading == nil { scheduleMediaNoticeDismiss(after: 1.5) }
+                return
+            }
+            if notchVM.notchState == .peeking && dropdownNotices.next == .song {
+                scheduleSongNoticeDismiss(after: 1.5)
                 return
             }
             guard !isMenuTracking else { return }
@@ -3385,6 +3442,16 @@ struct ClangNotchContentView: View {
         .id(item.id)
     }
 
+    /// Glass, as the detached card's close orb: a solid circle read as a different colour on the notch.
+    @ViewBuilder
+    private var dropdownCloseBackground: some View {
+        if #available(macOS 26, *) {
+            Color.clear.glassEffect(NotchGlass.material(appearance.look(settings)).glass(), in: Circle())
+        } else {
+            Circle().fill(theme.surface ?? .black)
+        }
+    }
+
     private func mediaDropdown(_ playing: NowPlaying) -> some View {
         AttachedMediaDropdown(playing: playing, volume: mediaVolumeReading)
     }
@@ -3463,6 +3530,51 @@ struct ClangNotchContentView: View {
         notchVM.resizePeek(to: CGSize(width: mediaNotchWidth, height: notchVM.closedNotchSize.height + mediaDropdownHeight + 12))
     }
 
+    /// An answer for a notch that isn't open comes down now when nothing holds the dropdown, else
+    /// waits: whatever holds it hands it on through `restorePeek()` when it goes.
+    private func showSongNotice(_ phase: SongFinder.Phase) {
+        guard songNotice == nil, notchVM.notchState != .open else { return }
+        songNotice = phase
+        if notchVM.notchState == .closed, !foldingPeek, !dropdownNotices.hasNotice(besides: .song) {
+            peekSongNotice()
+        }
+    }
+
+    private func peekSongNotice() {
+        resetClosedJellyReveal()
+        notchVM.peek(duration: nil, additionalHeight: AttachedSongDropdown.height + 12, width: mediaNotchWidth)
+        scheduleSongNoticeDismiss(after: Double(settings.foldSecondsMedia) + Self.peekSettleTime)
+    }
+
+    private func scheduleSongNoticeDismiss(after seconds: Double) {
+        songNoticeTask?.cancel()
+        songNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            await MainActor.run { dismissSongNotice() }
+        }
+    }
+
+    private func dismissSongNotice() {
+        songNoticeTask?.cancel()
+        guard let notice = songNotice else { return }
+        let clear = {
+            guard songNotice == notice else { return }
+            songNotice = nil
+            // 다시 찾기 from the dropdown: the new listening goes on.
+            if songFinder.phase == notice { songFinder.cancel() }
+        }
+        switch dropdownExit(.song) {
+        case .foldThenClear:
+            foldPeek(then: clear)
+        case .clear:
+            clear()
+        case .clearThenRestore:
+            clear()
+            restorePeek()
+        }
+    }
+
     private func dismissMediaNotice() {
         housingWatch?.cancel()
         mediaNoticeTask?.cancel()
@@ -3537,7 +3649,7 @@ struct ClangNotchContentView: View {
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
                         codexQuestion: codexInputRequest != nil, speed: showSpeedNotice,
                         tether: tetherPlaceName != nil, done: doneNotice != nil,
-                        pendingDone: pendingDoneNotice != nil, media: mediaNotice != nil)
+                        pendingDone: pendingDoneNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
     }
 
     /// Clears the content once the dropdown is tucked away: clearing first left it empty for the
@@ -3586,6 +3698,8 @@ struct ClangNotchContentView: View {
         case .media:
             notchVM.peek(duration: nil, additionalHeight: mediaDropdownHeight + 12,
                          width: mediaNotchWidth)
+        case .song:
+            peekSongNotice()
         case nil:
             if notchVM.notchState == .peeking { notchVM.fold() }
         }
@@ -3816,6 +3930,9 @@ struct ClangNotchContentView: View {
             mediaNoticeTask?.cancel()
             mediaNotice = nil
             openSelectedMode()
+        } else if notchVM.notchState == .peeking, onNotchRow, dropdownNotices.next == .song {
+            // The panel shows the answer.
+            openSelectedMode()
         }
     }
 
@@ -3831,7 +3948,22 @@ struct ClangNotchContentView: View {
     /// The tab dock hangs this far below the notch while 확장 플레이어 is out.
     static let detachedDockGap: CGFloat = 8
 
-    private var dockDetached: Bool { sidePlayerShown && visibleModes.count > 1 }
+    private var dockDetached: Bool { sidePanelShown && visibleModes.count > 1 }
+
+    private func toggleSongFinder() {
+        if songFinder.isActive {
+            closeSongFinder()
+        } else {
+            hoverExitNotBefore = Date().addingTimeInterval(1.5)
+            withAnimation(notchOpenSpring) { songFinder.start() }
+        }
+    }
+
+    private func closeSongFinder() {
+        // Folding the panel pulls the left edge out from under the cursor.
+        hoverExitNotBefore = Date().addingTimeInterval(1.5)
+        withAnimation(notchOpenSpring) { songFinder.cancel() }
+    }
 
     private func toggleSidePlayer() {
         // Folding the player back pulls the left edge out from under the cursor.
@@ -3975,8 +4107,10 @@ private struct AttachedMediaDropdown: View {
         }
         .frame(height: Self.height(with: volume), alignment: .top)
             // Held at the top while the notch grows to it: the peek's frame centres its content,
-            // and the player sat cut off above and slid down as the notch grew.
-            .frame(maxHeight: .infinity, alignment: .top)
+            // and the player sat cut off above and slid down as the notch grew. `minHeight: 0`
+            // lets this frame be shorter than the player; without it, it took the player's height
+            // and the peek's frame centred that, half the volume row above the top.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
     }
 }
 

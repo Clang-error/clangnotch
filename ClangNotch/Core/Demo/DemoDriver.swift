@@ -1,11 +1,11 @@
 import AppKit
 
-/// `open ClangNotch.app --args --demo [--demo-scene claude|codex|both|ssh|tools|many|airpods|airpodslid|airpodslow|media|osd|lowbattery|tether|macbattery|idle] [--demo-levels FILE] [--demo-art <file>]`:
+/// `open ClangNotch.app --args --demo [--demo-scene claude|codex|both|ssh|tools|many|airpods|airpodslid|airpodslow|media|player|osd|lowbattery|tether|macbattery|idle] [--demo-levels FILE] [--demo-art <file>]`:
 /// the notch runs on made-up sessions and data for screen recordings. Nothing real is read.
 enum DemoMode {
     static let isActive = CommandLine.arguments.contains("--demo")
 
-    enum Scene: String { case claude, codex, both, gemini, ssh, tools, many, airpods, airpodslid, airpodslow, media, osd, hud, lowbattery, tether, macbattery, idle, glass }
+    enum Scene: String { case claude, codex, both, gemini, ssh, tools, many, airpods, airpodslid, airpodslow, media, player, osd, hud, lowbattery, tether, macbattery, idle, glass }
 
     /// Seconds after launch, once the launch announcement and the startup glow are gone.
     /// docs/demo-pipeline/record.sh reads this literal, so keep it a plain number.
@@ -150,7 +150,8 @@ final class DemoDriver {
             }
             return
         }
-        if DemoMode.scene == .media {
+        // player (the 튜토리얼's 확장 플레이어 page): one track that plays on, no card.
+        if DemoMode.scene == .media || DemoMode.scene == .player {
             let card = AirPodsDropdown.media, monitor = NowPlayingMonitor.shared
             card.demoKeeps = true
             func track(_ title: String, _ artist: String, hue: CGFloat, length: TimeInterval, at elapsed: TimeInterval) -> NowPlaying {
@@ -180,6 +181,13 @@ final class DemoDriver {
                         try? await Task.sleep(for: .seconds(DemoMode.levelsPeriod))
                     }
                 }
+            }
+            if DemoMode.scene == .player {
+                // The notch opens on the agents tab: made-up limits, not this Mac's.
+                applyTools()
+                monitor.demoApply(track("Low Tide", "Marlow Keys", hue: 0.57, length: 214, at: 41))
+                feedLevels(from: 8.3)
+                return
             }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -437,7 +445,7 @@ final class DemoDriver {
                     Step(after: 18, tool: "run_command", argument: "pnpm docs:check"),
                 ])
             return [orbit, nova]
-        case .tools, .airpods, .airpodslid, .airpodslow, .media, .osd, .hud, .lowbattery, .tether, .macbattery, .idle, .glass: return []
+        case .tools, .airpods, .airpodslid, .airpodslow, .media, .player, .osd, .hud, .lowbattery, .tether, .macbattery, .idle, .glass: return []
 
         case .ssh:
             var local = orbit

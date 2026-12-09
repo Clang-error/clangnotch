@@ -4,9 +4,7 @@ import CoreAudio
 import Foundation
 import os
 
-/// A read-only Core Audio tap on the process that plays. The per-app volume's tap broke another
-/// app's Bluetooth microphone, so while the output is Bluetooth and an app holds the microphone
-/// this tap isn't made at all (`isSafe`).
+/// A read-only Core Audio tap on the process that plays, made only while `AudioTap.isSafe`.
 @MainActor
 final class NowPlayingLevels {
     static let shared = NowPlayingLevels()
@@ -120,90 +118,31 @@ final class NowPlayingLevels {
         }
     }
 
-    private static var isSafe: Bool {
-        guard let output = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return true }
-        let transport = AudioMixerManager.transportType(output)
-        let bluetooth = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
-        return !bluetooth || AudioMixerManager.micCapturingAppName() == nil
-    }
+    private static var isSafe: Bool { AudioTap.isSafe }
 }
 
 final class LevelTap {
-    private var tapID = AudioObjectID(0)
-    private var aggID = AudioObjectID(0)
-    private var procID: AudioDeviceIOProcID?
+    private let tap: AudioTap
 
     init?(pid: pid_t, queue: DispatchQueue, onLevels: @escaping ([Float]) -> Void) {
-        var process = AudioObjectID(0)
-        var pidValue = pid
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
-                                         UInt32(MemoryLayout<pid_t>.size), &pidValue, &size, &process) == noErr,
-              process != 0 else {
+        guard let process = AudioTap.processObject(pid) else {
             NowPlayingLevels.log.info("pid \(pid) plays no audio of its own")
             return nil
         }
-        let description = CATapDescription(stereoMixdownOfProcesses: [process])
-        description.name = "ClangNotchLevels"
-        description.isPrivate = true
-        description.muteBehavior = .unmuted
-        let status = AudioHardwareCreateProcessTap(description, &tapID)
-        guard status == noErr, let tapUID = AudioMixerManager.strProp(tapID, kAudioTapPropertyUID) else {
-            NowPlayingLevels.log.error("tap not made (\(status)); audio capture may not be allowed")
-            return nil
-        }
-        // No sub-device: nothing is played anywhere, only the tap is read.
-        let aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "ClangNotchLevelsAgg",
-            kAudioAggregateDeviceUIDKey: "clangnotch.levels.\(UUID().uuidString)",
-            kAudioAggregateDeviceIsPrivateKey: 1,
-            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID, kAudioSubTapDriftCompensationKey: 1]],
-            kAudioAggregateDeviceTapAutoStartKey: 1,
-        ]
-        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggID) == noErr else {
-            AudioHardwareDestroyProcessTap(tapID)
-            NowPlayingLevels.log.error("aggregate device not made")
-            return nil
-        }
-        let analyzer = LevelAnalyzer(sampleRate: Self.sampleRate(of: aggID))
-        var first = true
-        let made = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, queue) { _, input, _, _, _ in
-            if first { first = false; NowPlayingLevels.log.info("first audio from pid \(pid)") }
-            if let levels = analyzer.push(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))) {
-                onLevels(levels)
+        guard let tap = AudioTap(CATapDescription(stereoMixdownOfProcesses: [process]), name: "ClangNotchLevels",
+                                 queue: queue, reader: { rate, _ in
+            let analyzer = LevelAnalyzer(sampleRate: rate)
+            var first = true
+            return { buffers in
+                if first { first = false; NowPlayingLevels.log.info("first audio from pid \(pid)") }
+                if let levels = analyzer.push(buffers) { onLevels(levels) }
             }
-        }
-        guard made == noErr, procID != nil, AudioDeviceStart(aggID, procID) == noErr else {
-            stop()
-            NowPlayingLevels.log.error("levels didn't start")
-            return nil
-        }
+        }) else { return nil }
+        self.tap = tap
         NowPlayingLevels.log.info("reading levels of pid \(pid)")
     }
 
-    func stop() {
-        if let procID {
-            AudioDeviceStop(aggID, procID)
-            AudioDeviceDestroyIOProcID(aggID, procID)
-        }
-        procID = nil
-        if aggID != 0 { AudioHardwareDestroyAggregateDevice(aggID) }
-        if tapID != 0 { AudioHardwareDestroyProcessTap(tapID) }
-        aggID = 0
-        tapID = 0
-    }
-
-    private static func sampleRate(of device: AudioObjectID) -> Double {
-        var rate = Float64(0)
-        var size = UInt32(MemoryLayout<Float64>.size)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr && rate > 0 ? rate : 48_000
-    }
+    func stop() { tap.stop() }
 }
 
 final class LevelAnalyzer {

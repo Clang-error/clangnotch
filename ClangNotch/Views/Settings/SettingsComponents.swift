@@ -149,8 +149,9 @@ enum SettingsPalette {
 
 struct SecondsRow: View {
     let title: String
-    @Binding var seconds: Int
-    var range: ClosedRange<Int> = 2...60
+    @Binding var seconds: Double
+    var range: ClosedRange<Double> = 2...60
+    var step: Double = 1
 
     var body: some View {
         LabeledContent(title) {
@@ -165,7 +166,7 @@ struct SecondsRow: View {
                     .frame(width: 46)
                 Text(L("초", "s"))
                     .foregroundColor(.secondary)
-                Stepper("", value: $seconds, in: range)
+                Stepper("", value: $seconds, in: range, step: step)
                     .labelsHidden()
             }
         }

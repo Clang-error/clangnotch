@@ -190,8 +190,8 @@ struct FeaturesSettingsTab: View {
                 }
                 .pickerStyle(.segmented)
                 SecondsRow(title: L("멈춘 곡이 열린 노치에 남는 시간", "How long a paused track stays in the open notch"),
-                           seconds: $settings.nowPlayingBandPausedSeconds, range: 1...600)
-                    .onChange(of: settings.nowPlayingBandPausedSeconds) { NowPlayingMonitor.shared.pausedLimitChanged() }
+                           seconds: $settings.nowPlayingBandPausedTime, range: 0.5...600, step: 0.5)
+                    .onChange(of: settings.nowPlayingBandPausedTime) { NowPlayingMonitor.shared.pausedLimitChanged() }
             }
             .disabled(!settings.enableNowPlaying)
         }

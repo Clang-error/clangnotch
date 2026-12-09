@@ -5,7 +5,7 @@ import Foundation
 // When those handlers change, change this the same way and run it.
 
 enum Notch: Hashable { case closed, peeking, open }
-enum FoldClear: Hashable { case none, permission, done, media }
+enum FoldClear: Hashable { case none, permission, done, media, song }
 
 struct S: Hashable {
     var notch = Notch.closed
@@ -17,6 +17,7 @@ struct S: Hashable {
     var pendingDone = false
     var tether = false
     var media = false          // the 미디어 드롭다운 attached to the notch
+    var song = false           // 노래 찾기's answer, down or waiting its turn
     var fold = FoldClear.none  // foldPeek's clear still to run
     var settle = false         // the 400 ms re-drop after the panel closed, still to run
 }
@@ -32,6 +33,8 @@ enum E: String, CaseIterable {
     case tetherTimesOut = "the tethering dropdown's time runs out"
     case mediaStarts = "something starts playing (attached player)"
     case mediaTimesOut = "the player's time runs out"
+    case songAnswers = "노래 찾기 answers with the notch not open"
+    case songTimesOut = "the song dropdown's time runs out"
     case foldLands = "a fold finishes"
     case settleRuns = "the panel's close settles"
     case youOpen = "you hover open"
@@ -46,7 +49,7 @@ func closeNotch(_ s: inout S) { if s.notch != .closed { s.settle = true }; s.not
 func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm, questionShown: s.showQ,
                     claudeQuestion: s.question, codexQuestion: false, speed: false, tether: s.tether,
-                    done: s.done, pendingDone: s.pendingDone, media: s.media)
+                    done: s.done, pendingDone: s.pendingDone, media: s.media, song: s.song)
 }
 
 func exit(_ s: S, _ leaving: DropdownNotice) -> DropdownExit {
@@ -104,11 +107,20 @@ func dismissMedia(_ s: inout S) {
     }
 }
 
+func dismissSong(_ s: inout S) {
+    guard s.song else { return }
+    switch exit(s, .song) {
+    case .foldThenClear: fold(&s); s.fold = .song
+    case .clear: s.song = false
+    case .clearThenRestore: s.song = false; restorePeek(&s)
+    }
+}
+
 func restorePeek(_ s: inout S) {
     switch notices(s).next {
     case .permission: handlePermissionQueue(&s)
     case .claudeQuestion, .codexQuestion: showInputNotice(&s)
-    case .speed, .tether, .done, .media: peek(&s)
+    case .speed, .tether, .done, .media, .song: peek(&s)
     case .pendingDone: s.pendingDone = false; showDoneNotice(&s)
     case nil: if s.notch == .peeking { fold(&s) }
     }
@@ -147,9 +159,20 @@ func step(_ s0: S, _ e: E) -> S? {
     case .mediaTimesOut:
         guard s.media, s.fold != .media else { return nil }
         dismissMedia(&s)
+    case .songAnswers:
+        guard !s.song, s.notch != .open else { return nil }
+        s.song = true
+        if s.notch == .closed, s.fold == .none, !notices(s).hasNotice(besides: .song) { peek(&s) }
+    case .songTimesOut:
+        guard s.song, s.fold != .song, s.notch == .peeking, notices(s).next == .song else { return nil }
+        dismissSong(&s)
     case .foldLands:
         switch s.fold {
         case .none: return nil
+        case .song:
+            s.fold = .none
+            s.song = false
+            restorePeek(&s)
         case .media:
             s.fold = .none
             s.media = false
@@ -171,6 +194,8 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.notch != .open else { return nil }
         if s.notch == .peeking, notices(s).holdsAgainstHover { return nil }
         s.notch = .open
+        // The panel shows the answer.
+        s.song = false
     case .youLeave:
         guard s.notch == .open || (s.notch == .peeking && !notices(s).holdsAgainstHover) else { return nil }
         dismissQuestionNotice(&s)
@@ -182,12 +207,15 @@ func step(_ s0: S, _ e: E) -> S? {
 
 let rules: [(String, (S) -> Bool)] = [
     ("A dropdown that is down always shows a notice",
-     { s in s.notch != .peeking || s.showPerm || s.showQ || s.tether || s.done || s.media }),
+     { s in s.notch != .peeking || s.showPerm || s.showQ || s.tether || s.done || s.media || s.song }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
         let waiting = s.queue || (s.question && s.showQ) || s.pendingDone
         return !waiting || s.notch != .closed || s.fold != .none || s.settle
      }),
+    // Behind a Done or the player, their own time running out hands the dropdown on.
+    ("노래 찾기's answer is on screen or about to come down",
+     { s in !s.song || s.notch != .closed || s.fold != .none || s.settle || s.done || s.media }),
 ]
 
 @main

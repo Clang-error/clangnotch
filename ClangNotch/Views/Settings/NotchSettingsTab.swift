@@ -25,7 +25,9 @@ struct NotchSettingsTab: View {
     /// LabeledContent, not a bare HStack: in a grouped Form an HStack with a text field becomes
     /// a label column with the field dropped below it.
     private func foldRow(_ title: String, _ seconds: Binding<Int>, range: ClosedRange<Int> = 2...60) -> some View {
-        SecondsRow(title: title, seconds: seconds, range: range)
+        SecondsRow(title: title,
+                   seconds: Binding(get: { Double(seconds.wrappedValue) }, set: { seconds.wrappedValue = Int($0.rounded()) }),
+                   range: Double(range.lowerBound)...Double(range.upperBound))
     }
 
     var body: some View {

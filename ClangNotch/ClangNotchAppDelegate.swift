@@ -49,6 +49,8 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             AppSettings.shared.migrateRemoteSwitches()
             AppSettings.shared.migrateHeaderDevices()
             AppSettings.shared.migrateLiquidGlassDefault()
+            AppSettings.shared.migrateNowPlayingPausedTime()
+            NowPlayingMonitor.shared.pausedLimitChanged()
             RemoteClaudeManager.shared.apply()
             RemoteCodexManager.shared.apply()
         }

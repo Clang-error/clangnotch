@@ -2,7 +2,7 @@ import Foundation
 
 /// What a notch dropdown can be down for, highest priority first.
 enum DropdownNotice: Equatable {
-    case permission, claudeQuestion, codexQuestion, speed, tether, done, pendingDone, media
+    case permission, claudeQuestion, codexQuestion, speed, tether, done, pendingDone, media, song
 }
 
 enum DropdownExit: Equatable {
@@ -32,6 +32,8 @@ struct DropdownNotices {
     /// A Done that came while another dropdown held the notch, waiting its turn.
     var pendingDone = false
     var media = false
+    /// 노래 찾기's answer for a closed notch; it waits behind every other notice.
+    var song = false
 
     /// The notice the dropdown re-fits to, or nil: nothing wants it, it folds.
     var next: DropdownNotice? {
@@ -43,6 +45,7 @@ struct DropdownNotices {
         if done { return .done }
         if pendingDone { return .pendingDone }
         if media { return .media }
+        if song { return .song }
         return nil
     }
 
@@ -58,17 +61,18 @@ struct DropdownNotices {
 
     /// A dropdown down for one of these stays a dropdown when the cursor rests on it, and stays
     /// down when it leaves: it is being read. Speed and tethering open into the panel.
-    var holdsAgainstHover: Bool { waitsOnAnswer || done || media }
+    var holdsAgainstHover: Bool { waitsOnAnswer || done || media || song }
 
     func exit(_ leaving: DropdownNotice, peeking: Bool, open: Bool) -> DropdownExit {
         if peeking, !hasNotice(besides: leaving) { return .foldThenClear }
         return open ? .clear : .clearThenRestore
     }
 
-    /// Only `.permission`, `.done` and `.media` leave this way; a question or tethering goes
-    /// through its own dismiss.
+    /// Only `.permission`, `.done`, `.media` and `.song` leave this way; a question or tethering
+    /// goes through its own dismiss.
     func hasNotice(besides leaving: DropdownNotice? = nil) -> Bool {
         (leaving != .permission && permissionShown) || questionShown || speed || tether
             || (leaving != .done && done) || pendingDone || (leaving != .media && media)
+            || (leaving != .song && song)
     }
 }

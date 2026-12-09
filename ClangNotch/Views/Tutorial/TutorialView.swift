@@ -13,7 +13,7 @@ struct TutorialView: View {
     @State private var page: Page = .language
 
     enum Page: Int, CaseIterable {
-        case language, notch, sessions, questions, hud, tabs
+        case language, notch, sessions, questions, hud, tabs, player
 
         /// The clip's name without its language.
         var clip: String? {
@@ -24,6 +24,7 @@ struct TutorialView: View {
             case .questions: "tutorial-questions"
             case .hud: "tutorial-hud"
             case .tabs: "tutorial-tabs"
+            case .player: "tutorial-player"
             }
         }
     }
@@ -38,6 +39,7 @@ struct TutorialView: View {
                 case .questions: questionsPage
                 case .hud: hudPage
                 case .tabs: tabsPage
+                case .player: playerPage
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -184,6 +186,20 @@ struct TutorialView: View {
         }
     }
 
+    /// Also above 2.1.0's 새로운 점: whoever had the 튜토리얼 before never sees this page.
+    static var playerTitle: String { L("확장 플레이어", "Expanded player") }
+    static var playerCaption: String {
+        L("재생 중일 때 노치 띠의 곡을 누르면 탭 옆으로 펼쳐짐. 왼쪽 아래 버튼으로 접기.",
+          "While something plays, click the song at the top of the open notch to bring the player out beside the tabs. The button at its bottom left folds it.")
+    }
+
+    private var playerPage: some View {
+        page(.player, title: Self.playerTitle, caption: Self.playerCaption) {
+            switchRow(L("지금 재생 표시", "Show what's playing"), $settings.enableNowPlaying)
+                .onChange(of: settings.enableNowPlaying) { NowPlayingMonitor.shared.sync() }
+        }
+    }
+
     // MARK: Parts
 
     private func page(_ page: Page, title: String, caption: String,
@@ -249,14 +265,14 @@ struct TutorialView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
                 }
-                if page == .tabs, tutorial.whatsNewNotes != nil {
+                if page == Page.allCases.last, tutorial.whatsNewNotes != nil {
                     Button(L("새로운 점 보기", "What's New")) { tutorial.openWhatsNew() }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.accentColor)
                 }
                 Spacer()
-                Button(page == .tabs ? L("시작", "Start") : L("다음", "Next")) {
-                    if page == .tabs { close() } else { move(1) }
+                Button(page == Page.allCases.last ? L("시작", "Start") : L("다음", "Next")) {
+                    if page == Page.allCases.last { close() } else { move(1) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)
@@ -282,7 +298,7 @@ struct TutorialView: View {
 }
 
 /// Rounds its own corners: a SwiftUI clip doesn't reach an NSView's layers.
-private struct TutorialClip: NSViewRepresentable {
+struct TutorialClip: NSViewRepresentable {
     let name: String
 
     func makeNSView(context: Context) -> ClipView { ClipView() }
