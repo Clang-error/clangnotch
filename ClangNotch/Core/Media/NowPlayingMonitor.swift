@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// Since macOS 15.4 MediaRemote answers only Apple-signed processes, so ours reads it from inside
 /// `/usr/bin/perl`: perl loads `libClangNotchNowPlaying.dylib` and calls its `cn_stream`, which
@@ -7,6 +8,7 @@ import Foundation
 @MainActor
 final class NowPlayingMonitor: ObservableObject {
     static let shared = NowPlayingMonitor()
+    nonisolated static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "NowPlaying")
 
     @Published private(set) var nowPlaying: NowPlaying? {
         didSet {
@@ -79,9 +81,12 @@ final class NowPlayingMonitor: ObservableObject {
     private var process: Process?
     private var startedAt = Date.distantPast
     private var buffer = Data()
-    /// Exits within a few seconds of starting; after three the feature stays off until relaunch,
-    /// rather than starting perl over and over on a macOS that refuses it.
+    /// Exits within a few seconds of starting; after three the next try waits `restLimit`, rather
+    /// than starting perl over and over on a macOS that refuses it, or giving up for good.
     private var quickExits = 0
+    private static let restLimit: TimeInterval = 300
+    /// perl or the bridge library isn't there: nothing to retry.
+    private var bridgeMissing = false
     private var retryWork: DispatchWorkItem?
     private var policy = NowPlayingCardPolicy()
     private var hold = NowPlayingHold()
@@ -113,13 +118,13 @@ final class NowPlayingMonitor: ObservableObject {
     }
 
     private func start() {
-        guard process == nil, quickExits < 3, !DemoMode.isActive else { return }
+        guard process == nil, !bridgeMissing, !DemoMode.isActive else { return }
         let perl = URL(fileURLWithPath: "/usr/bin/perl")
         guard let library = Bundle.main.privateFrameworksURL?.appendingPathComponent("libClangNotchNowPlaying.dylib"),
               FileManager.default.fileExists(atPath: library.path),
               FileManager.default.isExecutableFile(atPath: perl.path) else {
-            debugLog("[NowPlaying] perl or the bridge is missing; off")
-            quickExits = 3
+            Self.log.error("perl or the bridge is missing; off")
+            bridgeMissing = true
             return
         }
         let process = Process()
@@ -147,8 +152,8 @@ final class NowPlayingMonitor: ObservableObject {
         do {
             try process.run()
         } catch {
-            debugLog("[NowPlaying] perl didn't start: \(error)")
-            quickExits = 3
+            Self.log.error("perl didn't start: \(error.localizedDescription, privacy: .public)")
+            bridgeMissing = true
             return
         }
         self.process = process
@@ -182,11 +187,17 @@ final class NowPlayingMonitor: ObservableObject {
         cardIsComing = false
         let ranFor = Date().timeIntervalSince(startedAt)
         quickExits = ranFor < 10 ? quickExits + 1 : 0
-        debugLog("[NowPlaying] bridge exited (\(ended.terminationStatus)) after \(Int(ranFor))s")
-        guard AppSettings.shared.enableNowPlaying, quickExits < 3 else { return }
+        Self.log.error("bridge exited (\(ended.terminationStatus, privacy: .public)) after \(Int(ranFor), privacy: .public) s")
+        guard AppSettings.shared.enableNowPlaying else { return }
+        var wait: TimeInterval = 5
+        if quickExits >= 3 {
+            quickExits = 0
+            wait = Self.restLimit
+            Self.log.error("bridge keeps exiting; next try in \(Int(wait), privacy: .public) s")
+        }
         let work = DispatchWorkItem { NowPlayingMonitor.shared.sync() }
         retryWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     private func receive(_ data: Data, from source: Process) {

@@ -2,12 +2,14 @@ import Foundation
 import Combine
 import AppKit
 import SQLite3
+import os
 
 // MARK: - Debug Logging (uses shared debugLog from ClaudeCodeManager)
 
 @MainActor
 final class CodexManager: ObservableObject {
     static let shared = CodexManager()
+    nonisolated static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "Codex")
 
     // MARK: - Published Properties
 
@@ -28,6 +30,8 @@ final class CodexManager: ObservableObject {
     }
     @Published private(set) var isRefreshingRateLimits = false
     @Published private(set) var nextRateLimitRefreshAt: Date?
+    /// When the last app-server read gave no limits, until a newer reading comes from anywhere.
+    @Published private(set) var rateLimitReadFailedAt: Date?
     private var primaryRateLimitUpdatedAt = Date.distantPast
     private var secondaryRateLimitUpdatedAt = Date.distantPast
 
@@ -149,6 +153,9 @@ final class CodexManager: ObservableObject {
     private var rateLimitRefreshTimer: Timer?
     private var rateLimitProcess: Process?
     private var rateLimitOutputBuffer = Data()
+    private var rateLimitAnswered = false
+    /// An app-server that never answers is killed after this, so the next refresh can start.
+    private static let rateLimitReadLimit: TimeInterval = 20
     private var sessionWatchers: [String: FileWatch] = [:]
     private var sessionTails: [String: SessionFileTail] = [:]
     private var isLoadingHistoryBySession: [String: Bool] = [:]
@@ -594,6 +601,7 @@ final class CodexManager: ObservableObject {
         process.standardError = FileHandle.nullDevice
         rateLimitProcess = process
         isRefreshingRateLimits = true
+        rateLimitAnswered = false
         rateLimitOutputBuffer.removeAll()
 
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -609,10 +617,7 @@ final class CodexManager: ObservableObject {
         }
         process.terminationHandler = { [weak self] _ in
             output.fileHandleForReading.readabilityHandler = nil
-            Task { @MainActor in
-                self?.rateLimitProcess = nil
-                self?.isRefreshingRateLimits = false
-            }
+            Task { @MainActor in self?.rateLimitReadEnded(process) }
         }
 
         do {
@@ -631,7 +636,23 @@ final class CodexManager: ObservableObject {
             output.fileHandleForReading.readabilityHandler = nil
             rateLimitProcess = nil
             isRefreshingRateLimits = false
+            rateLimitReadFailedAt = Date()
+            return
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.rateLimitReadLimit) { [weak self] in
+            guard let self, self.rateLimitProcess === process else { return }
+            Self.log.error("codex app-server gave no limits in \(Int(Self.rateLimitReadLimit), privacy: .public) s; killed")
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            self.rateLimitReadEnded(process)
+        }
+    }
+
+    /// The read's process is gone (or given up on): the slot frees for the next refresh.
+    private func rateLimitReadEnded(_ process: Process) {
+        guard rateLimitProcess === process else { return }
+        rateLimitProcess = nil
+        isRefreshingRateLimits = false
+        if !rateLimitAnswered { rateLimitReadFailedAt = Date() }
     }
 
     private func codexExecutableURL() -> URL? {
@@ -660,6 +681,7 @@ final class CodexManager: ObservableObject {
                 sendAppServerMessage(["method": "account/rateLimits/read", "id": 2, "params": [:]], to: input)
             } else if id == 2 {
                 if let result = message["result"] as? [String: Any] {
+                    rateLimitAnswered = true
                     applyDirectRateLimits(result)
                 }
                 input.fileHandleForWriting.closeFile()
@@ -697,6 +719,7 @@ final class CodexManager: ObservableObject {
 
         let now = Date()
         rateLimits = direct
+        rateLimitReadFailedAt = nil
         // A window absent from this authoritative read doesn't exist; stop older JSONL
         // snapshots from bringing it back.
         primaryRateLimitUpdatedAt = now
@@ -922,6 +945,7 @@ final class CodexManager: ObservableObject {
         }
         merged.planType = incoming.planType ?? merged.planType
         rateLimits = merged
+        if let failed = rateLimitReadFailedAt, timestamp > failed { rateLimitReadFailedAt = nil }
     }
 
     // MARK: - Cleanup
@@ -938,6 +962,7 @@ final class CodexManager: ObservableObject {
         rateLimitProcess?.terminate()
         rateLimitProcess = nil
         isRefreshingRateLimits = false
+        rateLimitReadFailedAt = nil
         idleCheckTimer?.invalidate()
         idleCheckTimer = nil
 

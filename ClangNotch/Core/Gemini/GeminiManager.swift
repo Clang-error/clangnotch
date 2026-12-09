@@ -14,6 +14,8 @@ final class GeminiManager: ObservableObject {
     @Published private(set) var usage: GeminiUsage? = GeminiManager.savedUsage()
     @Published private(set) var isRefreshingUsage = false
     @Published private(set) var nextUsageRefreshAt: Date?
+    /// The last agy started for the limits ended with none, until a status line brings them.
+    @Published private(set) var usageReadFailed = false
     private let usageInterval: TimeInterval = 300
     private let usageFetchLimit: TimeInterval = 20
     private var usageTimer: Timer?
@@ -226,7 +228,10 @@ final class GeminiManager: ObservableObject {
                 guard let self, self.usageProcess === process else { return }
                 self.usageProcess = nil
                 self.isRefreshingUsage = false
-                if self.statusLineAt < started { self.usageMisses += 1 }
+                if self.statusLineAt < started {
+                    self.usageMisses += 1
+                    self.usageReadFailed = true
+                }
             }
         }
         do {
@@ -259,6 +264,7 @@ final class GeminiManager: ObservableObject {
               var parsed = GeminiUsage.parse(json, at: Date()) else { return }
         statusLineAt = parsed.updatedAt
         usageMisses = 0
+        usageReadFailed = false
         // agy reloads the limits three times as it starts and they change between loads, the plan
         // coming about a second after the first: the started agy is stopped only once its status
         // line has been still for a while. A line without the plan keeps the one known.

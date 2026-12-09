@@ -172,6 +172,8 @@ struct OverviewLimitsCard: View {
     /// Reads one agent's limits again, and whether that is under way.
     let refresh: (MobileAgent) -> Void
     let loading: (MobileAgent) -> Bool
+    /// Its last read failed: the figures are dimmed under 갱신 실패.
+    let failed: (MobileAgent) -> Bool
 
     @Environment(\.notchTabCompact) private var compact
 
@@ -207,12 +209,16 @@ struct OverviewLimitsCard: View {
                 if index > 0 {
                     Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
                 }
+                let stale = failed(line.agent)
                 Group {
                     if showsBothWindows {
                         let short = picked(line, week: false)
                         let long = picked(line, week: true)
                         VStack(alignment: .leading, spacing: 8) {
-                            agentName(line.agent)
+                            HStack(spacing: 8) {
+                                agentName(line.agent)
+                                if stale { LimitsStalePill() }
+                            }
                             HStack(alignment: .top, spacing: 18) {
                                 if let short {
                                     cell(shown: short, period: period(short, week: false),
@@ -223,13 +229,14 @@ struct OverviewLimitsCard: View {
                                 cell(shown: long, period: period(long, week: true),
                                      blocked: reached(line, long, first: short == nil), reset: long?.resetsAt)
                             }
+                            .opacity(stale ? LimitsStalePill.dim : 1)
                         }
                     } else {
                         let week = window == "week"
                         let shown = picked(line, week: week)
                         let blocking = line.windows.first { $0.usedPercent >= 100 }
                         cell(shown: shown, period: period(shown, week: week), blocked: line.limitReached,
-                             reset: (line.limitReached ? blocking ?? shown : shown)?.resetsAt, agent: line.agent)
+                             reset: (line.limitReached ? blocking ?? shown : shown)?.resetsAt, agent: line.agent, stale: stale)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -255,7 +262,8 @@ struct OverviewLimitsCard: View {
     /// under the bar the pace word and 사용량 추정 (or 한도 도달). With `agent`, the agent's name
     /// leads the line and the percent is larger: the row's only cell.
     private func cell(shown: MobileUsage.Window?, period: String, blocked: Bool, reset: Date?,
-                      agent: MobileAgent? = nil) -> some View {
+                      agent: MobileAgent? = nil, stale: Bool = false) -> some View {
+        let dim = stale ? LimitsStalePill.dim : 1
         let percent = shown?.usedPercent ?? 0
         let tier = shown?.pace?.tier
         let color: Color = blocked || percent >= 100 ? .red : Self.color(tier)
@@ -268,7 +276,9 @@ struct OverviewLimitsCard: View {
                 Text(period)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(NotchPalette.ink.opacity(0.74))
-                if let reset {
+                if stale {
+                    LimitsStalePill()
+                } else if let reset {
                     HStack(spacing: 2) {
                         Image(systemName: "clock")
                             .font(.system(size: 9))
@@ -291,12 +301,14 @@ struct OverviewLimitsCard: View {
                 .font(.system(size: agent == nil ? 14 : 18, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(blocked || tier == .fast ? Color.red : NotchPalette.ink)
+                .opacity(dim)
             }
             .lineLimit(1)
             LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected,
                      height: agent == nil ? 5 : 6)
                 .padding(.top, agent == nil ? 6 : 8)
                 .padding(.bottom, agent == nil ? 5 : 6)
+                .opacity(dim)
             Group {
                 if blocked {
                     Text(L("한도 도달", "Limit reached"))
@@ -313,6 +325,7 @@ struct OverviewLimitsCard: View {
             .font(.system(size: 10.5))
             .lineLimit(1)
             .minimumScaleFactor(0.85)
+            .opacity(dim)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -324,7 +337,7 @@ struct OverviewLimitsCard: View {
         return HStack(alignment: .top, spacing: 8) {
             ForEach(groups, id: \.agent) { group in
                 Button { open(group.agent) } label: {
-                    LimitRingTile(agent: group.agent, gauges: group.gauges).contentShape(Rectangle())
+                    LimitRingTile(agent: group.agent, gauges: group.gauges, stale: failed(group.agent)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(group.agent.notchName)
@@ -435,6 +448,7 @@ struct OverviewLimitGauge {
 private struct LimitRingTile: View {
     let agent: MobileAgent
     let gauges: [OverviewLimitGauge]
+    var stale = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -443,9 +457,20 @@ private struct LimitRingTile: View {
                 Text(agent.notchName)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(NotchPalette.ink)
+                if stale { LimitsStalePill() }
             }
             .lineLimit(1)
             .padding(.bottom, 9)
+            figures.opacity(stale ? LimitsStalePill.dim : 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .notchTile(cornerRadius: 18)
+    }
+
+    private var figures: some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 LimitRings(rings: gauges.map { .init(fraction: $0.fraction, projected: $0.projected, color: $0.color) },
                            size: 50, lineWidth: 6)
@@ -496,10 +521,6 @@ private struct LimitRingTile: View {
                 .padding(.top, 9)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .notchTile(cornerRadius: 18)
     }
 }
 
@@ -546,9 +567,26 @@ struct LimitRings: View {
     }
 }
 
+/// 갱신 실패 beside a limit whose last read failed; the figures it stands for are drawn at `dim`.
+struct LimitsStalePill: View {
+    static let dim = 0.45
+
+    var body: some View {
+        Label(L("갱신 실패", "Update failed"), systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color.orange)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.orange.opacity(0.16), in: Capsule())
+    }
+}
+
 /// A thin limit bar; `projected` (0…1, where usage lands at reset) carries on from the used part
-/// as diagonal hatching, so it can't be read as used: a faint solid stretch looked like usage.
-/// Under 리퀴드 글래스 the track and the used part are glass, as the media bars, 3 pt thicker.
+/// as diagonal hatching, so it can't be read as used. Under 리퀴드 글래스 the track and the used
+/// part are glass, as the media bars, 3 pt thicker, and the projection a faint stretch of the
+/// colour: hatching on a glass pill looked like a toy.
 struct LimitBar: View {
     let fraction: Double
     let color: Color
@@ -762,6 +800,8 @@ struct AgentLimitsCard: View {
     /// When the agent's own poll reads them next, counted down beside the ↻ as the old usage
     /// cards did.
     var nextRefresh: Date? = nil
+    /// The last read failed: 갱신 실패 in the countdown's place, the figures dimmed.
+    var stale = false
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
@@ -777,6 +817,8 @@ struct AgentLimitsCard: View {
                     Text(L("새로고침 중", "Refreshing"))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
+                } else if stale {
+                    LimitsStalePill()
                 } else if let nextRefresh {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let remaining = max(0, nextRefresh.timeIntervalSince(context.date))
@@ -791,11 +833,14 @@ struct AgentLimitsCard: View {
                 if let refresh { LimitsRefreshButton(loading: loading, action: refresh) }
             }
             .padding(.horizontal, 2)
-            if gauges {
-                ringSummary
-            } else {
-                barColumns
+            Group {
+                if gauges {
+                    ringSummary
+                } else {
+                    barColumns
+                }
             }
+            .opacity(stale ? LimitsStalePill.dim : 1)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -969,7 +1014,8 @@ struct OverviewLimitsSection: View {
                                showsBothWindows: settings.agentsShowBothLimitWindows,
                                usesGauges: settings.agentsUseLimitGauges,
                                pickWindow: { settings.agentsLimitWindow = $0 }, open: open,
-                               refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) })
+                               refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) },
+                               failed: { LimitsSource.failed($0) })
         }
     }
 }
@@ -1028,7 +1074,8 @@ enum LimitsSource {
         case .gemini: showsPlan = settings.showGeminiPlan
         }
         return AgentLimitsCard(agent: agent, plan: showsPlan ? line.plan : nil, cells: cells, reached: line.limitReached,
-                               refresh: { refresh(agent) }, loading: loading(agent), nextRefresh: nextRefresh(agent))
+                               refresh: { refresh(agent) }, loading: loading(agent), nextRefresh: nextRefresh(agent),
+                               stale: failed(agent))
     }
 
     /// Reads the agent's limits again now: Claude's API, Codex's app server, Gemini's agy.
@@ -1045,6 +1092,15 @@ enum LimitsSource {
         case .claude: ClaudeUsageManager.shared.nextRefreshAt
         case .codex: CodexManager.shared.nextRateLimitRefreshAt
         case .gemini: GeminiManager.shared.nextUsageRefreshAt
+        }
+    }
+
+    /// The last read failed, so the figures shown are older than they look.
+    static func failed(_ agent: MobileAgent) -> Bool {
+        switch agent {
+        case .claude: ClaudeUsageManager.shared.lastError != nil
+        case .codex: CodexManager.shared.rateLimitReadFailedAt != nil
+        case .gemini: GeminiManager.shared.usageReadFailed
         }
     }
 

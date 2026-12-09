@@ -22,6 +22,7 @@ struct SongFinderPanel: View {
         case .found: 1
         case .notFound: 2
         case .noAccess: 3
+        case .problem: 4
         }
     }
 
@@ -81,6 +82,16 @@ struct SongFinderPanel: View {
                         SongActionButton(title: L("설정 열기", "Open Settings"), symbol: "gear") { finder.openAccessSettings() }
                     }
                     .transition(stageTransition(scale: 0.88))
+                case .problem(let problem):
+                    VStack(spacing: 10) {
+                        Image(systemName: problem.symbol)
+                            .font(.system(size: 48))
+                            .foregroundStyle(.tertiary)
+                            .frame(height: 170)
+                        Text(problem.title)
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .transition(stageTransition(scale: 0.88))
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(response: 0.55, dampingFraction: 0.82), value: stage)
@@ -138,6 +149,10 @@ struct AttachedSongDropdown: View {
                 SongLogoDisc(symbol: finder.noAccessSymbol)
                 words(finder.noAccessTitle, nil)
                 SongRoundButton(symbol: "gear", help: L("설정 열기", "Open Settings")) { finder.openAccessSettings() }
+            case .problem(let problem):
+                SongLogoDisc(symbol: problem.symbol)
+                words(problem.title, sourceName)
+                SongRoundButton(symbol: "arrow.clockwise", help: L("다시 찾기", "Listen again")) { finder.start() }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: phase)

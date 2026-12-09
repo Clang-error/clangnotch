@@ -28,6 +28,33 @@ final class SongFinder: ObservableObject {
     enum Phase: Equatable { case idle, listening, found(Song), notFound
         /// No permission for the source it listens to.
         case noAccess
+        /// It couldn't listen or ask: not a song it failed to know.
+        case problem(Problem)
+    }
+
+    enum Problem: Equatable {
+        /// Bluetooth output with the mic in use: tapping the Mac's sound would drop the call's mic.
+        case call
+        /// The tap or the microphone gave no sound.
+        case noSound
+        /// Shazam's catalog didn't answer.
+        case offline
+
+        var title: String {
+            switch self {
+            case .call: L("통화 중이라 듣지 않음", "Not listening during a call")
+            case .noSound: L("소리가 들어오지 않음", "No sound coming in")
+            case .offline: L("Shazam 연결 실패", "Couldn't reach Shazam")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .call: "phone.fill"
+            case .noSound: "waveform.slash"
+            case .offline: "wifi.exclamationmark"
+            }
+        }
     }
     enum Source: String { case mac, mic }
 
@@ -42,6 +69,12 @@ final class SongFinder: ObservableObject {
 
     private var listener: Listener?
     private var generation = 0
+    /// When the listener last handed over sound, for the watchdog.
+    private var heardAt: Date?
+    /// Sound stopped coming for this long: the tap or the device is dead.
+    private static let silenceLimit: TimeInterval = 3
+    /// From the start of listening to an answer, the last request included.
+    private static let answerLimit: TimeInterval = 30
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.songFinder", qos: .userInitiated)
     nonisolated static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "SongFinder")
 
@@ -76,7 +109,7 @@ final class SongFinder: ObservableObject {
             }
             guard AudioTap.isSafe else {
                 Self.log.info("Bluetooth output with the mic in use: not listening")
-                phase = .notFound
+                phase = .problem(.call)
                 return
             }
             listen(device: nil, generation: mine)
@@ -103,7 +136,7 @@ final class SongFinder: ObservableObject {
     private func listenToMicrophone(generation mine: Int) {
         guard let device = AudioInput.preferredDevice() else {
             Self.log.info("no microphone")
-            phase = .notFound
+            phase = .problem(.noSound)
             return
         }
         microphone = AudioInput.name(device)
@@ -121,6 +154,7 @@ final class SongFinder: ObservableObject {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard SongFinder.shared.generation == mine else { return }
+                        SongFinder.shared.heardAt = Date()
                         SongFinder.shared.level.send(value)
                     }
                 }
@@ -138,10 +172,37 @@ final class SongFinder: ObservableObject {
                     }
                     guard let made else {
                         // Turned down at the prompt the tap put up, or earlier.
-                        finder.phase = device == nil && !AudioCapturePermission.isGranted ? .noAccess : .notFound
+                        finder.phase = device == nil && !AudioCapturePermission.isGranted ? .noAccess : .problem(.noSound)
                         return
                     }
                     finder.listener = made
+                    finder.watch(generation: mine)
+                }
+            }
+        }
+    }
+
+    /// Ends a listening that went quiet (no sound for `silenceLimit`) or never got an answer
+    /// (`answerLimit`), so it can't stay at 듣는 중.
+    private func watch(generation mine: Int) {
+        let began = Date()
+        heardAt = began
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard generation == mine, phase == .listening else { return }
+                let now = Date()
+                if listener != nil, let heardAt, now.timeIntervalSince(heardAt) > Self.silenceLimit {
+                    Self.log.error("no sound for \(Int(Self.silenceLimit), privacy: .public) s")
+                    stopListening()
+                    phase = .problem(.noSound)
+                    return
+                }
+                if now.timeIntervalSince(began) > Self.answerLimit {
+                    Self.log.error("no answer in \(Int(Self.answerLimit), privacy: .public) s")
+                    stopListening()
+                    phase = .problem(.offline)
+                    return
                 }
             }
         }
@@ -201,7 +262,7 @@ final class SongFinder: ObservableObject {
             case .error(let error, _):
                 Self.log.error("match failed: \(error.localizedDescription, privacy: .public)")
                 stopListening()
-                phase = .notFound
+                phase = .problem(.offline)
             }
         }
     }
