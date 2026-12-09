@@ -188,6 +188,13 @@ struct TutorialView: View {
         }
     }
 
+    /// Only in 2.1.0's 새로운 점: the tabs as they were redrawn.
+    static var redesignTitle: String { L("새로 그린 탭", "Redrawn tabs") }
+    static var redesignCaption: String {
+        L("Agents 탭과 유틸 탭을 유리 카드로 새로 그림. 카드 투명도는 설정 → 모양 → 노치 색에서 조절.",
+          "The Agents tab and the utility tabs, redrawn as glass cards. Card clarity is in Settings → Appearance → Notch color.")
+    }
+
     /// Also above 2.1.0's 새로운 점: whoever had the 튜토리얼 before never sees this page.
     static var playerTitle: String { L("확장 플레이어", "Expanded player") }
     static var playerCaption: String {

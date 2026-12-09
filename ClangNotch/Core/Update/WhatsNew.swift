@@ -106,7 +106,8 @@ final class WhatsNew {
 
     static func features(for version: String) -> [Feature] {
         switch version.split(separator: "-").first {
-        case "2.1.0": [Feature(clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption),
+        case "2.1.0": [Feature(clip: "tutorial-redesign", title: TutorialView.redesignTitle, caption: TutorialView.redesignCaption),
+                       Feature(clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption),
                        Feature(clip: "tutorial-song", title: TutorialView.songTitle, caption: TutorialView.songCaption)]
         default: []
         }
