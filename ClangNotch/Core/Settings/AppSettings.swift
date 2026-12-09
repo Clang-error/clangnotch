@@ -66,6 +66,8 @@ public final class AppSettings: ObservableObject {
     @AppStorage("mediaDropdownAttached") public var mediaDropdownAttached: Bool = false
     /// 확장 플레이어: the open notch's song in a player beside the tabs (the `<` on its left edge).
     @AppStorage("mediaSidePlayer") public var mediaSidePlayer: Bool = false
+    /// 노래 찾기 listens to the Mac's sound ("mac") or the microphone ("mic").
+    @AppStorage("songFinderSource") public var songFinderSource: String = "mac"
     // Off: no audio capture tap, the bars bounce by themselves.
     @AppStorage("enableNowPlayingLevels") public var enableNowPlayingLevels: Bool = true
     // "now" or "later" (1.5 s).

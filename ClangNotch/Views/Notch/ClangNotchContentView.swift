@@ -812,20 +812,16 @@ struct ClangNotchContentView: View {
                 notchVM.resizeOpen(to: openSize)
             }
             .onChange(of: songFinder.phase) { _, phase in
-                switch phase {
-                case .idle: return
-                case .listening: dismissSongNotice()
-                case .found, .notFound: showSongNotice(phase)
-                }
+                if phase == .idle { dismissSongNotice() } else { showSongNotice(phase) }
             }
             // Open, the panel shows the answer; an answer seen there goes when the notch closes.
             .onChange(of: notchVM.notchState) { old, state in
                 if state == .open, songNotice != nil {
                     songNoticeTask?.cancel()
                     songNotice = nil
-                } else if old == .open, state == .closed, songNotice == nil,
-                          songFinder.isActive, songFinder.phase != .listening {
-                    songFinder.cancel()
+                } else if old == .open, state == .closed, songNotice == nil, songFinder.isActive {
+                    // Still listening, it comes down; an answer seen in the panel ends there.
+                    if songFinder.phase == .listening { showSongNotice(.listening) } else { songFinder.cancel() }
                 }
             }
             .onChange(of: dockDetached) { updateInteractiveRegion() }
@@ -3530,10 +3526,18 @@ struct ClangNotchContentView: View {
         notchVM.resizePeek(to: CGSize(width: mediaNotchWidth, height: notchVM.closedNotchSize.height + mediaDropdownHeight + 12))
     }
 
-    /// An answer for a notch that isn't open comes down now when nothing holds the dropdown, else
-    /// waits: whatever holds it hands it on through `restorePeek()` when it goes.
+    /// 노래 찾기 for a notch that isn't open comes down now when nothing holds the dropdown, else
+    /// waits: whatever holds it hands it on through `restorePeek()` when it goes. One already
+    /// there turns into the answer in place, or back to listening on 다시 찾기.
     private func showSongNotice(_ phase: SongFinder.Phase) {
-        guard songNotice == nil, notchVM.notchState != .open else { return }
+        guard notchVM.notchState != .open else { return }
+        if songNotice != nil {
+            songNotice = phase
+            if notchVM.notchState == .peeking, dropdownNotices.next == .song {
+                scheduleSongNoticeDismiss(after: Double(settings.foldSecondsMedia))
+            }
+            return
+        }
         songNotice = phase
         if notchVM.notchState == .closed, !foldingPeek, !dropdownNotices.hasNotice(besides: .song) {
             peekSongNotice()
@@ -3546,8 +3550,10 @@ struct ClangNotchContentView: View {
         scheduleSongNoticeDismiss(after: Double(settings.foldSecondsMedia) + Self.peekSettleTime)
     }
 
+    /// Not while it listens: the answer starts the count.
     private func scheduleSongNoticeDismiss(after seconds: Double) {
         songNoticeTask?.cancel()
+        guard songNotice != .listening else { return }
         songNoticeTask = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }

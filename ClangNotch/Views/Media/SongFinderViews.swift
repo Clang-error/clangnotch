@@ -21,6 +21,7 @@ struct SongFinderPanel: View {
         case .idle, .listening: 0
         case .found: 1
         case .notFound: 2
+        case .noAccess: 3
         }
     }
 
@@ -37,8 +38,9 @@ struct SongFinderPanel: View {
                             Text(L("듣는 중", "Listening"))
                                 .font(.system(size: 15, weight: .semibold))
                             // What plays is most likely what is heard; nothing is shown when nothing does.
-                            if let app = nowPlaying.nowPlaying.flatMap({ $0.isPlaying ? $0.appName : nil }) {
-                                Text(app).font(.system(size: 13)).foregroundStyle(.secondary)
+                            if let heard = finder.source == .mic ? finder.microphone
+                                : nowPlaying.nowPlaying.flatMap({ $0.isPlaying ? $0.appName : nil }) {
+                                Text(heard).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -68,6 +70,17 @@ struct SongFinderPanel: View {
                             .font(.system(size: 15, weight: .semibold))
                     }
                     .transition(stageTransition(scale: 0.88))
+                case .noAccess:
+                    VStack(spacing: 10) {
+                        Image(systemName: finder.noAccessSymbol)
+                            .font(.system(size: 48))
+                            .foregroundStyle(.tertiary)
+                            .frame(height: 170)
+                        Text(finder.noAccessTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                        SongActionButton(title: L("설정 열기", "Open Settings"), symbol: "gear") { finder.openAccessSettings() }
+                    }
+                    .transition(stageTransition(scale: 0.88))
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(response: 0.55, dampingFraction: 0.82), value: stage)
@@ -80,6 +93,13 @@ struct SongFinderPanel: View {
                         .transition(.opacity)
                 }
             }
+            .overlay {
+                NotchChoice(options: [(SongFinder.Source.mac.rawValue, L("재생 소리", "Playback")),
+                                      (SongFinder.Source.mic.rawValue, L("마이크", "Microphone"))],
+                            selection: finder.source.rawValue) { picked in
+                    if let source = SongFinder.Source(rawValue: picked) { finder.use(source) }
+                }
+            }
             .animation(.easeInOut(duration: 0.25), value: stage)
         }
     }
@@ -89,48 +109,78 @@ struct SongFinderPanel: View {
     }
 }
 
-/// The song under the notch when 노래 찾기 answers while the notch is closed.
+/// 노래 찾기 under a notch that isn't open, one row in every state: what it is on the left, the
+/// words, the buttons as circles on the right. It stays down while it listens and turns into the
+/// answer in place, so the height never changes.
 struct AttachedSongDropdown: View {
     let phase: SongFinder.Phase
-    static let height: CGFloat = 104
+    static let height: CGFloat = 72
+    @ObservedObject private var finder = SongFinder.shared
+    @ObservedObject private var nowPlaying = NowPlayingMonitor.shared
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                switch phase {
-                case .found(let song):
-                    SongArtwork(song: song, size: 44)
-                    VStack(alignment: .leading, spacing: 1) {
-                        FadingLine(text: song.title, font: .system(size: 15, weight: .semibold), color: .primary)
-                        if let artist = song.artist {
-                            FadingLine(text: artist, font: .system(size: 13), color: .secondary)
-                        }
-                    }
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                default:
-                    Text(L("찾지 못함", "No match"))
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Image(systemName: SongFinderStyle.symbol)
-                    .font(.system(size: 20))
-                    .foregroundStyle(Color(nsColor: SongFinderStyle.blue))
-            }
-            if case .found(let song) = phase {
-                SongActions(song: song, stretched: true)
-            } else {
-                HStack {
-                    Spacer()
-                    SongActionButton(title: L("다시 찾기", "Listen again"), symbol: "arrow.clockwise") { SongFinder.shared.start() }
-                }
+        HStack(spacing: 12) {
+            switch phase {
+            case .found(let song):
+                SongArtwork(song: song, size: 44)
+                words(song.title, song.artist)
+                SongActions(song: song, round: true)
+            case .idle, .listening:
+                SongRipples(disc: 44, spread: 0.35)
+                    .frame(width: 44, height: 44)
+                words(L("듣는 중", "Listening"), heard)
+                SongRoundButton(symbol: "stop.fill", help: L("멈추기", "Stop")) { finder.cancel() }
+            case .notFound:
+                SongLogoDisc()
+                words(L("찾지 못함", "No match"), sourceName)
+                SongRoundButton(symbol: "arrow.clockwise", help: L("다시 찾기", "Listen again")) { finder.start() }
+            case .noAccess:
+                SongLogoDisc(symbol: finder.noAccessSymbol)
+                words(finder.noAccessTitle, nil)
+                SongRoundButton(symbol: "gear", help: L("설정 열기", "Open Settings")) { finder.openAccessSettings() }
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: phase)
         // As the attached media dropdown: 20 from the visible edge.
         .padding(.horizontal, 20 - (expandedNotchInset - cornerRadiusInsets.opened.top))
-        .padding(.bottom, 12)
-        .frame(height: Self.height, alignment: .top)
+        .padding(.bottom, 14)
+        .frame(height: Self.height, alignment: .center)
         // Shorter than the song while the notch grows to it, held at the top.
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var sourceName: String {
+        finder.source == .mic ? L("마이크", "Microphone") : L("재생 소리", "Playback")
+    }
+
+    /// What it listens to: the microphone's name, or the Mac with the app that plays.
+    private var heard: String {
+        if finder.source == .mic { return finder.microphone ?? sourceName }
+        let app = nowPlaying.nowPlaying.flatMap { $0.isPlaying ? $0.appName : nil }
+        return [sourceName, app].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func words(_ title: String, _ detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            FadingLine(text: title, font: .system(size: 15, weight: .semibold), color: .primary)
+            if let detail {
+                FadingLine(text: detail, font: .system(size: 13), color: .secondary)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The grey disc in the artwork's place when there is no song.
+private struct SongLogoDisc: View {
+    var symbol = SongFinderStyle.symbol
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 22))
+            .foregroundStyle(NotchPalette.ink.opacity(0.55))
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(NotchPalette.ink.opacity(0.14)))
     }
 }
 
@@ -156,20 +206,18 @@ private struct SongArtwork: View {
 
 private struct SongActions: View {
     let song: SongFinder.Song
-    var stretched = false
+    /// Circles, for the dropdown's one row.
+    var round = false
     @State private var copied = false
     @State private var copiedReset: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 8) {
             if let url = song.appleMusicURL ?? song.webURL {
-                SongActionButton(title: "Apple Music", symbol: "music.note", stretched: stretched) {
-                    NSWorkspace.shared.open(url)
-                }
+                button("Apple Music", "music.note") { NSWorkspace.shared.open(url) }
             }
-            SongActionButton(title: copied ? L("복사됨", "Copied") : L("복사", "Copy"),
-                             symbol: copied ? "checkmark" : "doc.on.doc", stretched: stretched,
-                             widest: L("복사됨", "Copied")) {
+            button(copied ? L("복사됨", "Copied") : L("복사", "Copy"), copied ? "checkmark" : "doc.on.doc",
+                   widest: L("복사됨", "Copied")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString([song.title, song.artist].compactMap { $0 }.joined(separator: " - "), forType: .string)
                 withAnimation(.easeInOut(duration: 0.2)) { copied = true }
@@ -182,12 +230,41 @@ private struct SongActions: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func button(_ title: String, _ symbol: String, widest: String? = nil, action: @escaping () -> Void) -> some View {
+        if round {
+            SongRoundButton(symbol: symbol, help: title, action: action)
+        } else {
+            SongActionButton(title: title, symbol: symbol, widest: widest, action: action)
+        }
+    }
+}
+
+private struct SongRoundButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .contentTransition(.symbolEffect(.replace))
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .notchPiece(Circle(), fill: NotchPalette.ink.opacity(hovering ? 0.2 : 0.12))
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchPressButtonStyle())
+        .onHover { hovering = $0 }
+        .help(help)
+    }
 }
 
 private struct SongActionButton: View {
     let title: String
     let symbol: String
-    var stretched = false
     /// Room kept for the longer title it turns into, so the button doesn't change size.
     var widest: String? = nil
     let action: () -> Void
@@ -206,7 +283,6 @@ private struct SongActionButton: View {
                 }
             }
                 .font(.system(size: 12, weight: .semibold))
-                .frame(maxWidth: stretched ? .infinity : nil)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(hovering ? 0.2 : 0.12))
@@ -238,11 +314,16 @@ private struct SongFinderRowButton: View {
 /// Rings leave the disc one after another; how far they reach, how bright and how thick follows
 /// the sound. Core Animation, phased on the wall clock; under Reduce Motion only the disc.
 struct SongRipples: NSViewRepresentable {
-    func makeNSView(context: Context) -> RippleView { RippleView() }
+    var disc: CGFloat = 84
+    /// How far past the disc a ring goes, as a share of it.
+    var spread: CGFloat = 0.7
+
+    func makeNSView(context: Context) -> RippleView { RippleView(disc: disc, spread: spread) }
     func updateNSView(_ view: RippleView, context: Context) {}
 
     final class RippleView: NSView {
-        private static let disc: CGFloat = 84
+        private let disc: CGFloat
+        private let spread: CGFloat
         private static let period: CFTimeInterval = 1.8
         private static let count = 4
 
@@ -250,11 +331,14 @@ struct SongRipples: NSViewRepresentable {
         private let ring = CAShapeLayer()
         private let discLayer = CAShapeLayer()
         private let logo = CALayer()
+        private let logoShape = CALayer()
         private var subscription: AnyCancellable?
         private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+        init(disc: CGFloat, spread: CGFloat) {
+            self.disc = disc
+            self.spread = spread
+            super.init(frame: .zero)
             wantsLayer = true
             ring.fillColor = nil
             ring.strokeColor = SongFinderStyle.blue.cgColor
@@ -262,11 +346,12 @@ struct SongRipples: NSViewRepresentable {
             rings.instanceCount = Self.count
             rings.instanceDelay = Self.period / Double(Self.count)
             discLayer.fillColor = SongFinderStyle.blue.cgColor
-            let config = NSImage.SymbolConfiguration(pointSize: 46, weight: .regular)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-            logo.contents = NSImage(systemSymbolName: SongFinderStyle.symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(config)
-            logo.contentsGravity = .resizeAspect
+            // White through the symbol's shape: a palette colour filled its S in solid.
+            logoShape.contents = NSImage(systemSymbolName: SongFinderStyle.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 46, weight: .regular))
+            logoShape.contentsGravity = .resizeAspect
+            logo.backgroundColor = .white
+            logo.mask = logoShape
             if !still { layer?.addSublayer(rings) }
             layer?.addSublayer(discLayer)
             layer?.addSublayer(logo)
@@ -283,14 +368,20 @@ struct SongRipples: NSViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            let box = CGRect(x: center.x - Self.disc / 2, y: center.y - Self.disc / 2, width: Self.disc, height: Self.disc)
-            rings.frame = bounds
-            ring.frame = bounds
+            let box = CGRect(x: center.x - disc / 2, y: center.y - disc / 2, width: disc, height: disc)
+            // Bounds and position, not frame: `rings` is scaled by the level, which isn't 0 when
+            // the notch opens again on a finder still listening, and a frame set through a scale
+            // moved the rings off the disc.
+            rings.bounds = CGRect(origin: .zero, size: bounds.size)
+            rings.position = center
+            ring.bounds = rings.bounds
+            ring.position = center
             ring.path = CGPath(ellipseIn: box, transform: nil)
             discLayer.bounds = CGRect(origin: .zero, size: box.size)
             discLayer.position = center
             discLayer.path = CGPath(ellipseIn: discLayer.bounds, transform: nil)
-            logo.frame = box.insetBy(dx: 17, dy: 17)
+            logo.frame = box.insetBy(dx: disc * 0.2, dy: disc * 0.2)
+            logoShape.frame = logo.bounds
             CATransaction.commit()
             startRings()
         }
@@ -298,14 +389,14 @@ struct SongRipples: NSViewRepresentable {
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
             let scale = window?.backingScaleFactor ?? 2
-            [ring, discLayer, logo].forEach { $0.contentsScale = scale }
+            [ring, discLayer, logo, logoShape].forEach { $0.contentsScale = scale }
         }
 
         private func startRings() {
             guard !still, ring.animation(forKey: "out") == nil else { return }
             let grow = CABasicAnimation(keyPath: "transform.scale")
             grow.fromValue = 1
-            grow.toValue = 1.7
+            grow.toValue = 1 + spread
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 1
             fade.toValue = 0
@@ -323,7 +414,7 @@ struct SongRipples: NSViewRepresentable {
         private func apply(_ level: CGFloat) {
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.12)
-            let reach = 1 + 0.4 * level
+            let reach = 1 + 0.57 * spread * level
             rings.transform = CATransform3DMakeScale(reach, reach, 1)
             rings.opacity = Float(0.25 + 0.75 * level)
             ring.lineWidth = 1.5 + 2 * level

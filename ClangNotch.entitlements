@@ -11,5 +11,8 @@
 	     documented, so it is here to be safe; the user still gets the Automation prompt. -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
+	<!-- 노래 찾기 from the microphone: Hardened Runtime gives silence without it. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 </dict>
 </plist>

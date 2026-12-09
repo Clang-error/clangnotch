@@ -5,8 +5,8 @@ import CoreAudio
 import ShazamKit
 import os
 
-/// 노래 찾기: listens to everything the Mac plays (ClangNotch's own sounds left out) and asks
-/// the Shazam catalog what it is. Nothing is listened to until it is asked.
+/// 노래 찾기: listens to everything the Mac plays (ClangNotch's own sounds left out), or to the
+/// microphone, and asks the Shazam catalog what it is. Nothing is listened to until it is asked.
 @MainActor
 final class SongFinder: ObservableObject {
     static let shared = SongFinder()
@@ -25,9 +25,16 @@ final class SongFinder: ObservableObject {
         }
     }
 
-    enum Phase: Equatable { case idle, listening, found(Song), notFound }
+    enum Phase: Equatable { case idle, listening, found(Song), notFound
+        /// No permission for the source it listens to.
+        case noAccess
+    }
+    enum Source: String { case mac, mic }
 
     @Published private(set) var phase: Phase = .idle
+    @Published private(set) var source: Source
+    /// The microphone listened to, while it is.
+    @Published private(set) var microphone: String?
     /// How loud what it hears is, 0…1, 20 times a second, for the ripples.
     let level = CurrentValueSubject<Float, Never>(0)
 
@@ -38,25 +45,75 @@ final class SongFinder: ObservableObject {
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.songFinder", qos: .userInitiated)
     nonisolated static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "SongFinder")
 
-    private init() {}
+    private init() {
+        source = Source(rawValue: AppSettings.shared.songFinderSource) ?? .mac
+    }
+
+    /// Remembered; listening starts over from the new source.
+    func use(_ new: Source) {
+        guard new != source else { return }
+        source = new
+        AppSettings.shared.songFinderSource = new.rawValue
+        if isActive { start() }
+    }
 
     func start() {
         stopListening()
         generation += 1
         let mine = generation
         level.send(0)
+        microphone = nil
         phase = .listening
-        guard AudioTap.isSafe else {
-            Self.log.info("Bluetooth output with the mic in use: not listening")
+        switch source {
+        case .mac:
+            guard !AudioCapturePermission.isDenied else {
+                phase = .noAccess
+                return
+            }
+            guard AudioTap.isSafe else {
+                Self.log.info("Bluetooth output with the mic in use: not listening")
+                phase = .notFound
+                return
+            }
+            listen(device: nil, generation: mine)
+        case .mic:
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized:
+                listenToMicrophone(generation: mine)
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            let finder = SongFinder.shared
+                            guard finder.generation == mine else { return }
+                            if granted { finder.listenToMicrophone(generation: mine) } else { finder.phase = .noAccess }
+                        }
+                    }
+                }
+            default:
+                phase = .noAccess
+            }
+        }
+    }
+
+    private func listenToMicrophone(generation mine: Int) {
+        guard let device = AudioInput.preferredDevice() else {
+            Self.log.info("no microphone")
             phase = .notFound
             return
         }
+        microphone = AudioInput.name(device)
+        listen(device: device, generation: mine)
+    }
+
+    /// The Mac's sound, or the microphone `device`.
+    private func listen(device: AudioObjectID?, generation mine: Int) {
         let catalog = SHSession().catalog
         // Asked at each mark; the last one ends the listening.
         let longest = min(12, catalog.maximumQuerySignatureDuration)
         let marks = [4, 8].map { max($0, catalog.minimumQuerySignatureDuration) }.filter { $0 < longest } + [longest]
         queue.async { [queue] in
-            let made = Listener(queue: queue, marks: marks, onLevel: { value in
+            let made = Listener(microphone: device, queue: queue, marks: marks, onLevel: { value in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard SongFinder.shared.generation == mine else { return }
@@ -76,7 +133,8 @@ final class SongFinder: ObservableObject {
                         return
                     }
                     guard let made else {
-                        finder.phase = .notFound
+                        // Turned down at the prompt the tap put up, or earlier.
+                        finder.phase = device == nil && !AudioCapturePermission.isGranted ? .noAccess : .notFound
                         return
                     }
                     finder.listener = made
@@ -95,6 +153,7 @@ final class SongFinder: ObservableObject {
     private func stopListening() {
         if let listener { queue.async { listener.stop() } }
         listener = nil
+        microphone = nil
         level.send(0)
     }
 
@@ -123,6 +182,20 @@ final class SongFinder: ObservableObject {
         }
     }
 
+    var noAccessTitle: String {
+        source == .mic ? L("마이크 권한 없음", "No microphone access") : L("오디오 캡처 권한 없음", "No audio-capture access")
+    }
+
+    var noAccessSymbol: String { source == .mic ? "mic.slash.fill" : "speaker.slash.fill" }
+
+    /// The Privacy pane that lists the permission: system audio recording sits under screen recording.
+    func openAccessSettings() {
+        let pane = source == .mic ? "Privacy_Microphone" : "Privacy_ScreenCapture"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private static func image(at url: URL?) async -> NSImage? {
         guard let url else { return nil }
         var request = URLRequest(url: url)
@@ -132,29 +205,39 @@ final class SongFinder: ObservableObject {
     }
 }
 
-/// The system-wide tap and the signature, on the finder's queue.
+/// The system-wide tap or the microphone, and the signature, on the finder's queue.
 private final class Listener {
     private var tap: AudioTap?
+    private var input: AudioInput?
 
-    init?(queue: DispatchQueue, marks: [TimeInterval], onLevel: @escaping (Float) -> Void,
+    /// The Mac's sound without `microphone`.
+    init?(microphone: AudioObjectID?, queue: DispatchQueue, marks: [TimeInterval], onLevel: @escaping (Float) -> Void,
           onSignature: @escaping (SHSignature, Bool) -> Void) {
-        let own = AudioTap.processObject(getpid()).map { [$0] } ?? []
-        tap = AudioTap(CATapDescription(stereoGlobalTapButExcludeProcesses: own), name: "ClangNotchSongFinder",
-                       queue: queue, reader: { rate, format in
-            let reader = SignatureReader(sampleRate: rate, format: format, marks: marks)
+        let reader = { (rate: Double, format: AudioStreamBasicDescription) -> (UnsafeMutableAudioBufferListPointer) -> Void in
+            let signature = SignatureReader(sampleRate: rate, format: format, marks: marks)
             let analyzer = LevelAnalyzer(sampleRate: rate)
             return { buffers in
                 if let levels = analyzer.push(buffers) { onLevel(levels.reduce(0, +) / Float(levels.count)) }
-                if let (signature, last) = reader.push(buffers) { onSignature(signature, last) }
+                if let (made, last) = signature.push(buffers) { onSignature(made, last) }
             }
-        })
-        guard tap != nil else { return nil }
-        SongFinder.log.info("listening")
+        }
+        if let microphone {
+            input = AudioInput(device: microphone, queue: queue, reader: reader)
+            guard input != nil else { return nil }
+        } else {
+            let own = AudioTap.processObject(getpid()).map { [$0] } ?? []
+            tap = AudioTap(CATapDescription(stereoGlobalTapButExcludeProcesses: own), name: "ClangNotchSongFinder",
+                           queue: queue, reader: reader)
+            guard tap != nil else { return nil }
+        }
+        SongFinder.log.info("listening to \(microphone == nil ? "the Mac" : "the microphone", privacy: .public)")
     }
 
     func stop() {
         tap?.stop()
+        input?.stop()
         tap = nil
+        input = nil
     }
 }
 

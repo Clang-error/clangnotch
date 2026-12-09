@@ -88,14 +88,83 @@ final class AudioTap {
         return !bluetooth || AudioMixerManager.micCapturingAppName() == nil
     }
 
-    private static func property<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T) -> T? {
+    static func property<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T,
+                            scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> T? {
         var value = empty
         var size = UInt32(MemoryLayout<T>.size)
-        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
                                                  mElement: kAudioObjectPropertyElementMain)
         let status = withUnsafeMutableBytes(of: &value) {
             AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0.baseAddress!)
         }
         return status == noErr ? value : nil
+    }
+
+    static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids
+    }
+}
+
+/// A microphone read straight from its device. Without the microphone permission the buffers
+/// are silent, so ask for it first.
+final class AudioInput {
+    private let device: AudioObjectID
+    private var procID: AudioDeviceIOProcID?
+
+    /// `reader` as `AudioTap`'s.
+    init?(device: AudioObjectID, queue: DispatchQueue,
+          reader: (_ sampleRate: Double, _ format: AudioStreamBasicDescription) -> (UnsafeMutableAudioBufferListPointer) -> Void) {
+        self.device = device
+        guard let stream = AudioTap.objects(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput).first,
+              let format = AudioTap.property(stream, kAudioStreamPropertyVirtualFormat, AudioStreamBasicDescription()) else {
+            AudioTap.log.error("microphone: no input stream")
+            return nil
+        }
+        let rate = AudioTap.property(device, kAudioDevicePropertyNominalSampleRate, Float64(0)).flatMap { $0 > 0 ? $0 : nil }
+            ?? format.mSampleRate
+        let onBuffers = reader(rate, format)
+        let made = AudioDeviceCreateIOProcIDWithBlock(&procID, device, queue) { _, input, _, _, _ in
+            onBuffers(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)))
+        }
+        guard made == noErr, procID != nil, AudioDeviceStart(device, procID) == noErr else {
+            stop()
+            AudioTap.log.error("microphone: didn't start")
+            return nil
+        }
+    }
+
+    func stop() {
+        if let procID {
+            AudioDeviceStop(device, procID)
+            AudioDeviceDestroyIOProcID(device, procID)
+        }
+        procID = nil
+    }
+
+    /// The default input, but the built-in microphone over a Bluetooth one: opening a headset's
+    /// microphone drops what it plays to call quality.
+    static func preferredDevice() -> AudioObjectID? {
+        let preferred = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+        if let preferred, !isBluetooth(preferred) { return preferred }
+        let builtIn = AudioTap.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices).first {
+            AudioMixerManager.transportType($0) == kAudioDeviceTransportTypeBuiltIn
+                && !AudioTap.objects($0, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput).isEmpty
+        }
+        return builtIn ?? preferred
+    }
+
+    static func name(_ device: AudioObjectID) -> String? {
+        AudioMixerManager.strProp(device, kAudioObjectPropertyName)
+    }
+
+    private static func isBluetooth(_ device: AudioObjectID) -> Bool {
+        let transport = AudioMixerManager.transportType(device)
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 }

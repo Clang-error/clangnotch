@@ -8,6 +8,11 @@ enum AudioCapturePermission {
         return preflight("kTCCServiceAudioCapture" as CFString, nil) == 0
     }
 
+    /// Turned down, as against not asked yet (2), which a tap would ask.
+    static var isDenied: Bool {
+        preflight?("kTCCServiceAudioCapture" as CFString, nil) == 1
+    }
+
     private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
     private static let preflight: Preflight? = {
         guard let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
