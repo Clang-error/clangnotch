@@ -5,7 +5,6 @@ struct TWorldUsageView: View {
     @State private var spinning = false
     /// Nothing publishes when the manual cooldown expires, so the view has to re-evaluate on its own.
     @State private var now = Date()
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -86,7 +85,7 @@ struct TWorldUsageView: View {
     private func remainingColor(_ fraction: Double) -> Color {
         if fraction <= 0.2 { return .red }
         if fraction <= 0.4 { return .yellow }
-        return accent
+        return NotchPalette.ink.opacity(0.85)
     }
 
     private var refreshHelp: String {

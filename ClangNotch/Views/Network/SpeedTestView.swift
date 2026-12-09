@@ -5,7 +5,6 @@ struct SpeedTestView: View {
     @ObservedObject private var network = NetworkInfoManager.shared
     @ObservedObject private var settings = AppSettings.shared
 
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
     private let failed = Color(red: 0.95, green: 0.35, blue: 0.35)
 
     private var dialValue: Double? {
@@ -30,6 +29,23 @@ struct SpeedTestView: View {
     }
 
     var body: some View {
+        ScrollView(.vertical) {
+            content
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            // Also detects leaving the hotspot while the Speed tab stays open.
+            while !Task.isCancelled {
+                network.refresh()
+                // Notices a hotspot added to the list since the last network change.
+                TetherAppUsage.shared.check()
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 10) {
             networkRow
             dial
@@ -47,7 +63,6 @@ struct SpeedTestView: View {
             if let usageNetwork = TetherAppUsage.network(ssid: network.ssid) {
                 TetherAppUsageView(network: usageNetwork)
             }
-            Spacer(minLength: 0)
             if let finishedAt = manager.finishedAt {
                 measuredAtRow(finishedAt)
             }
@@ -55,16 +70,7 @@ struct SpeedTestView: View {
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
-            // Also detects leaving the hotspot while the Speed tab stays open.
-            while !Task.isCancelled {
-                network.refresh()
-                // Notices a hotspot added to the list since the last network change.
-                TetherAppUsage.shared.check()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
-        }
+        .frame(maxWidth: .infinity)
     }
 
     private var networkRow: some View {
@@ -115,7 +121,7 @@ struct SpeedTestView: View {
                     HStack(spacing: 5) {
                         Image(systemName: capability.ok ? "checkmark" : "xmark")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(capability.ok ? accent : NotchPalette.ink.opacity(0.22))
+                            .foregroundColor(capability.ok ? .green : NotchPalette.ink.opacity(0.22))
                             .frame(width: 10)
                         Text(capability.name)
                             .font(.system(size: 11))
@@ -153,8 +159,7 @@ struct SpeedTestView: View {
                 value: manager.latencyMs.map { String(format: "%.0f", $0) } ?? "—",
                 unit: "ms",
                 icon: "dot.radiowaves.left.and.right",
-                active: manager.phase == .ping,
-                accent: accent
+                active: manager.phase == .ping
             )
             divider
             SpeedMetricCard(
@@ -162,8 +167,7 @@ struct SpeedTestView: View {
                 value: manager.downloadMbps.map(SpeedFormat.mbps) ?? "—",
                 unit: "Mbps",
                 icon: "arrow.down",
-                active: manager.phase == .download,
-                accent: accent
+                active: manager.phase == .download
             )
             divider
             SpeedMetricCard(
@@ -171,8 +175,7 @@ struct SpeedTestView: View {
                 value: manager.uploadMbps.map(SpeedFormat.mbps) ?? "—",
                 unit: "Mbps",
                 icon: "arrow.up",
-                active: manager.phase == .upload,
-                accent: accent
+                active: manager.phase == .upload
             )
         }
     }
@@ -208,11 +211,10 @@ struct SpeedTestView: View {
         } label: {
             Text(running ? L("취소", "Cancel") : L("측정", "Test"))
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(running ? NotchPalette.ink.opacity(0.8) : .black)
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 96)
+                .padding(.horizontal, 22)
                 .padding(.vertical, 8)
-                .background(running ? NotchPalette.ink.opacity(0.12) : accent, in: Capsule())
-                .contentShape(Capsule())
+                .notchActionPill(prominent: !running)
         }
         .buttonStyle(.plain)
     }
@@ -224,7 +226,6 @@ private struct SpeedMetricCard: View {
     let unit: String
     let icon: String
     let active: Bool
-    let accent: Color
 
     var body: some View {
         VStack(spacing: 4) {
@@ -234,7 +235,7 @@ private struct SpeedMetricCard: View {
                 Text(title)
                     .font(.system(size: 10, weight: .medium))
             }
-            .foregroundColor(active ? accent : NotchPalette.ink.opacity(0.5))
+            .foregroundColor(active ? NotchPalette.ink : NotchPalette.ink.opacity(0.5))
 
             Text(value)
                 .font(.system(size: 20, weight: .semibold))
@@ -261,8 +262,6 @@ struct SpeedPeekHeader: View {
     @ObservedObject var manager: SpeedTestManager
     @ObservedObject private var network = NetworkInfoManager.shared
 
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
-
     private var verdict: SpeedVerdict? {
         SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs)
     }
@@ -287,7 +286,7 @@ struct SpeedPeekHeader: View {
             HStack(spacing: 5) {
                 Image(systemName: "speedometer")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(accent)
+                    .foregroundColor(NotchPalette.ink.opacity(0.8))
                 Text(label)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(labelColor)
@@ -318,8 +317,6 @@ struct SpeedPeekHeader: View {
 struct SpeedPeekContent: View {
     @ObservedObject var manager: SpeedTestManager
 
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
-
     var body: some View {
         let live = manager.liveMbps > 0 ? SpeedFormat.mbps(manager.liveMbps) : nil
         HStack(spacing: 0) {
@@ -347,7 +344,7 @@ struct SpeedPeekContent: View {
         VStack(spacing: 2) {
             Text(title)
                 .font(.system(size: 10, weight: .medium))
-                .foregroundColor(active ? accent : NotchPalette.ink.opacity(0.5))
+                .foregroundColor(active ? NotchPalette.ink : NotchPalette.ink.opacity(0.5))
             HStack(alignment: .lastTextBaseline, spacing: 3) {
                 Text(value ?? "—")
                     .font(.system(size: 14, weight: .semibold))
@@ -384,10 +381,10 @@ struct SpeedVerdict {
         switch download {
         case 100...:
             headline = L("매우 빠름", "Excellent")
-            tone = Color(red: 0.3, green: 0.85, blue: 0.55)
+            tone = .green
         case 50..<100:
             headline = L("빠름", "Great")
-            tone = Color(red: 0.3, green: 0.85, blue: 0.55)
+            tone = .green
         case 25..<50:
             headline = L("양호", "Good")
             tone = Color(red: 0.6, green: 0.85, blue: 0.4)

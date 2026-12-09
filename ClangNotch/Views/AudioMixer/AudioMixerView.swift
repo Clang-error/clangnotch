@@ -58,8 +58,6 @@ private struct AppVolumeRow: View {
     let manager: AudioMixerManager
     @State private var gain: Float
 
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
-
     init(app: AudioApp, manager: AudioMixerManager) {
         self.app = app
         self.manager = manager
@@ -67,61 +65,63 @@ private struct AppVolumeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 12) {
             if let icon = app.icon {
                 Image(nsImage: icon).resizable().frame(width: 22, height: 22)
             } else {
                 Image(systemName: "app.dashed").resizable().frame(width: 22, height: 22)
                     .foregroundColor(NotchPalette.ink.opacity(0.4))
             }
-            VolumePill(name: app.name, gain: $gain, accent: accent) {
+            VolumeSlider(name: app.name, gain: $gain) {
                 manager.setGain(gain, for: app)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .notchCard(cornerRadius: 8)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 14).padding(.vertical, 4)
         .onChange(of: app.gain) { _, newValue in
             if abs(newValue - gain) > 0.001 { gain = newValue }
         }
     }
 }
 
-/// The text under the fill is redrawn dark, so it flips colour exactly where the fill ends.
+/// The name and level over a thin line, as the battery rows; the whole row drags.
 /// The gain is applied when the finger lifts.
-private struct VolumePill: View {
+private struct VolumeSlider: View {
     let name: String
     @Binding var gain: Float
-    let accent: Color
     let commit: () -> Void
 
-    private let height: CGFloat = 26
-
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let fillWidth = width * CGFloat(gain)
-            ZStack(alignment: .leading) {
-                Capsule().fill(NotchPalette.ink.opacity(0.1))
-                labels(color: NotchPalette.ink.opacity(0.85), percentColor: gain < 0.99 ? accent : NotchPalette.ink.opacity(0.5))
-                Capsule()
-                    .fill(accent)
-                    .frame(width: max(height, fillWidth))
-                    .opacity(gain > 0.005 ? 1 : 0)
-                labels(color: .black.opacity(0.8), percentColor: .black.opacity(0.8))
-                    .mask(alignment: .leading) {
-                        Rectangle().frame(width: max(height, fillWidth))
-                    }
-                    .opacity(gain > 0.005 ? 1 : 0)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(name)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(NotchPalette.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("\(Int(gain * 100))%")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(NotchPalette.ink.opacity(gain < 0.99 ? 1 : 0.5))
             }
-            .contentShape(Capsule())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in gain = Float(min(max(value.location.x / width, 0), 1)) }
-                    .onEnded { _ in commit() }
-            )
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                NotchLevelLine(fraction: Double(gain))
+                    .overlay(alignment: .leading) {
+                        Circle()
+                            .fill(NotchPalette.ink)
+                            .frame(width: 11, height: 11)
+                            .offset(x: min(max(0, width * CGFloat(gain) - 5.5), width - 11))
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in gain = Float(min(max(value.location.x / width, 0), 1)) }
+                            .onEnded { _ in commit() }
+                    )
+            }
+            .frame(height: 14)
         }
-        .frame(height: height)
         .accessibilityElement()
         .accessibilityLabel(name)
         .accessibilityValue("\(Int(gain * 100))%")
@@ -133,20 +133,5 @@ private struct VolumePill: View {
             }
             commit()
         }
-    }
-
-    private func labels(color: Color, percentColor: Color) -> some View {
-        HStack {
-            Text(name)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(color)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            Text("\(Int(gain * 100))%")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(percentColor)
-        }
-        .padding(.horizontal, 10)
-        .allowsHitTesting(false)
     }
 }

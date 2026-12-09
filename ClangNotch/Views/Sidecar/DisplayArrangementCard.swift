@@ -37,7 +37,6 @@ struct DisplayArrangementCard: View {
     /// A dropped screen's new origin, drawn until macOS reports the new layout.
     @State private var placed: (id: CGDirectDisplayID, origin: CGPoint)?
 
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
     private static let mapHeight: CGFloat = 160
 
     private var focus: CGDirectDisplayID? {
@@ -86,7 +85,7 @@ struct DisplayArrangementCard: View {
             if let moving {
                 let target = place(Self.snapped(dragged(moving, scale: scale), to: others(than: moving)))
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .stroke(NotchPalette.ink.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .frame(width: moving.frame.width * scale, height: moving.frame.height * scale)
                     .position(x: target.x + moving.frame.width * scale / 2, y: target.y + moving.frame.height * scale / 2)
             }
@@ -125,12 +124,12 @@ struct DisplayArrangementCard: View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         let symbol = display.isSidecar ? "ipad.landscape" : (display.isBuiltin ? "laptopcomputer" : "display")
         return shape
-            .fill(focused ? accent.opacity(0.22) : NotchPalette.ink.opacity(0.12))
-            .overlay(shape.stroke(focused ? accent : NotchPalette.ink.opacity(0.3), lineWidth: 1.5))
+            .fill(NotchPalette.ink.opacity(focused ? 0.25 : 0.12))
+            .overlay(shape.stroke(NotchPalette.ink.opacity(focused ? 0.9 : 0.3), lineWidth: 1.5))
             .overlay(
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(focused ? accent : NotchPalette.ink.opacity(0.6))
+                    .foregroundColor(NotchPalette.ink.opacity(focused ? 1 : 0.6))
             )
             .overlay(alignment: .top) {
                 if display.isMain {

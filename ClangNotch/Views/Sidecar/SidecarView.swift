@@ -17,8 +17,14 @@ struct SidecarView: View {
                 if manager.devices.isEmpty {
                     emptyState
                 } else {
-                    ForEach(manager.devices) { device in
-                        SidecarCard(device: device, manager: manager)
+                    VStack(spacing: 0) {
+                        ForEach(Array(manager.devices.enumerated()), id: \.element.id) { index, device in
+                            if index > 0 {
+                                Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1)
+                                    .padding(.horizontal, 14)
+                            }
+                            SidecarRow(device: device, manager: manager)
+                        }
                     }
                 }
                 if displays.count > 1 {
@@ -26,7 +32,7 @@ struct SidecarView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
             }
-            // The iPad card folding and the 배치도 카드 arriving move the layout together.
+            // An iPad coming or going and the 배치도 카드 arriving move the layout together.
             .animation(Self.spring, value: manager.devices)
             .animation(Self.spring, value: displays.count > 1)
             .padding(.vertical, 6)
@@ -65,24 +71,16 @@ struct SidecarView: View {
     }
 }
 
-private struct SidecarCard: View {
+private struct SidecarRow: View {
     let device: SidecarDeviceInfo
     @ObservedObject var manager: SidecarManager
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-    /// Ties the glyph, name, status and button of the two layouts so they slide into place.
-    @Namespace private var morph
-
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)   // connected (green)
-    private let pending = Color(red: 1.0, green: 0.78, blue: 0.3)   // switching (amber)
+    private let pending = Color(red: 1.0, green: 0.78, blue: 0.3)
 
     private var busy: Bool { manager.busyDeviceID == device.id }
     private var connecting: Bool { busy && manager.busyTarget == true }
     private var disconnecting: Bool { busy && manager.busyTarget == false }
     private var connected: Bool { device.isConnected }
-
-    private var tone: Color { busy ? pending : (connected ? accent : NotchPalette.ink.opacity(0.25)) }
 
     private var statusText: String {
         if connecting { return L("연결 중…", "Connecting…") }
@@ -90,150 +88,52 @@ private struct SidecarCard: View {
         return connected ? L("연결됨", "Connected") : L("연결 안 됨", "Not connected")
     }
 
-    private var buttonText: String {
-        if connecting { return L("연결 중…", "Connecting…") }
-        if disconnecting { return L("연결 해제 중…", "Disconnecting…") }
-        return connected ? L("연결 해제", "Disconnect") : L("연결", "Connect")
-    }
-
     var body: some View {
-        Group {
-            // Connected, the card folds into one short row so the 배치도 카드 below fits.
-            if connected {
-                HStack(spacing: 12) {
-                    compactGlyph
-                        .matchedGeometryEffect(id: "glyph", in: morph)
-                    VStack(alignment: .leading, spacing: 3) {
-                        nameText
-                            .matchedGeometryEffect(id: "name", in: morph)
-                        statusRow
-                            .matchedGeometryEffect(id: "status", in: morph)
+        HStack(spacing: 12) {
+            Image(systemName: "ipad.landscape")
+                .font(.system(size: 22))
+                .foregroundColor(NotchPalette.ink.opacity(connected ? 0.9 : 0.5))
+                .frame(width: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(device.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(NotchPalette.ink)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if busy {
+                        ProgressView().controlSize(.mini).tint(pending)
+                    } else {
+                        Circle()
+                            .fill(connected ? Color.green : NotchPalette.ink.opacity(0.35))
+                            .frame(width: 6, height: 6)
                     }
-                    Spacer(minLength: 8)
-                    HStack(spacing: 6) {
-                        optionChip(.sidebar, symbol: "sidebar.left", name: L("사이드바 보기", "Show Sidebar"))
-                        optionChip(.touchBar, symbol: "rectangle.bottomthird.inset.filled", name: L("Touch Bar 보기", "Show Touch Bar"))
-                    }
-                    actionButton
-                        .frame(width: 110)
-                        .matchedGeometryEffect(id: "button", in: morph)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            } else {
-                VStack(spacing: 12) {
-                    iPadGlyph
-                    VStack(spacing: 3) {
-                        nameText
-                            .matchedGeometryEffect(id: "name", in: morph)
-                        statusRow
-                            .matchedGeometryEffect(id: "status", in: morph)
-                    }
-                    actionButton
-                        .matchedGeometryEffect(id: "button", in: morph)
-                }
-                .padding(14)
-            }
-        }
-        .animation(reduceMotion ? nil : SidecarView.spring, value: connected)
-        .frame(maxWidth: .infinity)
-        .background(NotchPalette.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke((busy || connected) ? tone.opacity(0.45) : NotchPalette.ink.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.horizontal, 6)
-    }
-
-    private var nameText: some View {
-        Text(device.name)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(NotchPalette.ink)
-            .lineLimit(1)
-    }
-
-    private var statusRow: some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(busy ? pending : (connected ? accent : NotchPalette.ink.opacity(0.3)))
-                .frame(width: 6, height: 6)
-            Text(statusText)
-                .font(.system(size: 11, weight: busy ? .semibold : .regular))
-                .foregroundColor(busy ? pending : (connected ? accent.opacity(0.9) : NotchPalette.ink.opacity(0.5)))
-        }
-    }
-
-    private var compactGlyph: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(tone.opacity(0.12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(tone, lineWidth: 2)
-            )
-            .frame(width: 26, height: 36)
-            .overlay {
-                if busy {
-                    ProgressView().controlSize(.mini).tint(pending)
-                } else {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(accent)
+                    Text(statusText)
+                        .font(.system(size: 11))
+                        .foregroundColor(busy ? pending : NotchPalette.ink.opacity(0.55))
                 }
             }
-    }
-
-    private var iPadGlyph: some View {
-        ZStack {
-            Circle()
-                .fill(tone.opacity(busy ? 0.18 : 0))
-                .frame(width: 96, height: 96)
-                .blur(radius: 14)
-                .scaleEffect(pulse ? 1.12 : 0.9)
-                .opacity(busy ? (pulse ? 0.55 : 0.25) : 0)
-
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(busy ? tone.opacity(0.12) : NotchPalette.ink.opacity(0.04))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(tone, lineWidth: 2.5)
-                )
-                .frame(width: 50, height: 68)
-                .overlay(glyphCenter)
-                .matchedGeometryEffect(id: "glyph", in: morph)
+            Spacer(minLength: 8)
+            if connected && !busy {
+                optionChip(.sidebar, symbol: "sidebar.left", name: L("사이드바 보기", "Show Sidebar"))
+                optionChip(.touchBar, symbol: "rectangle.bottomthird.inset.filled", name: L("Touch Bar 보기", "Show Touch Bar"))
+            }
+            if !busy { actionButton }
         }
-        .frame(height: 96)
-        .onAppear {
-            // Reduce Motion: the halo stays at rest instead of breathing.
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) { pulse = true }
-        }
-    }
-
-    @ViewBuilder
-    private var glyphCenter: some View {
-        if busy {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-                .tint(pending)
-        } else {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .light))
-                .foregroundColor(NotchPalette.ink.opacity(0.35))
-        }
+        .animation(.smooth(duration: 0.25), value: connected)
+        .animation(.smooth(duration: 0.25), value: busy)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func optionChip(_ option: SidecarDisplayOption, symbol: String, name: String) -> some View {
         let on = manager.shownOptions.contains(option)
         return Button { manager.toggleShown(option) } label: {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(on ? accent : NotchPalette.ink.opacity(0.55))
+                .font(.system(size: 11, weight: .semibold))
                 .frame(width: 30, height: 26)
-                .background(on ? accent.opacity(0.18) : NotchPalette.ink.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(on ? accent.opacity(0.5) : .clear, lineWidth: 1))
+                .foregroundColor(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.7))
+                .background(Capsule().fill(on ? NotchChoiceStyle.picked : NotchPalette.ink.opacity(0.1)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help(name)
@@ -243,23 +143,13 @@ private struct SidecarCard: View {
 
     private var actionButton: some View {
         Button {
-            guard !busy else { return }
             manager.toggle(device)
         } label: {
-            HStack(spacing: 6) {
-                if busy {
-                    ProgressView().controlSize(.mini).tint(pending)
-                }
-                Text(buttonText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(busy ? pending : (connected ? NotchPalette.ink.opacity(0.9) : .black))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(
-                busy ? pending.opacity(0.15) : (connected ? NotchPalette.ink.opacity(0.12) : accent),
-                in: Capsule()
-            )
+            Text(connected ? L("연결 해제", "Disconnect") : L("연결", "Connect"))
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(.horizontal, connected ? 14 : 20)
+                .frame(height: 26)
+                .notchActionPill(prominent: !connected)
         }
         .buttonStyle(.plain)
         .disabled(manager.busyDeviceID != nil)

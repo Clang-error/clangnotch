@@ -7,7 +7,7 @@ struct BatteryView: View {
 
     var body: some View {
         ScrollView(.vertical) {
-            VStack(spacing: 6) {
+            VStack(spacing: 10) {
                 ForEach(manager.lowPriorityDevices) { low in
                     lowBatteryBadgeRow(low)
                 }
@@ -188,14 +188,15 @@ private struct BatteryRow: View {
     /// The Mac's row only.
     var opened: Bool? = nil
 
-    private let good = Color(red: 0.3, green: 0.85, blue: 0.55)
-    private let warn = Color(red: 1.0, green: 0.78, blue: 0.3)
     private let critical = Color(red: 0.95, green: 0.35, blue: 0.35)
 
+    private var low: Bool { device.percent <= 20 }
+
+    /// Colour only for a state: low red, charging green, the rest the ink.
     private var tone: Color {
-        if device.percent <= 20 { return critical }
-        if device.percent <= 40 { return warn }
-        return good
+        if low { return critical }
+        if device.charging { return .green }
+        return NotchPalette.ink.opacity(0.85)
     }
 
     /// 캐시값은 흐리게. 너무 흐리면 기기가 목록에서 빠진 걸로 오해한다.
@@ -225,85 +226,68 @@ private struct BatteryRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 12) {
             Image(systemName: device.symbol)
-                .font(.system(size: 15))
-                .foregroundColor(NotchPalette.ink.opacity(0.75))
+                .font(.system(size: 14))
+                .foregroundColor(NotchPalette.ink.opacity(0.6))
                 .frame(width: 22, height: 22)
-            pill
+            VStack(alignment: .leading, spacing: 5) {
+                labels
+                NotchLevelLine(fraction: Double(device.percent) / 100, color: tone)
+            }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.5), value: device.charging)
         .animation(.smooth, value: device.percent)
         .opacity(dim)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .notchCard(cornerRadius: 8)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 14).padding(.vertical, 4)
     }
 
-    private let height: CGFloat = 26
-
-    private var pill: some View {
-        GeometryReader { geometry in
-            let fillWidth = max(height, geometry.size.width * CGFloat(device.percent) / 100)
-            ZStack(alignment: .leading) {
-                Capsule().fill(NotchPalette.ink.opacity(0.1))
-                labels(color: NotchPalette.ink.opacity(0.85), dimColor: NotchPalette.ink.opacity(0.5))
-                Capsule()
-                    .fill(tone)
-                    .frame(width: fillWidth)
-                labels(color: .black.opacity(0.8), dimColor: .black.opacity(0.55))
-                    .mask(alignment: .leading) { Rectangle().frame(width: fillWidth) }
-            }
-        }
-        .frame(height: height)
-    }
-
-    private func labels(color: Color, dimColor: Color) -> some View {
-        HStack(spacing: 5) {
+    private var labels: some View {
+        HStack(spacing: 6) {
             Text(device.name)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(color)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(NotchPalette.ink)
                 .lineLimit(1)
             if device.charging {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 8))
-                    .foregroundColor(color)
+                    .font(.system(size: 9))
+                    .foregroundColor(.green)
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
             if pinned {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8))
-                    .foregroundColor(dimColor)
+                    .foregroundColor(NotchPalette.ink.opacity(0.45))
             }
             if let closedRank {
                 Text(L("\(closedRank + 1)순위", "#\(closedRank + 1)"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(dimColor)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.45))
             }
             if !device.live {
                 Text(staleLabel)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(dimColor)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.ink.opacity(0.45))
             }
             Spacer(minLength: 6)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 10))
-                    .foregroundColor(dimColor)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.ink.opacity(0.45))
                     .lineLimit(1)
             }
             Text("\(device.percent)%")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(color)
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundColor(low ? critical : NotchPalette.ink)
                 .contentTransition(.numericText(value: Double(device.percent)))
             if let opened {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(dimColor)
+                    .foregroundColor(NotchPalette.ink.opacity(0.45))
                     .rotationEffect(.degrees(opened ? 180 : 0))
             }
         }
-        .padding(.horizontal, 10)
     }
 }
 
@@ -392,15 +376,8 @@ private struct MacEnergyPanel: View {
             .padding(.horizontal, 6)
             // How much of the charger's most it takes now.
             if let adapter, adapter > 0, let power = manager.macPower {
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(NotchPalette.ink.opacity(0.1))
-                        Capsule().fill(Color.green.opacity(0.8))
-                            .frame(width: geometry.size.width * min(1, max(0, power.watts / Double(adapter))))
-                    }
-                }
-                .frame(height: 4)
-                .padding(.horizontal, 6)
+                NotchLevelLine(fraction: min(1, max(0, power.watts / Double(adapter))), color: .green)
+                    .padding(.horizontal, 6)
                 .animation(.smooth(duration: 0.3), value: power.watts)
             }
             if manager.macEnergyCapabilities != nil {

@@ -7,7 +7,6 @@ struct TetherAppUsageView: View {
     @AppStorage("tetherAppUsagePeriod") private var savedPeriod = TetherAppUsage.Period.today.rawValue
     @Namespace private var periodPill
     @State private var shownApps = Self.firstApps
-    private let accent = Color(red: 0.3, green: 0.85, blue: 0.55)
     private static let firstApps = 5
     private static let moreApps = 10
 
@@ -111,7 +110,7 @@ struct TetherAppUsageView: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(NotchPalette.ink.opacity(0.1))
-                    Capsule().fill(accent).frame(width: max(3, geo.size.width * share))
+                    Capsule().fill(NotchPalette.ink.opacity(0.85)).frame(width: max(3, geo.size.width * share))
                 }
             }
             .frame(height: 4)

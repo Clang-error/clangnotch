@@ -5,15 +5,19 @@ struct KeyboardLockView: View {
     @ObservedObject private var tester = KeyTester.shared
 
     var body: some View {
-        Group {
-            if manager.hasAccessibilityPermission {
-                lockToggle
-            } else {
-                permissionPrompt
+        ScrollView(.vertical) {
+            Group {
+                if manager.hasAccessibilityPermission {
+                    lockToggle
+                } else {
+                    permissionPrompt
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { manager.refreshPermissionStatus() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
@@ -60,11 +64,11 @@ struct KeyboardLockView: View {
                     Text(manager.isLocked ? L("키보드 잠김", "Keyboard Locked") : L("키보드 잠그기", "Lock Keyboard"))
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundColor(manager.isLocked ? .black : NotchPalette.ink)
+                .foregroundColor(manager.isLocked ? NotchChoiceStyle.pickedText : NotchPalette.ink)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(
-                    manager.isLocked ? Color.green : NotchPalette.ink.opacity(0.1),
+                    manager.isLocked ? NotchChoiceStyle.picked : NotchPalette.ink.opacity(0.1),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
             }

@@ -97,7 +97,7 @@ private struct ClipboardRowView: View {
                 if copied {
                     Label(L("복사됨", "Copied"), systemImage: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(NotchPalette.accent)
+                        .foregroundColor(.green)
                         .padding(.top, 1)
                 } else if hovering {
                     // Room for the pin/delete buttons laid over this corner below.

@@ -114,6 +114,33 @@ extension View {
             .background(Capsule().fill(NotchChoiceStyle.groupFill))
             .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
     }
+
+    /// A tab's main button, filled as the picked tab; the quieter one beside it (cancel,
+    /// disconnect) is a faint fill.
+    func notchActionPill(prominent: Bool = true) -> some View {
+        foregroundColor(prominent ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.9))
+            .background(Capsule().fill(prominent ? NotchChoiceStyle.picked : NotchPalette.ink.opacity(0.12)))
+            .contentShape(Capsule())
+    }
+}
+
+/// A level as a thin line under its label, as the agents tab's usage bars.
+struct NotchLevelLine: View {
+    let fraction: Double
+    var color: Color = NotchPalette.ink.opacity(0.85)
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(NotchPalette.ink.opacity(0.1))
+                if fraction > 0.005 {
+                    Capsule().fill(color)
+                        .frame(width: max(5, geometry.size.width * CGFloat(min(fraction, 1))))
+                }
+            }
+        }
+        .frame(height: 5)
+    }
 }
 
 struct NotchPressButtonStyle: ButtonStyle {
