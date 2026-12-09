@@ -199,8 +199,13 @@ struct MediaArtwork: View {
 struct MediaDropdownCardContent: View {
     let playing: NowPlaying
     let visible: Bool
-    /// Inside the notch: no 핀 and no X, it folds like the other dropdowns.
+    /// Inside the notch: no X, it folds like the other dropdowns.
     var attached = false
+    /// The attached player's 핀: it comes off the notch as the pinned card.
+    var detach: (() -> Void)? = nil
+
+    /// Above the title row on the detached card; the attached player has none.
+    static let detachedTop: CGFloat = 18
 
     var body: some View {
         VStack(spacing: 0) {
@@ -220,12 +225,12 @@ struct MediaDropdownCardContent: View {
                 MediaTimeline(playing: playing)
             }
             Spacer(minLength: attached ? 4 : 10)
-            MediaControlsRow(playing: playing, leading: attached ? .none : .pin)
+            MediaControlsRow(playing: playing, leading: attached ? detach.map { .detach($0) } ?? .none : .pin)
         }
         // 20 from the visible edge. The notch insets its content 35 from the window, whose first
         // 19 are the top corners' curve, so 16 from the body's edge already.
         .padding(.horizontal, attached ? 20 - (expandedNotchInset - cornerRadiusInsets.opened.top) : 20)
-        .padding(.top, attached ? 0 : 18)
+        .padding(.top, attached ? 0 : Self.detachedTop)
         .padding(.bottom, 12)
         .scaleEffect(visible ? 1 : 0.94)
         .opacity(visible ? 1 : 0)
@@ -237,7 +242,7 @@ struct MediaDropdownCardContent: View {
 /// The player's bottom row: back, play, forward in the middle; on the left the 핀 or 확장
 /// 플레이어's collapse, on the right the sound output.
 struct MediaControlsRow: View {
-    enum Leading { case none, pin, collapse(() -> Void) }
+    enum Leading { case none, pin, detach(() -> Void), collapse(() -> Void) }
     let playing: NowPlaying
     let leading: Leading
 
@@ -252,6 +257,7 @@ struct MediaControlsRow: View {
                 switch leading {
                 case .none: EmptyView()
                 case .pin: PinButton()
+                case .detach(let detach): PinButton(detach: detach)
                 case .collapse(let collapse):
                     Button(action: collapse) {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
@@ -314,21 +320,25 @@ struct SidePlayerView: View {
 }
 
 private struct PinButton: View {
+    /// Set on the attached player, which is never pinned itself.
+    var detach: (() -> Void)? = nil
     @ObservedObject private var dropdown = AirPodsDropdown.media
 
     var body: some View {
-        Button { dropdown.togglePin() } label: {
-            Image(systemName: dropdown.pinned ? "pin.fill" : "pin")
+        let pinned = detach == nil && dropdown.pinned
+        Button { if let detach { detach() } else { dropdown.togglePin() } } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
                 .font(.system(size: 17, weight: .regular))
-                .rotationEffect(.degrees(dropdown.pinned ? 0 : 45))
-                .foregroundStyle(dropdown.pinned ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .rotationEffect(.degrees(pinned ? 0 : 45))
+                .foregroundStyle(pinned ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .frame(width: 32, height: 30)
                 .contentShape(Rectangle())
-                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: dropdown.pinned)
+                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: pinned)
         }
         .buttonStyle(.plain)
-        .help(dropdown.pinned ? L("고정 해제: 노치 아래로", "Unpin: back under the notch")
-                              : L("고정: 접히지 않음, 드래그로 이동", "Pin: stays up and can be dragged anywhere"))
+        .help(pinned ? L("고정 해제: 노치 아래로", "Unpin: back under the notch")
+                     : detach != nil ? L("고정: 노치에서 분리, 드래그로 이동", "Pin: comes off the notch and can be dragged anywhere")
+                     : L("고정: 접히지 않음, 드래그로 이동", "Pin: stays up and can be dragged anywhere"))
     }
 }
 

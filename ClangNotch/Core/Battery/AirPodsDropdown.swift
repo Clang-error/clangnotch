@@ -189,6 +189,58 @@ final class AirPodsDropdown: ObservableObject {
         if !hovering { scheduleHide(after: visibleTime) }
     }
 
+    /// 붙음's 핀: the card starts pinned where the attached player is, under the notch's
+    /// dropdown that folds away over it, and falls to where a detached card rests. No drop out
+    /// of the notch, glass or blob. `titleTop` is the player's top, in points down from the
+    /// screen's top edge. Returns whether it came.
+    @discardableResult
+    func detach(_ playing: NowPlaying, titleTop: CGFloat) -> Bool {
+        guard isMedia, phase == .hidden, let screen = NotchDetector.notchScreen else { return false }
+        generation += 1
+        hideWork?.cancel()
+        hideDeadline = nil
+        hovering = false
+        MediaVolumeBand.shared.cardIsDown = true
+        volumeExtra = MediaVolumeBand.shared.reading != nil ? MediaVolumeBand.rowHeight : 0
+        let new = Card(address: "media", productID: 0, name: playing.title, level: nil, caseLevel: nil, media: playing)
+        card = new
+        inWings = false
+        layOut(on: screen)
+        // The notch's dropdown is going: the card rests as if it had never been down.
+        cardTop = max(menuBar, other.occupiedDepth) + Self.gapBelowMenuBar
+        pinned = true
+        if other.stackDepth > 0 { other.stackDepth = 0 }
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        glass = dropGlass(for: new)
+        glassOpen = true
+        contentVisible = true
+        phase = .settled
+        let rest = cardFrame(on: screen)
+        var start = rest
+        start.origin.y = screen.frame.maxY - (titleTop - MediaDropdownCardContent.detachedTop) - rest.height
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.setFrame(still ? rest : start, display: false)
+        container?.settledContentHeight = Self.mediaCardSize.height + MediaVolumeBand.rowHeight
+        container?.appear(geometry, color: fillColor, glass: glass != nil)
+        panel.ignoresMouseEvents = false
+        panel.alphaValue = still ? 0 : 1
+        panel.orderFrontRegardless()
+        NotchOverlaySpace.pin(panel)
+        NSAnimationContext.runAnimationGroup { context in
+            if still {
+                context.duration = 0.25
+                panel.animator().alphaValue = 1
+            } else {
+                // Falls, then lands with a small bounce.
+                context.duration = 0.5
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.3, 1.3)
+                panel.animator().setFrame(rest, display: true)
+            }
+        }
+        return true
+    }
+
     /// A bar inside the media card is being dragged. The card's own drag runs alongside the
     /// bars', so without this a pinned card follows the bar's drag.
     static var barDragging = false

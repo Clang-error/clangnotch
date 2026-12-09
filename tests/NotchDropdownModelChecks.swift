@@ -18,6 +18,7 @@ struct S: Hashable {
     var tether = false
     var media = false          // the 미디어 드롭다운 attached to the notch
     var song = false           // 노래 찾기's answer, down or waiting its turn
+    var pinnedCard = false     // the player pinned off the notch: its own panel, not a dropdown
     var fold = FoldClear.none  // foldPeek's clear still to run
     var settle = false         // the 400 ms re-drop after the panel closed, still to run
 }
@@ -33,6 +34,8 @@ enum E: String, CaseIterable {
     case tetherTimesOut = "the tethering dropdown's time runs out"
     case mediaStarts = "something starts playing (attached player)"
     case mediaTimesOut = "the player's time runs out"
+    case mediaPinned = "you pin the attached player"
+    case pinnedCardCloses = "the pinned player is closed"
     case songAnswers = "노래 찾기 answers with the notch not open"
     case songTimesOut = "the song dropdown's time runs out"
     case foldLands = "a fold finishes"
@@ -154,11 +157,20 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.tether else { return nil }
         dismissTetherNotice(&s)
     case .mediaStarts:
-        guard !s.media, s.notch == .closed, s.fold == .none, !notices(s).hasNotice() else { return nil }
+        // A pinned player shows the track itself (showMediaNotice returns at once).
+        guard !s.pinnedCard, !s.media, s.notch == .closed, s.fold == .none, !notices(s).hasNotice() else { return nil }
         s.media = true; peek(&s)
     case .mediaTimesOut:
         guard s.media, s.fold != .media else { return nil }
         dismissMedia(&s)
+    case .mediaPinned:
+        // Its 핀 is on screen only while the player is the dropdown that shows.
+        guard s.media, s.fold != .media, s.notch == .peeking, notices(s).next == .media else { return nil }
+        s.pinnedCard = true
+        dismissMedia(&s)
+    case .pinnedCardCloses:
+        guard s.pinnedCard else { return nil }
+        s.pinnedCard = false
     case .songAnswers:
         guard !s.song, s.notch != .open else { return nil }
         s.song = true
