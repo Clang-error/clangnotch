@@ -9,6 +9,8 @@ final class WhatsNew {
     /// [version: notes]
     private static let savedNotesKey = "updateNotes"
     private var window: NSWindow?
+    /// The version this launch was updated from; nil when it wasn't an update.
+    private var updatedFrom: String?
 
     static func save(_ notes: String, for version: String) {
         UserDefaults.standard.set([version: notes], forKey: savedNotesKey)
@@ -33,6 +35,7 @@ final class WhatsNew {
         let current = UpdateChecker.currentVersion
         let last = UserDefaults.standard.string(forKey: Self.lastLaunchedKey)
         UserDefaults.standard.set(current, forKey: Self.lastLaunchedKey)
+        updatedFrom = last == current ? nil : last
         let arguments = CommandLine.arguments
         switch TutorialLaunch.decide(currentVersion: current, lastVersion: last, hadSettings: Self.hadSettingsAtLaunch,
                                      tutorialSeen: Tutorial.seen,
@@ -48,11 +51,11 @@ final class WhatsNew {
         }
     }
 
-    func showCurrent() {
+    func showCurrent(allFeatures: Bool = false) {
         let version = UpdateChecker.currentVersion
         Task {
             guard let notes = await Self.notes(for: version), !notes.isEmpty else { return }
-            show(version: version, notes: notes)
+            show(version: version, notes: notes, allFeatures: allFeatures)
         }
     }
 
@@ -98,24 +101,28 @@ final class WhatsNew {
     }
 
     /// A version's new features, shown above its notes with the 튜토리얼's clips (betas of it too).
+    /// `since` is the build that brought it: an update from that build or later doesn't show it again.
     struct Feature {
+        let since: String
         let clip: String
         let title: String
         let caption: String
     }
 
-    static func features(for version: String) -> [Feature] {
-        switch version.split(separator: "-").first {
-        case "2.1.0": [Feature(clip: "tutorial-redesign", title: TutorialView.redesignTitle, caption: TutorialView.redesignCaption),
-                       Feature(clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption),
-                       Feature(clip: "tutorial-song", title: TutorialView.songTitle, caption: TutorialView.songCaption)]
+    static func features(for version: String, after last: String? = nil) -> [Feature] {
+        let all: [Feature] = switch version.split(separator: "-").first {
+        case "2.1.0": [Feature(since: "2.1.0-beta.4", clip: "tutorial-redesign", title: TutorialView.redesignTitle, caption: TutorialView.redesignCaption),
+                       Feature(since: "2.1.0-beta.3", clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption),
+                       Feature(since: "2.1.0-beta.3", clip: "tutorial-song", title: TutorialView.songTitle, caption: TutorialView.songCaption)]
         default: []
         }
+        guard let last else { return all }
+        return all.filter { AppVersion(last) < AppVersion($0.since) }
     }
 
-    func show(version: String, notes: String) {
+    func show(version: String, notes: String, allFeatures: Bool = false) {
         window?.close()
-        let features = Self.features(for: version)
+        let features = Self.features(for: version, after: allFeatures ? nil : updatedFrom)
         let view = WhatsNewView(version: version, notes: notes, features: features) { [weak self] in self?.window?.close() }
         let hosting = NSHostingController(rootView: view)
         let window = NSWindow(contentViewController: hosting)

@@ -61,7 +61,7 @@ struct AppGeneralSettingsTab: View {
                               isOn: $settings.showWhatsNewAfterUpdate)
                     .settingsRow("showWhatsNewAfterUpdate")
                 LabeledContent(L("새로운 점", "What's New")) {
-                    Button(L("다시 보기", "Show Again")) { WhatsNew.shared.showCurrent() }
+                    Button(L("다시 보기", "Show Again")) { WhatsNew.shared.showCurrent(allFeatures: true) }
                 }
                 .settingsRow("whatsNew")
                 SettingsLinkRow(title: L("지금 확인, 베타 버전", "Check now, betas")) { open(.about) }
