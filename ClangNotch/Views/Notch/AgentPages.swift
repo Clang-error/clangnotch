@@ -568,9 +568,14 @@ struct LimitBar: View {
             ZStack(alignment: .leading) {
                 track(look, glass: glass)
                 if ahead > used + 2 {
-                    LimitHatching(color: color.opacity(0.75))
-                        .frame(width: ahead)
-                        .clipShape(Capsule())
+                    if glass {
+                        Capsule().fill(color.opacity(0.28))
+                            .frame(width: ahead)
+                    } else {
+                        LimitHatching(color: color.opacity(0.75))
+                            .frame(width: ahead)
+                            .clipShape(Capsule())
+                    }
                 }
                 // No bar while the label reads 0%: the floor would read as some use.
                 if fraction * 100 >= 0.5 {
