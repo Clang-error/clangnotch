@@ -6,6 +6,44 @@ struct NowPlayingChecks {
         NowPlaying(title: title, artist: "Artist", bundleID: app, appName: nil, isPlaying: playing, artwork: nil)
     }
 
+    /// Two Safari tabs both playing, each reporting every 5 s (recorded 2026-12-09).
+    static func holdChecks(_ t0: Date) {
+        let safari = "com.apple.Safari"
+        let bgm = track("BGM", app: safari), song = track("Checkpoint 2", app: safari)
+        var hold = NowPlayingHold()
+        var shown: NowPlaying? = nil
+        func read(_ reading: NowPlaying, at seconds: Double) {
+            if hold.shows(reading, over: shown, now: t0.addingTimeInterval(seconds)) { shown = reading }
+        }
+        read(bgm, at: 0)
+        read(song, at: 1)
+        precondition(shown?.key == song.key, "a new track takes over at once")
+        var changes = 0
+        for step in 0..<60 {
+            let before = shown?.key
+            read(step % 2 == 0 ? bgm : song, at: 2.5 + Double(step) * 2.5)
+            if shown?.key != before { changes += 1 }
+        }
+        precondition(changes == 0, "two tabs taking turns switched the notch \(changes) times")
+
+        read(track("Checkpoint 2", app: safari, playing: false), at: 200)
+        read(bgm, at: 202)
+        precondition(shown?.key == bgm.key, "the other tab shows once the shown one pauses")
+
+        read(bgm, at: 300)
+        read(track("Dream island", app: safari, playing: false), at: 301)
+        precondition(shown?.key == bgm.key, "a paused tab doesn't push out one that plays")
+
+        let next = track("Next song", app: safari)
+        read(song, at: 400)
+        read(bgm, at: 402)
+        read(song, at: 405)
+        read(next, at: 406)
+        precondition(shown?.key == next.key, "a tab's next track shows at once")
+        read(bgm, at: 407)
+        precondition(shown?.key == next.key, "and the other tab still waits")
+    }
+
     static func main() {
         let t0 = Date()
         var p = NowPlayingCardPolicy()
@@ -66,6 +104,8 @@ struct NowPlayingChecks {
             old = new
         }
         precondition(cards <= 2, "alternating sources dropped \(cards) cards")
+
+        holdChecks(t0)
 
         r.restart()
         precondition(r.change(from: nil, to: track("Other")) == .nothing, "a restart's first reading drops nothing")

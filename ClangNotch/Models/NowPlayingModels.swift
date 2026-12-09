@@ -106,6 +106,26 @@ struct NowPlayingArtworkStore {
 /// not shown in the last 10 minutes and not within 20 s of the last card. Within the app of the
 /// last card every new track drops one. Never while the app that plays is in front, nor for
 /// whatever was already playing when reading started.
+/// Two tabs of one browser that both play take turns as the system's "now playing": each tab's
+/// position report, about every 5 s, makes it the browser's one player again, so the reading
+/// flips every few seconds. A track that comes back within `window` while the shown one still
+/// plays is the other tab taking its turn, and the shown one stays until it stops playing.
+struct NowPlayingHold {
+    static let window: TimeInterval = 8
+
+    private var lastPlaying: [String: Date] = [:]
+
+    /// Whether `reading` replaces `shown`.
+    mutating func shows(_ reading: NowPlaying, over shown: NowPlaying?, now: Date) -> Bool {
+        lastPlaying = lastPlaying.filter { now.timeIntervalSince($0.value) < Self.window }
+        let returning = lastPlaying[reading.key] != nil
+        lastPlaying[reading.key] = reading.isPlaying ? now : nil
+        guard let shown, shown.key != reading.key, lastPlaying[shown.key] != nil else { return true }
+        // A paused track doesn't push out one that plays: its pause comes, or it goes quiet.
+        return reading.isPlaying && !returning
+    }
+}
+
 struct NowPlayingCardPolicy {
     enum Change: Equatable {
         case nothing

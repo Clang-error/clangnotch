@@ -84,6 +84,7 @@ final class NowPlayingMonitor: ObservableObject {
     private var quickExits = 0
     private var retryWork: DispatchWorkItem?
     private var policy = NowPlayingCardPolicy()
+    private var hold = NowPlayingHold()
     private var artworkStore = NowPlayingArtworkStore()
     private var dropWork: DispatchWorkItem?
 
@@ -156,6 +157,7 @@ final class NowPlayingMonitor: ObservableObject {
         startedAt = Date()
         buffer = Data()
         policy.restart()
+        hold = NowPlayingHold()
     }
 
     private func stop() {
@@ -218,7 +220,7 @@ final class NowPlayingMonitor: ObservableObject {
             new.accent = NowPlaying.accent(of: image)
         }
         new = artworkStore.filling(new.keepingArtwork(of: old))
-        guard new != old else { return }
+        guard hold.shows(new, over: old, now: Date()), new != old else { return }
         let change = policy.change(from: old, to: new)
         // Music that played on under a paused video comes back without a card: it never stopped.
         let behind = json["behind"] as? Bool ?? false
