@@ -92,24 +92,25 @@ final class WhatsNew {
         return found.sorted { $0.0 > $1.0 }.prefix(limit).map(\.1)
     }
 
-    /// A version's new feature, shown above its notes with the 튜토리얼's clip (betas of it too).
+    /// A version's new features, shown above its notes with the 튜토리얼's clips (betas of it too).
     struct Feature {
         let clip: String
         let title: String
         let caption: String
     }
 
-    static func feature(for version: String) -> Feature? {
+    static func features(for version: String) -> [Feature] {
         switch version.split(separator: "-").first {
-        case "2.1.0": Feature(clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption)
-        default: nil
+        case "2.1.0": [Feature(clip: "tutorial-player", title: TutorialView.playerTitle, caption: TutorialView.playerCaption),
+                       Feature(clip: "tutorial-song", title: TutorialView.songTitle, caption: TutorialView.songCaption)]
+        default: []
         }
     }
 
     func show(version: String, notes: String) {
         window?.close()
-        let feature = Self.feature(for: version)
-        let view = WhatsNewView(version: version, notes: notes, feature: feature) { [weak self] in self?.window?.close() }
+        let features = Self.features(for: version)
+        let view = WhatsNewView(version: version, notes: notes, features: features) { [weak self] in self?.window?.close() }
         let hosting = NSHostingController(rootView: view)
         let window = NSWindow(contentViewController: hosting)
         window.title = L("새로운 점", "What's New")
@@ -117,7 +118,7 @@ final class WhatsNew {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 460, height: WhatsNewView.height(with: feature)))
+        window.setContentSize(NSSize(width: 460, height: WhatsNewView.height(with: features)))
         window.center()
         self.window = window
         // Once closed, drop the window and its view tree rather than keep them for the app's life.
@@ -137,17 +138,17 @@ final class WhatsNew {
 private struct WhatsNewView: View {
     let version: String
     let notes: String
-    let feature: WhatsNew.Feature?
+    let features: [WhatsNew.Feature]
     let close: () -> Void
     @State private var earlier: [WhatsNew.EarlierRelease] = []
 
-    static func height(with feature: WhatsNew.Feature?) -> CGFloat { feature == nil ? 520 : 640 }
+    static func height(with features: [WhatsNew.Feature]) -> CGFloat { features.isEmpty ? 520 : 640 }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
                 // The clip takes the icon's place.
-                if feature == nil {
+                if features.isEmpty {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .frame(width: 64, height: 64)
@@ -157,25 +158,24 @@ private struct WhatsNewView: View {
                     .font(.title3.weight(.semibold))
             }
             .padding(.top, 28)
-            .padding(.bottom, feature == nil ? 16 : 14)
-            if let feature {
-                VStack(alignment: .leading, spacing: 0) {
-                    TutorialClip(name: "\(feature.clip)-\(L("ko", "en"))")
-                        .aspectRatio(792.0 / 446.0, contentMode: .fit)
-                    Text(feature.title)
-                        .font(.headline)
-                        .padding(.top, 12)
-                    Text(feature.caption)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-                }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 14)
-            }
+            .padding(.bottom, features.isEmpty ? 16 : 14)
+            // The clips scroll with the notes, so the window keeps its height however many there are.
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    ForEach(features, id: \.clip) { feature in
+                        VStack(alignment: .leading, spacing: 0) {
+                            TutorialClip(name: "\(feature.clip)-\(L("ko", "en"))")
+                                .aspectRatio(792.0 / 446.0, contentMode: .fit)
+                            Text(feature.title)
+                                .font(.headline)
+                                .padding(.top, 12)
+                            Text(feature.caption)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
+                    }
                     ReleaseNotesText(notes: notes)
                     if !earlier.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
@@ -197,7 +197,7 @@ private struct WhatsNewView: View {
             }
             .padding(16)
         }
-        .frame(width: 460, height: Self.height(with: feature))
+        .frame(width: 460, height: Self.height(with: features))
         .task { earlier = await WhatsNew.earlier(than: version) }
     }
 }

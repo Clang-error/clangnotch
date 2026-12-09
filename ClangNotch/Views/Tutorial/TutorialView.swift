@@ -13,7 +13,7 @@ struct TutorialView: View {
     @State private var page: Page = .language
 
     enum Page: Int, CaseIterable {
-        case language, notch, sessions, questions, hud, tabs, player
+        case language, notch, sessions, questions, hud, tabs, player, song
 
         /// The clip's name without its language.
         var clip: String? {
@@ -25,6 +25,7 @@ struct TutorialView: View {
             case .hud: "tutorial-hud"
             case .tabs: "tutorial-tabs"
             case .player: "tutorial-player"
+            case .song: "tutorial-song"
             }
         }
     }
@@ -40,6 +41,7 @@ struct TutorialView: View {
                 case .hud: hudPage
                 case .tabs: tabsPage
                 case .player: playerPage
+                case .song: songPage
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -198,6 +200,16 @@ struct TutorialView: View {
             switchRow(L("지금 재생 표시", "Show what's playing"), $settings.enableNowPlaying)
                 .onChange(of: settings.enableNowPlaying) { NowPlayingMonitor.shared.sync() }
         }
+    }
+
+    static var songTitle: String { L("노래 찾기", "Find the song") }
+    static var songCaption: String {
+        L("머리줄의 Shazam 버튼으로 맥에서 재생 중인 곡 찾기. 옆 패널에서 마이크로 바꾸면 주변 곡도 찾기 가능.",
+          "The Shazam button in the header names the song the Mac is playing. Switch the panel to the microphone to name one playing around you.")
+    }
+
+    private var songPage: some View {
+        page(.song, title: Self.songTitle, caption: Self.songCaption) { EmptyView() }
     }
 
     // MARK: Parts

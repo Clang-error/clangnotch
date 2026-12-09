@@ -64,6 +64,10 @@ final class SongFinder: ObservableObject {
         level.send(0)
         microphone = nil
         phase = .listening
+        if DemoMode.isActive {
+            demoFind(generation: mine)
+            return
+        }
         switch source {
         case .mac:
             guard !AudioCapturePermission.isDenied else {
@@ -139,6 +143,26 @@ final class SongFinder: ObservableObject {
                     }
                     finder.listener = made
                 }
+            }
+        }
+    }
+
+    /// Demo mode: hears nothing real; names the demo's track after a few seconds of ripples.
+    private func demoFind(generation mine: Int) {
+        Task {
+            let began = Date()
+            while generation == mine, phase == .listening {
+                let t = Date().timeIntervalSince(began)
+                if t >= 4.5 {
+                    let playing = NowPlayingMonitor.shared.nowPlaying
+                    level.send(0)
+                    phase = .found(Song(title: playing?.title ?? "Low Tide", artist: playing?.artist,
+                                        artwork: playing?.artwork, accent: playing?.accent,
+                                        appleMusicURL: URL(string: "https://music.apple.com"), webURL: nil))
+                    return
+                }
+                level.send(Float(0.45 + 0.35 * sin(t * 6.1) * sin(t * 2.3 + 1)))
+                try? await Task.sleep(for: .milliseconds(33))
             }
         }
     }
