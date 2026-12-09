@@ -153,6 +153,20 @@ struct SecondsRow: View {
     var range: ClosedRange<Double> = 2...60
     var step: Double = 1
 
+    init(title: String, seconds: Binding<Double>, range: ClosedRange<Double> = 2...60, step: Double = 1) {
+        self.title = title
+        self._seconds = seconds
+        self.range = range
+        self.step = step
+    }
+
+    /// A dropdown's 머무는 시간, kept in whole seconds.
+    init(_ title: String, seconds: Binding<Int>, range: ClosedRange<Int> = 2...60) {
+        self.init(title: title,
+                  seconds: Binding(get: { Double(seconds.wrappedValue) }, set: { seconds.wrappedValue = Int($0.rounded()) }),
+                  range: Double(range.lowerBound)...Double(range.upperBound))
+    }
+
     var body: some View {
         LabeledContent(title) {
             HStack(alignment: .center, spacing: 6) {

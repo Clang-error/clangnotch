@@ -6,46 +6,31 @@ import SwiftUI
 struct AgentsSettingsTab: View {
     @ObservedObject var settings: AppSettings
     let open: (SettingsPage) -> Void
+    @ObservedObject private var claude = ClaudeCodeManager.shared
+    @ObservedObject private var codex = CodexManager.shared
+    @ObservedObject private var gemini = GeminiManager.shared
 
     var body: some View {
         Form {
             Section {
-                Toggle(L("효과음", "Sounds"), isOn: $settings.notchSoundsEnabled)
-                HStack(spacing: 8) {
-                    Text(L("효과음 크기", "Sound volume"))
-                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                    Slider(value: $settings.notchSoundsVolume, in: 0...1) { editing in
-                        if !editing { NotchSounds.playDone() }
-                    }
-                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                }
-                .disabled(!settings.notchSoundsEnabled)
-                Picker(L("답변 대기 시 다시 알림", "Remind while waiting"), selection: $settings.attentionReminderMinutes) {
-                    Text(L("안 함", "Never")).tag(0)
-                    Text(L("3분마다", "Every 3 min")).tag(3)
-                    Text(L("5분마다", "Every 5 min")).tag(5)
-                    Text(L("10분마다", "Every 10 min")).tag(10)
-                }
-                .disabled(!settings.notchSoundsEnabled)
-                Toggle(L("화면 잠금 시 소리 끄기", "Mute while the screen is locked"), isOn: $settings.muteSoundsWhenLocked)
-                    .disabled(!settings.notchSoundsEnabled)
-            } header: {
-                Text(L("소리", "Sound"))
+                agentLink(.claude, count: claude.availableSessions.count, on: settings.showSourceClaudeCode)
+                agentLink(.codex, count: codex.availableSessions.count, on: settings.showSourceCodex)
+                agentLink(.gemini, count: gemini.availableSessions.count, on: settings.showSourceGemini)
             }
 
             Section {
-                SessionKeepRow(settings: settings)
-                ShellWaitTimeRow(settings: settings)
-                    .disabled(!(settings.showSourceClaudeCode && settings.showClaudeBackgroundShells)
-                        && !(settings.showSourceCodex && settings.showCodexBackgroundShells)
-                        && !(settings.showSourceGemini && settings.showGeminiBackgroundShells))
                 SettingToggle(L("컨텍스트 막대 표시", "Show context bar"),
                               L("세션 화면 상단에 컨텍스트 사용량 표시.",
                                 "Context usage atop the session view."),
                               isOn: $settings.showContextProgress)
+                    .settingsRow("contextBar")
                 // Covers Codex approvals too, so it isn't on Claude Code's page.
-                Toggle(L("권한 대기 표시 (날개의 Needs OK)", "Show permission indicator (Needs OK on the wing)"), isOn: $settings.showPermissionIndicator)
+                SettingToggle(L("권한 대기 표시", "Show waiting approvals"),
+                              L("날개의 Needs OK와 NEEDS YOU 카드에 표시. Claude 권한 요청도 다시 알림에 포함.",
+                                "Needs OK on the wing and the NEEDS YOU card. Claude's approvals get reminders too."),
+                              isOn: $settings.showPermissionIndicator)
                     .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex)
+                    .settingsRow("permissionIndicator")
             } header: {
                 Text(L("세션", "Sessions"))
             }
@@ -55,14 +40,17 @@ struct AgentsSettingsTab: View {
                               L("Agents 전체 탭에서 에이전트별 두 한도를 함께 표시.",
                                 "See both limits for each agent in the Agents overview."),
                               isOn: $settings.agentsShowBothLimitWindows)
+                    .settingsRow("bothLimitWindows")
                 Picker(L("한도 표시 방식", "Limit display"), selection: $settings.agentsUseLimitGauges) {
                     Text(L("막대", "Bars")).tag(false)
                     Text(L("게이지", "Gauges")).tag(true)
                 }
+                .settingsRow("limitGauges")
                 SettingToggle(L("사용량 추정", "Usage forecast"),
                               L("현재 사용 속도 기준 리셋 시 사용률 예측.",
                                 "Predicts the % at reset at the current pace."),
                               isOn: $settings.usagePaceEnabled)
+                    .settingsRow("usagePace")
             } header: {
                 Text(L("사용량", "Usage"))
             }
@@ -71,9 +59,42 @@ struct AgentsSettingsTab: View {
                 SettingsLinkRow(title: SettingsPage.agentsCards.title,
                                 detail: L("카드 순서, 세션 카드 탭, 기록, 터미널 앱.",
                                           "Card order, Sessions card tabs, history, terminal app.")) { open(.agentsCards) }
+                    .settingsRow("agentsCards")
+            }
+
+            AdvancedSections(.agents) {
+                Section {
+                    SessionKeepRow(settings: settings)
+                        .settingsRow("sessionKeep")
+                    ShellWaitTimeRow(settings: settings)
+                        .disabled(!(settings.showSourceClaudeCode && settings.showClaudeBackgroundShells)
+                            && !(settings.showSourceCodex && settings.showCodexBackgroundShells)
+                            && !(settings.showSourceGemini && settings.showGeminiBackgroundShells))
+                        .settingsRow("shellWait")
+                } header: {
+                    Text(L("세션", "Sessions"))
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// A row that opens the agent's page: its logo, name and how many sessions it has.
+    private func agentLink(_ page: SettingsPage, count: Int, on: Bool) -> some View {
+        Button { open(page) } label: {
+            HStack(spacing: 10) {
+                if let agent = page.agent { AgentMark(agent: agent, size: 20) }
+                Text(page.title)
+                Spacer(minLength: 8)
+                Text(sessionCount(count, on: on))
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -85,10 +106,13 @@ struct AgentsCardsSettingsPage: View {
         Form {
             Section {
                 AgentsCardOrderView(settings: settings)
+                    .settingsRow("cardOrder")
                 SessionCardPageOrderView(settings: settings)
+                    .settingsRow("sessionCardTabs")
             }
             Section {
                 SessionCardHistoryReset()
+                    .settingsRow("sessionCardHistory")
                 VStack(alignment: .leading, spacing: 2) {
                     Picker(L("터미널 앱", "Terminal app"), selection: $settings.preferredTerminal) {
                         Text(L("자동", "Automatic")).tag("")
@@ -99,6 +123,7 @@ struct AgentsCardsSettingsPage: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .settingsRow("terminalApp")
             }
         }
         .formStyle(.grouped)
@@ -171,6 +196,7 @@ struct ClaudeSettingsPage: View {
     @ObservedObject var settings: AppSettings
     let open: (SettingsPage) -> Void
     @ObservedObject private var manager = ClaudeCodeManager.shared
+    @ObservedObject private var usage = ClaudeUsageManager.shared
 
     private var enabled: Bool { settings.showSourceClaudeCode }
 
@@ -178,34 +204,46 @@ struct ClaudeSettingsPage: View {
         Form {
             Section {
                 AgentIdentityRow(agent: .claude, name: "Claude Code",
-                                 status: sessionCount(manager.availableSessions.count, on: enabled),
+                                 status: enabled
+                                    ? sessionCount(manager.availableSessions.count, on: true) + ", " + detected(usage.isConfigured, L("계정", "account"))
+                                    : sessionCount(0, on: false),
+                                 info: L("이 맥에 저장된 Claude Code 토큰 확인. 별도 로그인이나 API 키 불필요. 미감지 시 Claude Code에서 로그인.",
+                                         "Checks the token Claude Code stored on this Mac. No login or API key needed. Sign in with Claude Code if not detected."),
                                  isOn: $settings.showSourceClaudeCode)
                 if enabled && settings.enableClaudeUsage { AgentUsageRow(agent: .claude) }
             }
 
             Section {
-                Toggle(L("할 일 카드 표시", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
+                SettingToggle(L("할 일 카드 표시", "Show todo list (Current Tasks card)"), isOn: $settings.showTodoList)
+                    .settingsRow("claude.todo")
                 SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
-                              L("Claude가 백그라운드에서 실행 중인 셸 표시.",
-                                "Shows the shells Claude runs in the background."),
                               isOn: $settings.showClaudeBackgroundShells)
+                    .settingsRow("claude.shells")
             } header: {
                 Text(L("노치에 표시", "In the notch"))
             }
             .disabled(!enabled)
 
             Section {
-                SettingToggle(L("사용량 한도 추적", "Enable usage quota tracking"),
-                              L("Claude Code 로그인 정보로 한도 확인. 최초 1회 키체인 접근 확인 가능.",
-                                "Checks the limits with Claude Code's sign-in. Keychain may ask once."),
+                SettingToggle(L("사용량 한도 표시", "Show usage limits"),
+                              L("Claude Code 로그인 정보로 한도를 읽어 사용량 카드에 표시. 최초 1회 키체인 접근 확인 가능.",
+                                "Shows Claude's limits in the usage card, read with Claude Code's sign-in. Keychain may ask once."),
                               isOn: $settings.enableClaudeUsage)
-                ClaudeUsageSettingsView()
-                    .disabled(!settings.enableClaudeUsage)
-                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showClaudePlan)
-                    .disabled(!enabled || !settings.enableClaudeUsage)
+                    .onChange(of: settings.enableClaudeUsage) { _, on in
+                        if on { usage.startRefreshing() } else { usage.stopRefreshing() }
+                    }
+                    .settingsRow("claude.usage")
+                Group {
+                    SettingToggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showClaudePlan)
+                        .settingsRow("claude.plan")
+                    ClaudeUsageRefreshRows()
+                }
+                .padding(.leading, 16)
+                .disabled(!settings.enableClaudeUsage)
             } header: {
                 Text(L("사용량", "Usage"))
             }
+            .disabled(!enabled)
 
             Section {
                 SettingsLinkRow(title: SettingsPage.claudeRemote.title,
@@ -213,8 +251,31 @@ struct ClaudeSettingsPage: View {
                     open(.claudeRemote)
                 }
                 .disabled(!enabled)
+                .settingsRow("claude.remote")
             } header: {
                 Text(L("원격", "Remote"))
+            }
+
+            AdvancedSections(.claude) {
+                Section {
+                    SettingToggle(L("Claude 다음 단계에 노치에서 답하기", "Answer Claude next steps from the notch"),
+                                  L("Claude 앱의 다음 단계 질문에 노치에서 답변 가능.",
+                                    "Answer the Claude app's next-step box from the notch."),
+                                  isOn: $settings.experimentalClaudeNextStepAnswers)
+                        .onChange(of: settings.experimentalClaudeNextStepAnswers) { SettingEffects.claudeHooksChanged() }
+                        .settingsRow("claude.nextStep")
+                    SettingToggle(L("Claude 새 세션 제안에 노치에서 답하기", "Answer Claude new session offers from the notch"),
+                                  L("Claude 앱의 새 세션 제안에 노치에서 답변 가능.",
+                                    "Answer the Claude app's \"New session / Do it here\" card from the notch."),
+                                  isOn: $settings.experimentalClaudeSessionOffers)
+                        .onChange(of: settings.experimentalClaudeSessionOffers) { SettingEffects.claudeHooksChanged() }
+                        .settingsRow("claude.sessionOffers")
+                } header: {
+                    Text(L("노치에서 답하기", "Answering from the notch"))
+                } footer: {
+                    appInternalsFooter
+                }
+                .disabled(!enabled)
             }
         }
         .formStyle(.grouped)
@@ -244,8 +305,10 @@ struct CodexSettingsPage: View {
             }
 
             Section {
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showCodexBackgroundShells)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
+                              isOn: $settings.showCodexBackgroundShells)
                     .onChange(of: settings.showCodexBackgroundShells) { CodexManager.shared.refreshBackgroundShells() }
+                    .settingsRow("codex.shells")
             } header: {
                 Text(L("노치에 표시", "In the notch"))
             }
@@ -257,8 +320,11 @@ struct CodexSettingsPage: View {
                                 "Shows Codex's limits in the usage card, read from its session logs and the Codex on this Mac. No extra sign-in."),
                               isOn: $settings.showCodexUsage)
                     .onChange(of: settings.showCodexUsage) { _, on in if on { CodexManager.shared.refresh() } }
-                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
+                    .settingsRow("codex.usage")
+                SettingToggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showCodexPlan)
+                    .padding(.leading, 16)
                     .disabled(!settings.showCodexUsage)
+                    .settingsRow("codex.plan")
             } header: {
                 Text(L("사용량", "Usage"))
             }
@@ -269,10 +335,26 @@ struct CodexSettingsPage: View {
                                 detail: remoteDetail(on: settings.remoteCodexEnabled, hosts: settings.remoteCodexHosts)) {
                     open(.codexRemote)
                 }
+                .settingsRow("codex.remote")
             } header: {
                 Text(L("원격", "Remote"))
             }
             .disabled(!enabled)
+
+            AdvancedSections(.codex) {
+                Section {
+                    SettingToggle(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"),
+                                  L("Codex 앱이나 터미널의 Codex(Plan)에서 질문 시 노치에서 답변 가능.",
+                                    "Answer questions from the Codex app or Codex in a terminal (Plan) from the notch."),
+                                  isOn: $settings.experimentalCodexAppAnswers)
+                        .settingsRow("codex.answers")
+                } header: {
+                    Text(L("노치에서 답하기", "Answering from the notch"))
+                } footer: {
+                    appInternalsFooter
+                }
+                .disabled(!enabled)
+            }
         }
         .formStyle(.grouped)
     }
@@ -300,7 +382,9 @@ struct GeminiSettingsPage: View {
             }
 
             Section {
-                SettingToggle(L("백그라운드 셸 표시", "Show background shells"), isOn: $settings.showGeminiBackgroundShells)
+                SettingToggle(L("백그라운드 셸 표시", "Show background shells"),
+                              isOn: $settings.showGeminiBackgroundShells)
+                    .settingsRow("gemini.shells")
             } header: {
                 Text(L("노치에 표시", "In the notch"))
             }
@@ -312,8 +396,11 @@ struct GeminiSettingsPage: View {
                                 "Shows Gemini's limits in the usage card, read every five minutes from Antigravity CLI on this Mac."),
                               isOn: $settings.showGeminiUsage)
                     .onChange(of: settings.showGeminiUsage) { GeminiManager.shared.syncUsage() }
-                Toggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
+                    .settingsRow("gemini.usage")
+                SettingToggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showGeminiPlan)
+                    .padding(.leading, 16)
                     .disabled(!settings.showGeminiUsage)
+                    .settingsRow("gemini.plan")
             } header: {
                 Text(L("사용량", "Usage"))
             }
@@ -321,6 +408,14 @@ struct GeminiSettingsPage: View {
         }
         .formStyle(.grouped)
     }
+}
+
+/// Under the answering switches, which read another app's internals.
+private var appInternalsFooter: some View {
+    Text(L("다른 앱의 내부 동작에 의존하므로 해당 앱 업데이트 시 동작 중단 가능.",
+           "These rely on other apps' internals and may stop working when those apps update."))
+        .font(.caption)
+        .foregroundStyle(.secondary)
 }
 
 /// "호스트 2개" under the 원격 row, or 꺼짐.
@@ -431,33 +526,6 @@ private struct SessionKeepRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-struct SecuritySettingsTab: View {
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        Form {
-            Section {
-                SettingToggle(L("위험 표시가 있는 명령도 허용", "Allow despite a danger sign"),
-                              L("다운로드 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시 시에도 노치에서 허용 가능.",
-                                "Allow from the notch even when it flags a downloaded script, administrator rights (sudo) or secrets."),
-                              isOn: $settings.permissionAllowFlagged)
-                SettingToggle(L("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them"),
-                              L("3줄 또는 180자 초과 명령을 전체 보기 확인 없이 허용 가능.",
-                                "Allow a command longer than 3 lines or 180 characters without reading it to the end in Show all."),
-                              isOn: $settings.permissionAllowUnread)
-            } header: {
-                Text(L("노치에서 허용", "Allowing from the notch"))
-            } footer: {
-                Text(L("기본 설정에서는 위험 표시가 있거나 잘린 명령을 끝까지 확인한 뒤 노치에서 허용하거나 터미널에서 허용. 위 옵션 사용 시 명령 실행 결과는 사용자 책임.",
-                       "By default the notch allows a command that looks dangerous or doesn't show in full only once it has been read, or in the terminal. What a command does after you turn these on is your own responsibility."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
     }
 }
 
@@ -653,7 +721,8 @@ private struct AgentsCardOrderView: View {
     /// Must agree with `ClangNotchContentView.agentsCard`.
     private func shows(_ card: AgentsCard) -> Bool {
         switch card {
-        case .limits: return settings.showSourceClaudeCode || (settings.showSourceCodex && settings.showCodexUsage)
+        case .limits: return (settings.showSourceClaudeCode && settings.enableClaudeUsage)
+            || (settings.showSourceCodex && settings.showCodexUsage)
             || (settings.showSourceGemini && settings.showGeminiUsage)
         case .tasks: return (settings.showSourceClaudeCode && settings.showTodoList) || settings.showSourceGemini
         case .sessions: return true

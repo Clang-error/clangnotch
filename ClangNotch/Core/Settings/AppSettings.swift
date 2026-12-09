@@ -193,6 +193,9 @@ public final class AppSettings: ObservableObject {
     @AppStorage("notchSoundsVolume") public var notchSoundsVolume: Double = 0.7
     /// Newline-separated, as are the other session ID lists.
     @AppStorage("mutedSoundSessionIDs") public var mutedSoundSessionIDs: String = ""
+    /// A file the user picked for 완료 and 확인 필요, copied into `NotchSounds.folder`; "" = the built-in sound.
+    @AppStorage("notchSoundDoneFile") public var notchSoundDoneFile: String = ""
+    @AppStorage("notchSoundAttentionFile") public var notchSoundAttentionFile: String = ""
     @AppStorage("hiddenNotchSessionIDs") public var hiddenNotchSessionIDs: String = ""
     /// 1–240.
     @AppStorage(SessionRetention.minutesKey) public var sessionKeepMinutes: Int = SessionRetention.defaultMinutes
@@ -231,8 +234,14 @@ public final class AppSettings: ObservableObject {
         if ids.count > 1 { headerBatteryDeviceIDs = String(ids[0]) }
     }
 
+    /// Where a display without a look of its own starts: the whole look last set while one
+    /// display was connected. Before that, the four old keys.
+    static let newDisplayLook = "new-display"
+
     func notchLook(for display: String?) -> NotchLook {
-        if let display, let look = decodedNotchLooks[display] { return look }
+        let looks = decodedNotchLooks
+        if let display, let look = looks[display] { return look }
+        if let look = looks[Self.newDisplayLook] { return look }
         return NotchLook(appearance: notchAppearance, wallpaperSource: notchWallpaperSource,
                          customColor: notchCustomColor, liquidGlass: notchLiquidGlass, glassClarity: notchGlassClarity,
                          glassTopBand: notchGlassTopBand)

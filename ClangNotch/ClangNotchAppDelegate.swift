@@ -89,6 +89,8 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             RemoteCodexManager.shared.stopAll()
             HookReceiver.shared.stop()
             GeminiManager.shared.stopUsageFetch()
+            // The history's images are kept on disk only while the app runs.
+            ClipboardManager.shared.stop()
         }
     }
 

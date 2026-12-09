@@ -531,8 +531,7 @@ final class BatteryManager: ObservableObject {
 
             armed[device.id] = false
             let settings = AppSettings.shared
-            if device.isHeadphones, settings.airPodsLowBatteryDropdown,
-               !settings.airPodsLowBatteryNotification { continue }
+            if device.isHeadphones, !settings.airPodsLowBatteryNotification { continue }
             notify(device)
         }
     }

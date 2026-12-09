@@ -115,15 +115,11 @@ struct TWorldSettingsView: View {
     var body: some View {
         Section {
             SettingToggle(L("사용", "Enabled"),
-                          L("SKT 가입자 전용. 남은 공유 데이터를 속도 탭과 메뉴 막대에 표시 (10분마다 갱신).",
-                            "For SKT (Korea) subscribers. Shows the tethering share left in the Speed tab and the menu bar (updated every 10 min)."),
+                          L("남은 공유 데이터를 Speed 탭과 메뉴 막대 팝오버에 표시(10분마다 갱신). SKT 가입자 전용.",
+                            "Shows the tethering share left in the Speed tab and the menu bar popover (updated every 10 min). For SKT (Korea) subscribers."),
                           isOn: $settings.enableTWorld)
                 .onChange(of: settings.enableTWorld) { _, _ in Task { await session.syncWithSettings() } }
-            // Tethering detection reads the same SSIDs, so they stay editable with the switch off.
-            HotspotSSIDList(settings: settings)
-            Text(L("목록의 Wi-Fi(아이폰 개인용 핫스팟) 연결 시 테더링으로 인식. 잔량 표시, 테더링 장소 알림에 사용.",
-                   "On any Wi-Fi listed here (an iPhone's Personal Hotspot), the Mac counts as tethering. Used by the balance and the tethering place alerts."))
-                .font(.caption).foregroundColor(.secondary)
+                .settingsRow("tworld")
             if settings.enableTWorld {
                 HStack {
                     TextField(L("T ID 아이디", "T ID username"), text: $loginID)
@@ -161,6 +157,24 @@ struct TWorldSettingsView: View {
     }
 }
 
+/// The iPhone hotspots the Mac counts as tethering: the SKT balance, the tethering place alerts
+/// and the data by app read them, so it is a section of its own whatever the carrier.
+struct HotspotSettingsView: View {
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        Section {
+            HotspotSSIDList(settings: settings)
+                .settingsRow("hotspotSSID")
+            Text(L("목록의 Wi-Fi(아이폰 개인용 핫스팟) 연결 시 테더링으로 인식. 테더링 앱별 사용량, 테더링 장소 알림, SKT 공유 데이터에 사용.",
+                   "On any Wi-Fi listed here (an iPhone's Personal Hotspot), the Mac counts as tethering. Used by data by app, the tethering place alerts and SKT shared data."))
+                .font(.caption).foregroundColor(.secondary)
+        } header: {
+            Text(L("아이폰 핫스팟", "iPhone hotspot"))
+        }
+    }
+}
+
 /// Rows are `tworldHotspotSSID`'s lines as typed, blank ones too, so a field emptied to retype
 /// stays put; `AppSettings.isTetherHotspot` skips the blanks.
 private struct HotspotSSIDList: View {
@@ -171,7 +185,6 @@ private struct HotspotSSIDList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L("아이폰 핫스팟 SSID", "iPhone hotspot SSID"))
             ForEach(lines.indices, id: \.self) { index in
                 HStack(spacing: 8) {
                     TextField("", text: line(index), prompt: Text("SSID"))

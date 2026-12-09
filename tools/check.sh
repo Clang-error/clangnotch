@@ -111,4 +111,21 @@ report error 'Hooks reach the app on HookSocket (a Unix socket), not a 127.0.0.1
 report error 'An SSH tunnel (-R) ends at HookSocket.remotePath: on HookSocket.path a host'"'"'s request looks like one from this Mac (an approval it never asked for).' \
     "$(lines "ClangNotch" '"-R".*HookSocket\.path')"
 
+# Checked over the whole tree: the sidebar search lists rows by id (SettingsIndex.swift); a row
+# whose mark was dropped, or an index entry for a row that is gone, finds nothing.
+report error 'Settings search: every .settingsRow("id") needs a SettingsItem with that id in Core/Settings/SettingsIndex.swift, and every SettingsItem a row marked with it (tab rows: "tab." + mode).' \
+    "$(python3 - <<'PY'
+import re, glob
+rows = set()
+for f in glob.glob("ClangNotch/Views/**/*.swift", recursive=True):
+    rows |= set(re.findall(r'settingsRow\("([^"]+)"\)', open(f).read()))
+index = open("ClangNotch/Core/Settings/SettingsIndex.swift").read()
+items = set(re.findall(r'SettingsItem\("([^"]+)"', index)) - {"tab."} | {"tab." + m for m in re.findall(r'\btab\("([^"]+)"', index)}
+modes = re.search(r"case (ai, [^\n]+)", open("ClangNotch/Views/Notch/ClangNotchContentView.swift").read()).group(1)
+rows |= {"tab." + m.strip() for m in modes.split(",") if m.strip() != "ai"}
+for i in sorted(rows - items): print("no index entry: " + i)
+for i in sorted(items - rows): print("no row marked: " + i)
+PY
+)"
+
 exit $((errors > 0))

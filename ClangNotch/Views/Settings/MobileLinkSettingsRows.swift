@@ -13,6 +13,7 @@ struct MobileSettingsTab: View {
                                 "Shows sessions and usage in ClangNotch on an iPhone or iPad over Tailscale."),
                               isOn: $settings.experimentalMobileLink)
                     .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
+                    .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
                     MobileLinkSettingsRows()
                 }

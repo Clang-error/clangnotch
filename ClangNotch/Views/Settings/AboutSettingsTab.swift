@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct AboutSettingsTab: View {
-    @ObservedObject var settings: AppSettings
+    let open: (SettingsPage) -> Void
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var copied = false
     @State private var offer: UpdateChecker.Offer?
@@ -58,24 +58,6 @@ struct AboutSettingsTab: View {
             }
 
             Section {
-                SettingToggle(L("업데이트 자동으로 받기", "Download updates automatically"),
-                              L(UpdateChecker.runningBeta
-                                    ? "새 버전을 받아 두고 알림. 베타를 쓰는 중이라 새 베타도 받음"
-                                    : "새 버전을 받아 두고 알림",
-                                UpdateChecker.runningBeta
-                                    ? "Downloads a new version and tells you. On a beta, new betas too"
-                                    : "Downloads a new version and tells you"),
-                              isOn: $settings.checkForUpdates)
-                    .onChange(of: settings.checkForUpdates) { _, _ in updates.syncWithSettings() }
-                if settings.checkForUpdates {
-                    SettingToggle(L("받은 업데이트 자동으로 설치", "Install downloaded updates automatically"),
-                                  L("세션이 모두 대기 중이고 노치가 닫힌 상태에서 자동 설치.",
-                                    "Installs by itself while your agent sessions are idle and the notch is closed."),
-                                  isOn: $settings.autoInstallUpdates)
-                        .onChange(of: settings.autoInstallUpdates) { _, _ in updates.syncAutoInstall() }
-                }
-                SettingToggle(L("업데이트 후 새로운 점 표시", "Show What's New after an update"),
-                              isOn: $settings.showWhatsNewAfterUpdate)
                 if let version = updates.readyVersion {
                     HStack {
                         Text(L("새 버전 \(version) 준비됨", "Version \(version) is ready"))
@@ -103,7 +85,7 @@ struct AboutSettingsTab: View {
                 if updates.availableVersion == nil && updates.readyVersion == nil {
                     HStack {
                         Text(updates.isChecking ? L("확인 중…", "Checking…")
-                             : updates.checkFailed ? L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection")
+                             : updates.checkFailed ? L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
                              : updates.upToDate ? L("최신 버전 사용 중", "You're up to date")
                              : L("새 버전 확인", "Check for a new version"))
                         Spacer()
@@ -134,7 +116,7 @@ struct AboutSettingsTab: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("정식 버전", "Release"))
                             Text(findingStable ? L("확인 중…", "Checking…")
-                                 : stableMessage ?? L("최신 정식 버전으로 복귀.", "Back to the latest release"))
+                                 : stableMessage ?? L("최신 정식 버전으로 복귀.", "Back to the latest release."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -150,19 +132,19 @@ struct AboutSettingsTab: View {
                                     updates.clearOfferInstall()
                                     offer = found
                                 case .none, .failed:
-                                    stableMessage = L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection")
+                                    stableMessage = L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
                                 }
                             }
                         }
                         .disabled(findingStable || updates.isDownloading || updates.isInstalling)
                     }
                 }
+                SettingsLinkRow(title: L("자동 업데이트", "Automatic updates")) { open(.general) }
             } header: {
                 Text(L("업데이트", "Updates"))
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .sheet(item: $offer) { found in
             OfferSheet(offer: found) { offer = nil }
         }

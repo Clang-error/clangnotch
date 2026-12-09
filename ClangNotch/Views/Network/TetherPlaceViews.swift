@@ -122,6 +122,7 @@ struct TetherPlacesSettingsView: View {
             Text(L("저장한 장소(집, 회사 등)에서 테더링 시 노치에 알림 표시. 통신사 제한 없음.",
                    "Tethering at a saved place (home, office…) shows an alert in the notch. Any carrier."))
                 .font(.caption).foregroundColor(.secondary)
+                .settingsRow("tetherPlaces")
             if let error = monitor.lastError {
                 Text(error).font(.caption).foregroundColor(.secondary)
             }

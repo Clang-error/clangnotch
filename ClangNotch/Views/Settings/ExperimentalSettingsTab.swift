@@ -8,52 +8,17 @@ struct ExperimentalSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                SettingToggle(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"),
-                              L("Codex 앱이나 터미널의 Codex(Plan)에서 질문 시 노치에서 답변 가능.",
-                                "Answer questions from the Codex app or Codex in a terminal (Plan) from the notch."),
-                              isOn: $settings.experimentalCodexAppAnswers)
-                    .disabled(!settings.showSourceCodex)
-            } header: {
-                Text("Codex")
-            }
-
-            Section {
-                SettingToggle(L("Claude 다음 단계에 노치에서 답하기", "Answer Claude next steps from the notch"),
-                              L("Claude 앱의 다음 단계 질문에 노치에서 답변 가능.",
-                                "Answer the Claude app's next-step box from the notch."),
-                              isOn: $settings.experimentalClaudeNextStepAnswers)
-                    .disabled(!settings.showSourceClaudeCode)
-                    .onChange(of: settings.experimentalClaudeNextStepAnswers) { SettingEffects.claudeHooksChanged() }
-                SettingToggle(L("Claude 새 세션 제안에 노치에서 답하기", "Answer Claude new session offers from the notch"),
-                              L("Claude 앱의 새 세션 제안에 노치에서 답변 가능.",
-                                "Answer the Claude app's \"New session / Do it here\" card from the notch."),
-                              isOn: $settings.experimentalClaudeSessionOffers)
-                    .disabled(!settings.showSourceClaudeCode)
-                    .onChange(of: settings.experimentalClaudeSessionOffers) { SettingEffects.claudeHooksChanged() }
-                SettingToggle(L("Claude 아이콘에 모자 씌우기", "Hats on the Claude icon"),
-                              L("닫힌 노치 날개의 Claude 아이콘에 상태별 모자 표시. 서브에이전트 1~2개는 실크해트, 3개 이상은 마법사 모자, 2분 초과 세션은 안전모, 서브에이전트 아이콘은 프로펠러 모자, Done은 왕관.",
-                                "Each Claude icon in the closed notch's wings wears a hat for what its session is doing: a top hat with one or two subagents, a wizard hat with three or more, a hard hat on a session past two minutes, a propeller cap on each subagent's icon, a crown on Done."),
-                              isOn: $settings.experimentalClaudeIconHats)
-                    .disabled(!settings.showSourceClaudeCode)
-            } header: {
-                Text("Claude Code")
-            } footer: {
-                Text(L("다른 앱의 내부 동작에 의존하므로 해당 앱 업데이트 시 동작 중단 가능.",
-                       "These rely on other apps' internals and may stop working when those apps update."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
                 SettingToggle(L("외부 모니터에서 다이내믹 아일랜드", "Dynamic Island on external displays"),
                               L("외부 모니터 노치를 OLED 맥북 프로 다이내믹 아일랜드 모양과 크기로 표시.",
                                 "On an external display, the notch takes the OLED MacBook Pro's Dynamic Island shape and size."),
                               isOn: $settings.experimentalExternalIsland)
                     .onChange(of: settings.experimentalExternalIsland) { _, _ in NotchDetector.displayChoiceChanged() }
+                    .settingsRow("externalIsland")
                 SettingToggle(L("대기 시에도 표시", "Show while idle"),
-                              L("대기 중에도 검은 알약 모양 유지.", "The black pill stays with nothing going on."),
                               isOn: $settings.experimentalExternalIslandIdle)
+                    .padding(.leading, 16)
                     .disabled(!settings.experimentalExternalIsland)
+                    .settingsRow("externalIslandIdle")
             } header: {
                 Text(L("노치", "Notch"))
             }
@@ -64,29 +29,35 @@ struct ExperimentalSettingsTab: View {
                                 "A sound from your sound pack folder for every key and mouse button pressed."),
                               isOn: $settings.experimentalTypingSounds)
                     .onChange(of: settings.experimentalTypingSounds) { _, _ in typingSounds.syncWithSettings() }
+                    .settingsRow("typingSounds")
                 // Stays while the switch is off: the shortcut is what turns it back on.
                 if settings.experimentalTypingSounds || settings.experimentalTypingSoundsShortcutKey >= 0 {
                     TypingSoundShortcutRow(settings: settings)
+                        .settingsRow("typingShortcut")
                 }
                 if settings.experimentalTypingSounds {
-                    Toggle(L("헤드폰, 이어폰 연결 시에만", "Only on headphones"),
-                           isOn: $settings.experimentalTypingSoundsHeadphonesOnly)
+                    SettingToggle(L("헤드폰, 이어폰 연결 시에만", "Only on headphones"),
+                                  isOn: $settings.experimentalTypingSoundsHeadphonesOnly)
                         .onChange(of: settings.experimentalTypingSoundsHeadphonesOnly) { _, _ in typingSounds.syncWithSettings() }
+                        .settingsRow("typingHeadphonesOnly")
                     if let output = typingSounds.askedOutput {
-                        Toggle(L("\(output.name)에서도 재생", "Also on \(output.name)"),
-                               isOn: Binding(get: { typingSounds.allows(output.uid) },
-                                             set: { typingSounds.allow(output.uid, $0) }))
+                        SettingToggle(L("\(output.name)에서도 재생", "Also on \(output.name)"),
+                                      isOn: Binding(get: { typingSounds.allows(output.uid) },
+                                                    set: { typingSounds.allow(output.uid, $0) }))
                     }
                     typingVolume(L("키보드 효과음 크기", "Key sound volume"), $settings.experimentalTypingSoundsKeyVolume, .letter)
+                        .settingsRow("typingKeyVolume")
                     typingVolume(L("클릭 효과음 크기", "Click sound volume"), $settings.experimentalTypingSoundsMouseVolume, .mouse)
+                        .settingsRow("typingClickVolume")
                     LabeledContent {
                         Button(L("소리 팩 폴더 열기", "Open Sound Pack Folder")) { typingSounds.openPackFolder() }
+                            .settingsRow("typingPackFolder")
                     } label: {
                         if typingSounds.status == .noPermission {
                             Text(L("손쉬운 사용 또는 입력 모니터링 권한 필요.", "Needs Accessibility or Input Monitoring permission."))
                                 .font(.callout)
                         } else if typingSounds.status == .noPack {
-                            Text(L("폴더에 소리 파일 없음", "No sound files in the folder"))
+                            Text(L("폴더에 소리 파일 없음.", "No sound files in the folder."))
                                 .font(.callout)
                         }
                     }
@@ -101,23 +72,24 @@ struct ExperimentalSettingsTab: View {
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
     }
 
     private func typingVolume(_ title: String, _ value: Binding<Double>, _ kind: TypingSoundKind) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-            Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-            Slider(value: value, in: 0...2) { editing in
-                if !editing { typingSounds.preview(kind) }
+        Slider(value: value, in: 0...2) {
+            HStack(spacing: 6) {
+                Text(title)
+                Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
-            .onChange(of: value.wrappedValue) { _, _ in typingSounds.applyVolumes() }
+        } minimumValueLabel: {
+            Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+        } maximumValueLabel: {
             Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-            Text("\(Int((value.wrappedValue * 100).rounded()))%")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
+        } onEditingChanged: { editing in
+            if !editing { typingSounds.preview(kind) }
         }
+        .onChange(of: value.wrappedValue) { _, _ in typingSounds.applyVolumes() }
     }
 }
 

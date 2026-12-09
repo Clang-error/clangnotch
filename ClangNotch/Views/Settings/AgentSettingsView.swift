@@ -10,18 +10,17 @@ private let toolbarItemsStart: CGFloat = 96
 private let navControlWidth: CGFloat = 73
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case about, general, notch, notchTabs, hud, batteryAlerts, media, network, agents, claude, codex, gemini,
+    case about, general, appearance, notch, alerts, media, devices, agents, claude, codex, gemini,
          mobile, security, experimental
     /// Opened from a row on their parent's page, not from the sidebar.
     case agentsCards, claudeRemote, codexRemote
 
     var id: String { rawValue }
 
-    /// Flat groups, set apart by space (2026-12-04, after Rex: 기능 with its pages indented under
-    /// it read as clutter). 모바일 shows as `ExperimentalSettingsTab` shows its switch.
+    /// Flat groups, set apart by space, as System Settings lays out its sidebar.
     @MainActor static var groups: [[SettingsPage]] {
-        [[.general, .notch], [.notchTabs, .hud, .batteryAlerts, .media, .network],
-         [.agents, .claude, .codex, .gemini], [.mobile, .security], [.experimental]]
+        [[.general, .appearance, .notch, .alerts, .media, .devices],
+         [.agents, .claude, .codex, .gemini, .mobile, .security], [.experimental]]
     }
 
     /// The page whose row opens this one, which the sidebar marks while it shows.
@@ -44,16 +43,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Whether the page's 고급 part is open.
+    var advancedKey: String { "settingsAdvanced." + rawValue }
+
     var title: String {
         switch self {
         case .about:    return L("정보", "About")
         case .general:  return L("일반", "General")
+        case .appearance: return L("모양", "Appearance")
         case .notch:    return L("노치", "Notch")
-        case .notchTabs: return L("노치 탭", "Notch tabs")
-        case .hud:      return L("조절창", "HUD")
-        case .batteryAlerts: return L("배터리 알림", "Battery alerts")
+        case .alerts:   return L("알림과 소리", "Alerts and Sounds")
         case .media:    return L("미디어", "Media")
-        case .network:  return L("네트워크", "Network")
+        case .devices:  return L("기기와 네트워크", "Devices and Network")
         case .agents:   return L("에이전트", "Agents")
         case .claude:   return "Claude Code"
         case .codex:    return "Codex"
@@ -61,7 +62,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .mobile:   return L("모바일", "Mobile")
         case .agentsCards: return L("Agents 탭 카드", "Agents tab cards")
         case .claudeRemote, .codexRemote: return L("SSH 원격 세션", "Remote sessions over SSH")
-        case .security: return L("보안", "Security")
+        case .security: return L("개인정보와 보안", "Privacy and Security")
         case .experimental: return L("실험 기능", "Experimental")
         }
     }
@@ -70,18 +71,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .about:    return "info"
         case .general:  return "gearshape.fill"
-        case .notch:    return "macbook"
-        case .notchTabs: return "rectangle.split.3x1.fill"
-        case .hud:      return "speaker.wave.2.fill"
-        case .batteryAlerts: return "battery.100percent.bolt"
-        case .media:    return "play.fill"
-        case .network:  return "wifi"
+        case .appearance: return "paintpalette.fill"
+        case .notch:    return "menubar.rectangle"
+        case .alerts:   return "bell.badge.fill"
+        case .media:    return "music.note"
+        case .devices:  return "globe"
         case .agents:   return "sparkles"
         case .claude, .codex, .gemini: return "sparkles"
         case .mobile:   return "iphone"
         case .agentsCards: return "rectangle.stack.fill"
         case .claudeRemote, .codexRemote: return "network"
-        case .security: return "lock.shield.fill"
+        case .security: return "hand.raised.fill"
         case .experimental: return "flask.fill"
         }
     }
@@ -90,54 +90,40 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .about:    return .gray
         case .general:  return .gray
+        case .appearance: return .indigo
         case .notch:    return Color(white: 0.22)
-        case .notchTabs: return .blue
-        case .hud:      return .indigo
-        case .batteryAlerts: return .green
+        case .alerts:   return .red
         case .media:    return .pink
-        case .network:  return .teal
+        case .devices:  return .blue
         case .agents:   return .orange
         case .claude, .codex, .gemini: return Color(white: 0.2)
-        case .mobile:   return .cyan
+        case .mobile:   return .green
         case .agentsCards: return .orange
         case .claudeRemote, .codexRemote: return .gray
-        case .security: return .red
+        case .security: return .blue
         case .experimental: return .purple
         }
     }
 
-    /// Words the search field matches besides the title, in both languages.
+    /// Words the search field matches besides the title and the page's rows, in both languages.
     var keywords: [String] {
         switch self {
-        case .about:    return ["버전", "업데이트", "새로운 점", "version", "updates", "what's new"]
-        case .general:  return ["언어", "로그인", "메뉴 막대", "배터리 절약", "설정 창", "색상", "라이트", "다크",
-                                "language", "login", "menu bar", "battery saver", "settings window", "light", "dark",
-                                "튜토리얼", "tutorial"]
-        case .notch:    return ["노치 색", "라이트", "다크", "배경", "탭", "순서", "열기", "햅틱", "전체 화면", "표시", "메뉴바",
-                                "notch color", "light", "dark", "wallpaper", "tabs", "order", "opening", "haptic", "full screen", "visibility",
-                                "디스플레이", "모니터", "화면", "display", "monitor"]
-        case .notchTabs: return ["기능", "클립보드", "볼륨", "믹서", "sidecar", "배터리", "속도", "키보드",
-                                 "features", "clipboard", "volume", "mixer", "battery", "speed", "keyboard"]
-        case .hud:      return ["기능", "볼륨", "밝기", "모니터", "features", "volume", "brightness", "monitor"]
-        case .batteryAlerts: return ["기능", "배터리 알림", "에어팟", "드롭다운", "날개", "헤드셋", "맥 배터리", "맥북", "배터리",
-                                     "features", "battery alerts", "airpods", "dropdown", "wings", "headset", "macbook", "battery"]
-        case .media:    return ["기능", "음악", "재생", "영상", "features", "music", "now playing"]
-        case .network:  return ["wi-fi", "위치", "skt", "t world", "테더링", "핫스팟", "location", "tethering", "hotspot"]
-        case .agents:   return ["효과음", "알림", "사용량", "추정", "컨텍스트", "셸", "권한", "세션", "카드", "순서", "터미널",
-                                "sounds", "remind", "usage", "forecast", "context", "shell", "permission", "sessions", "cards", "order", "terminal"]
-        case .claude:   return ["claude", "할 일", "셸", "사용량", "한도", "플랜", "ssh", "원격",
-                                "todo", "shells", "usage", "limits", "plan", "remote"]
-        case .codex:    return ["codex", "셸", "사용량", "한도", "플랜", "계정", "ssh", "원격",
-                                "shells", "usage", "limits", "plan", "account", "remote"]
-        case .gemini:   return ["gemini", "antigravity", "agy", "셸", "사용량", "한도", "플랜",
-                                "shells", "usage", "limits", "plan"]
-        case .mobile:   return ["모바일", "아이폰", "아이패드", "tailscale", "라이브 액티비티", "알림", "mobile", "iphone", "ipad", "live activity"]
-        case .agentsCards: return ["카드", "순서", "세션 카드", "페이지", "기록", "터미널", "cards", "order", "pages", "history", "terminal"]
+        case .about:    return ["버전", "업데이트", "베타", "version", "updates", "beta"]
+        case .general:  return ["언어", "시작", "업데이트", "language", "startup", "updates"]
+        case .appearance: return ["노치 색", "유리", "날개", "디스플레이", "notch color", "glass", "wings", "display"]
+        case .notch:    return ["탭", "순서", "열기", "드롭다운", "tabs", "order", "opening", "dropdown"]
+        case .alerts:   return ["효과음", "소리", "햅틱", "배터리", "에어팟", "sounds", "haptic", "battery", "airpods"]
+        case .media:    return ["음악", "재생", "조절창", "볼륨", "밝기", "music", "now playing", "hud", "volume", "brightness"]
+        case .devices:  return ["wi-fi", "네트워크", "테더링", "핫스팟", "skt", "t world", "배터리", "에너지", "network", "tethering", "hotspot", "ssid", "battery", "energy"]
+        case .agents:   return ["세션", "사용량", "카드", "sessions", "usage", "cards"]
+        case .claude:   return ["claude", "ssh", "원격", "remote"]
+        case .codex:    return ["codex", "ssh", "원격", "remote"]
+        case .gemini:   return ["gemini", "antigravity", "agy"]
+        case .mobile:   return ["모바일", "아이폰", "아이패드", "tailscale", "라이브 액티비티", "mobile", "iphone", "ipad", "live activity"]
+        case .agentsCards: return ["카드", "순서", "세션 카드", "기록", "터미널", "cards", "order", "history", "terminal"]
         case .claudeRemote, .codexRemote: return ["ssh", "원격", "호스트", "remote", "hosts"]
-        case .security: return ["보안", "권한", "허용", "위험", "승인", "security", "permission", "allow", "danger", "approve"]
-        case .experimental: return ["실험", "codex", "claude", "질문", "답하기", "다음 단계", "모자", "효과음", "입력", "소리", "크기", "헤드폰", "이어폰", "블루투스", "단축키",
-                                     "experimental", "question", "answer", "next step", "hat", "typing", "sound", "volume",
-                                     "headphones", "bluetooth", "shortcut"]
+        case .security: return ["보안", "권한", "허용", "위험", "security", "permission", "allow", "danger"]
+        case .experimental: return ["실험", "아일랜드", "입력 효과음", "experimental", "island", "typing"]
         }
     }
 
@@ -158,10 +144,20 @@ final class SettingsNavigator: ObservableObject {
     var canGoBack: Bool { index > 0 }
     var canGoForward: Bool { index < history.count - 1 }
 
+    /// The row a search result asked for.
+    @Published private(set) var focus: SettingsFocus?
+
     func open(_ target: SettingsPage) {
         guard target != page else { return }
         history = Array(history[...index]) + [target]
         index = history.count - 1
+    }
+
+    /// Opens the row's page, with its 고급 part open when the row is there.
+    func open(_ item: SettingsItem) {
+        if item.advanced { UserDefaults.standard.set(true, forKey: item.page.advancedKey) }
+        open(item.page)
+        focus = SettingsFocus(id: item.id, anchor: item.anchor ?? item.id, token: (focus?.token ?? 0) + 1)
     }
 
     func back() { if canGoBack { index -= 1 } }
@@ -239,6 +235,7 @@ public struct AgentSettingsView: View {
     @StateObject private var settings = AppSettings.shared
     @ObservedObject var navigator: SettingsNavigator
     @State private var query = ""
+    @State private var highlighted: String?
 
     init(navigator: SettingsNavigator) {
         self.navigator = navigator
@@ -248,7 +245,7 @@ public struct AgentSettingsView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(selection: page, query: $query, open: navigator.open)
+            SettingsSidebar(selection: page, query: $query, open: navigator.open, openItem: navigator.open)
             Divider()
             VStack(spacing: 0) {
                 Text(page.title)
@@ -256,10 +253,16 @@ public struct AgentSettingsView: View {
                     .padding(.leading, 12 + navControlWidth + 12)
                     .frame(maxWidth: .infinity, minHeight: settingsTitleBarHeight,
                            maxHeight: settingsTitleBarHeight, alignment: .leading)
-                pageContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Every page's Form, so the window's colour shows behind the cards.
-                    .scrollContentBackground(.hidden)
+                ScrollViewReader { proxy in
+                    pageContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Every page's Form, so the window's colour shows behind the cards.
+                        .scrollContentBackground(.hidden)
+                        .environment(\.settingsHighlight, highlighted)
+                        .onChange(of: navigator.focus) { _, focus in
+                            if let focus { reveal(focus, proxy) }
+                        }
+                }
             }
         }
         .background(SettingsPalette.window)
@@ -279,14 +282,28 @@ public struct AgentSettingsView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
+    /// Scrolls to the row once its page (and 고급 part) has been laid out, then lights it.
+    private func reveal(_ focus: SettingsFocus, _ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(focus.anchor, anchor: .center) }
+            highlighted = focus.id
+            try? await Task.sleep(for: .seconds(1.6))
+            guard navigator.focus == focus else { return }
+            withAnimation(.easeOut(duration: 0.5)) { highlighted = nil }
+        }
+    }
+
     @ViewBuilder
     private var pageContent: some View {
         switch page {
-        case .about:    AboutSettingsTab(settings: settings)
-        case .general:  AppGeneralSettingsTab(settings: settings)
+        case .about:    AboutSettingsTab(open: navigator.open)
+        case .general:  AppGeneralSettingsTab(settings: settings, open: navigator.open)
+        case .appearance: AppearanceSettingsTab(settings: settings)
         case .notch:    NotchSettingsTab(settings: settings)
-        case .notchTabs, .hud, .batteryAlerts, .media: FeaturesSettingsTab(settings: settings, page: page)
-        case .network:  NetworkSettingsTab(settings: settings)
+        case .alerts:   AlertsSettingsTab(settings: settings)
+        case .media:    MediaSettingsTab(settings: settings)
+        case .devices:  DevicesSettingsTab(settings: settings)
         case .agents:   AgentsSettingsTab(settings: settings, open: navigator.open)
         case .claude:   ClaudeSettingsPage(settings: settings, open: navigator.open)
         case .codex:    CodexSettingsPage(settings: settings, open: navigator.open)
@@ -307,6 +324,7 @@ private struct SettingsSidebar: View {
     let selection: SettingsPage
     @Binding var query: String
     let open: (SettingsPage) -> Void
+    let openItem: (SettingsItem) -> Void
     @ObservedObject private var updates = UpdateChecker.shared
 
     private var version: String {
@@ -335,18 +353,24 @@ private struct SettingsSidebar: View {
                 }
                 .scrollIndicators(.never)
             } else {
-                // A page opened from another page's row is found through that page.
-                let found = SettingsPage.allCases.filter {
-                    $0.parent == nil && $0.matches(query)
-                }
-                VStack(spacing: 2) {
-                    ForEach(found) { row($0) }
-                }
-                if found.isEmpty {
+                let pages = SettingsPage.allCases.filter { $0.matches(query) }
+                let items = SettingsItem.all.filter { $0.shown(.shared) && $0.matches(query) }
+                if pages.isEmpty && items.isEmpty {
                     Text(L("결과 없음", "No results"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
+                } else {
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(pages) { row($0) }
+                            if !pages.isEmpty && !items.isEmpty {
+                                Divider().padding(.vertical, 6)
+                            }
+                            ForEach(items) { itemRow($0) }
+                        }
+                    }
+                    .scrollIndicators(.never)
                 }
             }
             Spacer(minLength: 0)
@@ -407,8 +431,8 @@ private struct SettingsSidebar: View {
 
     /// The about card's second line: where updates stand, then the version (as Rex's "Running").
     private var updateState: String {
-        if updates.readyVersion != nil { return L("버전 \(version) 설치 준비 완료", "Update ready, version \(version)") }
-        if updates.availableVersion != nil { return L("새 버전 \(version)", "Update available, version \(version)") }
+        if let ready = updates.readyVersion { return L("버전 \(ready) 설치 준비 완료", "Update ready, version \(ready)") }
+        if let available = updates.availableVersion { return L("새 버전 \(available)", "Update available, version \(available)") }
         return L("버전 \(version)", "Version \(version)")
     }
 
@@ -454,6 +478,29 @@ private struct SettingsSidebar: View {
         .buttonStyle(.plain)
     }
 
+    /// A row found by the search: its title, and the page (and 고급) it is on.
+    private func itemRow(_ item: SettingsItem) -> some View {
+        Button { openItem(item) } label: {
+            HStack(spacing: 10) {
+                SettingsPageIcon(page: item.page, size: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: 12))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(item.page.title + (item.advanced ? " → " + L("고급", "Advanced") : ""))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func selectionBackground(_ selected: Bool) -> some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(selected ? Color.primary.opacity(0.08) : .clear)
@@ -481,14 +528,7 @@ private struct SettingsPageIcon: View {
                 .frame(width: size, height: size)
                 .overlay(AgentMark(agent: agent, size: size * 0.6))
         } else if let symbol {
-            RoundedRectangle(cornerRadius: size * 6 / 22, style: .continuous)
-                .fill(tint.gradient)
-                .frame(width: size, height: size)
-                .overlay(
-                    Image(systemName: symbol)
-                        .font(.system(size: size / 2, weight: .semibold))
-                        .foregroundStyle(.white)
-                )
+            SettingsIconTile(symbol: symbol, tint: tint, size: size)
         } else {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()

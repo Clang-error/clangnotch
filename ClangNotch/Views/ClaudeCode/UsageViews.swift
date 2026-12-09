@@ -339,78 +339,34 @@ struct ClaudeUsageNotchSection: View {
 
 // MARK: - Settings View
 
-struct ClaudeUsageSettingsView: View {
+/// Claude's usage refresh, as rows of the Claude Code page's 사용량 section.
+struct ClaudeUsageRefreshRows: View {
     @ObservedObject var usageManager = ClaudeUsageManager.shared
     @ObservedObject var settings = AppSettings.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(L("Claude Code 계정", "Claude Code Account"))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-
-                    Spacer()
-
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(usageManager.isConfigured ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                        Text(usageManager.isConfigured ? L("감지됨", "Detected") : L("감지 안 됨", "Not detected"))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Text(L("이 맥에 저장된 Claude Code 토큰 사용. 별도 로그인이나 API 키 불필요. 미감지 시 Claude Code에서 로그인.", "Uses the token Claude Code stored on this Mac. No login or API key needed. If not detected, sign in with Claude Code."))
-                    .font(.caption2)
-                    .foregroundColor(.secondary.opacity(0.7))
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Picker(L("새로고침 방식", "Refresh Mode"), selection: $settings.claudeUsageRefreshMode) {
-                    Text(L("자동", "Smart")).tag("smart")
-                    Text(L("고정", "Fixed")).tag("fixed")
-                }
-                .pickerStyle(.segmented)
-
-                if settings.claudeUsageRefreshMode == "fixed" {
-                    Picker(L("간격", "Interval"), selection: $settings.claudeUsageRefreshInterval) {
-                        ForEach([5, 10, 15, 30], id: \.self) { minutes in
-                            Text(L("\(minutes)분", "\(minutes) minutes")).tag(minutes * 60)
-                        }
-                    }
-                } else {
-                    HStack {
-                        Text(L("현재 모드", "Current Mode"))
-                            .font(.caption)
-                        Spacer()
-                        Text(monitoringModeText)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+        Picker(L("새로고침 방식", "Refresh mode"), selection: $settings.claudeUsageRefreshMode) {
+            Text(L("자동", "Smart")).tag("smart")
+            Text(L("고정", "Fixed")).tag("fixed")
+        }
+        .pickerStyle(.segmented)
+        .settingsRow("claude.refresh")
+        if settings.claudeUsageRefreshMode == "fixed" {
+            Picker(L("간격", "Interval"), selection: $settings.claudeUsageRefreshInterval) {
+                ForEach([5, 10, 15, 30], id: \.self) { minutes in
+                    Text(L("\(minutes)분", "\(minutes) minutes")).tag(minutes * 60)
                 }
             }
-
-            if let error = usageManager.lastError {
-                HStack {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
-                    Text(error.localizedDescription)
-                        .font(.caption)
-                        .foregroundColor(.red)
-                }
+            .settingsRow("claude.refreshInterval")
+        } else {
+            LabeledContent(L("현재 모드", "Current mode")) {
+                Text(monitoringModeText).foregroundStyle(.secondary)
             }
         }
-        .onChange(of: settings.enableClaudeUsage) { _, newValue in
-            if newValue {
-                usageManager.startRefreshing()
-            } else {
-                usageManager.stopRefreshing()
-            }
+        if let error = usageManager.lastError {
+            Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
         }
     }
 
