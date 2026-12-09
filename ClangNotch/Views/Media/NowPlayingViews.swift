@@ -415,6 +415,41 @@ struct FadingLine: View {
     }
 }
 
+/// The track (`fill` nil) or the filled part of the timeline and the volume row. Under 리퀴드
+/// 글래스 both are glass of the notch's 재질, a little thicker so the glass reads: the track a dim
+/// recess, the fill light glass `fill` strong; otherwise flat capsules.
+struct MediaBarPart: View {
+    let fill: Double?
+    @ObservedObject private var appearance = NotchAppearance.shared
+    @ObservedObject private var settings = AppSettings.shared
+
+    static var glass: Bool {
+        NotchGlass.available && NotchAppearance.shared.look(AppSettings.shared).liquidGlass
+    }
+
+    static func height(dragging: Bool) -> CGFloat {
+        glass ? (dragging ? 11 : 9) : (dragging ? 8 : 6)
+    }
+
+    var body: some View {
+        let look = appearance.look(settings)
+        if #available(macOS 26, *), NotchGlass.available, look.liquidGlass {
+            let material = NotchGlass.material(look)
+            if let fill {
+                Capsule().fill(NotchPalette.ink.opacity(fill * 0.35))
+                    .glassEffect(material.glass(tint: NotchPalette.ink.opacity(fill * 0.6)), in: Capsule())
+            } else {
+                Capsule().fill(NotchPalette.inkInverse.opacity(0.22))
+                    .glassEffect(material.glass(tint: NotchPalette.inkInverse.opacity(0.2)), in: Capsule())
+            }
+        } else if let fill {
+            Capsule().fill(.primary.opacity(fill))
+        } else {
+            Capsule().fill(.primary.opacity(0.16))
+        }
+    }
+}
+
 private struct MediaTimeline: View {
     let playing: NowPlaying
     @State private var scrub: Double?
@@ -429,11 +464,11 @@ private struct MediaTimeline: View {
                     .frame(width: 38, alignment: .leading)
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.primary.opacity(0.16))
-                        Capsule().fill(.secondary)
-                            .frame(width: max(6, geometry.size.width * fraction))
+                        MediaBarPart(fill: nil)
+                        MediaBarPart(fill: 0.55)
+                            .frame(width: max(MediaBarPart.height(dragging: false), geometry.size.width * fraction))
                     }
-                    .frame(height: scrub == nil ? 6 : 8)
+                    .frame(height: MediaBarPart.height(dragging: scrub != nil))
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -676,12 +711,13 @@ struct MediaVolumeRow: View {
                 .frame(width: 18)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.16))
-                    // Empty at 0: the timeline's 6 pt floor left a dot there.
-                    Capsule().fill(.primary.opacity(reading.kind == .mute ? 0.35 : 0.9))
-                        .frame(width: reading.fraction > 0 ? max(6, geometry.size.width * reading.fraction) : 0)
+                    MediaBarPart(fill: nil)
+                    // Empty at 0: the timeline's floor left a dot there.
+                    MediaBarPart(fill: reading.kind == .mute ? 0.35 : 0.9)
+                        .frame(width: reading.fraction > 0
+                               ? max(MediaBarPart.height(dragging: false), geometry.size.width * reading.fraction) : 0)
                 }
-                .frame(height: band.dragging ? 8 : 6)
+                .frame(height: MediaBarPart.height(dragging: band.dragging))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
