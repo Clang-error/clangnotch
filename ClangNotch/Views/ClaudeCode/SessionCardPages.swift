@@ -54,25 +54,18 @@ struct SessionCardPages<Sessions: View>: View {
     private var current: Page { page.flatMap { pages.contains($0) ? $0 : nil } ?? lastSeen }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                NotchSectionTitle(text: L("세션", "SESSIONS"))
-                if working + asking > 0 {
-                    Text(counts)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 4) {
+            NotchTileHeader(title: L("세션", "Sessions"), detail: working + asking > 0 ? counts : nil) {
                 tabs
             }
+            .padding(.trailing, 2)
             // Live sessions only: finished ones are 기록's (user, 2026-12-06; a line of the latest
             // finishes under the rows on 요약 and 시작 read as a session left behind).
             if hasSessions { sessions() }
-            Rectangle().fill(NotchPalette.ink.opacity(0.08)).frame(height: 1)
             content(current)
                 .id(current)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(.top, 6)
                 .transition(.asymmetric(
                     insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
                     removal: .move(edge: direction > 0 ? .leading : .trailing).combined(with: .opacity)))
@@ -150,10 +143,10 @@ struct SessionCardPages<Sessions: View>: View {
     private var today: some View {
         let span = AgentActivityLog.Span(rawValue: savedSpan) ?? .today
         let totals = log.totals(span)
-        return VStack(alignment: .leading, spacing: 12) {
-            spanBar(span)
-            TokenWeekChart(days: ledger.days, span: span)
-            HStack(alignment: .top, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 8) {
+            NotchTileHeader(title: L("요약", "Summary")) { spanBar(span) }
+                .padding(.trailing, 2)
+            HStack(spacing: 8) {
                 stat(Text("\(totals.sessions)"), L("세션", "Sessions"))
                 stat(Text(Self.duration(totals.seconds)), L("작업 시간", "Agents at work"))
                 stat(Text(ledgerTokens(span).map { Self.count(Int($0)) } ?? "-"), L("토큰", "Tokens"))
@@ -161,20 +154,30 @@ struct SessionCardPages<Sessions: View>: View {
             }
             let most = mostUsed(totals)
             if !most.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
                     ForEach(most, id: \.label) { row in
-                        HStack(spacing: 8) {
-                            Text(row.label).foregroundStyle(NotchPalette.ink.opacity(0.4))
-                            Spacer(minLength: 0)
-                            Text(row.value).foregroundStyle(NotchPalette.ink.opacity(0.7))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.label)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                            Text(row.value)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(NotchPalette.ink)
                         }
+                        .lineLimit(1)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .notchTile(cornerRadius: 14)
                     }
                 }
-                .font(.system(size: 10))
-                .lineLimit(1)
             }
+            TokenWeekChart(days: ledger.days, span: span)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .notchTile()
         }
-        .padding(.vertical, 4)
         .task {
             while !Task.isCancelled {
                 ledger.refresh()
@@ -233,22 +236,26 @@ struct SessionCardPages<Sessions: View>: View {
     private func stat(_ value: Text, _ name: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             value
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 19, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
             Text(name)
-                .font(.system(size: 10))
-                .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                .font(.system(size: 10.5))
+                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+        .notchTile(cornerRadius: 14)
     }
 
     /// "+1,204 −380"
     private func lines(_ usage: AgentActivityLog.Usage) -> Text {
         guard usage.added + usage.removed > 0 else { return Text("0") }
-        return Text("+\(usage.added.formatted())").foregroundColor(.green.opacity(0.8))
-            + Text(" −\(usage.removed.formatted())").foregroundColor(.red.opacity(0.8))
+        return Text("+\(usage.added.formatted())").foregroundColor(.green)
+            + Text(" −\(usage.removed.formatted())").foregroundColor(.red)
     }
 
     /// Every token figure in the notch: "8,421", "3.41만", "34.5만", "340만", "1.09억"; in English
@@ -274,45 +281,46 @@ struct SessionCardPages<Sessions: View>: View {
     // MARK: 완료 기록
 
     private var finished: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            let entries = Array(log.finishes.prefix(4))
-            ForEach(entries) { entry in
+        let entries = Array(log.finishes.prefix(4))
+        return VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 {
+                    Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
+                }
                 let isListed = listed.contains(entry.sessionKey)
                 Button { open(entry, listed: isListed) } label: { finishRow(entry, listed: isListed) }
-                    .buttonStyle(NotchHoverButtonStyle())
+                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
                     .help(isListed ? L("세션 화면 열기", "Open the session")
                           : entry.inApp ? L("앱에서 이어 가기", "Continue in the app") : L("재개 명령 복사", "Copy the command that resumes it"))
             }
         }
+        .padding(2)
+        .notchTile()
     }
 
     private func finishRow(_ entry: AgentActivityLog.Finish, listed: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(spacing: 8) {
             Image(entry.agent == .claude ? "ClaudeIcon" : "ChatGPTIcon")
                 .resizable()
                 .foregroundColor(NotchPalette.ink)
-                .frame(width: 11, height: 11)
-                .opacity(0.7)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(entry.title)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(NotchPalette.ink.opacity(0.85))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(copied == entry.id ? L("복사됨", "Copied") : Self.ago(entry.finished))
-                        .font(.system(size: 10))
-                        .foregroundStyle(copied == entry.id ? Color.green : NotchPalette.ink.opacity(0.4))
-                }
-                Text(entry.headline ?? entry.folder)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                    .lineLimit(1)
-            }
+                .frame(width: 12, height: 12)
+                .opacity(0.8)
+            Text(entry.title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink)
+                .layoutPriority(1)
+            Text(entry.headline ?? entry.folder)
+                .font(.system(size: 12.5))
+                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+            Spacer(minLength: 6)
+            Text(copied == entry.id ? L("복사됨", "Copied") : Self.ago(entry.finished))
+                .font(.system(size: 11.5))
+                .foregroundStyle(copied == entry.id ? Color.green : NotchPalette.ink.opacity(0.45))
+                .fixedSize()
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(height: 37)
     }
 
     /// The resume command is copied only with a real session id (the UUID checks below): the id
@@ -374,7 +382,6 @@ struct SessionCardPages<Sessions: View>: View {
                 }
             }
         }
-        .padding(.vertical, 4)
     }
 
     private static func installed(_ bundleID: String) -> Bool {
@@ -386,14 +393,14 @@ struct SessionCardPages<Sessions: View>: View {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         } label: {
-            HStack(spacing: 6) {
-                icon.scaledToFit().frame(width: 12, height: 12)
-                Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 7) {
+                icon.scaledToFit().frame(width: 15, height: 15)
+                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(NotchPalette.ink.opacity(0.85))
+            .foregroundStyle(NotchPalette.ink.opacity(0.9))
             .frame(maxWidth: .infinity)
-            .frame(height: 30)
-            .notchPiece(RoundedRectangle(cornerRadius: 9, style: .continuous), fill: NotchPalette.ink.opacity(0.08))
+            .frame(height: 44)
+            .notchTile(cornerRadius: 14)
             .contentShape(Rectangle())
         }
         .buttonStyle(NotchPressButtonStyle())

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct TetherAppUsageView: View {
@@ -6,69 +5,131 @@ struct TetherAppUsageView: View {
     @ObservedObject private var usage = TetherAppUsage.shared
     @AppStorage("tetherAppUsagePeriod") private var savedPeriod = TetherAppUsage.Period.today.rawValue
     @Namespace private var periodPill
-    @State private var shownApps = Self.firstApps
-    private static let firstApps = 5
+    private static let shownApps = 5
     private static let moreApps = 10
+    /// Apps past the first five shown in the legend, ten more each time "외 N개" is pressed.
+    @State private var extra = 0
+    /// The bar's parts and the legend's swatches, brightest for the app that used the most.
+    private static let shades: [Double] = [0.92, 0.66, 0.46, 0.34, 0.25]
+    private static let restShade = 0.14
 
     var body: some View {
         let period = TetherAppUsage.Period(rawValue: savedPeriod) ?? .today
         let apps = usage.apps(on: network, in: period)
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Label(network == .wifi ? L("Wi-Fi 앱별 사용량", "Wi-Fi data by app") : L("앱별 사용량", "Data by app"),
-                      systemImage: "chart.bar.fill")
-                    .font(.system(size: 11, weight: .medium))
+        let total = apps.reduce(0) { $0 + $1.bytes }
+        let top = Array(apps.prefix(Self.shownApps))
+        let rest = apps.dropFirst(Self.shownApps)
+        let restBytes = rest.reduce(0) { $0 + $1.bytes }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(network == .wifi ? L("Wi-Fi 앱별 사용량", "Wi-Fi data by app") : L("앱별 사용량", "Data by app"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink)
+                Text(Self.bytes(total))
+                    .font(.system(size: 13, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundColor(NotchPalette.ink.opacity(0.64))
                 Spacer(minLength: 4)
                 periodBar(period)
             }
-            Text(Self.bytes(apps.reduce(0) { $0 + $1.bytes }))
-                .font(.system(size: 17, weight: .semibold))
-                .monospacedDigit()
+            .frame(height: 24)
             if usage.unavailable {
                 Text(L("이 macOS에서 조회 불가", "Can't be read on this macOS."))
-                    .font(.system(size: 10))
+                    .font(.system(size: 10.5))
                     .foregroundColor(.orange)
+                    .padding(.top, 6)
             }
-            let top = apps.prefix(shownApps)
-            let largest = max(top.first?.bytes ?? 1, 1)
-            ForEach(Array(top)) { app in
-                row(app, share: Double(app.bytes) / Double(largest))
-            }
-            let rest = apps.dropFirst(shownApps)
-            if !rest.isEmpty {
-                Button {
-                    shownApps += Self.moreApps
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(L("외 \(rest.count)개 (\(Self.bytes(rest.reduce(0) { $0 + $1.bytes })))",
-                               "\(rest.count) more (\(Self.bytes(rest.reduce(0) { $0 + $1.bytes })))"))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
+            if total > 0 {
+                shareBar(top: top, restBytes: restBytes, total: total)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 22), GridItem(.flexible())], spacing: 0) {
+                    ForEach(Array(top.enumerated()), id: \.element.id) { index, app in
+                        legendRow(app.name, bytes: app.bytes, shade: Self.shades[index], dim: false)
                     }
-                    .font(.system(size: 10))
-                    .foregroundColor(NotchPalette.ink.opacity(0.5))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else if shownApps > Self.firstApps {
-                Button {
-                    shownApps = Self.firstApps
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(L("접기", "Show less"))
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 8, weight: .semibold))
+                    ForEach(Array(rest.prefix(extra))) { app in
+                        legendRow(app.name, bytes: app.bytes, shade: Self.restShade, dim: false)
                     }
-                    .font(.system(size: 10))
-                    .foregroundColor(NotchPalette.ink.opacity(0.5))
-                    .contentShape(Rectangle())
+                    let hidden = rest.dropFirst(extra)
+                    if !hidden.isEmpty {
+                        Button {
+                            withAnimation(.smooth(duration: 0.25)) { extra += Self.moreApps }
+                        } label: {
+                            legendRow(L("외 \(hidden.count)개", "\(hidden.count) more"),
+                                      bytes: hidden.reduce(0) { $0 + $1.bytes },
+                                      shade: Self.restShade, dim: true, chevron: "chevron.down")
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else if extra > 0 {
+                        Button {
+                            withAnimation(.smooth(duration: 0.25)) { extra = 0 }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(L("접기", "Show less"))
+                                Image(systemName: "chevron.up")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Spacer(minLength: 0)
+                            }
+                            .font(.system(size: 12))
+                            .foregroundColor(NotchPalette.ink.opacity(0.64))
+                            .frame(height: 22)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
-        .foregroundColor(NotchPalette.ink.opacity(0.92))
-        .padding(.vertical, 12)
-        .notchCard()
+        .animation(.smooth(duration: 0.25), value: savedPeriod)
+        .onChange(of: savedPeriod) { _, _ in extra = 0 }
+        .padding(.horizontal, 16)
+        .padding(.top, 13)
+        .padding(.bottom, 10)
+        .notchTile()
+    }
+
+    /// Every app's share of the total side by side, the rest last.
+    private func shareBar(top: [TetherAppUsage.App], restBytes: Int64, total: Int64) -> some View {
+        GeometryReader { geometry in
+            let parts = top.map(\.bytes) + (restBytes > 0 ? [restBytes] : [])
+            let gaps = CGFloat(max(parts.count - 1, 0)) * 2
+            let width = max(0, geometry.size.width - gaps)
+            HStack(spacing: 2) {
+                ForEach(parts.indices, id: \.self) { index in
+                    Rectangle()
+                        .fill(NotchPalette.ink.opacity(index < top.count ? Self.shades[index] : Self.restShade))
+                        .frame(width: max(2, width * CGFloat(parts[index]) / CGFloat(total)))
+                }
+            }
+        }
+        .frame(height: 10)
+        .clipShape(Capsule())
+    }
+
+    private func legendRow(_ name: String, bytes: Int64, shade: Double, dim: Bool, chevron: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(NotchPalette.ink.opacity(shade))
+                .frame(width: 8, height: 8)
+            HStack(spacing: 4) {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let chevron {
+                    Image(systemName: chevron)
+                        .font(.system(size: 9, weight: .semibold))
+                }
+            }
+            .foregroundColor(NotchPalette.ink.opacity(dim ? 0.64 : 0.92))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(Self.bytes(bytes))
+                .monospacedDigit()
+                .foregroundColor(NotchPalette.ink.opacity(0.64))
+                .fixedSize()
+        }
+        .font(.system(size: 12))
+        .frame(height: 22)
     }
 
     private func periodBar(_ selected: TetherAppUsage.Period) -> some View {
@@ -79,8 +140,8 @@ struct TetherAppUsageView: View {
                     withAnimation(.smooth(duration: 0.25)) { savedPeriod = period.rawValue }
                 } label: {
                     Text(period.title)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
+                        .font(.system(size: 11.5, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.72))
                         .padding(.horizontal, 10)
                         .frame(height: 20)
                         .background {
@@ -96,46 +157,6 @@ struct TetherAppUsageView: View {
             }
         }
         .notchChoiceGroup()
-    }
-
-    private func row(_ app: TetherAppUsage.App, share: Double) -> some View {
-        HStack(spacing: 6) {
-            icon(app)
-                .frame(width: 14, height: 14)
-            Text(app.name)
-                .font(.system(size: 11))
-                .lineLimit(1)
-                .frame(width: 110, alignment: .leading)
-            // Each app against the one that used the most.
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(NotchPalette.ink.opacity(0.1))
-                    Capsule().fill(NotchPalette.ink.opacity(0.85)).frame(width: max(3, geo.size.width * share))
-                }
-            }
-            .frame(height: 4)
-            Text(Self.bytes(app.bytes))
-                .font(.system(size: 10))
-                .monospacedDigit()
-                .foregroundColor(NotchPalette.ink.opacity(0.7))
-                .frame(width: 58, alignment: .trailing)
-        }
-    }
-
-    @ViewBuilder
-    private func icon(_ app: TetherAppUsage.App) -> some View {
-        if app.id == TetherAppUsage.App.unattributedID {
-            Image(systemName: "questionmark.circle")
-                .font(.system(size: 11))
-                .foregroundColor(NotchPalette.ink.opacity(0.45))
-        } else if let path = app.bundlePath {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                .resizable()
-        } else {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 10))
-                .foregroundColor(NotchPalette.ink.opacity(0.45))
-        }
     }
 
     private static func bytes(_ count: Int64) -> String {

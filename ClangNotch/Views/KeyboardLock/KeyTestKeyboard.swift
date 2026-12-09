@@ -3,6 +3,8 @@ import SwiftUI
 /// A MacBook (ANSI) layout whose keys light up while held.
 struct KeyTestKeyboard: View {
     @ObservedObject var tester: KeyTester
+    /// Shorter keys beside 확장 플레이어.
+    var compact = false
 
     private struct Key: Identifiable {
         let label: String
@@ -13,8 +15,8 @@ struct KeyTestKeyboard: View {
     }
 
     private static let gap: CGFloat = 4
-    private static let height: CGFloat = 24
-    private static let functionHeight: CGFloat = 18
+    private var height: CGFloat { compact ? 17 : 24 }
+    private var functionHeight: CGFloat { compact ? 13 : 18 }
 
     private static func row(_ pairs: [(String, Int)]) -> [Key] { pairs.map { Key(label: $0.0, codes: [$0.1]) } }
 
@@ -55,12 +57,12 @@ struct KeyTestKeyboard: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             VStack(spacing: Self.gap) {
-                keyRow(Self.functionRow, width: width, height: Self.functionHeight)
-                ForEach(Self.rows.indices, id: \.self) { keyRow(Self.rows[$0], width: width, height: Self.height) }
+                keyRow(Self.functionRow, width: width, height: functionHeight)
+                ForEach(Self.rows.indices, id: \.self) { keyRow(Self.rows[$0], width: width, height: height) }
                 bottom(width: width)
             }
         }
-        .frame(height: Self.functionHeight + Self.height * 5 + Self.gap * 5)
+        .frame(height: functionHeight + height * 5 + Self.gap * 5)
     }
 
     /// Each row fills the full width; widths are shares of the row's own units.
@@ -78,29 +80,29 @@ struct KeyTestKeyboard: View {
 
     private func bottom(width: CGFloat) -> some View {
         let unit = unit(Self.bottomRow, extraUnits: 3, extraKeys: 3, width: width)
-        let half = (Self.height - 2) / 2
+        let half = (height - 2) / 2
         return HStack(spacing: Self.gap) {
-            ForEach(Self.bottomRow) { cap($0, width: unit * $0.width, height: Self.height) }
-            cap(Self.left, width: unit, height: half).frame(height: Self.height, alignment: .bottom)
+            ForEach(Self.bottomRow) { cap($0, width: unit * $0.width, height: height) }
+            cap(Self.left, width: unit, height: half).frame(height: height, alignment: .bottom)
             VStack(spacing: 2) {
                 cap(Self.up, width: unit, height: half)
                 cap(Self.down, width: unit, height: half)
             }
-            cap(Self.right, width: unit, height: half).frame(height: Self.height, alignment: .bottom)
+            cap(Self.right, width: unit, height: half).frame(height: height, alignment: .bottom)
         }
     }
 
     private func cap(_ key: Key, width: CGFloat, height: CGFloat) -> some View {
         let lit = key.codes.contains { tester.pressed.contains($0) }
         let glow = !lit && key.codes.contains { tester.afterglow.contains($0) }
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         return Text(key.label)
-            .font(.system(size: key.label.count > 1 ? 8 : 10, weight: .medium))
-            .foregroundColor(lit ? NotchPalette.inkInverse : NotchPalette.ink.opacity(glow ? 0.9 : 0.6))
+            .font(.system(size: key.label.count > 1 ? 8.5 : 10, weight: .medium))
+            .foregroundColor(lit ? NotchPalette.inkInverse : NotchPalette.ink.opacity(glow ? 0.95 : 0.85))
             .frame(width: max(0, width), height: height)
-            .background(lit ? NotchPalette.ink : NotchPalette.ink.opacity(glow ? 0.35 : 0.06),
-                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(NotchPalette.ink.opacity(lit || glow ? 0 : 0.08), lineWidth: 1))
+            .background(lit ? NotchPalette.ink : NotchPalette.ink.opacity(glow ? 0.35 : 0.1), in: shape)
+            .overlay(shape.strokeBorder(NotchPalette.ink.opacity(lit || glow ? 0 : 0.12), lineWidth: 0.5))
+            .shadow(color: .black.opacity(lit ? 0 : 0.45), radius: 0, y: 1.5)
             .animation(lit ? nil : .easeOut(duration: glow ? 0.15 : 0.5), value: lit ? 2 : glow ? 1 : 0)
     }
 }

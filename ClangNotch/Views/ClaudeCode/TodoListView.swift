@@ -7,16 +7,16 @@ struct TodoListView: View {
     @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(todos.prefix(expanded ? todos.count : maxItems)) { TodoRow(todo: $0) }
             if todos.count > maxItems {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() }
                 } label: {
                     Text(expanded ? L("접기", "Show less") : L("+\(todos.count - maxItems)개 더", "+\(todos.count - maxItems) more"))
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(NotchPalette.ink.opacity(hovering ? 0.8 : 0.5))
-                        .padding(.leading, 18)
+                        .padding(.leading, 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -30,13 +30,13 @@ private struct TodoRow: View {
     let todo: ClaudeTodoItem
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.system(size: 9))
+                .font(.system(size: 12))
                 .foregroundStyle(tint)
-                .frame(width: 12)
+                .frame(width: 14)
             Text(todo.content)
-                .font(.system(size: 10, weight: todo.status == .inProgress ? .medium : .regular))
+                .font(.system(size: 12, weight: todo.status == .inProgress ? .semibold : .regular))
                 .foregroundStyle(NotchPalette.ink.opacity(todo.status == .inProgress ? 0.9 : todo.status == .pending ? 0.6 : 0.45))
                 .strikethrough(todo.status == .completed)
                 .lineLimit(1)

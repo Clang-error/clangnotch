@@ -54,7 +54,7 @@ struct ClaudeSessionListView: View {
                     + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
                     + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
             })
-            VStack(spacing: 8) {
+            VStack(spacing: 3) {
                 ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
                     VStack(spacing: 3) {
                         UnifiedWorkspaceSessionRow(
@@ -89,9 +89,11 @@ struct ClaudeSessionListView: View {
                     }
                     // Only the first eight are staggered; past that the wait would be noticeable.
                     .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
-                    .newHighlight(cornerRadius: 9, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
+                    .newHighlight(cornerRadius: 10, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                 }
             }
+            .padding(4)
+            .notchTile(cornerRadius: 14)
             .onAppear { listAppearedAt = Date() }
             // Opening a 세션 화면 removes the list without a hover-exit.
             .onDisappear {
@@ -427,13 +429,13 @@ private struct UnifiedWorkspaceSessionRow: View {
                 onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id))
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 HStack(spacing: 2) {
                     if !group.claude.isEmpty {
                         sourceIcon("ClaudeIcon", glow: .orange, active: claudeActive)
                             .overlay {
                                 if let claudeHat {
-                                    ClaudeIconHatView(hat: claudeHat)
+                                    ClaudeIconHatView(hat: claudeHat, iconSize: Self.iconSize)
                                         .transition(.scale(scale: 0.3).combined(with: .opacity))
                                 }
                             }
@@ -448,13 +450,13 @@ private struct UnifiedWorkspaceSessionRow: View {
                     if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: .blue, active: codexActive) }
                     if !group.gemini.isEmpty { geminiIcon }
                 }
-                .frame(width: 26, alignment: .leading)
+                .frame(minWidth: Self.iconSize, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
                         Text(sessionTitle ?? displayName)
-                            .font(.system(size: sessionTitle == nil ? 13 : 12, weight: .semibold))
-                            .foregroundColor(.primary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink)
                             .lineLimit(1)
                         if let session = group.claude.first {
                             SourceBadge(label: manager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Claude",
@@ -468,95 +470,99 @@ private struct UnifiedWorkspaceSessionRow: View {
                             SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini",
                                         colors: GlowTone.gemini.map(\.glow), active: geminiActive)
                         }
+                        HStack(spacing: 3) {
+                            Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
+                                .font(.system(size: 9))
+                                .accessibilityHidden(true)
+                            Text(destinationLabel)
+                        }
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.72))
+                        .padding(.horizontal, 5)
+                        .frame(height: 16)
+                        .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .strokeBorder(NotchPalette.ink.opacity(0.28), lineWidth: 0.8))
+                        .fixedSize()
                         if subagentCount > 0 {
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.triangle.branch")
                                     .accessibilityHidden(true)
                                 Text("\(subagentCount)")
                             }
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(.orange)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.18), in: Capsule())
+                            .padding(.horizontal, 5)
+                            .frame(height: 16)
+                            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                             .fixedSize()
                             .help(L("서브에이전트 \(subagentCount)개 실행 중",
                                     subagentCount == 1 ? "Running 1 subagent" : "Running \(subagentCount) subagents"))
                         }
-                        HStack(spacing: 3) {
-                            Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
-                                .accessibilityHidden(true)
-                            Text(destinationLabel)
-                        }
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.teal)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.teal.opacity(0.15), in: Capsule())
-                            .fixedSize()
                     }
-                    if sessionTitle != nil {
-                        HStack(spacing: 4) {
-                            FolderElbow()
-                                .stroke(Color.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                                .frame(width: 7, height: 6)
-                                // The foot sits at the text's middle, not the row's.
-                                .offset(y: -2.5)
-                                .padding(.leading, 3)
-                            Text(displayName)
-                                .font(.system(size: 10))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    if let subtitle {
-                        HStack(spacing: 6) {
-                            Text(subtitle.text)
-                                .font(.system(size: 11))
-                                .foregroundColor(subtitle.warns ? .orange : .secondary)
-                                .lineLimit(1)
-                            if let note = subtitle.note {
-                                Text(note)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundColor(.orange)
-                                    .padding(.horizontal, 6)
-                                    .frame(height: 16)
-                                    .background(Color.orange.opacity(0.14), in: Capsule())
-                                    .fixedSize()
+                    if sessionTitle != nil || subtitle != nil {
+                        HStack(spacing: 5) {
+                            if sessionTitle != nil {
+                                Text(displayName)
+                                    .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                    .layoutPriority(subtitle == nil ? 1 : 0)
+                                if subtitle != nil {
+                                    Text("·").foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                }
+                            }
+                            if let subtitle {
+                                if let dot = activeOutline?.first {
+                                    Circle()
+                                        .fill(dot)
+                                        .frame(width: 5, height: 5)
+                                        .shadow(color: dot, radius: 2.5)
+                                }
+                                Text(subtitle.text)
+                                    .foregroundStyle(subtitle.warns ? Color.orange
+                                                     : NotchPalette.ink.opacity(activeOutline == nil ? 0.58 : 0.86))
+                                    .layoutPriority(1)
+                                if let note = subtitle.note {
+                                    Text(note)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundColor(.orange)
+                                        .padding(.horizontal, 5)
+                                        .frame(height: 15)
+                                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                                        .fixedSize()
+                                }
                             }
                         }
-                        .padding(.top, sessionTitle == nil ? 0 : 3)
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
-                if isPinned {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .help(L("고정한 세션", "Pinned"))
+                Group {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .help(L("고정한 세션", "Pinned"))
+                    }
+                    if isMuted {
+                        Image(systemName: "bell.slash.fill")
+                            .help(L("소리 끈 세션", "Sounds muted"))
+                    }
+                    if isHidden {
+                        Image(systemName: "rectangle.slash.fill")
+                            .help(L("노치에서 숨긴 세션", "Hidden from the notch"))
+                    }
                 }
-                if isMuted {
-                    Image(systemName: "bell.slash.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .help(L("소리 끈 세션", "Sounds muted"))
-                }
-                if isHidden {
-                    Image(systemName: "rectangle.slash.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .help(L("노치에서 숨긴 세션", "Hidden from the notch"))
-                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(NotchPalette.ink.opacity(0.5))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 10)
-            .background(NotchPalette.ink.opacity(isSelected ? (hovering ? 0.11 : 0.08) : (hovering ? 0.07 : 0.035)),
-                        in: RoundedRectangle(cornerRadius: 9))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .background(NotchPalette.ink.opacity(isSelected ? (hovering ? 0.11 : 0.08) : (hovering ? 0.06 : 0)),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 if let activeOutline {
-                    TracingGlowOutline(cornerRadius: 9, colors: activeOutline, since: workStart)
+                    TracingGlowOutline(cornerRadius: 10, colors: activeOutline, since: workStart)
                 } else if isSelected {
-                    RoundedRectangle(cornerRadius: 9).stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.orange.opacity(0.35), lineWidth: 1)
                 }
             }
             .contentShape(Rectangle())
@@ -634,9 +640,11 @@ private struct UnifiedWorkspaceSessionRow: View {
         return name.isEmpty ? group.path : name
     }
 
+    private static let iconSize: CGFloat = 16
+
     /// Its glow is the icon itself blurred, as the phone's widget draws it, so it holds all four colours.
     private var geminiIcon: some View {
-        let icon = Image("GeminiIcon").resizable().frame(width: 12, height: 12)
+        let icon = Image("GeminiIcon").resizable().frame(width: Self.iconSize, height: Self.iconSize)
         return icon
             .opacity(geminiActive ? 1 : 0.55)
             .background { if geminiActive { icon.blur(radius: 4).opacity(0.9) } }
@@ -646,7 +654,7 @@ private struct UnifiedWorkspaceSessionRow: View {
         Image(name)
             .resizable()
             .foregroundColor(NotchPalette.ink)
-            .frame(width: 12, height: 12)
+            .frame(width: Self.iconSize, height: Self.iconSize)
             .opacity(active ? 1 : 0.55)
             .shadow(color: active ? glow.opacity(0.8) : .clear, radius: 4)
     }
@@ -669,122 +677,104 @@ private struct SubagentRows: View {
 
     var body: some View {
         if total > 0 {
-            VStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(subagents.prefix(limit)) { subagent in
-                    HStack(spacing: 6) {
-                        FolderElbow()
-                            .stroke(Color.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                            .frame(width: 7, height: 6)
-                            .offset(y: -2.5)
+                    line {
                         Image("ClaudeIcon")
                             .resizable()
                             .foregroundColor(NotchPalette.ink)
-                            .frame(width: 10, height: 10)
+                            .frame(width: 11, height: 11)
                             .shadow(color: Color.orange.opacity(0.8), radius: 3)
                             .overlay {
                                 if settings.experimentalClaudeIconHats {
-                                    ClaudeIconHatView(hat: .propeller, iconSize: 10)
+                                    ClaudeIconHatView(hat: .propeller, iconSize: 11)
                                 }
                             }
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text(subagent.description.isEmpty ? subagent.agentType : subagent.description)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
-                                if !subagent.description.isEmpty, !subagent.agentType.isEmpty {
-                                    Text(subagent.agentType)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundColor(.orange)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1.5)
-                                        .background(Color.orange.opacity(0.18), in: Capsule())
-                                        .fixedSize()
-                                }
-                            }
-                            activity(of: subagent)
-                                .font(.system(size: 10))
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
+                    } name: {
+                        Text(subagent.description.isEmpty || subagent.agentType.isEmpty
+                             ? (subagent.description.isEmpty ? subagent.agentType : subagent.description)
+                             : "\(subagent.agentType): \(subagent.description)")
+                    } detail: {
+                        activity(of: subagent)
                     }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 6)
-                    .background(NotchPalette.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay { TracingGlowOutline(cornerRadius: 7, color: Color(red: 0.9, green: 0.4, blue: 0.1),
-                                                  since: subagent.startTime) }
                     .help(subagent.agentType)
                 }
                 ForEach(shownShells) { shell in
-                    Button { openShell(shell) } label: { shellRow(shell).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .help(shell.command ?? shell.title)
+                    Button { openShell(shell) } label: {
+                        line {
+                            Image(systemName: "apple.terminal")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(NotchPalette.ink)
+                                .frame(width: 11, height: 11)
+                                .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
+                        } name: {
+                            HStack(spacing: 5) {
+                                Text(shell.title)
+                                if shell.isMonitor {
+                                    Text("Monitor")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundColor(NotchPalette.shellBlue)
+                                        .padding(.horizontal, 4)
+                                        .frame(height: 15)
+                                        .background(NotchPalette.shellBlue.opacity(0.18),
+                                                    in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        .fixedSize()
+                                }
+                            }
+                        } detail: {
+                            if let event = shell.lastEvent {
+                                Text(event).foregroundColor(NotchPalette.ink.opacity(0.55))
+                            } else {
+                                ElapsedText(since: shell.startTime, size: 11.5, color: NotchPalette.ink.opacity(0.55))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: 7))
+                    .help(shell.command ?? shell.title)
                 }
                 if total > limit {
                     Text(L("+\(total - limit)개 더", "+\(total - limit) more"))
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        // Under the names: row padding, elbow, icon and their spacing.
-                        .padding(.leading, 39)
+                        .font(.system(size: 11))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
+                        .frame(height: 22)
+                        // Under the names: elbow, icon and their spacing.
+                        .padding(.leading, 32)
                 }
             }
-            .padding(.leading, 18)
+            .padding(.leading, 26)
+            .padding(.trailing, 10)
+            .padding(.bottom, 4)
         }
     }
 
-    private func shellRow(_ shell: ClaudeBackgroundShell) -> some View {
-        HStack(spacing: 6) {
+    /// A line of the tree: └, the mark, the name in bold, what it is doing at the end.
+    private func line(@ViewBuilder icon: () -> some View, @ViewBuilder name: () -> some View,
+                      @ViewBuilder detail: () -> some View) -> some View {
+        HStack(spacing: 7) {
             FolderElbow()
-                .stroke(Color.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                .stroke(NotchPalette.ink.opacity(0.32), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
                 .frame(width: 7, height: 6)
                 .offset(y: -2.5)
-            Image(systemName: "apple.terminal")
-                .font(.system(size: 9, weight: .semibold))
+            icon()
+            name()
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
-                .frame(width: 10, height: 10)
-                .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(shell.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    if shell.isMonitor {
-                        Text("Monitor")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundColor(NotchPalette.shellBlue)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1.5)
-                            .background(NotchPalette.shellBlue.opacity(0.18), in: Capsule())
-                            .fixedSize()
-                    }
-                }
-                if let event = shell.lastEvent {
-                    Text(event)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                } else {
-                    ElapsedText(since: shell.startTime)
-                }
-            }
-            Spacer(minLength: 0)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            detail()
+                .font(.system(size: 11.5))
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .padding(.vertical, 6)
-        .background(NotchPalette.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 7))
-        .overlay { TracingGlowOutline(cornerRadius: 7, color: NotchPalette.shellBlue, since: shell.startTime) }
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .frame(height: 26)
     }
 
-    /// The tool's name, then what it works on, set apart by weight instead of a dot.
+    /// The tool's name, then what it works on.
     private func activity(of subagent: ClaudeSubagent) -> Text {
-        guard let tool = subagent.tool else { return Text(L("생각 중", "Thinking")).foregroundColor(.secondary) }
-        let name = Text(tool.displayName).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(0.7))
-        guard let detail = tool.description ?? tool.argument else { return name }
-        return name + Text("  " + detail).foregroundColor(NotchPalette.ink.opacity(0.45))
+        guard let tool = subagent.tool else { return Text(L("생각 중", "Thinking")).foregroundColor(NotchPalette.ink.opacity(0.55)) }
+        let detail = tool.description ?? tool.argument
+        return Text(detail.map { "\(tool.displayName) · \($0)" } ?? tool.displayName).foregroundColor(NotchPalette.ink.opacity(0.55))
     }
 }
 
@@ -817,11 +807,12 @@ private struct SourceBadge: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(fill(active ? 1 : 0.75))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(fill(active ? 0.18 : 0.08), in: Capsule())
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(fill(active ? 1 : 0.8))
+            .padding(.horizontal, 5)
+            .frame(height: 16)
+            .background(fill(active ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+            .fixedSize()
     }
 
     private func fill(_ opacity: Double) -> LinearGradient {

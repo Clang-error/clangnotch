@@ -64,6 +64,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("notchSurface", .appearance, L("바탕", "Surface"), ["리퀴드 글래스", "틴트", "liquid glass", "tint"], shown: { _ in NotchGlass.available }),
             SettingsItem("glassMaterial", .appearance, L("재질", "Material"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassClarity", .appearance, L("투명도", "Clarity"), ["유리", "glass"], shown: { glass($0) }),
+            SettingsItem("tileClarity", .appearance, L("카드 투명도", "Card clarity"), ["유리", "glass", "카드", "card"], shown: { glass($0) }),
             SettingsItem("colorSource", .appearance, L("색 가져오기", "Colour from"), ["배경", "wallpaper"], shown: { look($0).appearance == NotchAppearanceMode.wallpaper.rawValue }),
             SettingsItem("eyedropper", .appearance, L("스포이드", "Eyedropper"), ["색", "color"], shown: { look($0).appearance == NotchAppearanceMode.wallpaper.rawValue && look($0).wallpaperSource == "custom" }),
             SettingsItem("glassReadable", .appearance, L("가독성 높이기", "Increase legibility"), shown: { glass($0) }),

@@ -24,6 +24,8 @@ final class SpeedTestManager: ObservableObject {
     @Published private(set) var uploadMbps: Double?
     @Published private(set) var errorMessage: String?
     @Published private(set) var finishedAt: Date?
+    /// The Cloudflare data centre that answers (its airport code, "ICN"), from the `colo` header.
+    @Published private(set) var server: String?
 
     /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for just under it.
     private let downloadURL = URL(string: "https://speed.cloudflare.com/__down?bytes=99000000")!
@@ -150,6 +152,25 @@ final class SpeedTestManager: ObservableObject {
     }
 
     /// The fastest of five round trips: the first pays for DNS/TLS, the rest carry queue noise.
+    /// One empty request to learn which data centre would run the test.
+    func findServer() {
+        guard !isRunning else { return }
+        if DemoMode.isActive { server = "ICN"; return }
+        var request = URLRequest(url: pingURL)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = 5
+        Task { [weak self] in
+            guard let (_, response) = try? await URLSession.shared.data(for: request) else { return }
+            self?.noteServer(response)
+        }
+    }
+
+    private func noteServer(_ response: URLResponse) {
+        guard let colo = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "colo"), !colo.isEmpty,
+              colo != server else { return }
+        server = colo
+    }
+
     private func measureLatency() async -> Double? {
         var request = URLRequest(url: pingURL)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -159,8 +180,9 @@ final class SpeedTestManager: ObservableObject {
         for _ in 0..<5 {
             guard !Task.isCancelled else { break }
             let started = CFAbsoluteTimeGetCurrent()
-            guard (try? await URLSession.shared.data(for: request)) != nil else { continue }
+            guard let (_, response) = try? await URLSession.shared.data(for: request) else { continue }
             let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+            noteServer(response)
             best = min(best ?? ms, ms)
         }
         return best

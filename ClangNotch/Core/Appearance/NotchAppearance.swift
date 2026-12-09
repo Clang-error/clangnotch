@@ -40,6 +40,8 @@ struct NotchLook: Codable, Equatable {
     var glassAirPodsCard = true
     var glassMacCard = true
     var glassCopyOrb = true
+    /// 카드 투명도: the cards drawn inside the open notch (`notchTile`), 0…1.
+    var tileClarity = NotchTile.defaultClarity
 
     init(appearance: String, wallpaperSource: String, customColor: String, liquidGlass: Bool,
          glassClarity: Double, glassTopBand: Bool) {
@@ -68,6 +70,7 @@ struct NotchLook: Codable, Equatable {
         glassAirPodsCard = try c.decodeIfPresent(Bool.self, forKey: .glassAirPodsCard) ?? true
         glassMacCard = try c.decodeIfPresent(Bool.self, forKey: .glassMacCard) ?? true
         glassCopyOrb = try c.decodeIfPresent(Bool.self, forKey: .glassCopyOrb) ?? true
+        tileClarity = try c.decodeIfPresent(Double.self, forKey: .tileClarity) ?? NotchTile.defaultClarity
     }
 }
 

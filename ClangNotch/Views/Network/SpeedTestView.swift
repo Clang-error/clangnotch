@@ -4,6 +4,8 @@ struct SpeedTestView: View {
     @ObservedObject var manager: SpeedTestManager
     @ObservedObject private var network = NetworkInfoManager.shared
     @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.notchTabCompact) private var compact
+    @Namespace private var networkSpot
 
     private let failed = Color(red: 0.95, green: 0.35, blue: 0.35)
 
@@ -34,6 +36,7 @@ struct SpeedTestView: View {
         }
         .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: network.name) { manager.findServer() }
         .task {
             // Also detects leaving the hotspot while the Speed tab stays open.
             while !Task.isCancelled {
@@ -45,163 +48,252 @@ struct SpeedTestView: View {
         }
     }
 
+    private var verdict: SpeedVerdict? {
+        manager.isRunning ? nil : SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs)
+    }
+
     private var content: some View {
-        VStack(spacing: 10) {
-            networkRow
-            dial
-            metrics
-            if !manager.isRunning,
-               let verdict = SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs) {
-                verdictSection(verdict)
-            }
-            actionButton
+        VStack(alignment: .leading, spacing: 10) {
+            hero
+            if let verdict { uses(verdict) }
             if settings.enableTWorld, settings.isTetherHotspot(network.ssid) {
-                TWorldUsageView()
+                TWorldUsageView(tiled: true)
             } else if DemoMode.isActive && DemoMode.scene == .tether {
-                TWorldUsageView()
+                TWorldUsageView(tiled: true)
             }
             if let usageNetwork = TetherAppUsage.network(ssid: network.ssid) {
                 TetherAppUsageView(network: usageNetwork)
             }
-            if let finishedAt = manager.finishedAt {
-                measuredAtRow(finishedAt)
-            }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 1)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
     }
 
-    private var networkRow: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "wifi")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(NotchPalette.ink.opacity(0.4))
-            Text(network.name)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.7))
+    /// Before a test: nothing measured, nothing running. The readings' place then names the
+    /// network and the server; once a test starts the network moves up to its usual spot, and the
+    /// server comes back under the readings when it ends.
+    private var waiting: Bool {
+        manager.phase == .idle && manager.downloadMbps == nil && manager.uploadMbps == nil
+    }
+
+    /// The gauge on the left; the network, the three readings and the button on the right.
+    private var hero: some View {
+        HStack(spacing: 12) {
+            gauge
+            VStack(alignment: .leading, spacing: 0) {
+                if waiting {
+                    // Before a test the readings' place names the network and the server.
+                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+                        networkRow(large: true)
+                        if let server = manager.server {
+                            serverLine(server)
+                        }
+                    }
+                } else {
+                    networkRow(large: false)
+                        .padding(.top, compact ? 4 : 8)
+                    HStack(alignment: .top, spacing: 8) {
+                        metric(L("다운로드", "Download"), icon: "arrow.down",
+                               value: manager.downloadMbps.map(SpeedFormat.mbps),
+                               unit: "Mbps", active: manager.phase == .download)
+                        metric(L("업로드", "Upload"), icon: "arrow.up",
+                               value: manager.uploadMbps.map(SpeedFormat.mbps),
+                               unit: "Mbps", active: manager.phase == .upload)
+                        metric(L("핑", "Ping"), icon: "dot.radiowaves.left.and.right",
+                               value: manager.latencyMs.map { String(format: "%.0f", $0) },
+                               unit: "ms", active: manager.phase == .ping)
+                    }
+                    .padding(.top, compact ? 10 : 20)
+                    .transition(.opacity)
+                    if let server = manager.server, !manager.isRunning {
+                        serverLine(server)
+                            .padding(.top, compact ? 6 : 12)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    footnote
+                    Spacer(minLength: 0)
+                    actionButton
+                }
+                .padding(.bottom, compact ? 2 : 6)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 18)
+        .padding(.vertical, 10)
+        .frame(height: compact ? 150 : 198)
+        .notchTile(cornerRadius: 20)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: waiting)
+    }
+
+    private var gaugeTitle: String {
+        switch manager.phase {
+        case .ping: return L("핑", "Ping")
+        case .upload: return L("업로드", "Upload")
+        default: return L("다운로드", "Download")
+        }
+    }
+
+    /// Five steps around an open ring, one per verdict; lit up to the reading. While measuring the
+    /// steps follow the live figure in the ink; the result's own colour comes once it's done.
+    private var gauge: some View {
+        let size: CGFloat = compact ? 138 : 178
+        let value = dialValue
+        let tone = verdict?.tone ?? NotchPalette.ink
+        return ZStack {
+            SpeedGaugeArc(lit: value.map(SpeedVerdict.step) ?? 0, tone: tone, lineWidth: compact ? 7 : 9)
+                .padding(compact ? 6 : 8)
+            gaugeReading(value: value, tone: tone)
+        }
+        .frame(width: size + 6, height: size)
+        .animation(.smooth(duration: 0.3), value: value)
+    }
+
+    private func gaugeReading(value: Double?, tone: Color) -> some View {
+        VStack(spacing: 0) {
+            Label(gaugeTitle, systemImage: manager.phase == .upload ? "arrow.up" : "arrow.down")
+                .font(.system(size: compact ? 10.5 : 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.6))
+            Text(value.map(SpeedFormat.mbps) ?? "–")
+                .font(.system(size: compact ? 34 : 46, weight: .semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundColor(NotchPalette.ink.opacity(value == nil ? 0.3 : 1))
+                .padding(.top, compact ? 4 : 8)
+            Text("Mbps")
+                .font(.system(size: compact ? 11 : 12.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.64))
+                .padding(.top, 2)
+            Text(verdict?.headline ?? " ")
+                .font(.system(size: compact ? 12 : 13.5, weight: .semibold))
+                .foregroundColor(tone)
+                .padding(.top, compact ? 6 : 14)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, compact ? 10 : 14)
+    }
+
+    private func serverLine(_ server: String) -> some View {
+        Text(L("Cloudflare \(server) 서버", "Cloudflare \(server) server"))
+            .font(.system(size: compact ? 11 : 12, weight: .medium))
+            .foregroundColor(NotchPalette.ink.opacity(0.5))
+            .lineLimit(1)
+            .transition(.opacity)
+    }
+
+    /// Large in the readings' place before a test, small on top of the right side after; one view that moves.
+    private func networkRow(large: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "wifi")
+                    .font(.system(size: large ? 15 : 11, weight: .semibold))
+                Text(network.name)
+                    .font(.system(size: large ? (compact ? 16 : 19) : 13, weight: large ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(large ? 0.6 : 0.8)
+            }
+            .foregroundColor(NotchPalette.ink.opacity(large ? 0.92 : 0.64))
+            .matchedGeometryEffect(id: "network", in: networkSpot)
             if network.ssidBlocked {
                 // macOS only reveals the SSID with Location Services.
                 Button { network.requestAccess() } label: {
                     Text(L("네트워크 이름 표시에 위치 권한 필요", "Allow Location Services to see the network name"))
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.5))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .underline()
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
         }
     }
 
-    private func verdictSection(_ verdict: SpeedVerdict) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(verdict.headline)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(verdict.tone)
-                Text(L("가능한 용도", "— good for"))
-                    .font(.system(size: 11))
-                    .foregroundColor(NotchPalette.ink.opacity(0.5))
-                Spacer(minLength: 0)
+    private func metric(_ title: String, icon: String, value: String?, unit: String, active: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(active ? 1 : 0.6))
+                .lineLimit(1)
+            HStack(alignment: .lastTextBaseline, spacing: 2) {
+                Text(value ?? "–")
+                    .font(.system(size: compact ? 20 : 24, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(.smooth(duration: 0.25), value: value)
+                    .foregroundColor(NotchPalette.ink.opacity(value == nil ? 0.3 : 1))
+                if value != nil {
+                    Text(unit)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(NotchPalette.ink.opacity(0.6))
+                }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), alignment: .leading),
-                    GridItem(.flexible(), alignment: .leading),
-                ],
-                spacing: 5
-            ) {
+    /// When it was measured, or what it is doing, or why it failed.
+    @ViewBuilder
+    private var footnote: some View {
+        if manager.isRunning || manager.phase == .failed {
+            Text(statusText)
+                .font(.system(size: 12))
+                .foregroundColor(manager.phase == .failed ? failed : NotchPalette.ink.opacity(0.6))
+                .lineLimit(2)
+        } else if let finishedAt = manager.finishedAt {
+            Text(L("\(Self.ago(finishedAt)) 측정", "Measured \(Self.ago(finishedAt))"))
+                .font(.system(size: 12))
+                .foregroundColor(NotchPalette.ink.opacity(0.44))
+                .lineLimit(1)
+        }
+    }
+
+    private static func ago(_ date: Date) -> String {
+        let seconds = Int(Date().timeIntervalSince(date))
+        switch seconds {
+        case ..<60:    return L("방금", "just now")
+        case ..<3600:  return L("\(seconds / 60)분 전", "\(seconds / 60)m ago")
+        case ..<86400: return L("\(seconds / 3600)시간 전", "\(seconds / 3600)h ago")
+        default:       return L("\(seconds / 86400)일 전", "\(seconds / 86400)d ago")
+        }
+    }
+
+    private func uses(_ verdict: SpeedVerdict) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("가능한 용도", "Good for"))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.78))
+                .padding(.leading, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(verdict.capabilities) { capability in
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Image(systemName: capability.ok ? "checkmark" : "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(capability.ok ? .green : NotchPalette.ink.opacity(0.22))
-                            .frame(width: 10)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(capability.ok ? .green : NotchPalette.ink.opacity(0.3))
+                            .frame(width: 11)
                         Text(capability.name)
-                            .font(.system(size: 11))
-                            .foregroundColor(capability.ok ? NotchPalette.ink.opacity(0.85) : NotchPalette.ink.opacity(0.5))
+                            .font(.system(size: 12))
+                            .foregroundColor(NotchPalette.ink.opacity(capability.ok ? 0.92 : 0.45))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
                     }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 6)
+                    .frame(height: 26)
+                    .background(NotchPalette.ink.opacity(0.07), in: Capsule())
+                    .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 0.5))
                 }
             }
         }
-        .padding(.horizontal, 2)
-    }
-
-    private var dial: some View {
-        VStack(spacing: 2) {
-            HStack(alignment: .lastTextBaseline, spacing: 5) {
-                Text(dialValue.map(SpeedFormat.mbps) ?? "—")
-                    .font(.system(size: 40, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink)
-                    .monospacedDigit()
-                Text("Mbps")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.5))
-            }
-            Text(statusText)
-                .font(.system(size: 11))
-                .foregroundColor(manager.phase == .failed ? failed : NotchPalette.ink.opacity(0.5))
-        }
-        .padding(.top, 4)
-    }
-
-    private var metrics: some View {
-        HStack(spacing: 0) {
-            SpeedMetricCard(
-                title: L("핑", "Ping"),
-                value: manager.latencyMs.map { String(format: "%.0f", $0) } ?? "—",
-                unit: "ms",
-                icon: "dot.radiowaves.left.and.right",
-                active: manager.phase == .ping
-            )
-            divider
-            SpeedMetricCard(
-                title: L("다운로드", "Download"),
-                value: manager.downloadMbps.map(SpeedFormat.mbps) ?? "—",
-                unit: "Mbps",
-                icon: "arrow.down",
-                active: manager.phase == .download
-            )
-            divider
-            SpeedMetricCard(
-                title: L("업로드", "Upload"),
-                value: manager.uploadMbps.map(SpeedFormat.mbps) ?? "—",
-                unit: "Mbps",
-                icon: "arrow.up",
-                active: manager.phase == .upload
-            )
-        }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(width: 1, height: 38)
-    }
-
-    private func measuredAtRow(_ finishedAt: Date) -> some View {
-        let seconds = Int(Date().timeIntervalSince(finishedAt))
-        let ago: String = {
-            switch seconds {
-            case ..<60:    return L("방금", "just now")
-            case ..<3600:  return L("\(seconds / 60)분 전", "\(seconds / 60)m ago")
-            case ..<86400: return L("\(seconds / 3600)시간 전", "\(seconds / 3600)h ago")
-            default:       return L("\(seconds / 86400)일 전", "\(seconds / 86400)d ago")
-            }
-        }()
-        return HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.system(size: 8))
-            Text(L("\(ago) 측정", "Measured \(ago)"))
-                .font(.system(size: 10))
-            Spacer(minLength: 0)
-        }
-        .foregroundColor(NotchPalette.ink.opacity(0.5))
     }
 
     private var actionButton: some View {
@@ -210,48 +302,44 @@ struct SpeedTestView: View {
             if running { manager.cancel() } else { manager.start() }
         } label: {
             Text(running ? L("취소", "Cancel") : L("측정", "Test"))
-                .font(.system(size: 12, weight: .semibold))
-                .frame(minWidth: 96)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 8)
+                .font(.system(size: 13.5, weight: .semibold))
+                .padding(.horizontal, 24)
+                .frame(height: 32)
                 .notchActionPill(prominent: !running)
         }
         .buttonStyle(.plain)
     }
 }
 
-private struct SpeedMetricCard: View {
-    let title: String
-    let value: String
-    let unit: String
-    let icon: String
-    let active: Bool
+/// An open ring (the gap at the bottom) cut into five steps. The gap between steps is measured
+/// along the ring so the round ends never touch, whatever the size.
+private struct SpeedGaugeArc: View {
+    let lit: Int
+    let tone: Color
+    let lineWidth: CGFloat
+
+    private static let sweep = 237.0
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 9, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 10, weight: .medium))
+        GeometryReader { geometry in
+            let radius = max(1, min(geometry.size.width, geometry.size.height) / 2 - lineWidth / 2)
+            // The round ends reach half a line past each step; 5 pt of track shows between them.
+            let gap = Double((lineWidth + 5) / radius) * 180 / .pi
+            let step = (Self.sweep - gap * 4) / 5
+            ZStack {
+                ForEach(0..<5) { index in
+                    let start = (step + gap) * Double(index)
+                    Circle()
+                        .inset(by: lineWidth / 2)
+                        .trim(from: start / 360, to: (start + step) / 360)
+                        .stroke(index < lit ? tone : NotchPalette.ink.opacity(0.12),
+                                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                }
             }
-            .foregroundColor(active ? NotchPalette.ink : NotchPalette.ink.opacity(0.5))
-
-            Text(value)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(NotchPalette.ink)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .animation(.smooth(duration: 0.25), value: value)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            Text(unit)
-                .font(.system(size: 10))
-                .foregroundColor(NotchPalette.ink.opacity(0.5))
+            .rotationEffect(.degrees(90 + (360 - Self.sweep) / 2))
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+        .aspectRatio(1, contentMode: .fit)
+        .animation(.smooth(duration: 0.3), value: lit)
     }
 }
 
@@ -371,6 +459,18 @@ struct SpeedVerdict {
     let headline: String
     let tone: Color
     let capabilities: [Capability]
+
+    /// How many of the gauge's five steps a reading lights, on the same lines as the headline.
+    static func step(_ mbps: Double) -> Int {
+        switch mbps {
+        case 100...: return 5
+        case 50..<100: return 4
+        case 25..<50: return 3
+        case 10..<25: return 2
+        case 0.01..<10: return 1
+        default: return 0
+        }
+    }
 
     init?(download: Double?, upload: Double?, ping: Double?) {
         guard let download else { return nil }

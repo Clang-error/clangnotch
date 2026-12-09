@@ -98,6 +98,17 @@ struct AppearanceSettingsTab: View {
                             Slider(value: look.glassClarity, in: 0...1)
                         }
                         .settingsRow("glassClarity")
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(L("카드 투명도", "Card clarity"))
+                                Spacer()
+                                Text("\(Int((look.wrappedValue.tileClarity * 100).rounded()))%")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Slider(value: look.tileClarity, in: 0...1)
+                        }
+                        .settingsRow("tileClarity")
                         SettingToggle(L("가독성 높이기", "Increase legibility"),
                                       L("펼친 노치를 검은색, 투명도 50%로 고정.",
                                         "Keeps the open notch black at 50% clarity."),

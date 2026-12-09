@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct TWorldUsageView: View {
+    /// On its own tile, as in the Speed tab; the menu bar popover keeps the plain section.
+    var tiled = false
     @ObservedObject private var session = TWorldSession.shared
     @State private var spinning = false
     /// Nothing publishes when the manual cooldown expires, so the view has to re-evaluate on its own.
@@ -70,8 +72,7 @@ struct TWorldUsageView: View {
         }
         .buttonStyle(.plain)
         .foregroundColor(NotchPalette.ink.opacity(0.92))
-        .padding(.vertical, 12)
-        .notchCard()
+        .modifier(TWorldSection(tiled: tiled))
         .task {
             while !Task.isCancelled {
                 await session.refresh()
@@ -218,5 +219,17 @@ private struct HotspotSSIDList: View {
                     list[index] = value.replacingOccurrences(of: "\n", with: "")
                     settings.tworldHotspotSSID = list.joined(separator: "\n")
                 })
+    }
+}
+
+private struct TWorldSection: ViewModifier {
+    let tiled: Bool
+
+    func body(content: Content) -> some View {
+        if tiled {
+            content.padding(.horizontal, 16).padding(.vertical, 13).notchTile()
+        } else {
+            content.padding(.vertical, 12).notchCard()
+        }
     }
 }

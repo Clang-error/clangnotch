@@ -661,10 +661,10 @@ struct ClangNotchContentView: View {
                     }
                     // Out of the tree while closed, with the glass on it.
                     if surfaceIsGlass {
-                        NotchGlassSurface(color: readableGlass ? .black : theme.surface ?? .black,
+                        NotchGlassSurface(color: surfaceLook.color,
                                           shape: NotchShape(topCornerRadius: topCornerRadius,
                                                             bottomCornerRadius: bottomCornerRadius, island: isIsland),
-                                          clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
+                                          clarity: surfaceLook.clarity,
                                           topBand: appearance.look(settings).glassTopBand,
                                           raisedTop: isIsland ? 0 : NotchGlass.raisedTop)
                             // 날개 글자 sets the closed notch's scheme for its text only.
@@ -995,6 +995,7 @@ struct ClangNotchContentView: View {
         }
         .compositingGroup()
         .environment(\.notchGlass, surfaceIsGlass)
+        .environment(\.notchSurfaceLook, surfaceLook)
         .environment(\.notchGlassMaterial, NotchGlass.material(appearance.look(settings)))
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
@@ -1688,6 +1689,7 @@ struct ClangNotchContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .transition(modeContentTransition)
             .padding(.top, 8)
+            .environment(\.notchTabCompact, sidePanelShown)
     }
 
     @ViewBuilder
@@ -1699,13 +1701,11 @@ struct ClangNotchContentView: View {
         } else if activeMode == .sidecar, hasSidecar {
             SidecarView(manager: sidecarManager)
         } else if activeMode == .keyboardLock, hasKeyboardLock {
-            ScrollView(.vertical) { KeyboardLockView(manager: keyboardLockManager) }
-                .scrollIndicators(.never)
+            KeyboardLockView(manager: keyboardLockManager)
         } else if activeMode == .battery, hasBattery {
             BatteryView(manager: batteryManager)
         } else if activeMode == .speed, hasSpeedTest {
-            ScrollView(.vertical) { SpeedTestView(manager: speedTest) }
-                .scrollIndicators(.never)
+            SpeedTestView(manager: speedTest)
         } else if let sessionDetail {
             SessionDetailView(
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
@@ -1727,24 +1727,28 @@ struct ClangNotchContentView: View {
         }
     }
 
+    private var surfaceLook: NotchSurfaceLook {
+        NotchSurfaceLook(color: readableGlass ? .black : theme.surface ?? .black,
+                         clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
+                         tileClarity: appearance.look(settings).tileClarity)
+    }
+
     private var modeSwitcher: some View {
         modeChips(matchID: "selectedChip-dock")
             .onReceive(NotificationCenter.default.publisher(for: .notchCommandHeld)) { note in
                 commandHeld = note.userInfo?["held"] as? Bool ?? false
             }
             .padding(4)
-            .notchPiece(Capsule(), fill: NotchPalette.ink.opacity(0.1))
+            .notchPiece(Capsule(), fill: NotchChoiceStyle.dockFill)
             .background {
                 if !surfaceIsGlass {
                     Capsule().fill(theme.surface ?? .black)
                 } else {
                     // Out of the notch there is no glass behind it: it takes the notch's own.
-                    NotchGlassSurface(color: readableGlass ? .black : theme.surface ?? .black, shape: Capsule(),
-                                      clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
-                                      topBand: false)
+                    NotchGlassSurface(color: surfaceLook.color, shape: Capsule(), clarity: surfaceLook.clarity, topBand: false)
                 }
             }
-            .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(NotchChoiceStyle.dockEdge, lineWidth: 1))
             .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
             .fixedSize()
     }
@@ -1927,7 +1931,8 @@ struct ClangNotchContentView: View {
             }
         }
         if ClaudeSessionListView.hasLive(agent, claude: claudeCodeManager, codex: codexManager, gemini: geminiManager) {
-            NotchSection(title: L("세션", "SESSIONS")) {
+            VStack(alignment: .leading, spacing: 4) {
+                NotchTileHeader(title: L("세션", "Sessions"))
                 ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agent,
                                       onSelect: { showSessionDetail($0) })
             }
@@ -1975,13 +1980,11 @@ struct ClangNotchContentView: View {
         case .sessions:
             // The outer AI scroll view owns scrolling, so the session list renders all rows. The
             // card draws its title itself, on one line with its tabs.
-            NotchSection {
-                ClaudeSessionListView(
-                    manager: claudeCodeManager,
-                    codexManager: codexManager,
-                    onSelect: { showSessionDetail($0) }
-                )
-            }
+            ClaudeSessionListView(
+                manager: claudeCodeManager,
+                codexManager: codexManager,
+                onSelect: { showSessionDetail($0) }
+            )
         }
     }
 
@@ -2863,7 +2866,7 @@ struct ClangNotchContentView: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 if let title {
-                    HStack(spacing: 0) {
+                    HStack(spacing: 6) {
                         if let agent {
                             Group {
                                 switch agent {
@@ -2872,32 +2875,42 @@ struct ClangNotchContentView: View {
                                 case .gemini: Image("GeminiIcon").resizable()
                                 }
                             }
-                            .frame(width: 11, height: 11)
-                            .padding(.trailing, 6)
+                            .frame(width: 13, height: 13)
                         }
-                        NotchSectionTitle(text: title)
+                        Text(title)
+                            .font(.system(size: rail == nil ? 12 : 11, weight: rail == nil ? .semibold : .bold))
+                            .foregroundStyle(rail.map { AnyShapeStyle($0) } ?? AnyShapeStyle(NotchPalette.ink.opacity(0.84)))
+                            .lineLimit(1)
                         if let onDismiss {
                             Spacer(minLength: 0)
                             Button(action: onDismiss) {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(NotchPalette.ink.opacity(0.55))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(NotchPalette.ink.opacity(0.7))
                                     .frame(width: 22, height: 22)
-                                    .contentShape(Rectangle())
+                                    .background(NotchPalette.ink.opacity(0.08), in: Circle())
+                                    .contentShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(NotchPressButtonStyle())
                             .help(L("닫기", "Dismiss"))
-                            .padding(.vertical, -5)
+                            .padding(.vertical, -4)
                         }
                     }
                 }
 
                 content
             }
-            .padding(.horizontal, rail == nil ? 0 : 14)
-            .padding(.vertical, rail == nil ? 12 : 14)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .notchCard(rail: rail)
+            .background {
+                // Whose question it is: the agent's colour washing in from the corner.
+                if let rail {
+                    LinearGradient(colors: [rail.opacity(0.24), rail.opacity(0.05), .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+            }
+            .notchTile(cornerRadius: 18)
         }
     }
 
@@ -2928,8 +2941,7 @@ struct ClangNotchContentView: View {
             }
             .padding(.horizontal, Self.inset)
             .frame(height: HeaderChipMetrics.height)
-            .background(Capsule().fill(NotchChoiceStyle.groupFill))
-            .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
+            .notchChoiceCapsule()
         }
 
         private struct Cell: View {

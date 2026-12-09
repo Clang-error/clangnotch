@@ -81,11 +81,28 @@ private struct NotchGlassKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// The notch colour and 투명도 its glass is drawn with, for a piece that draws that glass itself.
+struct NotchSurfaceLook {
+    var color: Color = .black
+    var clarity = NotchGlass.defaultClarity
+    /// 카드 투명도 of the cards on it.
+    var tileClarity = NotchTile.defaultClarity
+}
+
+private struct NotchSurfaceLookKey: EnvironmentKey {
+    static let defaultValue = NotchSurfaceLook()
+}
+
 extension EnvironmentValues {
     /// Set where the surface under the view is glass.
     var notchGlass: Bool {
         get { self[NotchGlassKey.self] }
         set { self[NotchGlassKey.self] = newValue }
+    }
+
+    var notchSurfaceLook: NotchSurfaceLook {
+        get { self[NotchSurfaceLookKey.self] }
+        set { self[NotchSurfaceLookKey.self] = newValue }
     }
 }
 

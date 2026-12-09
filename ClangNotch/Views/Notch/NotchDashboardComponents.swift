@@ -84,16 +84,35 @@ extension NotchMode {
 
 }
 
-/// A card's heading. The 세션 카드 draws its own, so its tabs can sit on the same line.
-struct NotchSectionTitle: View {
-    let text: String
+/// The line over a group of tiles: its name, a count after it, its controls at the end.
+struct NotchTileHeader<Trailing: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.8)
-            .foregroundColor(NotchPalette.ink.opacity(0.4))
-            .lineLimit(1)
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink.opacity(0.84))
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchPalette.ink.opacity(0.58))
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .lineLimit(1)
+        .padding(.leading, 12)
+        .frame(minHeight: 24)
+    }
+}
+
+extension NotchTileHeader where Trailing == EmptyView {
+    init(title: String, detail: String? = nil) {
+        self.init(title: title, detail: detail) { EmptyView() }
     }
 }
 
@@ -103,6 +122,9 @@ struct NotchSectionTitle: View {
 enum NotchChoiceStyle {
     static let groupFill = NotchPalette.ink.opacity(0.08)
     static let edge = NotchPalette.ink.opacity(0.1)
+    /// The tab bar's fill and edge over its glass.
+    static let dockFill = NotchPalette.ink.opacity(0.1)
+    static let dockEdge = NotchPalette.ink.opacity(0.1)
     static let picked = NotchPalette.ink.opacity(0.92)
     static let pickedText = NotchPalette.inkInverse
 }
@@ -110,9 +132,12 @@ enum NotchChoiceStyle {
 extension View {
     /// The capsule around a group of choices.
     func notchChoiceGroup(inset: CGFloat = 2) -> some View {
-        padding(inset)
-            .background(Capsule().fill(NotchChoiceStyle.groupFill))
-            .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
+        padding(inset).notchChoiceCapsule()
+    }
+
+    /// The choice group's capsule alone: on glass the tab bar's own, else a faint fill and line.
+    func notchChoiceCapsule() -> some View {
+        modifier(NotchChoiceCapsule())
     }
 
     /// A tab's main button, filled as the picked tab; the quieter one beside it (cancel,
@@ -122,24 +147,79 @@ extension View {
             .background(Capsule().fill(prominent ? NotchChoiceStyle.picked : NotchPalette.ink.opacity(0.12)))
             .contentShape(Capsule())
     }
+
+    /// A utility tab's card: a piece of the notch's own glass, a little darker than the notch
+    /// (진한 유리 brings its own tint); off glass, a faint fill and a hairline.
+    func notchTile(cornerRadius: CGFloat = 16) -> some View {
+        modifier(NotchTileBackground(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+    }
+
+    /// A recess inside a card (the key bed, a fader's track): plain and darker, never glass.
+    func notchWell(cornerRadius: CGFloat = 11) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background(NotchPalette.inkInverse.opacity(0.35), in: shape)
+            .overlay(shape.strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 0.5))
+    }
 }
 
-/// A level as a thin line under its label, as the agents tab's usage bars.
-struct NotchLevelLine: View {
-    let fraction: Double
-    var color: Color = NotchPalette.ink.opacity(0.85)
+private struct NotchTabCompactKey: EnvironmentKey {
+    static let defaultValue = false
+}
 
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(NotchPalette.ink.opacity(0.1))
-                if fraction > 0.005 {
-                    Capsule().fill(color)
-                        .frame(width: max(5, geometry.size.width * CGFloat(min(fraction, 1))))
-                }
-            }
+extension EnvironmentValues {
+    /// The tabs share the notch with 확장 플레이어 (about 290 pt tall instead of 436): each tab
+    /// draws its compact layout rather than scroll its main part away.
+    var notchTabCompact: Bool {
+        get { self[NotchTabCompactKey.self] }
+        set { self[NotchTabCompactKey.self] = newValue }
+    }
+}
+
+enum NotchTile {
+    static let defaultClarity = 0.5
+
+    /// Laid over the glass and into its tint: how much darker than the notch a card reads,
+    /// 0.3 at the default 카드 투명도, twice that at none, nothing (the glass alone) at full.
+    static func shade(clarity: Double) -> Double {
+        0.6 * (1 - min(1, max(0, clarity)))
+    }
+}
+
+private struct NotchChoiceCapsule: ViewModifier {
+    @Environment(\.notchGlass) private var glass
+    @Environment(\.notchSurfaceLook) private var look
+
+    func body(content: Content) -> some View {
+        if glass {
+            content
+                .background(NotchChoiceStyle.dockFill, in: Capsule())
+                .background { NotchGlassSurface(color: look.color, shape: Capsule(), clarity: look.clarity, topBand: false) }
+                .overlay(Capsule().strokeBorder(NotchChoiceStyle.dockEdge, lineWidth: 1))
+        } else {
+            content
+                .background(Capsule().fill(NotchChoiceStyle.groupFill))
+                .overlay(Capsule().strokeBorder(NotchChoiceStyle.edge, lineWidth: 1))
         }
-        .frame(height: 5)
+    }
+}
+
+private struct NotchTileBackground: ViewModifier {
+    let shape: RoundedRectangle
+    @Environment(\.notchGlass) private var glass
+    @Environment(\.notchGlassMaterial) private var material
+    @Environment(\.notchSurfaceLook) private var look
+
+    func body(content: Content) -> some View {
+        if glass, #available(macOS 26, *) {
+            let shade = NotchTile.shade(clarity: look.tileClarity)
+            content
+                .background { shape.fill(NotchPalette.inkInverse.opacity(shade)) }
+                .glassEffect(material.glass(tint: NotchPalette.inkInverse.opacity(shade)), in: shape)
+        } else {
+            content
+                .background(NotchPalette.ink.opacity(0.075), in: shape)
+                .overlay(shape.strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1))
+        }
     }
 }
 

@@ -9,13 +9,14 @@ struct ArrangedDisplay: Identifiable, Equatable {
     let isSidecar: Bool
     let isBuiltin: Bool
     let isMain: Bool
+    var name = ""
 
     static func current() -> [ArrangedDisplay] {
         if DemoMode.isActive {
             return [
-                ArrangedDisplay(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isSidecar: false, isBuiltin: true, isMain: true),
-                ArrangedDisplay(id: 2, frame: CGRect(x: -524, y: -1440, width: 2560, height: 1440), isSidecar: false, isBuiltin: false, isMain: false),
-                ArrangedDisplay(id: 3, frame: CGRect(x: 1512, y: 0, width: 1366, height: 1024), isSidecar: true, isBuiltin: false, isMain: false),
+                ArrangedDisplay(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isSidecar: false, isBuiltin: true, isMain: true, name: "MacBook Pro"),
+                ArrangedDisplay(id: 2, frame: CGRect(x: -524, y: -1440, width: 2560, height: 1440), isSidecar: false, isBuiltin: false, isMain: false, name: "Studio Display"),
+                ArrangedDisplay(id: 3, frame: CGRect(x: 1512, y: 0, width: 1366, height: 1024), isSidecar: true, isBuiltin: false, isMain: false, name: "iPad"),
             ]
         }
         return NSScreen.screens.compactMap { screen in
@@ -24,7 +25,8 @@ struct ArrangedDisplay: Identifiable, Equatable {
             return ArrangedDisplay(id: id, frame: CGDisplayBounds(id),
                                    isSidecar: screen.localizedName.contains("Sidecar"),
                                    isBuiltin: CGDisplayIsBuiltin(id) != 0,
-                                   isMain: CGDisplayIsMain(id) != 0)
+                                   isMain: CGDisplayIsMain(id) != 0,
+                                   name: screen.localizedName)
         }
     }
 }
@@ -37,7 +39,7 @@ struct DisplayArrangementCard: View {
     /// A dropped screen's new origin, drawn until macOS reports the new layout.
     @State private var placed: (id: CGDirectDisplayID, origin: CGPoint)?
 
-    private static let mapHeight: CGFloat = 160
+    @Environment(\.notchTabCompact) private var compact
 
     private var focus: CGDirectDisplayID? {
         if let selected, displays.contains(where: { $0.id == selected }) { return selected }
@@ -45,20 +47,20 @@ struct DisplayArrangementCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("배치도", "Arrangement"))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.55))
             GeometryReader { geometry in
                 map(in: geometry.size)
             }
-            .frame(height: Self.mapHeight)
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .background(NotchPalette.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(NotchPalette.ink.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.horizontal, 6)
+        .frame(height: compact ? 172 : 274)
+        .notchTile()
         .onChange(of: displays) { _, _ in placed = nil }
     }
 
@@ -121,24 +123,32 @@ struct DisplayArrangementCard: View {
     }
 
     private func screen(_ display: ArrangedDisplay, focused: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         let symbol = display.isSidecar ? "ipad.landscape" : (display.isBuiltin ? "laptopcomputer" : "display")
         return shape
-            .fill(NotchPalette.ink.opacity(focused ? 0.25 : 0.12))
-            .overlay(shape.stroke(NotchPalette.ink.opacity(focused ? 0.9 : 0.3), lineWidth: 1.5))
-            .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(focused ? 1 : 0.6))
-            )
+            .fill(LinearGradient(colors: [NotchPalette.ink.opacity(focused ? 0.38 : 0.28), NotchPalette.ink.opacity(focused ? 0.16 : 0.08)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
             .overlay(alignment: .top) {
                 if display.isMain {
-                    Capsule().fill(NotchPalette.ink.opacity(0.85))
-                        .frame(height: 2.5)
-                        .padding(.horizontal, 4)
-                        .padding(.top, 3)
+                    Rectangle().fill(NotchPalette.ink.opacity(0.6)).frame(height: 5)
                 }
             }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(NotchPalette.ink.opacity(focused ? 0.9 : 0.3), lineWidth: focused ? 1.5 : 0.5))
+            .overlay {
+                // The name inside its screen: under it, stacked screens' names ran into each other.
+                VStack(spacing: 3) {
+                    Image(systemName: symbol)
+                        .font(.system(size: compact ? 11 : 13, weight: .medium))
+                    Text(display.name)
+                        .font(.system(size: compact ? 9 : 10, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 4)
+                }
+                .foregroundColor(NotchPalette.ink.opacity(focused ? 1 : 0.75))
+            }
+            .shadow(color: .black.opacity(0.3), radius: 9, y: 4)
             .animation(.easeOut(duration: 0.15), value: focused)
     }
 
