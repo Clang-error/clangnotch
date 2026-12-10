@@ -488,8 +488,11 @@ enum ClaudeOAuthToken {
     /// The result is written back to the Keychain item Claude Code reads: the server may rotate
     /// the refresh token, and keeping the new one to ourselves would leave the CLI a dead one.
     /// The original blob is backed up to our own Keychain item once, before the first write.
+    /// Claude Code may refresh the same item meanwhile: its token is looked for before asking and
+    /// again before writing, and a newer one is taken instead of overwritten.
     fileprivate static func refresh(_ creds: Creds) async -> Creds? {
         guard !creds.refreshToken.isEmpty, !creds.rawJSON.isEmpty else { return nil }
+        if let newer = await newerInKeychain(than: creds) { return newer }
 
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
@@ -524,6 +527,10 @@ enum ClaudeOAuthToken {
             refreshTokenExpiresAt: refreshExpiresAt
         ) else { return nil }
 
+        if let newer = await newerInKeychain(than: creds) {
+            logger.info("Claude Code refreshed the token meanwhile; keeping its token, not writing ours")
+            return newer
+        }
         let original = creds.rawJSON
         let wroteBack = await Task.detached(priority: .utility) { () -> Bool in
             if !KeychainHelper.exists(key: backupKey) {
@@ -544,6 +551,13 @@ enum ClaudeOAuthToken {
             rateLimitTier: creds.rateLimitTier,
             rawJSON: updated
         )
+    }
+
+    /// What Claude Code holds now, when it is another token than `creds`' and not expired.
+    private static func newerInKeychain(than creds: Creds) async -> Creds? {
+        let current = await Task.detached(priority: .utility) { readFromKeychain() }.value
+        guard let current, current.token != creds.token, !current.isExpired else { return nil }
+        return current
     }
 
     private static func seconds(_ value: Any?) -> Double? {
