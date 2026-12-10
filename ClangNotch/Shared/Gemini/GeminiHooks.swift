@@ -15,7 +15,12 @@ enum GeminiHooks {
     }
 
     static func entry(socket: String) -> [String: Any] {
-        let command = "\(HookSocket.curl("/gemini-hook", socket: socket, maxTime: 1)) >/dev/null 2>&1; echo '{}'"
+        entry(command: "\(HookSocket.curl("/gemini-hook", socket: socket, maxTime: 1)) >/dev/null 2>&1; echo '{}'")
+    }
+
+    /// `command` posts the hook's stdin to `/gemini-hook` and prints `{}`, in the shell agy runs
+    /// hooks with (`sh` here, `cmd.exe` on Windows).
+    static func entry(command: String) -> [String: Any] {
         let handler: [String: Any] = ["type": "command", "command": command, "timeout": 5]
         return [
             "SessionStart": [handler],
@@ -26,7 +31,11 @@ enum GeminiHooks {
     }
 
     static func install(in file: URL, socket: String) throws {
-        try update(file) { $0[key] = entry(socket: socket) }
+        try install(in: file, entry: entry(socket: socket))
+    }
+
+    static func install(in file: URL, entry: [String: Any]) throws {
+        try update(file) { $0[key] = entry }
     }
 
     static func remove(from file: URL) throws {
