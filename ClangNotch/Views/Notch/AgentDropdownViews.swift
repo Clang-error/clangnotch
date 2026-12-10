@@ -442,15 +442,15 @@ struct DoneDropdownView: View {
                 } else {
                     DoneCheckmarkView(color: accent, size: 34)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    SessionLabelText(label: projectName)
+                VStack(alignment: .leading, spacing: 3) {
+                    SessionLabelText(label: projectName, size: 15, prominent: true)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(failure.map { failure in
                             failure.count > 1 ? L("\(failure.title) 외 \(failure.count - 1)개", "\(failure.title) and \(failure.count - 1) more")
                                 : failure.title
                         } ?? turn.headline ?? L("작업 완료", "Finished"))
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(NotchPalette.ink)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(NotchPalette.ink.opacity(0.8))
                             .lineLimit(2)
                         if let code = failure?.exitCode {
                             Text(L("종료 코드 \(code)", "Exit code \(code)"))
@@ -501,14 +501,19 @@ struct WingHeader<Left: View, Right: View>: View {
 struct SessionLabelText: View {
     let label: SessionLabel
     var size: CGFloat = 12
+    /// The dropdown's title: the session's first name at full ink, the folder beside it less dim.
+    var prominent = false
 
     var body: some View {
+        let hasTitle = !(label.title ?? "").isEmpty
         HStack(spacing: 6) {
-            if let title = label.title, !title.isEmpty {
-                Text(title).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(0.75))
+            if let title = label.title, hasTitle {
+                Text(title).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(prominent ? 1 : 0.75))
             }
             if !label.folder.isEmpty {
-                Text(label.folder).foregroundColor(NotchPalette.ink.opacity(0.45))
+                Text(label.folder)
+                    .fontWeight(prominent && !hasTitle ? .semibold : .regular)
+                    .foregroundColor(NotchPalette.ink.opacity(prominent ? (hasTitle ? 0.7 : 1) : 0.45))
             }
         }
         .font(.system(size: size))
