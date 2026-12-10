@@ -92,6 +92,9 @@ report error 'Scripts: "| grep -q" fails under pipefail when the writer is still
 report error 'Event taps: an active tap handles .tapDisabledByTimeout / .tapDisabledByUserInput with EventTapRecovery.tapWasDisabled(tap), not CGEvent.tapEnable(…, enable: true): re-enabled without Accessibility it freezes the keyboard and mouse.' \
     "$(grep -rl --include='*.swift' 'tapDisabledByTimeout' ClangNotch | xargs grep -l '\.defaultTap' 2>/dev/null | xargs grep -L 'EventTapRecovery.tapWasDisabled' 2>/dev/null)"
 
+report error 'AudioObjectRemovePropertyListenerBlock never matches a Swift closure (each pass bridges a new block), so the listener stays. Use AudioObjectAddPropertyListener / RemovePropertyListener with a static AudioObjectPropertyListenerProc.' \
+    "$(lines "ClangNotch ClangNotchMobile" 'AudioObjectRemovePropertyListenerBlock')"
+
 report warning 'repeatForever: fine for a fixed view; on a view whose SF Symbol name changes it redraws at display rate for good (the 30% CPU usage-card bug). Keep the symbol name fixed.' \
     "$(lines "ClangNotch" '\.repeatForever\(')"
 

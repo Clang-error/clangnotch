@@ -28,8 +28,14 @@ final class TypingSounds: ObservableObject {
 
     private var input: TypingSoundInput?
     private let shortcut = TypingSoundShortcut()
-    private var outputListener: AudioObjectPropertyListenerBlock?
-    private var levelWatch: (device: AudioObjectID, listener: AudioObjectPropertyListenerBlock)?
+    private var watchingOutput = false
+    private var levelWatch: AudioObjectID?
+    /// A C callback, not a listener block: a Swift closure is bridged to a new block on every
+    /// call, so removing it matched nothing and the listeners piled up.
+    private static let outputChangedProc: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        Task { @MainActor in TypingSounds.shared.outputChanged() }
+        return noErr
+    }
 
     private init() {
         shortcut.pressed = { [weak self] in self?.toggle() }
@@ -129,27 +135,24 @@ final class TypingSounds: ObservableObject {
     }
 
     private func watchLevel(of device: AudioObjectID?) {
-        guard device != levelWatch?.device else { return }
+        guard device != levelWatch else { return }
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
                                                  mScope: kAudioDevicePropertyScopeOutput,
                                                  mElement: kAudioObjectPropertyElementMain)
         let selectors = [kAudioDevicePropertyMute, kAudioHardwareServiceDeviceProperty_VirtualMainVolume]
-        if let (old, listener) = levelWatch {
+        if let old = levelWatch {
             for selector in selectors {
                 address.mSelector = selector
-                AudioObjectRemovePropertyListenerBlock(old, &address, .main, listener)
+                AudioObjectRemovePropertyListener(old, &address, Self.outputChangedProc, nil)
             }
             levelWatch = nil
         }
         guard let device else { return }
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in
-            Task { @MainActor in TypingSounds.shared.outputChanged() }
-        }
         for selector in selectors {
             address.mSelector = selector
-            AudioObjectAddPropertyListenerBlock(device, &address, .main, listener)
+            AudioObjectAddPropertyListener(device, &address, Self.outputChangedProc, nil)
         }
-        levelWatch = (device, listener)
+        levelWatch = device
     }
 
     private static func currentOutput() -> (id: AudioObjectID, uid: String, name: String, kind: TypingSoundOutputKind)? {
@@ -186,22 +189,19 @@ final class TypingSounds: ObservableObject {
 
     private func watchOutput(_ watch: Bool) {
         let system = AudioObjectID(kAudioObjectSystemObject)
-        if watch, outputListener == nil {
-            let listener: AudioObjectPropertyListenerBlock = { _, _ in
-                Task { @MainActor in TypingSounds.shared.outputChanged() }
-            }
-            guard AudioObjectAddPropertyListenerBlock(system, &Self.defaultOutputAddress, .main, listener) == noErr
+        if watch, !watchingOutput {
+            guard AudioObjectAddPropertyListener(system, &Self.defaultOutputAddress, Self.outputChangedProc, nil) == noErr
             else { return }
-            outputListener = listener
-        } else if !watch, let listener = outputListener {
-            AudioObjectRemovePropertyListenerBlock(system, &Self.defaultOutputAddress, .main, listener)
-            outputListener = nil
+            watchingOutput = true
+        } else if !watch, watchingOutput {
+            AudioObjectRemovePropertyListener(system, &Self.defaultOutputAddress, Self.outputChangedProc, nil)
+            watchingOutput = false
         }
     }
 
     private func outputChanged() {
         // Without a sound or the permission there is nothing to start, and no reason to ask again.
-        guard outputListener != nil, status == .on || status == .paused else { return }
+        guard watchingOutput, status == .on || status == .paused else { return }
         listen()
     }
 

@@ -25,7 +25,12 @@ final class SoftwareVolume {
     private var building = false
     /// A tap that couldn't be made isn't retried for the same setup.
     private var failedKey: String?
-    private var deviceListener: AudioObjectPropertyListenerBlock?
+    /// A C callback, not a listener block: a Swift closure is bridged to a new block on every
+    /// call, so removing it matched nothing and each start added two more listeners.
+    private static let devicesChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        Task { @MainActor in SoftwareVolume.shared.apply() }
+        return noErr
+    }
     private var keyTap: CFMachPort?
     private var keyTapSource: CFRunLoopSource?
     /// The output the keys are taken for, kept current by `apply()` so the key tap can decide
@@ -46,15 +51,11 @@ final class SoftwareVolume {
     func start() {
         guard !running else { return }
         running = true
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in
-            Task { @MainActor in SoftwareVolume.shared.apply() }
-        }
         var address = Self.defaultOutputAddress
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
+        AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject), &address, Self.devicesChanged, nil)
         // Helpers of excluded apps that start later must be left out of the tap too.
         var processes = Self.processListAddress
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &processes, .main, listener)
-        deviceListener = listener
+        AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject), &processes, Self.devicesChanged, nil)
         startKeyTap()
         apply()
     }
@@ -75,13 +76,10 @@ final class SoftwareVolume {
     func stop() {
         guard running else { return }
         running = false
-        if let deviceListener {
-            var address = Self.defaultOutputAddress
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, deviceListener)
-            var processes = Self.processListAddress
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &processes, .main, deviceListener)
-        }
-        deviceListener = nil
+        var address = Self.defaultOutputAddress
+        AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &address, Self.devicesChanged, nil)
+        var processes = Self.processListAddress
+        AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &processes, Self.devicesChanged, nil)
         stopKeyTap()
         apply()
     }
