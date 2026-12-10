@@ -5,25 +5,25 @@ struct HookHTTPServerChecks {
     static func main() {
         func head(_ lines: String...) -> String { lines.joined(separator: "\r\n") }
         func accepts(_ header: String) -> Bool {
-            if case .accept = HookHTTPServer.verdict(forHeader: header) { return true }
+            if case .accept = HookHTTP.verdict(forHeader: header) { return true }
             return false
         }
         func length(_ header: String) -> Int? {
-            if case .accept(_, let length) = HookHTTPServer.verdict(forHeader: header) { return length }
+            if case .accept(_, let length) = HookHTTP.verdict(forHeader: header) { return length }
             return nil
         }
 
         let local = head("POST /permission-hook HTTP/1.1", "Host: 127.0.0.1:4318", "Content-Length: 12")
         precondition(length(local) == 12, "The local hook curl is accepted with its length")
-        if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: local) {
+        if case .accept(let route, _) = HookHTTP.verdict(forHeader: local) {
             precondition(route == .permissionHook, "Routed to the permission hook")
         }
-        if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: head("POST /gemini-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
+        if case .accept(let route, _) = HookHTTP.verdict(forHeader: head("POST /gemini-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
             precondition(route == .geminiHook, "Routed to the Gemini hook")
         } else {
             preconditionFailure("The Gemini hook is accepted")
         }
-        if case .accept(let route, _) = HookHTTPServer.verdict(forHeader: head("POST /gemini-status HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
+        if case .accept(let route, _) = HookHTTP.verdict(forHeader: head("POST /gemini-status HTTP/1.1", "Host: localhost", "Content-Length: 2")) {
             precondition(route == .geminiStatus, "Routed to the Gemini status line")
         } else {
             preconditionFailure("The Gemini status line is accepted")
@@ -40,7 +40,7 @@ struct HookHTTPServerChecks {
         precondition(!accepts(head("POST /claude-hook HTTP/1.1", "Host: 127.0.0.1:4318", "Content-Length: abc")),
                      "A length that isn't a number is refused")
         precondition(!accepts(head("POST /claude-hook HTTP/1.1", "Host: 127.0.0.1:4318",
-                                   "Content-Length: \(HookHTTPServer.maxBodyBytes + 1)")),
+                                   "Content-Length: \(HookHTTP.maxBodyBytes + 1)")),
                      "An oversized body is refused before it is buffered")
         precondition(!accepts(head("POST /claude-hook HTTP/1.1", "Host: 127.0.0.1:4318",
                                    "Content-Length: 99999999999999999999999")),
@@ -72,7 +72,7 @@ struct HookHTTPServerChecks {
         precondition(refused.take(Data("POST /claude-hook HTTP/1.1\r\nHost: evil.example\r\n\r\n".utf8)) == .refused(status: 403), "A refused header is answered 403")
         precondition(refused.take(request) == .waiting, "After a refusal the rest is ignored")
         var huge = HookRequestReader()
-        precondition(huge.take(Data(repeating: 0x41, count: HookHTTPServer.maxHeaderBytes)) == .waiting, "A header up to the limit may still end")
+        precondition(huge.take(Data(repeating: 0x41, count: HookHTTP.maxHeaderBytes)) == .waiting, "A header up to the limit may still end")
         precondition(huge.take(Data([0x41])) == .refused(status: 431), "A header past the limit is answered 431")
         print("HookHTTPServerChecks: all passed")
     }

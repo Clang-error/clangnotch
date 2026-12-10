@@ -61,9 +61,9 @@ struct FuzzChecks {
                 lines.append(chance(0.1) ? randomText(maxPieces: 3) : "\(pick(names)):\(chance(0.5) ? " " : "")\(pick(values))")
             }
             let header = lines.joined(separator: chance(0.9) ? "\r\n" : "\n")
-            let verdict = HookHTTPServer.verdict(forHeader: header)
+            let verdict = HookHTTP.verdict(forHeader: header)
             guard case .accept(_, let length) = verdict else { continue }
-            if !(0...HookHTTPServer.maxBodyBytes).contains(length) { fail("an accepted length is within 0...max", header) }
+            if !(0...HookHTTP.maxBodyBytes).contains(length) { fail("an accepted length is within 0...max", header) }
             if !header.hasPrefix("POST ") { fail("only POST is accepted", header) }
             let headerLines = header.components(separatedBy: "\r\n").dropFirst()
             if headerLines.contains(where: { $0.split(separator: ":", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces).lowercased() == "origin" }) {

@@ -56,7 +56,7 @@ checks = [
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("BackgroundShellChecks", ["ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
-    ("HookHTTPServerChecks", ["ClangNotch/Core/Hooks/HookHTTPServer.swift"], LOG),
+    ("HookHTTPServerChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift"], ""),
     ("PermissionTextChecks", ["ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("PermissionRiskChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift",
                               "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
@@ -69,7 +69,7 @@ checks = [
     ("TokenLedgerChecks", ["ClangNotch/Core/Usage/TokenLedger.swift"], ""),
     ("UsagePaceChecks", ["ClangNotch/Core/Usage/UsagePace.swift"], "import SwiftUI\n" + L + DEMO),
     ("MobileResetAlertChecks", ["ClangNotch/Core/Mobile/MobileResetAlerts.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
-    ("FuzzChecks", ["ClangNotch/Core/Hooks/HookHTTPServer.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
+    ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
 ]
 

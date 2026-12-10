@@ -141,7 +141,7 @@ final class PermissionRequestCenter: ObservableObject {
             return
         }
         let cwd = json["cwd"] as? String ?? ""
-        let detail = Self.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)
+        let detail = PermissionText.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)
         let item = PermissionRequestItem(
             agent: agent,
             sessionId: sessionId,
@@ -463,39 +463,6 @@ final class PermissionRequestCenter: ObservableObject {
             }
             if landed { decide(item.id, .terminal) }
         }
-    }
-
-    private static func detail(of input: [String: Any], toolName: String) -> String {
-        // An MCP tool's fields mean whatever its server says: show them all (below).
-        let builtIn = !toolName.hasPrefix("mcp__")
-        if builtIn, let command = input["command"] as? String {
-            // Codex sends apply_patch as the patch itself. Only for apply_patch: a Bash command
-            // carrying those lines in a heredoc would otherwise show as a file name and hide what
-            // runs. Whole paths, and a move's destination, so `config` can't stand for `~/.ssh/config`.
-            var files: [String] = []
-            if toolName == "apply_patch" {
-                for line in command.split(separator: "\n") {
-                    if line.hasPrefix("*** Move to: "), let last = files.popLast() {
-                        files.append("\(last) → \(line.dropFirst("*** Move to: ".count))")
-                    }
-                    for prefix in ["*** Add File: ", "*** Update File: ", "*** Delete File: "] where line.hasPrefix(prefix) {
-                        files.append(String(line.dropFirst(prefix.count)))
-                    }
-                }
-            }
-            if !files.isEmpty { return files.joined(separator: "\n") }
-            return command
-        }
-        if builtIn {
-            for key in ["file_path", "notebook_path", "path", "url", "query", "pattern"] {
-                if let value = input[key] as? String { return value }
-            }
-        }
-        // Any other tool: its one string, or the whole input, so no field goes unseen.
-        if input.count == 1, let only = input.values.first as? String { return only }
-        guard !input.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "" }
-        return String(decoding: data, as: UTF8.self)
     }
 }
 
