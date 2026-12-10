@@ -271,7 +271,7 @@ final class AudioMixerManager: ObservableObject {
 
     private func updateMicWarning() {
         let outBT = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-            .map { Self.transportType($0) == kAudioDeviceTransportTypeBluetooth } ?? false
+            .map { [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(Self.transportType($0)) } ?? false
         let holder = outBT ? Self.micCapturingAppName() : nil
         // Unchanged values still publish and rebuild the whole notch every 2s.
         guard micHolder != holder else { return }
