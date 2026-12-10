@@ -615,6 +615,13 @@ final class CodexManager: ObservableObject {
 
         let process = Process()
         DisclaimedLaunch.configure(process, executable: executableURL.path, arguments: ["app-server"])
+        // An npm install is a `#!/usr/bin/env node` script and an app started from Finder has
+        // only the system's PATH: nvm and fnm keep node in the same folder as codex.
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = [executableURL.deletingLastPathComponent().path,
+                               environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin",
+                               "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+        process.environment = environment
 
         let input = Pipe()
         let output = Pipe()
@@ -677,14 +684,26 @@ final class CodexManager: ObservableObject {
         if !rateLimitAnswered { rateLimitReadFailedAt = Date() }
     }
 
+    /// The CLI where its installers put it, then where Node version managers do (newest Node
+    /// first), then the one inside the ChatGPT app, for a Mac with only the app.
     private func codexExecutableURL() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let candidates = [
-            home.appendingPathComponent(".local/bin/codex"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
-            URL(fileURLWithPath: "/usr/local/bin/codex")
-        ]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        let files = FileManager.default
+        let home = files.homeDirectoryForCurrentUser
+        var candidates = [home.appendingPathComponent(".local/bin/codex"),
+                          URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
+                          URL(fileURLWithPath: "/usr/local/bin/codex")]
+        candidates += [".volta/bin", ".npm-global/bin", ".bun/bin", "Library/pnpm", ".local/share/mise/shims"]
+            .map { home.appendingPathComponent($0).appendingPathComponent("codex") }
+        for (root, inside) in [(".nvm/versions/node", "bin"),
+                               ("Library/Application Support/fnm/node-versions", "installation/bin"),
+                               (".local/share/fnm/node-versions", "installation/bin")] {
+            let folder = home.appendingPathComponent(root)
+            let versions = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
+            candidates += versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+                .map { folder.appendingPathComponent($0).appendingPathComponent(inside).appendingPathComponent("codex") }
+        }
+        candidates.append(URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"))
+        return candidates.first { files.isExecutableFile(atPath: $0.path) }
     }
 
     private func handleRateLimitOutput(_ data: Data, input: Pipe) {
