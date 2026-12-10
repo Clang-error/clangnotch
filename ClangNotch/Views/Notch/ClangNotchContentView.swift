@@ -377,8 +377,9 @@ struct ClangNotchContentView: View {
     }
 
     /// The open notch's header row: up in the 노치 띠 beside the camera (`band`) or the row under
-    /// it (`rows`). `compact` is the band's shorter form.
-    enum HeaderPlacement: Equatable { case band(compact: Bool), rows }
+    /// it (`rows`). `compact` is the band's shorter form; without `chips` it also leaves out
+    /// the battery chip, rather than leave the band empty for a row.
+    enum HeaderPlacement: Equatable { case band(compact: Bool, chips: Bool), rows }
 
     /// 4 pt to spare before going up, so a width right at the edge doesn't flap.
     private var desiredHeaderPlacement: HeaderPlacement {
@@ -388,11 +389,11 @@ struct ClangNotchContentView: View {
         let side = (width - 2 * expandedNotchInset - notchVM.closedNotchSize.width) / 2 - 10
         let room = side - (headerPlacement == .rows ? 4 : 0)
         let tethering = tetherMonitor.activePlaceName != nil
-        for compact in [false, true] {
+        for (compact, chips) in [(false, true), (true, true), (true, false)] {
             let left = overviewWidth(compact: compact) + (tethering ? 10 + TetherHeaderChip.width(compact: compact) : 0)
-            let chip = HeaderStatusChips.width(compact: compact)
+            let chip = chips ? HeaderStatusChips.width(compact: compact) : 0
             let right = (chip > 0 ? chip + 8 : 0) + NotchControlGroup.width
-            if left <= room && right <= room { return .band(compact: compact) }
+            if left <= room && right <= room { return .band(compact: compact, chips: chips) }
         }
         return .rows
     }
@@ -1645,7 +1646,9 @@ struct ClangNotchContentView: View {
     private var openHeader: some View {
         let band = notchVM.closedNotchSize.height
         let row = HeaderChipMetrics.height
-        let compact: Bool = { if case .band(let compact) = headerPlacement { return compact } else { return false } }()
+        let (compact, chips): (Bool, Bool) = {
+            if case .band(let compact, let chips) = headerPlacement { return (compact, chips) } else { return (false, true) }
+        }()
         let inBand = headerPlacement != .rows
         // One row that only moves up or down: its left group hugs the left edge and its right
         // group the right edge in both places, so nothing crosses the camera.
@@ -1668,7 +1671,7 @@ struct ClangNotchContentView: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    HeaderStatusChips(compact: compact)
+                    if chips { HeaderStatusChips(compact: compact) }
                     NotchControlGroup(finding: songFinder.isActive, findSong: { toggleSongFinder() },
                                       soundsOn: settings.notchSoundsEnabled,
                                       toggleSounds: { settings.notchSoundsEnabled.toggle() },
@@ -1823,7 +1826,7 @@ struct ClangNotchContentView: View {
         var parts: [CGFloat] = [compact ? 6 + lead + 6 : 10 + lead + 6 + text(overviewStatusText) + 10]
         for (_, count) in overviewSessionCounts { parts.append(12 + 4 + text("\(count)")) }
         // The bubble's symbol is about 15 pt wide at this size.
-        if attentionCount > 0 { parts.append(10 + 15 + 6 + text(overviewAskingText) + 10) }
+        if attentionCount > 0 { parts.append(10 + 15 + 6 + text(compact ? "\(attentionCount)" : overviewAskingText) + 10) }
         return parts.reduce(0, +) + CGFloat(parts.count - 1) * 8
     }
 
@@ -1866,7 +1869,7 @@ struct ClangNotchContentView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.fill")
                         .font(.system(size: 11, weight: .semibold))
-                    Text(overviewAskingText)
+                    Text(compact ? "\(attentionCount)" : overviewAskingText)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
