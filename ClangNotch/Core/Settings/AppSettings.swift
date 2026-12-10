@@ -46,6 +46,8 @@ public final class AppSettings: ObservableObject {
     @AppStorage("enableNetworkName") public var enableNetworkName: Bool = true
 
     @AppStorage("enableTWorld") public var enableTWorld: Bool = false
+    /// SKT only: offered on a Mac set to Korea, or wherever it was already turned on.
+    var offersTWorld: Bool { enableTWorld || Locale.current.region?.identifier == "KR" }
     /// Exact hotspot names, one per line. None hides the SKT shared data card.
     @AppStorage("tworldHotspotSSID") public var tworldHotspotSSID: String = "아이폰"
 

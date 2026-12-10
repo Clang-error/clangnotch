@@ -115,8 +115,8 @@ struct TWorldSettingsView: View {
     var body: some View {
         Section {
             SettingToggle(L("사용", "Enabled"),
-                          L("남은 공유 데이터를 Speed 탭과 메뉴 막대 팝오버에 표시(10분마다 갱신). SKT 가입자 전용.",
-                            "Shows the tethering share left in the Speed tab and the menu bar popover (updated every 10 min). For SKT (Korea) subscribers."),
+                          L("남은 공유 데이터를 Network 탭과 메뉴 막대 팝오버에 표시(10분마다 갱신). SKT 가입자 전용.",
+                            "Shows the tethering share left in the Network tab and the menu bar popover (updated every 10 min). For SKT (Korea) subscribers."),
                           isOn: $settings.enableTWorld)
                 .onChange(of: settings.enableTWorld) { _, _ in Task { await session.syncWithSettings() } }
                 .settingsRow("tworld")

@@ -1,0 +1,9 @@
+"NSAppleEventsUsageDescription" = "세션으로 이동할 때 그 세션이 실행 중인 터미널 탭을 보여 달라고 터미널에 요청합니다.";
+"NSAudioCaptureUsageDescription" = "노치에서 앱별 음량을 조절하고, 재생 중인 소리에 맞춰 음파 막대를 움직이고, 맥에서 나는 노래를 찾을 때 앱 소리를 가져옵니다.";
+"NSMicrophoneUsageDescription" = "주변에서 나는 노래를 찾는 동안에만 마이크로 듣습니다.";
+"NSBluetoothAlwaysUsageDescription" = "에어팟과 다른 블루투스 기기의 배터리 잔량을 읽습니다.";
+"NSLocationUsageDescription" = "속도 측정 결과에 붙일 Wi-Fi 이름을 읽습니다. macOS는 위치 권한이 있어야 Wi-Fi 이름을 알려 줍니다.";
+"NSLocationWhenInUseUsageDescription" = "속도 측정 결과에 붙일 Wi-Fi 이름을 읽습니다. macOS는 위치 권한이 있어야 Wi-Fi 이름을 알려 줍니다.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "속도 측정 결과에 붙일 Wi-Fi 이름을 읽습니다. macOS는 위치 권한이 있어야 Wi-Fi 이름을 알려 줍니다.";
+"NSLocationAlwaysUsageDescription" = "속도 측정 결과에 붙일 Wi-Fi 이름을 읽습니다. macOS는 위치 권한이 있어야 Wi-Fi 이름을 알려 줍니다.";
+"NSLocalNetworkUsageDescription" = "아이폰과 아이패드의 배터리 잔량을 Wi-Fi로 읽습니다.";

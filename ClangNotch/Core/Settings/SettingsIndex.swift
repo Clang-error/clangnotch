@@ -138,7 +138,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("wifiAppUsage", .devices, L("Wi-Fi 앱별 사용량", "Data by app on Wi-Fi")),
             SettingsItem("hotspotSSID", .devices, L("아이폰 핫스팟", "iPhone hotspot"), ["ssid", "핫스팟", "hotspot", "테더링", "tethering"]),
             SettingsItem("tetherPlaces", .devices, L("테더링 장소 알림", "Tethering place alerts"), ["테더링", "tethering", "장소", "place"]),
-            SettingsItem("tworld", .devices, L("SKT 공유 데이터", "SKT shared data"), ["skt", "t world", "티월드", "테더링", "tethering"]),
+            SettingsItem("tworld", .devices, L("SKT 공유 데이터", "SKT shared data"), ["skt", "t world", "티월드", "테더링", "tethering"], shown: { $0.offersTWorld }),
             SettingsItem("energyHelper", .devices, L("에너지 모드 도우미", "Energy mode helper"), ["배터리", "에너지", "battery", "energy"], shown: { _ in BatteryManager.shared.energyHelper != .notInstalled }),
 
             // 에이전트

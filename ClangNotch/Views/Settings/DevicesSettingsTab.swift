@@ -10,8 +10,8 @@ struct DevicesSettingsTab: View {
         Form {
             Section {
                 SettingToggle(L("Wi-Fi 이름 표시", "Show Wi-Fi name"),
-                              L("Speed 탭에 Wi-Fi 이름 표시. 끄면 Speed 탭의 앱별 사용량, SKT 공유 데이터도 숨김. 위치 권한 필요.",
-                                "Shows the Wi-Fi name in the Speed tab. Off, the Speed tab hides data by app and SKT shared data too. Needs Location access."),
+                              L("Network 탭에 Wi-Fi 이름 표시. 끄면 Network 탭의 앱별 사용량, SKT 공유 데이터도 숨김. 위치 권한 필요.",
+                                "Shows the Wi-Fi name in the Network tab. Off, the Network tab hides data by app and SKT shared data too. Needs Location access."),
                               isOn: $settings.enableNetworkName)
                     .onChange(of: settings.enableNetworkName) { _, on in
                         if on { network.requestAccess() } else { network.refresh() }
@@ -36,14 +36,14 @@ struct DevicesSettingsTab: View {
 
             Section {
                 SettingToggle(L("테더링 앱별 사용량", "Data by app while tethering"),
-                              L("테더링 중 앱별 데이터 사용량을 Speed 탭에 표시. 아이폰 핫스팟 목록의 Wi-Fi 연결 시 측정. 위치 권한 필요.",
-                                "Shows how much data each app used while tethering, in the Speed tab. Measured on a Wi-Fi in the iPhone hotspot list. Needs Location access."),
+                              L("테더링 중 앱별 데이터 사용량을 Network 탭에 표시. 아이폰 핫스팟 목록의 Wi-Fi 연결 시 측정. 위치 권한 필요.",
+                                "Shows how much data each app used while tethering, in the Network tab. Measured on a Wi-Fi in the iPhone hotspot list. Needs Location access."),
                               isOn: $settings.experimentalTetherAppUsage)
                     .onChange(of: settings.experimentalTetherAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }
                     .settingsRow("tetherAppUsage")
                 SettingToggle(L("Wi-Fi 앱별 사용량", "Data by app on Wi-Fi"),
-                              L("Wi-Fi 앱별 데이터 사용량을 Speed 탭에 표시. 위치 권한 필요.",
-                                "Shows how much data each app used on Wi-Fi in the Speed tab. Needs Location access."),
+                              L("Wi-Fi 앱별 데이터 사용량을 Network 탭에 표시. 위치 권한 필요.",
+                                "Shows how much data each app used on Wi-Fi in the Network tab. Needs Location access."),
                               isOn: $settings.experimentalWifiAppUsage)
                     .onChange(of: settings.experimentalWifiAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }
                     .settingsRow("wifiAppUsage")
@@ -55,7 +55,7 @@ struct DevicesSettingsTab: View {
 
             TetherPlacesSettingsView()
 
-            TWorldSettingsView()
+            if settings.offersTWorld { TWorldSettingsView() }
 
             if battery.energyHelper != .notInstalled {
                 Section {
