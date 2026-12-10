@@ -15,6 +15,17 @@ struct NotchTheme: Equatable {
     static let light = NotchTheme(surface: Color(white: 0.96), scheme: .light)
 }
 
+/// 위쪽 띠: where the glass's top is the notch colour, solid whatever its 투명도.
+enum NotchBand: String, Codable, CaseIterable {
+    case off, open, dropdowns, exceptWings, all
+
+    var onOpen: Bool { self == .open || self == .exceptWings || self == .all }
+    /// Every dropdown, the notch's own and the cards (미디어, 에어팟, 맥 배터리).
+    var onDropdowns: Bool { self == .dropdowns || self == .exceptWings || self == .all }
+    /// The closed notch, glass with 리퀴드 글래스 날개.
+    var onWings: Bool { self == .all }
+}
+
 /// 노치 색 for one display (`AppSettings.notchLooks`): its tile, where 배경 따라 takes its colour,
 /// the picked colour, 바탕 and 투명도. The raw values are those of the settings of the same names.
 struct NotchLook: Codable, Equatable {
@@ -24,8 +35,8 @@ struct NotchLook: Codable, Equatable {
     var liquidGlass: Bool
     /// 투명도 of 리퀴드 글래스, 0…1 (`NotchGlassSurface.clarity`).
     var glassClarity: Double
-    /// 위쪽 띠 of 리퀴드 글래스 (`NotchGlassSurface.topBand`).
-    var glassTopBand: Bool
+    /// 위쪽 띠 of 리퀴드 글래스 (`NotchGlassSurface.topBand`, `NotchDropGlass.topBand`).
+    var glassBand: NotchBand
     /// 재질: `NotchGlassMaterial`'s raw value.
     var glassMaterial = NotchGlassMaterial.frosted.rawValue
     /// 가독성 높이기: the open notch black at 투명도 50%, whatever the colour and 투명도 above.
@@ -44,13 +55,13 @@ struct NotchLook: Codable, Equatable {
     var tileClarity = NotchTile.defaultClarity
 
     init(appearance: String, wallpaperSource: String, customColor: String, liquidGlass: Bool,
-         glassClarity: Double, glassTopBand: Bool) {
+         glassClarity: Double, glassBand: NotchBand) {
         self.appearance = appearance
         self.wallpaperSource = wallpaperSource
         self.customColor = customColor
         self.liquidGlass = liquidGlass
         self.glassClarity = glassClarity
-        self.glassTopBand = glassTopBand
+        self.glassBand = glassBand
     }
 
     /// Looks saved before a field existed get its default.
@@ -61,7 +72,12 @@ struct NotchLook: Codable, Equatable {
         customColor = try c.decode(String.self, forKey: .customColor)
         liquidGlass = try c.decode(Bool.self, forKey: .liquidGlass)
         glassClarity = try c.decodeIfPresent(Double.self, forKey: .glassClarity) ?? NotchGlass.defaultClarity
-        glassTopBand = try c.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true
+        if let band = try c.decodeIfPresent(NotchBand.self, forKey: .glassBand) {
+            glassBand = band
+        } else {
+            let before = try decoder.container(keyedBy: Before.self)
+            glassBand = try before.decodeIfPresent(Bool.self, forKey: .glassTopBand) ?? true ? .all : .off
+        }
         glassMaterial = try c.decodeIfPresent(String.self, forKey: .glassMaterial) ?? NotchGlassMaterial.frosted.rawValue
         glassReadable = try c.decodeIfPresent(Bool.self, forKey: .glassReadable) ?? false
         glassWings = try c.decodeIfPresent(Bool.self, forKey: .glassWings) ?? false
@@ -72,6 +88,9 @@ struct NotchLook: Codable, Equatable {
         glassCopyOrb = try c.decodeIfPresent(Bool.self, forKey: .glassCopyOrb) ?? true
         tileClarity = try c.decodeIfPresent(Double.self, forKey: .tileClarity) ?? NotchTile.defaultClarity
     }
+
+    /// 위쪽 띠 as a switch, before it became `glassBand`.
+    private enum Before: String, CodingKey { case glassTopBand }
 }
 
 @MainActor

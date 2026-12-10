@@ -36,6 +36,15 @@ struct AppearanceSettingsTab: View {
 
     private var glass: Bool { NotchGlass.available && look.wrappedValue.liquidGlass }
 
+    /// Without glass wings there are none to leave out: 날개 빼고 모두 shows as 모두.
+    private var band: Binding<NotchBand> {
+        Binding(get: {
+                    let band = look.wrappedValue.glassBand
+                    return band == .exceptWings && !look.wrappedValue.glassWings ? .all : band
+                },
+                set: { look.wrappedValue.glassBand = $0 })
+    }
+
     var body: some View {
         Form {
             // Which display the 노치 색 below is for, next to where the notch shows: the tile
@@ -145,10 +154,24 @@ struct AppearanceSettingsTab: View {
             AdvancedSections(.appearance) {
                 if glass {
                     Section {
-                        SettingToggle(L("위쪽 띠", "Top band"),
-                                      L("열린 노치 위쪽을 노치 색으로 채움.", "Fills the top of the open notch with the notch colour."),
-                                      isOn: look.glassTopBand)
-                            .settingsRow("glassTopBand")
+                        Picker(selection: band) {
+                            Text(L("끔", "Off")).tag(NotchBand.off)
+                            Text(L("열린 노치만", "Open notch only")).tag(NotchBand.open)
+                            Text(L("드롭다운만", "Dropdowns only")).tag(NotchBand.dropdowns)
+                            if look.wrappedValue.glassWings {
+                                Text(L("날개 빼고 모두", "All but the wings")).tag(NotchBand.exceptWings)
+                            }
+                            Text(L("모두", "All")).tag(NotchBand.all)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("위쪽 띠", "Top band"))
+                                Text(L("위쪽을 노치 색으로 채움.", "Fills the top with the notch colour."))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .pickerStyle(.radioGroup)
+                        .settingsRow("glassTopBand")
                         Group {
                             SettingToggle(L("미디어 드롭다운", "Media dropdown"), isOn: look.glassMediaCard)
                                 .settingsRow("glassMediaCard")

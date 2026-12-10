@@ -16,6 +16,22 @@ enum NotchGlass {
     static let defaultClarity = 0.5
     /// How far a glass surface flush with the screen's top runs above it (`NotchGlassSurface.raisedTop`).
     static let raisedTop: CGFloat = 60
+
+    /// Solid to 12%, then down to `middle` along a smoothstep, then to `bottom`. A straight ramp
+    /// bends where it starts and ends, and with 위쪽 띠 on clear glass (1 down to almost 0) that
+    /// bend read as a cut under the header (user, 2026-12-06); the ramp also runs longer as the
+    /// drop grows (to 0.7 at full 투명도, 0.45 as before at the default).
+    static func bandStops(_ color: Color, top: Double, middle: Double, bottom: Double, clearer: Double) -> [Gradient.Stop] {
+        let start = 0.12, end = 0.45 + 0.25 * clearer
+        var stops: [Gradient.Stop] = [.init(color: color.opacity(top), location: 0), .init(color: color.opacity(top), location: start)]
+        for step in 1...10 {
+            let x = Double(step) / 10
+            let eased = x * x * (3 - 2 * x)
+            stops.append(.init(color: color.opacity(top + (middle - top) * eased), location: start + (end - start) * x))
+        }
+        stops.append(.init(color: color.opacity(bottom), location: 1))
+        return stops
+    }
 }
 
 /// 재질 of 리퀴드 글래스 (`NotchLook.glassMaterial`). 간유리 is `.regular`, frosted; 맑은 유리 is
@@ -57,19 +73,34 @@ struct NotchDropGlass: Equatable {
     /// it is drawn in (light glass under black text).
     let scheme: ColorScheme
     var material = NotchGlassMaterial.frosted
+    /// 위쪽 띠 (`NotchBand.onDropdowns`): the top the notch colour solid, falling to `shade`.
+    var topBand = false
 
     var shade: Double {
-        let denser = max(0, 0.5 - clarity) * 2, clearer = max(0, clarity - 0.5) * 2
+        let denser = max(0, 0.5 - clarity) * 2
         return (0.55 + 0.35 * denser) * (1 - clearer)
     }
+
+    var clearer: Double { max(0, clarity - 0.5) * 2 }
 }
 
 extension View {
     /// Shapes with the same `glassEffectID` in one `GlassEffectContainer` melt into each other.
     @ViewBuilder
-    func notchDropGlass<S: Shape>(_ glass: NotchDropGlass, in shape: S) -> some View {
+    /// `band` false keeps 위쪽 띠 off a small piece (the media card's close orb).
+    func notchDropGlass<S: Shape>(_ glass: NotchDropGlass, in shape: S, band: Bool = true) -> some View {
         if #available(macOS 26, *) {
-            background(shape.fill(glass.color.opacity(glass.shade))).glassEffect(glass.material.glass(), in: shape)
+            background {
+                if band && glass.topBand {
+                    LinearGradient(stops: NotchGlass.bandStops(glass.color, top: 1, middle: glass.shade, bottom: glass.shade,
+                                                               clearer: glass.clearer),
+                                   startPoint: .top, endPoint: .bottom)
+                        .clipShape(shape)
+                } else {
+                    shape.fill(glass.color.opacity(glass.shade))
+                }
+            }
+            .glassEffect(glass.material.glass(), in: shape)
                 .environment(\.colorScheme, glass.scheme)
         } else {
             background(shape.fill(glass.color))
@@ -166,23 +197,29 @@ private struct RaisedTop<S: Shape>: Shape {
     }
 }
 
-struct NotchGlassSurface<S: Shape>: View {
+struct NotchGlassSurface<S: Shape>: View, Animatable {
     let color: Color
     let shape: S
     var clarity = NotchGlass.defaultClarity
-    /// 위쪽 띠: the top 12% the notch colour solid whatever `clarity`, joining a MacBook's camera
-    /// housing; off, the top is as clear as the middle.
-    var topBand = true
+    /// 위쪽 띠: at 1 the top 12% the notch colour solid whatever `clarity`, joining a MacBook's
+    /// camera housing; at 0 the top is as clear as the middle. Animated, so the band fades with
+    /// the surface it goes with instead of dropping out once the notch has settled.
+    var topBand = 1.0
     /// For a surface flush with the screen's top: the glass runs this far above it, so its lit
     /// and bending edge is off screen instead of a ragged line along the top.
     var raisedTop: CGFloat = 0
     @Environment(\.notchGlassMaterial) private var material
 
+    var animatableData: Double {
+        get { topBand }
+        set { topBand = newValue }
+    }
+
     var body: some View {
         let denser = max(0, 0.5 - clarity) * 2
         let clearer = max(0, clarity - 0.5) * 2
         let middle = (0.55 + 0.35 * denser) * (1 - clearer)
-        let top = topBand ? 1 : middle
+        let top = middle + (1 - middle) * topBand
         let bottom = (0.3 + 0.5 * denser) * (1 - clearer)
         ZStack {
             if #available(macOS 26, *) {
@@ -190,7 +227,7 @@ struct NotchGlassSurface<S: Shape>: View {
                                         in: RaisedTop(base: shape, lift: raisedTop))
                     .padding(.top, -raisedTop)
             }
-            LinearGradient(stops: Self.stops(color, top: top, middle: middle, bottom: bottom, clearer: clearer),
+            LinearGradient(stops: NotchGlass.bandStops(color, top: top, middle: middle, bottom: bottom, clearer: clearer),
                            startPoint: .top, endPoint: .bottom)
                 .clipShape(shape)
             // Half of it is outside the notch's mask.
@@ -200,21 +237,5 @@ struct NotchGlassSurface<S: Shape>: View {
             }
         }
         .allowsHitTesting(false)
-    }
-
-    /// Solid to 12%, then down to `middle` along a smoothstep, then to `bottom`. A straight ramp
-    /// bends where it starts and ends, and with 위쪽 띠 on clear glass (1 down to almost 0) that
-    /// bend read as a cut under the header (user, 2026-12-06); the ramp also runs longer as the
-    /// drop grows (to 0.7 at full 투명도, 0.45 as before at the default).
-    private static func stops(_ color: Color, top: Double, middle: Double, bottom: Double, clearer: Double) -> [Gradient.Stop] {
-        let start = 0.12, end = 0.45 + 0.25 * clearer
-        var stops: [Gradient.Stop] = [.init(color: color.opacity(top), location: 0), .init(color: color.opacity(top), location: start)]
-        for step in 1...10 {
-            let x = Double(step) / 10
-            let eased = x * x * (3 - 2 * x)
-            stops.append(.init(color: color.opacity(top + (middle - top) * eased), location: start + (end - start) * x))
-        }
-        stops.append(.init(color: color.opacity(bottom), location: 1))
-        return stops
     }
 }

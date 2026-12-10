@@ -83,7 +83,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("glassReadable", .appearance, W("가독성 높이기", "Increase legibility"), shown: { glass($0) }),
             SettingsItem("glassWings", .appearance, W("리퀴드 글래스 날개", "Liquid Glass wings"), ["날개", "wings"], shown: { glass($0) }),
             SettingsItem("wingInk", .appearance, W("날개 글자 색상", "Wing text color"), shown: { glass($0) && look($0).glassWings }),
-            SettingsItem("glassTopBand", .appearance, advanced: true, W("위쪽 띠", "Top band"), ["유리", "glass"], shown: { glass($0) }),
+            SettingsItem("glassTopBand", .appearance, advanced: true, W("위쪽 띠", "Top band"), ["유리", "glass", "드롭다운", "dropdown", "날개", "wings"], shown: { glass($0) }),
             SettingsItem("glassMediaCard", .appearance, advanced: true, W("미디어 드롭다운", "Media dropdown"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassAirPodsCard", .appearance, advanced: true, W("에어팟 드롭다운", "AirPods dropdown"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassMacCard", .appearance, advanced: true, W("맥 배터리 드롭다운", "Mac battery dropdown"), ["유리", "glass"], shown: { glass($0) }),

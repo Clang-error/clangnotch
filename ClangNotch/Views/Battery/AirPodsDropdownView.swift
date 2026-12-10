@@ -602,7 +602,7 @@ private struct DropGlassBackground: View {
                 if hasOrb && open && orbOut {
                     Color.clear
                         .frame(width: Self.orbSize, height: Self.orbSize)
-                        .notchDropGlass(glass, in: Circle())
+                        .notchDropGlass(glass, in: Circle(), band: false)
                         .offset(x: size.width + (AirPodsDropdown.closeOrbSpace - Self.orbSize) / 2, y: 4)
                         .transition(.offset(Self.orbTucked).combined(with: .opacity))
                 }

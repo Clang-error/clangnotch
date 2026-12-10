@@ -126,7 +126,7 @@ final class AirPodsDropdown: ObservableObject {
         let on = card.media != nil ? look.glassMediaCard : card.isThisMac ? look.glassMacCard : look.glassAirPodsCard
         let theme = appearance.theme(settings)
         return on ? NotchDropGlass(color: theme.surface ?? .black, clarity: look.glassClarity, scheme: theme.scheme,
-                                   material: NotchGlass.material(look)) : nil
+                                   material: NotchGlass.material(look), topBand: look.glassBand.onDropdowns) : nil
     }
     /// Counted from when the card has settled.
     private static var visibleDuration: TimeInterval { TimeInterval(AppSettings.shared.foldSecondsAirPods) }

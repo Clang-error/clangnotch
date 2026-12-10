@@ -52,7 +52,7 @@ struct WingOpenHint: View {
         .background {
             if let glassClarity {
                 NotchGlassSurface(color: surface, shape: NotchTab(inset: NotchGlowLayerView.lineWidth / 2),
-                                  clarity: glassClarity, topBand: false)
+                                  clarity: glassClarity, topBand: 0)
                     .environment(\.colorScheme, surfaceScheme)
             } else {
                 NotchTab(inset: NotchGlowLayerView.lineWidth / 2).fill(surface)

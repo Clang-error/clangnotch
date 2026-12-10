@@ -183,7 +183,7 @@ private struct NotchChoiceCapsule: ViewModifier {
         if glass {
             content
                 .background(NotchChoiceStyle.dockFill, in: Capsule())
-                .background { NotchGlassSurface(color: look.color, shape: Capsule(), clarity: look.clarity, topBand: false) }
+                .background { NotchGlassSurface(color: look.color, shape: Capsule(), clarity: look.clarity, topBand: 0) }
                 .overlay(Capsule().strokeBorder(NotchChoiceStyle.dockEdge, lineWidth: 1))
         } else {
             content

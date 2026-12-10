@@ -238,7 +238,7 @@ public final class AppSettings: ObservableObject {
         if let look = looks[Self.newDisplayLook] { return look }
         return NotchLook(appearance: notchAppearance, wallpaperSource: notchWallpaperSource,
                          customColor: notchCustomColor, liquidGlass: notchLiquidGlass, glassClarity: notchGlassClarity,
-                         glassTopBand: notchGlassTopBand)
+                         glassBand: notchGlassTopBand ? .all : .off)
     }
 
     func setNotchLook(_ look: NotchLook, for display: String) {

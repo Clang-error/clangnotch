@@ -448,6 +448,17 @@ struct ClangNotchContentView: View {
         return NotchGlass.wings(look) && (notchActive || notchVM.isSettlingClosed || islandStands)
     }
 
+    /// 위쪽 띠 for what the surface is. It changes in the open or close's transaction, so it
+    /// fades with the surface's spring.
+    private var surfaceTopBand: Double {
+        let band = appearance.look(settings).glassBand
+        switch notchVM.notchState {
+        case .open: return band.onOpen ? 1 : 0
+        case .peeking: return band.onDropdowns ? 1 : 0
+        case .closed: return band.onWings ? 1 : 0
+        }
+    }
+
     private var notchBackground: Color {
         notchActive || notchVM.isSettlingClosed || islandStands ? theme.surface ?? .black : .clear
     }
@@ -664,7 +675,7 @@ struct ClangNotchContentView: View {
                                           shape: NotchShape(topCornerRadius: topCornerRadius,
                                                             bottomCornerRadius: bottomCornerRadius, island: isIsland),
                                           clarity: surfaceLook.clarity,
-                                          topBand: appearance.look(settings).glassTopBand,
+                                          topBand: surfaceTopBand,
                                           raisedTop: isIsland ? 0 : NotchGlass.raisedTop)
                             // 날개 글자 sets the closed notch's scheme for its text only.
                             .environment(\.colorScheme, readableGlass ? .dark : theme.scheme)
@@ -1749,7 +1760,7 @@ struct ClangNotchContentView: View {
                     Capsule().fill(theme.surface ?? .black)
                 } else {
                     // Out of the notch there is no glass behind it: it takes the notch's own.
-                    NotchGlassSurface(color: surfaceLook.color, shape: Capsule(), clarity: surfaceLook.clarity, topBand: false)
+                    NotchGlassSurface(color: surfaceLook.color, shape: Capsule(), clarity: surfaceLook.clarity, topBand: 0)
                 }
             }
             .overlay(Capsule().strokeBorder(NotchChoiceStyle.dockEdge, lineWidth: 1))
