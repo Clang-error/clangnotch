@@ -69,7 +69,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         let notchClosed = AirPodsDropdown.shared.notchState == .closed
         let windowUp = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
         // A restart would end these under the user: a song being found, a lock, a card kept out.
-        let inUse = SongFinder.shared.isActive || KeyboardLockManager.shared.isLocked || AirPodsDropdown.shared.pinned
+        let inUse = SongFinder.shared.isActive || KeyboardLockManager.shared.isLocked
+            || AirPodsDropdown.shared.pinned || AirPodsDropdown.media.pinned
         debugLog("[Update] automatic install look: agents busy \(agents), notch closed \(notchClosed), window up \(windowUp), in use \(inUse)")
         return !agents && notchClosed && !windowUp && !inUse
     }
