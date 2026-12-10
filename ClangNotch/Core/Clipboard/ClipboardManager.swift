@@ -192,14 +192,20 @@ final class ClipboardManager: ObservableObject {
 
     func copyToClipboard(_ item: ClipboardItem) {
         guard !DemoMode.isActive else { return }
+        // An image whose file is gone leaves the pasteboard as it was.
+        var image: Data?
+        if let file = item.imageFile {
+            guard let data = try? Data(contentsOf: file) else { return }
+            image = data
+        }
         pasteboard.clearContents()
         switch item.kind {
         case .text:
             pasteboard.setString(item.text, forType: .string)
         case .files(let urls):
             pasteboard.writeObjects(urls as [NSURL])
-        case .image(let file, let type, _):
-            if let data = try? Data(contentsOf: file) { pasteboard.setData(data, forType: type) }
+        case .image(_, let type, _):
+            if let image { pasteboard.setData(image, forType: type) }
         }
         // So our own write doesn't appear as a new item.
         lastChangeCount = pasteboard.changeCount
