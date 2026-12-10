@@ -1,7 +1,15 @@
-import AppKit
+import Foundation
 
 /// What the closed notch's two wings show and how wide they are: one ordered list of parts
 /// per wing. A wing's width is the sum of its parts, and the view draws the same list.
+
+/// The sizes of the pieces each app draws in the wings. Declared here and filled in by each
+/// app in an extension (the Mac's in Views/Notch/ClosedWingMetrics+Mac.swift), so this file
+/// needs nothing of either app's drawing: `text` for the wings' system font, `monoText` for
+/// durations, the rest for the drawn parts.
+enum ClosedWingMetrics {
+    enum Weight { case medium, semibold }
+}
 
 enum ClosedWingAgent: Equatable {
     case claude, codex, gemini
@@ -81,31 +89,31 @@ enum ClosedWingPart: Equatable {
         switch self {
         case .airPods(let width): return width
         case .artwork: return ClosedWingLayout.artworkSize
-        case .batteryIcon: return ClosedLowBatteryBadge.wingIconWidth
+        case .batteryIcon: return ClosedWingMetrics.batteryIcon
         case .hotspot: return 14
-        case .tetherTitle(let text): return ClosedWingLayout.textWidth(text, 10, .semibold)
-        case .tetherStatus(let text): return ClosedWingLayout.textWidth(text, 10, .medium)
+        case .tetherTitle(let text): return ClosedWingMetrics.text(text, 10, .semibold)
+        case .tetherStatus(let text): return ClosedWingMetrics.text(text, 10, .medium)
         case .answer, .needsOK: return 58
-        case .locked: return ClosedWingLayout.textWidth("Locked", 10, .semibold) + 18
-        case .mark: return ClosedAgentIconStack.iconSize
-        case .doneText: return ClosedWingLayout.textWidth("Done", 10, .medium)
-        case .check: return DoneCheckmarkView.size
-        case .icons(_, let count, _): return ClosedAgentIconStack.width(for: count)
+        case .locked: return ClosedWingMetrics.text("Locked", 10, .semibold) + 18
+        case .mark: return ClosedWingMetrics.agentIcon
+        case .doneText: return ClosedWingMetrics.text("Done", 10, .medium)
+        case .check: return ClosedWingMetrics.check
+        case .icons(_, let count, _): return ClosedWingMetrics.icons(count)
         case .dot: return 8
         case .label(let text, _, _, _):
-            return min(ClosedWingLayout.labelCap, ClosedWingLayout.textWidth(text, 10, .medium) + 12)
-        case .shells(let count, let place, _): return ClosedShellCount.width(for: count, small: place == .small)
+            return min(ClosedWingLayout.labelCap, ClosedWingMetrics.text(text, 10, .medium) + 12)
+        case .shells(let count, let place, _): return ClosedWingMetrics.shells(count, small: place == .small)
         case .geminiMark: return ClosedWingLayout.geminiMarkSize
         case .time(let start, let shells, _):
-            if shells > 0 { return ClosedShellCount.width(for: shells) + (start == nil ? 0 : 4 + ClosedElapsedLabel.width) }
-            return start == nil ? 0 : ClosedElapsedLabel.width
+            if shells > 0 { return ClosedWingMetrics.shells(shells, small: false) + (start == nil ? 0 : 4 + ClosedWingMetrics.elapsed) }
+            return start == nil ? 0 : ClosedWingMetrics.elapsed
         case .spinner: return 8
         // Durations draw in the monospaced design, which is wider than the proportional font;
         // a wing sized to the narrower font wrapped "1.1s" as "1." over "1s".
-        case .duration(let text): return ClosedWingLayout.monoTextWidth(text, 9)
-        case .bars: return MediaWaveform.Style.wing.width
-        case .miniBars: return MediaWaveform.Style.mini.width
-        case .batteryBadge(let showsIcon): return ClosedLowBatteryBadge.width(showsIcon: showsIcon)
+        case .duration(let text): return ClosedWingMetrics.monoText(text, 9)
+        case .bars: return ClosedWingMetrics.bars
+        case .miniBars: return ClosedWingMetrics.miniBars
+        case .batteryBadge(let showsIcon): return ClosedWingMetrics.batteryBadge(showsIcon: showsIcon)
         }
     }
 }
@@ -147,14 +155,6 @@ struct ClosedWingLayout {
     private(set) var isPairedWings = false
     private(set) var showsMediaMini = false
     private(set) var sourceLabel = "Thinking"
-
-    static func textWidth(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
-    }
-
-    static func monoTextWidth(_ text: String, _ size: CGFloat) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)]).width)
-    }
 
     private static func width(_ items: [Item], spacing: CGFloat) -> CGFloat {
         items.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(items.count - 1, 0))
