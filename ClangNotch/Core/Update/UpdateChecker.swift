@@ -354,20 +354,18 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         guard UserDefaults.standard.string(forKey: key) != version else { return }
         UserDefaults.standard.set(version, forKey: key)
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = L("ClangNotch \(version)이 나왔습니다", "ClangNotch \(version) is out")
-            if ready {
-                content.body = AppSettings.shared.autoInstallUpdates
-                    ? L("받아 두었습니다. 에이전트가 쉴 때 자동으로 설치합니다", "Downloaded. It installs by itself once your agents are idle")
-                    : L("받아 두었습니다. 재시작하면 바뀝니다", "Downloaded. Restart to put it in place")
-                content.categoryIdentifier = Self.readyCategory
-            } else {
-                content.body = L("눌러서 받기", "Click to download")
-            }
-            center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
+        // Not allowed yet, it goes nowhere: the prompt comes only from the 권한 list.
+        let content = UNMutableNotificationContent()
+        content.title = L("ClangNotch \(version)이 나왔습니다", "ClangNotch \(version) is out")
+        if ready {
+            content.body = AppSettings.shared.autoInstallUpdates
+                ? L("받아 두었습니다. 에이전트가 쉴 때 자동으로 설치합니다", "Downloaded. It installs by itself once your agents are idle")
+                : L("받아 두었습니다. 재시작하면 바뀝니다", "Downloaded. Restart to put it in place")
+            content.categoryIdentifier = Self.readyCategory
+        } else {
+            content.body = L("눌러서 받기", "Click to download")
         }
+        center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
     }
 
     // MARK: - UNUserNotificationCenterDelegate

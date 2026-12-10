@@ -10,10 +10,11 @@ struct TutorialView: View {
     @ObservedObject var tutorial: Tutorial
     let close: () -> Void
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var permissions = AppPermissions.shared
     @State private var page: Page = .language
 
     enum Page: Int, CaseIterable {
-        case language, notch, sessions, questions, hud, tabs, player, song
+        case language, notch, sessions, questions, hud, tabs, player, song, permissions
 
         /// The clip's name without its language.
         var clip: String? {
@@ -26,6 +27,7 @@ struct TutorialView: View {
             case .tabs: "tutorial-tabs"
             case .player: "tutorial-player"
             case .song: "tutorial-song"
+            case .permissions: nil
             }
         }
     }
@@ -42,6 +44,7 @@ struct TutorialView: View {
                 case .tabs: tabsPage
                 case .player: playerPage
                 case .song: songPage
+                case .permissions: permissionsPage
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -217,6 +220,33 @@ struct TutorialView: View {
 
     private var songPage: some View {
         page(.song, title: Self.songTitle, caption: Self.songCaption) { EmptyView() }
+    }
+
+    /// What the features that are on need; nothing asks by itself, so this is where most allow it.
+    private var permissionsPage: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("권한", "Permissions"))
+                .font(.title3.weight(.semibold))
+            Text(L("쓸 기능만 허용. 설정 → 개인정보와 보안에서도 변경 가능.",
+                   "Allow only what you'll use. Also in Settings → Privacy and Security."))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            VStack(spacing: 0) {
+                let kinds = AppPermissions.Kind.allCases.filter { permissions.needed($0) }
+                ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
+                    if index > 0 { Divider().padding(.leading, 48) }
+                    PermissionRow(kind: kind, style: .tutorial)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .padding(.top, 16)
+        }
+        .onAppear { permissions.statusListAppeared() }
+        .onDisappear { permissions.statusListDisappeared() }
     }
 
     // MARK: Parts

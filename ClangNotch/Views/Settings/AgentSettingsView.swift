@@ -12,6 +12,8 @@ private let navControlWidth: CGFloat = 73
 enum SettingsPage: String, CaseIterable, Identifiable {
     case about, general, appearance, notch, alerts, media, devices, agents, claude, codex, gemini,
          mobile, security, experimental
+    /// Shown under the about card while something the features need isn't allowed.
+    case permissions
     /// Opened from a row on their parent's page, not from the sidebar.
     case agentsCards, claudeRemote, codexRemote
 
@@ -64,6 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .claudeRemote, .codexRemote: return L("SSH 원격 세션", "Remote sessions over SSH")
         case .security: return L("개인정보와 보안", "Privacy and Security")
         case .experimental: return L("실험 기능", "Experimental")
+        case .permissions: return L("권한", "Permissions")
         }
     }
 
@@ -83,6 +86,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .claudeRemote, .codexRemote: return "network"
         case .security: return "hand.raised.fill"
         case .experimental: return "flask.fill"
+        case .permissions: return "exclamationmark.shield.fill"
         }
     }
 
@@ -102,6 +106,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .claudeRemote, .codexRemote: return .gray
         case .security: return .blue
         case .experimental: return .purple
+        case .permissions: return .orange
         }
     }
 
@@ -124,6 +129,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .claudeRemote, .codexRemote: return ["ssh", "원격", "호스트", "remote", "hosts"]
         case .security: return ["보안", "권한", "허용", "위험", "security", "permission", "allow", "danger"]
         case .experimental: return ["실험", "아일랜드", "입력 효과음", "experimental", "island", "typing"]
+        case .permissions: return ["권한", "허용", "블루투스", "알림", "로컬 네트워크", "permissions", "allow", "bluetooth", "notifications", "local network"]
         }
     }
 
@@ -313,6 +319,7 @@ public struct AgentSettingsView: View {
         case .claudeRemote: ClaudeRemoteSettingsPage(settings: settings)
         case .codexRemote: CodexRemoteSettingsPage(settings: settings)
         case .security: SecuritySettingsTab(settings: settings)
+        case .permissions: PermissionsSettingsTab()
         case .experimental: ExperimentalSettingsTab(settings: settings)
         }
     }
@@ -326,6 +333,7 @@ private struct SettingsSidebar: View {
     let open: (SettingsPage) -> Void
     let openItem: (SettingsItem) -> Void
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var permissions = AppPermissions.shared
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -339,6 +347,11 @@ private struct SettingsSidebar: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 aboutCard
                     .padding(.bottom, 12)
+                let pending = permissions.pending.count
+                if pending > 0 || selection == .permissions {
+                    row(.permissions, count: pending)
+                        .padding(.bottom, 12)
+                }
                 // Scrolls rather than setting the window's height: sixteen rows and the update
                 // button asked for more than the 600 points the window had.
                 ScrollView(.vertical) {
@@ -460,7 +473,7 @@ private struct SettingsSidebar: View {
         .disabled(updates.isInstalling)
     }
 
-    private func row(_ page: SettingsPage) -> some View {
+    private func row(_ page: SettingsPage, count: Int = 0) -> some View {
         // A page opened from another page's row marks that page.
         let selected = (selection.parent ?? selection) == page
         return Button { open(page) } label: {
@@ -469,6 +482,13 @@ private struct SettingsSidebar: View {
                 Text(page.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                 Spacer(minLength: 0)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Circle().fill(Color.red))
+                }
             }
             .padding(.horizontal, 8)
             .frame(height: 32)

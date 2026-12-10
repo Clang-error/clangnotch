@@ -81,6 +81,7 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     private static let slowPauseSeconds: TimeInterval = 9
 
     func reevaluate() {
+        guard AppPermissions.bluetoothAnswered else { return }
         let settings = AppSettings.shared
         let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).compactMap { device -> Paired? in
             guard let address = device.addressString else { return nil }

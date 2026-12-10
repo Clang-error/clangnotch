@@ -85,12 +85,7 @@ final class BatteryManager: ObservableObject {
         guard !DemoMode.isActive else { return }
         isMonitoring = true
         if devices.isEmpty, !lastSeen.isEmpty { merge([]) }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
-            Task { @MainActor in
-                self.log("notif auth granted=\(granted) error=\(error?.localizedDescription ?? "none")")
-            }
-        }
-        watchIOSDevices()
+        if Self.searchesIOSDevices { watchIOSDevices() }
         setPolling(idleInterval)
         startFastPath()
         watchDisplays(true)
@@ -113,6 +108,21 @@ final class BatteryManager: ObservableObject {
     }
 
     private var arrivalRefresh: DispatchWorkItem?
+
+    /// Looking for iPhones and iPads on the network raises the local network prompt, so it waits
+    /// until it is allowed from the 권한 list; a Mac that ran an earlier version had it already.
+    private static let iosSearchKey = "batteryIOSSearch"
+    static var searchesIOSDevices: Bool { UserDefaults.standard.bool(forKey: iosSearchKey) }
+
+    static func markIOSSearchForEarlierInstall() {
+        guard UserDefaults.standard.object(forKey: iosSearchKey) == nil else { return }
+        UserDefaults.standard.set(true, forKey: iosSearchKey)
+    }
+
+    func searchIOSDevices() {
+        UserDefaults.standard.set(true, forKey: Self.iosSearchKey)
+        if isMonitoring { watchIOSDevices() }
+    }
     private static let arrivalGap: TimeInterval = 30
 
     /// 블루투스 연결 알림은 그대로 둔다: 폴링이 아니고, 받는 쪽이 설정을 스스로 확인한다.
@@ -195,7 +205,7 @@ final class BatteryManager: ObservableObject {
     /// 연결·해제 알림은 IOBluetooth가 백그라운드 수집으로 한 번 초기화된 뒤에 건다 —
     /// 메인에서 처음 부르면 데드락이다(refresh()의 경고 참고).
     private func registerBluetoothEventsIfNeeded() {
-        guard bluetoothEvents == nil else { return }
+        guard bluetoothEvents == nil, AppPermissions.bluetoothAnswered else { return }
         bluetoothEvents = BluetoothEvents { [weak self] device, event in
             if let device {
                 switch event {
@@ -585,6 +595,7 @@ final class BatteryManager: ObservableObject {
         content.title = L("\(device.name) 배터리 부족", "\(device.name) battery low")
         content.body = L("\(device.displayLevel)% 남았습니다.", "\(device.displayLevel)% left.")
         content.sound = .default
+        // Not allowed yet, it goes nowhere: the prompt comes only from the 권한 list.
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "battery-\(device.id)", content: content, trigger: nil)
         )
@@ -735,6 +746,7 @@ private enum Collector {
     /// - system_profiler: 호출마다 새 프로세스라 bluetoothd의 최신값을 준다.
     /// ⚠️ Info.plist에 `NSBluetoothAlwaysUsageDescription`이 없으면 TCC가 앱을 죽인다.
     static func bluetooth(connectedOnly: Bool = false) -> [BatteryDevice] {
+        guard AppPermissions.bluetoothAnswered else { return [] }
         guard var paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return [] }
         if connectedOnly { paired = paired.filter { $0.isConnected() } }
 

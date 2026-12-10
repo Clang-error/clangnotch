@@ -16,6 +16,8 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         // builds too: `debugLog` doesn't evaluate its message there.
         let hadSettings = WhatsNew.hadSettingsAtLaunch
         debugLog("[WhatsNew] settings from an earlier run: \(hadSettings)")
+        // An earlier version searched for iPhones from launch: it was asked about the local network then.
+        if hadSettings { MainActor.assumeIsolated { BatteryManager.markIOSSearchForEarlierInstall() } }
         NSApp.setActivationPolicy(.accessory)
 
         // ssh started this copy to ask the user something (`SSHHost`): it answers and exits.

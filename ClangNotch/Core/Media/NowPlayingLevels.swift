@@ -30,6 +30,9 @@ final class NowPlayingLevels {
 
     private init() {}
 
+    /// Audio capture was allowed from the 권한 list: the bars can start on what plays now.
+    func permissionChanged() { follow(playing) }
+
     func setNotchHidden(_ hidden: Bool) {
         guard notchHidden != hidden else { return }
         notchHidden = hidden
@@ -47,7 +50,7 @@ final class NowPlayingLevels {
         guard let playing, let pid = playing.pid,
               !notchHidden || cardDown,
               AppSettings.shared.enableNowPlaying, AppSettings.shared.enableNowPlayingLevels,
-              !DemoMode.isActive, Self.isSafe else {
+              !DemoMode.isActive, Self.isSafe, AppPermissions.audioCaptureAnswered else {
             stop()
             return
         }

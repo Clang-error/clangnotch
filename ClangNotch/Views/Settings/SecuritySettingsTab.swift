@@ -5,6 +5,7 @@ struct SecuritySettingsTab: View {
 
     var body: some View {
         Form {
+            PermissionsSection()
             Section {
                 SettingToggle(L("위험 표시가 있는 명령도 허용", "Allow despite a danger sign"),
                               L("다운로드 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시 시에도 노치에서 허용 가능.",

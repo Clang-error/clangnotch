@@ -435,7 +435,7 @@ final class AirPodsDropdown: ObservableObject {
 
     func lowBattery(_ device: BatteryDevice) {
         guard AppSettings.shared.enableBattery, !DemoMode.isActive else { return }
-        let productID = IOBluetoothDevice(addressString: device.id)
+        let productID = (AppPermissions.bluetoothAnswered ? IOBluetoothDevice(addressString: device.id) : nil)
             .map { unsafeBitCast($0, to: BTBatteryDevice.self).productID } ?? 0
         guard AirPodsArt.kind(for: productID) != nil else {
             show(Card(address: device.id, productID: 0, name: device.name, level: device.displayLevel,

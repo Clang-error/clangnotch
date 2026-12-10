@@ -607,7 +607,7 @@ final class AudioOutputWatcher: ObservableObject {
             return nil
         }
         // A Bluetooth output's UID is its address and a suffix: "AA-BB-CC-11-22-33:output".
-        if let uid = AudioMixerManager.strProp(id, kAudioDevicePropertyDeviceUID),
+        if AppPermissions.bluetoothAnswered, let uid = AudioMixerManager.strProp(id, kAudioDevicePropertyDeviceUID),
            let device = IOBluetoothDevice(addressString: String(uid.prefix(17))) {
             let productID = unsafeBitCast(device, to: BTBatteryDevice.self).productID
             if AirPodsArt.kind(for: productID) != nil { return AirPodsArt.deviceSymbol(for: productID) }
