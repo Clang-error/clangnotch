@@ -74,7 +74,7 @@ Each one is a tab in the open notch, and each can be turned off in Settings.
 - Per-app volume
 - iPad Sidecar controls
 - Quick access to multi-display arrangement
-- Battery for your Mac, Bluetooth devices (third-party headsets and keyboards too), iPhone and iPad. Right-click a device to show it in the header or rank it for the closed notch
+- Battery for your Mac, Bluetooth devices (third-party headsets and keyboards too), iPhone and iPad. Right-click a device to rank it for the closed notch
 - A ranked device below 20% (and not charging) shows in the closed notch's wings: the device on the left, its battery on the right. Each one can be turned off
 - Speed test (Cloudflare's servers) and network info, and how much data each app used on Wi-Fi and on tethering
 - Tethering: while the Mac is on your iPhone's Personal Hotspot at a saved place (home, office), the notch suggests switching to Wi-Fi. Any carrier

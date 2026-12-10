@@ -89,9 +89,6 @@ public final class AppSettings: ObservableObject {
     /// 1–60: the orb's check takes about 0.9 s to draw.
     @AppStorage("foldSecondsCopy") public var foldSecondsCopy: Int = 1
 
-    // One device at most, so the header fits beside the camera; the key keeps its old name and
-    // newline-separated form.
-    @AppStorage("headerBatteryDeviceIDs") public var headerBatteryDeviceIDs: String = ""
 
     // Newline-separated, first = highest.
     @AppStorage("closedBatteryPriorityIDs") public var closedBatteryPriorityIDs: String = ""
@@ -229,11 +226,6 @@ public final class AppSettings: ObservableObject {
     func isTetherHotspot(_ ssid: String?) -> Bool {
         guard let ssid, !ssid.isEmpty else { return false }
         return tworldHotspotSSID.split(separator: "\n").contains { $0 == ssid }
-    }
-
-    func migrateHeaderDevices() {
-        let ids = headerBatteryDeviceIDs.split(separator: "\n")
-        if ids.count > 1 { headerBatteryDeviceIDs = String(ids[0]) }
     }
 
     /// Where a display without a look of its own starts: the whole look last set while one

@@ -15,7 +15,7 @@ struct BatteryView: View {
                     lowBatteryBadgeRow(low)
                 }
                 if let mac {
-                    MacBatteryHero(device: mac, manager: manager, pinned: headerIDs.contains(mac.id))
+                    MacBatteryHero(device: mac, manager: manager)
                         .contextMenu { menu(for: mac) }
                 }
                 if manager.devices.isEmpty {
@@ -23,7 +23,7 @@ struct BatteryView: View {
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                     ForEach(others) { device in
-                        BatteryTile(device: device, pinned: headerIDs.contains(device.id),
+                        BatteryTile(device: device,
                                     closedRank: closedIDs.firstIndex(of: device.id))
                             .contextMenu { menu(for: device) }
                     }
@@ -44,10 +44,6 @@ struct BatteryView: View {
 
     @ViewBuilder
     private func menu(for device: BatteryDevice) -> some View {
-        Button(headerIDs.contains(device.id) ? L("헤더에서 빼기", "Remove from header") : L("헤더에 표시", "Show in header")) {
-            toggleHeader(device.id)
-        }
-        Divider()
         if let rank = closedIDs.firstIndex(of: device.id) {
             if rank > 0 {
                 Button(L("닫힌 노치 순위 올리기", "Move up in closed notch")) { moveClosed(device.id, by: -1) }
@@ -117,15 +113,6 @@ struct BatteryView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .notchTile()
-    }
-
-    private var headerIDs: [String] {
-        settings.headerBatteryDeviceIDs.split(separator: "\n").map(String.init)
-    }
-
-    /// One header device: showing another takes the place of the one there.
-    private func toggleHeader(_ id: String) {
-        settings.headerBatteryDeviceIDs = headerIDs.contains(id) ? "" : id
     }
 
     /// 앞이 1순위.
@@ -217,7 +204,6 @@ private enum BatteryTone {
 private struct MacBatteryHero: View {
     let device: BatteryDevice
     @ObservedObject var manager: BatteryManager
-    let pinned: Bool
     @Environment(\.notchTabCompact) private var compact
 
     private var remaining: String? {
@@ -241,7 +227,6 @@ private struct MacBatteryHero: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
                             .lineLimit(1)
-                        if pinned { BatteryTag(L("헤더에 표시", "In header"), symbol: "pin.fill") }
                         if device.charging { BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: .green) }
                     }
                     if let remaining {
@@ -318,7 +303,6 @@ private struct BatteryTagLabelStyle: LabelStyle {
 /// A device in the grid: a ring around its symbol and the level, its name and one state under it.
 private struct BatteryTile: View {
     let device: BatteryDevice
-    let pinned: Bool
     /// 0 = 1순위.
     let closedRank: Int?
     @Environment(\.notchTabCompact) private var compact
@@ -375,7 +359,7 @@ private struct BatteryTile: View {
     }
 
     /// The one state worth saying: charging, the left and right of a pair, the closed-notch rank,
-    /// how old a remembered value is, the pin.
+    /// how old a remembered value is.
     @ViewBuilder
     private var sub: some View {
         HStack(spacing: 5) {
@@ -402,11 +386,6 @@ private struct BatteryTile: View {
                     .font(.system(size: 10.5))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .fixedSize()
-            }
-            if pinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 8))
-                    .foregroundColor(NotchPalette.ink.opacity(0.45))
             }
         }
         .frame(height: 16, alignment: .leading)
