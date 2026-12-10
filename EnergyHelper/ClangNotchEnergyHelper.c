@@ -7,6 +7,7 @@
 //   nothing from the message reaches the command line.
 // It exits 20 s after the last message; launchd starts it again on the next one.
 #include <dispatch/dispatch.h>
+#include <errno.h>
 #include <spawn.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -39,7 +40,9 @@ static bool run(const char *const argv[]) {
     pid_t pid;
     if (posix_spawn(&pid, argv[0], NULL, NULL, (char *const *)argv, env) != 0) return false;
     int status;
-    while (waitpid(pid, &status, 0) < 0) {}
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return false;
+    }
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
