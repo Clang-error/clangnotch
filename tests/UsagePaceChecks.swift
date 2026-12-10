@@ -12,14 +12,14 @@ struct UsagePaceChecks {
             (818398447, 31), (818398742, 33), (818399062, 35), (818399647, 36), (818399952, 38), (818400537, 39),
             (818400837, 40),
         ]
-        let readings = saved.map { UsagePace.Reading(at: Date(timeIntervalSinceReferenceDate: $0.0), percent: $0.1) }
+        let readings = saved.map { UsagePaceRules.Reading(at: Date(timeIntervalSinceReferenceDate: $0.0), percent: $0.1) }
         let window: TimeInterval = 5 * 3_600
         let reset: TimeInterval = 818_408_400
 
-        func atReset(_ now: TimeInterval, _ readings: [UsagePace.Reading], window: TimeInterval, reset: TimeInterval) -> Double {
+        func atReset(_ now: TimeInterval, _ readings: [UsagePaceRules.Reading], window: TimeInterval, reset: TimeInterval) -> Double {
             let percent = readings.last!.percent
             let remaining = reset - now
-            let rate = UsagePace.rate(readings: readings, percent: percent, window: window,
+            let rate = UsagePaceRules.rate(readings: readings, percent: percent, window: window,
                                       elapsed: window - remaining, now: Date(timeIntervalSinceReferenceDate: now))
             return percent + rate * remaining
         }
@@ -40,14 +40,14 @@ struct UsagePaceChecks {
         // about 49% at reset; once quiet for the recent span it stays at 4%.
         let start: TimeInterval = 0
         let codex = [(10.0, 1.0), (17, 2), (22, 3), (26, 4)].map {
-            UsagePace.Reading(at: Date(timeIntervalSinceReferenceDate: start + $0.0 * 60), percent: $0.1)
+            UsagePaceRules.Reading(at: Date(timeIntervalSinceReferenceDate: start + $0.0 * 60), percent: $0.1)
         }
         let idle = atReset(start + 72 * 60, codex, window: window, reset: start + window)
         check(abs(idle - 4) < 0.01, "an idle window stays where it is: \(idle)")
 
         // A weekly window keeps the blend however long the percent rests.
         let week: TimeInterval = 7 * 86_400
-        let weekly = (0..<20).map { UsagePace.Reading(at: Date(timeIntervalSinceReferenceDate: Double($0) * 3_600), percent: Double(50 + $0)) }
+        let weekly = (0..<20).map { UsagePaceRules.Reading(at: Date(timeIntervalSinceReferenceDate: Double($0) * 3_600), percent: Double(50 + $0)) }
         let quietWeek = atReset(19 * 3_600 + 3 * 3_600, weekly, window: week, reset: 3 * 86_400)
         check(quietWeek > 69, "a weekly window isn't read as idle: \(quietWeek)")
 
@@ -60,12 +60,12 @@ struct UsagePaceChecks {
             (818343463, 83), (818348877, 84), (818350393, 85), (818352179, 86), (818357883, 87), (818391228, 88),
             (818393644, 89), (818394842, 90), (818397535, 91), (818399062, 92), (818402344, 93),
         ]
-        let claudeWeek = savedWeek.map { UsagePace.Reading(at: Date(timeIntervalSinceReferenceDate: $0.0), percent: $0.1) }
+        let claudeWeek = savedWeek.map { UsagePaceRules.Reading(at: Date(timeIntervalSinceReferenceDate: $0.0), percent: $0.1) }
         let weekNow: TimeInterval = 818_402_400
         let weekRemaining: TimeInterval = 818_467_200 - weekNow
-        let weekRate = UsagePace.rate(readings: claudeWeek, percent: 93, window: week, elapsed: week - weekRemaining,
+        let weekRate = UsagePaceRules.rate(readings: claudeWeek, percent: 93, window: week, elapsed: week - weekRemaining,
                                       now: Date(timeIntervalSinceReferenceDate: weekNow))
-        switch UsagePace.forecast(percent: 93, rate: weekRate, remaining: weekRemaining) {
+        switch UsagePaceRules.forecast(percent: 93, rate: weekRate, remaining: weekRemaining) {
         case .limitIn(let seconds):
             check(seconds > 4 * 3_600 && seconds < weekRemaining - 3_600, "the weekly cap well before the reset: \(seconds / 3_600) h")
         case .atReset(let percent):
@@ -73,9 +73,26 @@ struct UsagePaceChecks {
         }
 
         // The cap a few minutes before the reset is still "about 100% at reset".
-        if case .limitIn = UsagePace.forecast(percent: 99, rate: 1.0 / 3_600, remaining: 3_600 + 5 * 60) {
+        if case .limitIn = UsagePaceRules.forecast(percent: 99, rate: 1.0 / 3_600, remaining: 3_600 + 5 * 60) {
             check(false, "the cap five minutes before the reset warned")
         }
+
+        // The history: a reading is kept only when the percent moved, per series, and a window
+        // whose reset has passed is dropped once another is read.
+        var history = UsagePaceRules.History()
+        let five: TimeInterval = 5 * 3_600
+        let opened = Date(timeIntervalSince1970: 1_800_000_000)
+        let resets = opened.addingTimeInterval(3 * 3_600)
+        _ = history.pace(series: "claude.300", percent: 30, resetsAt: resets, window: five, now: opened)
+        _ = history.pace(series: "claude.300", percent: 30, resetsAt: resets, window: five, now: opened.addingTimeInterval(60))
+        _ = history.pace(series: "codex.300", percent: 10, resetsAt: resets, window: five, now: opened.addingTimeInterval(60))
+        check(history.series.count == 2 && history.series.values.allSatisfy { $0.count == 1 }, "one reading per series until it moves")
+        check(history.pace(series: "claude.300", percent: 0.5, resetsAt: resets, window: five, now: opened) == nil
+              && history.pace(series: "claude.300", percent: 30, resetsAt: opened.addingTimeInterval(five - 60), window: five, now: opened) == nil,
+              "no forecast under 1% or in the window's first 5%")
+        let later = resets.addingTimeInterval(3_600)
+        _ = history.pace(series: "claude.300", percent: 2, resetsAt: later.addingTimeInterval(4 * 3_600), window: five, now: later)
+        check(history.series.count == 1, "windows that reset are dropped: \(history.series.keys.sorted())")
 
         print("UsagePaceChecks passed")
     }

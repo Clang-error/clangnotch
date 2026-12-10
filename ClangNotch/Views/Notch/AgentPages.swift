@@ -393,7 +393,7 @@ struct OverviewLimitsCard: View {
     /// the limit comes at this pace.
     fileprivate static func forecast(_ pace: MobileUsage.Pace) -> (text: String, warns: Bool)? {
         if let limitAt = pace.limitAt {
-            let left = UsagePace.duration(max(0, limitAt.timeIntervalSinceNow))
+            let left = UsagePaceRules.duration(max(0, limitAt.timeIntervalSinceNow))
             return (L("\(left) 뒤 한도 도달", "limit in \(left)"), true)
         }
         return pace.atReset.map { (L("리셋 시 약 \($0)%", "about \($0)% at reset"), false) }
@@ -693,7 +693,7 @@ struct ResetTime: View {
 
     private var time: some View {
         TimelineView(.periodic(from: .now, by: 60)) { _ in
-            let left = UsagePace.duration(max(0, date.timeIntervalSinceNow))
+            let left = UsagePaceRules.duration(max(0, date.timeIntervalSinceNow))
             Text(worded ? L("\(left) 뒤 리셋", "resets in \(left)") : left).monospacedDigit()
                 .fontWeight(strong ? .semibold : .regular)
                 .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.45))
