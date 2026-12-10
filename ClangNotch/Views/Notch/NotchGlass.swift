@@ -81,6 +81,16 @@ private struct NotchGlassKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+enum NotchTile {
+    static let defaultClarity = 0.5
+
+    /// Laid over the glass and into its tint: how much darker than the notch a card reads,
+    /// 0.3 at the default 카드 투명도, twice that at none, nothing (the glass alone) at full.
+    static func shade(clarity: Double) -> Double {
+        0.6 * (1 - min(1, max(0, clarity)))
+    }
+}
+
 /// The notch colour and 투명도 its glass is drawn with, for a piece that draws that glass itself.
 struct NotchSurfaceLook {
     var color: Color = .black

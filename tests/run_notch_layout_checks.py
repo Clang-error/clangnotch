@@ -37,6 +37,7 @@ struct DismissPill: View {
     var claudeQuestionAnswer: (([String: Any]) -> Void)? = nil
     var codexQuestionAnswer: (([String: Any]) -> Void)? = nil
     var askingSessionOpenTitle = "Go"
+    var askingSessionOpenIcon = "terminal"
     let codexGlowColor = Color.blue
     init(notchVM: NotchViewModel) { self.notchVM = notchVM }
     func goToAskingSession() {}
