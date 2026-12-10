@@ -74,6 +74,11 @@ final class KeyboardLockManager: ObservableObject {
         debugLog("[KeyboardLock] locked")
     }
 
+    /// For taps placed ahead of the lock's.
+    func blocksMediaKey(_ event: CGEvent) -> Bool {
+        isLocked && isBlockedMediaKeyEvent(event)
+    }
+
     func unlock() {
         guard isLocked else { return }
         stopTap()

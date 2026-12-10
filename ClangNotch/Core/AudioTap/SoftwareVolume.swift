@@ -161,6 +161,8 @@ final class SoftwareVolume {
             EventTapRecovery.tapWasDisabled(keyTap)
             return Unmanaged.passUnretained(event)
         }
+        // This tap runs ahead of the keyboard lock's, so it keeps the lock's keys out itself.
+        if KeyboardLockManager.shared.blocksMediaKey(event) { return nil }
         // Media keys: subtype 8, key in the high half of data1, 0xA down / 0xB up after it.
         guard let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 else {
             return Unmanaged.passUnretained(event)
