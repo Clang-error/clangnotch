@@ -24,12 +24,21 @@ struct AudioMixerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// One row per app, scrolling once they don't fit.
+    /// One card with a row per app, scrolling once they don't fit.
     private var channels: some View {
         ScrollView(.vertical) {
-            VStack(spacing: compact ? 6 : 8) {
-                ForEach(manager.apps) { fader($0) }
+            VStack(spacing: 0) {
+                ForEach(Array(manager.apps.enumerated()), id: \.element.id) { index, app in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(NotchPalette.ink.opacity(0.08))
+                            .frame(height: 0.5)
+                            .padding(.leading, AppFader.nameInset(compact: compact))
+                    }
+                    fader(app)
+                }
             }
+            .notchTile()
         }
         .scrollIndicators(.never)
     }
@@ -132,7 +141,6 @@ private struct AppFader: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, compact ? 8 : 10)
-        .notchTile()
         .onChange(of: app.gain) { _, newValue in
             if abs(newValue - gain) > 0.001 { gain = newValue }
         }
@@ -153,9 +161,14 @@ private struct AppFader: View {
         }
     }
 
+    private static func iconSize(compact: Bool) -> CGFloat { compact ? 22 : 26 }
+
+    /// Where the name starts: the row's padding, the icon and the gap after it.
+    static func nameInset(compact: Bool) -> CGFloat { 14 + iconSize(compact: compact) + 12 }
+
     @ViewBuilder
     private var icon: some View {
-        let size: CGFloat = compact ? 22 : 26
+        let size = Self.iconSize(compact: compact)
         if let image = app.icon {
             Image(nsImage: image).resizable().interpolation(.high).frame(width: size, height: size)
         } else {

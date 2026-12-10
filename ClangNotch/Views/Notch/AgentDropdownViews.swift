@@ -425,6 +425,7 @@ struct DoneDropdownView: View {
     let turn: CompletedTurn
     let accent: Color
     var openTitle = L("터미널 열기", "Open terminal")
+    var openIcon = "terminal"
     /// 셸 실패 드롭다운: a failed background shell rides this dropdown.
     var failure: ShellFailure? = nil
     let onOpen: () -> Void
@@ -465,7 +466,7 @@ struct DoneDropdownView: View {
                 Spacer(minLength: 0)
             }
             .popIn()
-            PeekBarButton(title: openTitle, icon: "terminal", action: onOpen)
+            PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
                 .newHighlight(cornerRadius: 10, delay: 0.25)
                 .popIn(delay: 0.07)
         }
@@ -664,8 +665,12 @@ struct PeekBarButton: View {
     var icon: String? = nil
     var style: Style = .grey
     var height: CGFloat = 32
+    /// Glass tinted with the button's fill on a glass surface.
+    var glass = false
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.notchGlass) private var surfaceIsGlass
+    @Environment(\.notchGlassMaterial) private var material
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -684,6 +689,10 @@ struct PeekBarButton: View {
                     label
                         .background(shape.fill(fill))
                         .overlay(shape.stroke(NotchPalette.ink.opacity(0.22)))
+                } else if glass, surfaceIsGlass, #available(macOS 26, *) {
+                    label
+                        .background(shape.fill(fill))
+                        .glassEffect(material.glass(tint: fill), in: shape)
                 } else {
                     label.notchPiece(shape, fill: fill)
                 }

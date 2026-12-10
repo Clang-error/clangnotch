@@ -480,8 +480,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                         .foregroundStyle(NotchPalette.ink.opacity(0.72))
                         .padding(.horizontal, 5)
                         .frame(height: 16)
-                        .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                            .strokeBorder(NotchPalette.ink.opacity(0.28), lineWidth: 0.8))
+                        .background(NotchPalette.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         .fixedSize()
                         if subagentCount > 0 {
                             HStack(spacing: 2) {

@@ -75,6 +75,8 @@ enum SessionAppDestination: Equatable, Sendable {
         return isTerminal ? L("터미널 열기", "Open terminal") : L("GUI 열기", "Open app")
     }
 
+    var openIcon: String { isTerminal ? "terminal" : "macwindow" }
+
     var acknowledgesOnly: Bool { self == .ssh }
 
     static func editor(named name: String) -> Self? {

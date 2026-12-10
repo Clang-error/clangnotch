@@ -2341,7 +2341,7 @@ struct ClangNotchContentView: View {
                 ScrollView(.vertical) {
                     QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: .blue,
                                         onSubmit: codexQuestionAnswer, goTitle: askingSessionOpenTitle,
-                                        onGo: { goToAskingSession() }, scale: questionScale,
+                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 })
                         .id(request.id)
                 }
@@ -2350,7 +2350,7 @@ struct ClangNotchContentView: View {
                 ScrollView(.vertical) {
                     QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
                                         onSubmit: claudeQuestionAnswer, goTitle: askingSessionOpenTitle,
-                                        onGo: { goToAskingSession() }, scale: questionScale,
+                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 }, allowsCustom: true)
                         .id(request.id)
                 }
@@ -2548,6 +2548,7 @@ struct ClangNotchContentView: View {
         var openTitle: String? = nil
         var onOpen: (() -> Void)? = nil
         var goTitle: String? = nil
+        var goIcon = "terminal"
         var onGo: (() -> Void)? = nil
         var scale: CGFloat = 1
         var onStep: ((Int) -> Void)? = nil
@@ -2763,7 +2764,7 @@ struct ClangNotchContentView: View {
                     .disabled(!ready)
                 }
                 if let onGo, let goTitle {
-                    PeekBarButton(title: goTitle, icon: "terminal", height: 28 * scale, action: onGo)
+                    PeekBarButton(title: goTitle, icon: goIcon, height: 28 * scale, action: onGo)
                         .fixedSize()
                         .newHighlight(cornerRadius: 10, delay: 0.25)
                         .help(L("질문이 나온 터미널이나 앱으로 이동", "Go to the terminal or app running the agent that asked"))
@@ -2791,15 +2792,22 @@ struct ClangNotchContentView: View {
             // The whole row takes the click as its own tap gesture, not a Button: a Button under
             // the surface's tap gesture only took clicks on its circle, the label's text passing
             // them to the surface. A child's gesture goes before its ancestor's.
-            HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
+            HStack(alignment: .center, spacing: 8 * scale) {
                 Image(systemName: multiSelect ? (picked ? "checkmark.square.fill" : "square")
                                               : (picked ? "checkmark.circle.fill" : "circle"))
                     .font(.system(size: 12 * scale, weight: .medium))
                     .foregroundColor(picked ? accentColor : NotchPalette.ink.opacity(0.4))
-                (Text(option.label).font(.system(size: 13 * scale, weight: .medium)).foregroundColor(NotchPalette.ink)
-                    + Text(option.description.isEmpty ? "" : "  " + option.description)
-                        .font(.system(size: 12 * scale)).foregroundColor(NotchPalette.ink.opacity(0.5)))
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2 * scale) {
+                    Text(option.label)
+                        .font(.system(size: 13 * scale, weight: .medium))
+                        .foregroundColor(NotchPalette.ink)
+                    if !option.description.isEmpty {
+                        Text(option.description)
+                            .font(.system(size: 12 * scale))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12 * scale)
@@ -3237,20 +3245,28 @@ struct ClangNotchContentView: View {
         notchVM.peek(duration: nil, additionalHeight: additionalHeight, width: openNotchSize.width)
     }
 
-    private var askingSessionOpenTitle: String {
+    private var askingSession: (source: DoneFlash.Source, id: String)? {
         if let request = codexInputRequest,
            let session = codexSessions.first(where: {
                codexStates[$0.id]?.pendingInputRequest?.id == request.id
            }) {
-            return openTitle(.codex, session.id)
+            return (.codex, session.id)
         }
         if let request = claudeInputRequest,
            let session = claudeAwaitingSessions.first(where: {
                claudeStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
            }) {
-            return openTitle(.claude, session.id)
+            return (.claude, session.id)
         }
-        return L("이동", "Go")
+        return nil
+    }
+
+    private var askingSessionOpenTitle: String {
+        askingSession.map { openTitle($0.source, $0.id) } ?? L("이동", "Go")
+    }
+
+    private var askingSessionOpenIcon: String {
+        askingSession.map { openIcon($0.source, $0.id) } ?? "terminal"
     }
 
     private func goToAskingSession() {
@@ -3606,7 +3622,8 @@ struct ClangNotchContentView: View {
             agent: notice.source.agent,
             projectName: notice.projectName, turn: notice.turn,
             accent: notice.failure == nil ? doneBlue : Self.shellFailureRed,
-            openTitle: openTitle(notice.source, notice.turn.sessionId), failure: notice.failure
+            openTitle: openTitle(notice.source, notice.turn.sessionId),
+            openIcon: openIcon(notice.source, notice.turn.sessionId), failure: notice.failure
         ) {
             // Fold first, then switch apps: doing both at once cut the fold off mid-way.
             dismissDoneNotice()
@@ -3868,6 +3885,10 @@ struct ClangNotchContentView: View {
 
     private func openTitle(_ source: DoneFlash.Source, _ sessionId: String) -> String {
         (sessionDestination(source, sessionId) ?? .terminal).openTitle
+    }
+
+    private func openIcon(_ source: DoneFlash.Source, _ sessionId: String) -> String {
+        (sessionDestination(source, sessionId) ?? .terminal).openIcon
     }
 
     /// Also clears the approval mark Claude Code raises alongside the question (a
