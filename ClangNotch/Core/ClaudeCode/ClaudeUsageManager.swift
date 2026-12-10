@@ -510,7 +510,8 @@ enum ClaudeOAuthToken {
               (response as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let accessToken = json["access_token"] as? String, !accessToken.isEmpty else {
-            return nil
+            // Claude Code may have used the refresh token first, which also fails ours.
+            return await newerInKeychain(than: creds)
         }
 
         let nowMillis = Date().timeIntervalSince1970 * 1000
