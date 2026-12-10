@@ -89,7 +89,17 @@ final class CodexManager: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let outcome = send()
             debugLog("[Codex] Question \(request.id.prefix(13)) answered from the notch: \(outcome)")
-            guard case .refused = outcome else { return }
+            switch outcome {
+            case .accepted: return
+            case .refused: break
+            case .unknown:
+                // No reply from the app: the rollout's answer line is the only proof it arrived.
+                try? await Task.sleep(for: .seconds(15))
+                let arrived = await MainActor.run {
+                    !CodexManager.shared.pendingInputRequests.contains { $0.id == request.id }
+                }
+                if arrived { return }
+            }
             await MainActor.run {
                 let manager = CodexManager.shared
                 manager.answeringInputRequestIDs.remove(request.id)
