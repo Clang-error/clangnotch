@@ -180,6 +180,12 @@ final class SoftwareVolume {
         return nil
     }
 
+    /// A tap that failed before audio capture was allowed is tried again.
+    func permissionChanged() {
+        failedKey = nil
+        apply()
+    }
+
     func apply() {
         keyTarget = running && AppSettings.shared.enableSoftwareVolume ? Self.uncontrollableOutputUID() : nil
         AudioMixerManager.shared.mainVolumeChanged()

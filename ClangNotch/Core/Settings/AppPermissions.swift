@@ -72,7 +72,9 @@ final class AppPermissions: NSObject, ObservableObject {
         case .accessibility: return true
         case .bluetooth, .localNetwork: return settings.enableBattery
         case .notifications: return settings.enableBattery || settings.checkForUpdates
-        case .audioCapture: return settings.enableNowPlaying && settings.enableNowPlayingLevels
+        case .audioCapture:
+            return settings.enableNowPlaying && settings.enableNowPlayingLevels
+                || settings.enableAudioMixer || settings.enableSoftwareVolume
         case .location: return settings.enableNetworkName
         case .microphone: return false
         }
@@ -201,6 +203,7 @@ final class AppPermissions: NSObject, ObservableObject {
                 Task { @MainActor in
                     AppPermissions.shared.refresh()
                     NowPlayingLevels.shared.permissionChanged()
+                    SoftwareVolume.shared.permissionChanged()
                 }
             }
         case .location:
@@ -240,6 +243,8 @@ extension AppPermissions: CBCentralManagerDelegate {
             permissions.refresh()
             // Reads off the main thread first, then registers for connections.
             BatteryManager.shared.refresh()
+            // AirPods in their case connect nothing, so nothing else starts the lid watch.
+            AirPodsLidWatcher.shared.reevaluate()
         }
     }
 }
