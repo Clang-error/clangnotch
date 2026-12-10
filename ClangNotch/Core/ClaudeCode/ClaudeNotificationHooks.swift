@@ -54,4 +54,10 @@ enum ClaudeNotificationHooks {
         }
         try data.write(to: file.resolvingSymlinksInPath(), options: .atomic)
     }
+
+    /// Takes out ours only; one set up by hand stays.
+    static func remove(from file: URL) throws {
+        try HookSettingsFile.sync(file, event: "Notification", marker: marker,
+                                  backupSuffix: "clangnotch-notification-bak", group: nil)
+    }
 }

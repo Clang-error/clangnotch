@@ -55,4 +55,9 @@ enum PermissionHooks {
         }
         try data.write(to: file.resolvingSymlinksInPath(), options: .atomic)
     }
+
+    static func remove(from file: URL) throws {
+        try HookSettingsFile.sync(file, event: "PermissionRequest", marker: marker,
+                                  backupSuffix: "clangnotch-permission-bak", group: nil)
+    }
 }

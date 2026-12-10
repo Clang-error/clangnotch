@@ -792,6 +792,9 @@ struct ClangNotchContentView: View {
                 .onChange(of: settings.wingStepAside) { _, _ in
                     updateInteractiveRegion()
                 }
+                .onChange(of: settings.showSourceClaudeCode) { _, _ in
+                    ClaudeCodeManager.shared.syncHooks()
+                }
                 .onChange(of: settings.showSourceCodex) { _, enabled in
                     codexManager.setTrackingEnabled(enabled)
                 }

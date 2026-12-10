@@ -183,6 +183,17 @@ final class CodexManager: ObservableObject {
         if AppSettings.shared.showSourceCodex {
             startSessionScanning()
             startRateLimitRefreshing()
+        } else {
+            removePermissionHook()
+        }
+    }
+
+    private func removePermissionHook() {
+        guard !DemoMode.isActive else { return }
+        do {
+            try PermissionHooks.remove(from: codexDir.appendingPathComponent("hooks.json"))
+        } catch {
+            debugLog("[Codex] Could not remove permission hook: \(error.localizedDescription)")
         }
     }
 
@@ -435,6 +446,7 @@ final class CodexManager: ObservableObject {
             startRateLimitRefreshing()
         } else {
             stopWatching()
+            removePermissionHook()
             availableSessions = []
             selectedSession = nil
             state = CodexState()

@@ -589,33 +589,42 @@ final class ClaudeCodeManager: ObservableObject {
 
     // MARK: - Session Scanning
 
-    private func startSessionScanning() {
+    /// Claude Code's hooks into the notch go in while it is on and come out when it is turned off.
+    func syncHooks() {
         guard !DemoMode.isActive else { return }
-        if AppSettings.shared.showSourceClaudeCode {
-            let socket = HookSocket.path
-            do {
-                try ClaudeQuestionHooks.install(in: claudeDir, socket: socket)
-            } catch {
-                debugLog("[ClaudeCode] Could not install question hooks: \(error.localizedDescription)")
+        let on = AppSettings.shared.showSourceClaudeCode
+        let socket = HookSocket.path
+        let file = claudeDir.appendingPathComponent("settings.json")
+        do {
+            if on { try ClaudeQuestionHooks.install(in: claudeDir, socket: socket) } else { try ClaudeQuestionHooks.remove(in: claudeDir) }
+        } catch {
+            debugLog("[ClaudeCode] Could not update question hooks: \(error.localizedDescription)")
+        }
+        do {
+            if on { try PermissionHooks.install(in: file, socket: socket, maxTime: 600) } else { try PermissionHooks.remove(from: file) }
+        } catch {
+            debugLog("[ClaudeCode] Could not update permission hook: \(error.localizedDescription)")
+        }
+        do {
+            if on {
+                try ClaudeNotificationHooks.install(in: file, socket: socket, types: Self.attentionNotificationTypes.sorted())
+            } else {
+                try ClaudeNotificationHooks.remove(from: file)
             }
-            do {
-                try PermissionHooks.install(in: claudeDir.appendingPathComponent("settings.json"), socket: socket, maxTime: 600)
-            } catch {
-                debugLog("[ClaudeCode] Could not install permission hook: \(error.localizedDescription)")
-            }
-            do {
-                try ClaudeNotificationHooks.install(in: claudeDir.appendingPathComponent("settings.json"), socket: socket,
-                                                    types: Self.attentionNotificationTypes.sorted())
-            } catch {
-                debugLog("[ClaudeCode] Could not install notification hook: \(error.localizedDescription)")
-            }
-            do {
-                try StatuslineBridge.install(in: claudeDir.appendingPathComponent("settings.json"), socket: socket)
-            } catch {
-                debugLog("[ClaudeCode] Could not wrap the status line: \(error.localizedDescription)")
-            }
+        } catch {
+            debugLog("[ClaudeCode] Could not update notification hook: \(error.localizedDescription)")
+        }
+        do {
+            if on { try StatuslineBridge.install(in: file, socket: socket) } else { try StatuslineBridge.remove(from: file) }
+        } catch {
+            debugLog("[ClaudeCode] Could not update the status line: \(error.localizedDescription)")
         }
         syncExperimentalHooks()
+    }
+
+    private func startSessionScanning() {
+        guard !DemoMode.isActive else { return }
+        syncHooks()
         scanForSessions()
         startWatchingProjectsDirectory()
         startWatchingRegistryDirectory()

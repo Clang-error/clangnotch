@@ -18,9 +18,7 @@ enum StatuslineBridge {
               var command = statusLine["command"] as? String else { return }
 
         // Already wrapped (perhaps for the old port): unwrap back to the user's command first.
-        if command.hasPrefix(marker), let range = command.range(of: "& printf '%s' \"$input\" | ") {
-            command = String(command[range.upperBound...])
-        }
+        if let own = unwrapped(command) { command = own }
         let wrapped = prefix(socket: socket) + command
         guard wrapped != statusLine["command"] as? String else { return }
         statusLine["command"] = wrapped
@@ -31,5 +29,23 @@ enum StatuslineBridge {
             try existing.write(to: backup, options: .atomic)
         }
         try data.write(to: file.resolvingSymlinksInPath(), options: .atomic)
+    }
+
+    /// Gives the user's status line back its own command.
+    static func remove(from file: URL) throws {
+        guard let existing = FileManager.default.contents(atPath: file.path),
+              var settings = try JSONSerialization.jsonObject(with: existing) as? [String: Any],
+              var statusLine = settings["statusLine"] as? [String: Any],
+              let command = statusLine["command"] as? String,
+              let own = unwrapped(command) else { return }
+        statusLine["command"] = own
+        settings["statusLine"] = statusLine
+        let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        try data.write(to: file.resolvingSymlinksInPath(), options: .atomic)
+    }
+
+    private static func unwrapped(_ command: String) -> String? {
+        guard command.hasPrefix(marker), let range = command.range(of: "& printf '%s' \"$input\" | ") else { return nil }
+        return String(command[range.upperBound...])
     }
 }
