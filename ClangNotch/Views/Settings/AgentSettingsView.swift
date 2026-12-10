@@ -48,25 +48,28 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Whether the page's 고급 part is open.
     var advancedKey: String { "settingsAdvanced." + rawValue }
 
-    var title: String {
+    var title: String { L(titles.korean, titles.english) }
+
+    /// Both, so a search in either language finds the page.
+    private var titles: (korean: String, english: String) {
         switch self {
-        case .about:    return L("정보", "About")
-        case .general:  return L("일반", "General")
-        case .appearance: return L("모양", "Appearance")
-        case .notch:    return L("노치", "Notch")
-        case .alerts:   return L("알림과 소리", "Alerts and Sounds")
-        case .media:    return L("미디어", "Media")
-        case .devices:  return L("기기와 네트워크", "Devices and Network")
-        case .agents:   return L("에이전트", "Agents")
-        case .claude:   return "Claude Code"
-        case .codex:    return "Codex"
-        case .gemini:   return "Gemini"
-        case .mobile:   return L("모바일", "Mobile")
-        case .agentsCards: return L("Agents 탭 카드", "Agents tab cards")
-        case .claudeRemote, .codexRemote: return L("SSH 원격 세션", "Remote sessions over SSH")
-        case .security: return L("개인정보와 보안", "Privacy and Security")
-        case .experimental: return L("실험 기능", "Experimental")
-        case .permissions: return L("권한", "Permissions")
+        case .about:    return ("정보", "About")
+        case .general:  return ("일반", "General")
+        case .appearance: return ("모양", "Appearance")
+        case .notch:    return ("노치", "Notch")
+        case .alerts:   return ("알림과 소리", "Alerts and Sounds")
+        case .media:    return ("미디어", "Media")
+        case .devices:  return ("기기와 네트워크", "Devices and Network")
+        case .agents:   return ("에이전트", "Agents")
+        case .claude:   return ("Claude Code", "Claude Code")
+        case .codex:    return ("Codex", "Codex")
+        case .gemini:   return ("Gemini", "Gemini")
+        case .mobile:   return ("모바일", "Mobile")
+        case .agentsCards: return ("Agents 탭 카드", "Agents tab cards")
+        case .claudeRemote, .codexRemote: return ("SSH 원격 세션", "Remote sessions over SSH")
+        case .security: return ("개인정보와 보안", "Privacy and Security")
+        case .experimental: return ("실험 기능", "Experimental")
+        case .permissions: return ("권한", "Permissions")
         }
     }
 
@@ -136,7 +139,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return true }
-        return ([title] + keywords).contains { $0.lowercased().contains(q) }
+        return ([titles.korean, titles.english] + keywords).contains { $0.lowercased().contains(q) }
     }
 }
 
