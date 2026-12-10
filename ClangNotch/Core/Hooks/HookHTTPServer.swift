@@ -10,6 +10,7 @@ final class HookHTTPServer {
         case permissionHook
         case nextStepHook
         case sessionOfferHook
+        case codexSleepHook
         case other
     }
 
@@ -76,6 +77,9 @@ final class HookHTTPServer {
         }
         if path.hasSuffix("/session-offer-hook") {
             return .sessionOfferHook
+        }
+        if path.hasSuffix("/codex-sleep-hook") {
+            return .codexSleepHook
         }
         return .other
     }
@@ -191,7 +195,7 @@ struct HookRequestReader {
 }
 
 /// A connection: its bytes go through a `HookRequestReader` and its outcome is answered here. The
-/// permission, next-step and session-offer requests are held until the notch decides.
+/// permission, next-step, session-offer and Codex sleep requests are held until the notch decides.
 private final class HookConnection {
     private let connection: NWConnection
     private let deliver: (HookHTTPServer.Request) -> Void
@@ -236,7 +240,7 @@ private final class HookConnection {
             break
         case .refused(let status):
             respond(status)
-        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook].contains(route):
+        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook, .codexSleepHook].contains(route):
             let reply = HookReply { [weak self] answer in self?.respond(200, body: answer) }
             heldReply = reply
             deliver(.init(route: route, body: body, reply: reply))

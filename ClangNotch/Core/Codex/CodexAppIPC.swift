@@ -12,6 +12,14 @@ enum CodexAppIPC {
         case unknown
     }
 
+    /// Whether anything takes connections on the socket: the Codex app inside ChatGPT.app has none.
+    static func isServing(socketPath: String = NSHomeDirectory() + "/.codex/ipc/ipc.sock") -> Bool {
+        let fd = connect(to: socketPath, timeout: 1)
+        guard fd >= 0 else { return false }
+        close(fd)
+        return true
+    }
+
     /// `questionItemId` is the app's `JSON.stringify(["request_user_input_async", callId, index])`.
     static func questionReply(callId: String, answers: [(index: Int, question: String, answer: String)]) -> String? {
         let items: [[String: String]] = answers.compactMap { answer in

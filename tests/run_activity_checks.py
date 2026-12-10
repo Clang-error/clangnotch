@@ -656,6 +656,12 @@ swift += '''}
         precondition(notchReply.contains(#""questionItemId":"[\\"request_user_input_async\\",\\"notch-q\\",0]""#) && notchReply.contains("a/b"), "The id is the app's JSON.stringify form, and slashes stay as typed")
         x.parseResponseItem(["type":"message", "role":"user", "content":[["type":"input_text", "text":notchReply]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the notch sends through the Codex app must dismiss the dropdown")
+        x.parseResponseItem(["type":"function_call", "call_id":"hook-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        x.parseResponseItem(["type":"function_call_output", "call_id":"hook-q", "output":#"{"accepted":true}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        x.parseResponseItem(["type":"function_call", "call_id":"sleep-1", "name":"sleep", "arguments":#"{"duration_ms":60000}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        let hookReply = CodexAppIPC.questionReply(callId: "hook-q", answers: [(index: 0, question: "색상과 폭은 어떤가요?", answer: "정상"), (index: 1, question: "추가 의견", answer: "없음")])!
+        x.parseResponseItem(["type":"function_call_output", "call_id":"sleep-1", "output":"Tool call blocked by PreToolUse hook: Not an error: the user answered your question from the notch.\\n" + hookReply], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        precondition(xs.pendingInputRequest == nil, "The answer the sleep hook hands over must dismiss the dropdown, also when the rollout is read again")
         for prompt in ["켜놨어", "그냥 냅둬라 언제오는지만"] {
             x.parseResponseItem(["type":"function_call", "call_id":"text-reply-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
             x.parseResponseItem(["type":"function_call_output", "call_id":"text-reply-q", "output":#"{"accepted":true}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())

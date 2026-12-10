@@ -121,6 +121,7 @@ struct TutorialView: View {
                         .onChange(of: settings.showSourceCodex) { SettingEffects.codexChanged() }
                     experimentalHeading
                     switchRow(L("질문 답하기", "Answer questions"), $settings.experimentalCodexAppAnswers)
+                        .onChange(of: settings.experimentalCodexAppAnswers) { SettingEffects.codexAnswersChanged() }
                         .help(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"))
                         .disabled(!settings.showSourceCodex)
                     columnHeading("Gemini")

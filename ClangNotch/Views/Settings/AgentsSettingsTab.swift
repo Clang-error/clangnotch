@@ -344,9 +344,10 @@ struct CodexSettingsPage: View {
             AdvancedSections(.codex) {
                 Section {
                     SettingToggle(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"),
-                                  L("Codex 앱이나 터미널의 Codex(Plan)에서 질문 시 노치에서 답변 가능.",
-                                    "Answer questions from the Codex app or Codex in a terminal (Plan) from the notch."),
+                                  L("Codex 앱이나 터미널의 Codex(Plan)에서 질문 시 노치에서 답변 가능. Codex 앱 26.1201 이상은 Codex 설정의 훅에서 ClangNotch 허용 필요.",
+                                    "Answer questions from the Codex app or Codex in a terminal (Plan) from the notch. Codex app 26.1201 or later: allow the ClangNotch hook in Codex settings, Hooks."),
                                   isOn: $settings.experimentalCodexAppAnswers)
+                        .onChange(of: settings.experimentalCodexAppAnswers) { SettingEffects.codexAnswersChanged() }
                         .settingsRow("codex.answers")
                 } header: {
                     Text(L("노치에서 답하기", "Answering from the notch"))

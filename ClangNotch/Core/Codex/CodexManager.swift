@@ -77,20 +77,32 @@ final class CodexManager: ObservableObject {
             (answers[question.question] as? String).map { (index: index, question: question.question, answer: $0) }
         }
         guard picked.count == request.questions.count, !answeringInputRequestIDs.contains(request.id) else { return }
-        let send: @Sendable () -> CodexAppIPC.Outcome
+        let send: @Sendable () async -> (outcome: CodexAppIPC.Outcome, settled: Bool)
         if request.isAsync {
             guard let text = CodexAppIPC.questionReply(callId: request.id, answers: picked) else { return }
-            send = { CodexAppIPC.sendMessage(threadId: sessionId, text: text) }
+            let codex = queueCLI()
+            send = {
+                if CodexAppIPC.isServing() { return (CodexAppIPC.sendMessage(threadId: sessionId, text: text), false) }
+                let delivery = await MainActor.run {
+                    CodexSleepHolds.shared.deliver(sessionId: sessionId, requestId: request.id, reply: text)
+                }
+                if delivery == .handed { return (.accepted, true) }
+                guard let codex else { return (.refused, true) }
+                return (CodexQueue.add(threadId: sessionId, text: text, codex: codex), true)
+            }
         } else {
             let labels = picked.map(\.answer)
-            send = { CodexDaemonIPC.answerQuestion(threadId: sessionId, callId: request.id, labels: labels) }
+            send = { (CodexDaemonIPC.answerQuestion(threadId: sessionId, callId: request.id, labels: labels), false) }
         }
         answeringInputRequestIDs.insert(request.id)
         Task.detached(priority: .userInitiated) {
-            let outcome = send()
-            debugLog("[Codex] Question \(request.id.prefix(13)) answered from the notch: \(outcome)")
+            let (outcome, settled) = await send()
+            debugLog("[Codex] Question \(request.id.prefix(13)) answered from the notch: \(outcome)\(settled ? " (hook or queue)" : "")")
             switch outcome {
-            case .accepted: return
+            case .accepted:
+                // No answer line reaches the rollout this way: the question is done here now.
+                if settled { await MainActor.run { CodexManager.shared.dismissInputRequest(id: request.id) } }
+                return
             case .refused: break
             case .unknown:
                 // No reply from the app: the rollout's answer line is the only proof it arrived.
@@ -107,6 +119,31 @@ final class CodexManager: ObservableObject {
                     manager.focusApp(for: session)
                 }
             }
+        }
+    }
+
+    /// An answer left for a sleep that never came: the turn ended first.
+    func queueAnswer(threadId: String, text: String) {
+        let codex = queueCLI()
+        Task.detached(priority: .userInitiated) {
+            let outcome = codex.map { CodexQueue.add(threadId: threadId, text: text, codex: $0) } ?? .refused
+            debugLog("[Codex] Answer for \(threadId.prefix(13)) queued after the turn: \(outcome)")
+        }
+    }
+
+    /// The CLI inside the app first: it is the one that knows the app's queue.
+    private func queueCLI() -> URL? {
+        FileManager.default.isExecutableFile(atPath: CodexQueue.appCLI.path) ? CodexQueue.appCLI : codexExecutableURL()
+    }
+
+    func syncAnswerHook() {
+        guard !DemoMode.isActive else { return }
+        let settings = AppSettings.shared
+        do {
+            try CodexAnswerHook.sync(in: codexDir.appendingPathComponent("hooks.json"), socket: HookSocket.path,
+                                     enabled: settings.showSourceCodex && settings.experimentalCodexAppAnswers)
+        } catch {
+            debugLog("[Codex] Could not update the answer hook: \(error.localizedDescription)")
         }
     }
 
@@ -194,17 +231,18 @@ final class CodexManager: ObservableObject {
             startSessionScanning()
             startRateLimitRefreshing()
         } else {
-            removePermissionHook()
+            removeHooks()
         }
     }
 
-    private func removePermissionHook() {
+    private func removeHooks() {
         guard !DemoMode.isActive else { return }
         do {
             try PermissionHooks.remove(from: codexDir.appendingPathComponent("hooks.json"))
         } catch {
             debugLog("[Codex] Could not remove permission hook: \(error.localizedDescription)")
         }
+        syncAnswerHook()
     }
 
     private func loadThreadNames(for sessionIDs: [String]) {
@@ -456,7 +494,7 @@ final class CodexManager: ObservableObject {
             startRateLimitRefreshing()
         } else {
             stopWatching()
-            removePermissionHook()
+            removeHooks()
             availableSessions = []
             selectedSession = nil
             state = CodexState()
@@ -480,6 +518,7 @@ final class CodexManager: ObservableObject {
         } catch {
             debugLog("[Codex] Could not install permission hook: \(error.localizedDescription)")
         }
+        syncAnswerHook()
         scanForSessions()
         sessionScanTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
             Task { @MainActor in

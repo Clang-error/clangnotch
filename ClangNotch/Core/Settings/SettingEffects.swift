@@ -26,6 +26,8 @@ enum SettingEffects {
 
     static func codexChanged() { RemoteCodexManager.shared.apply() }
 
+    static func codexAnswersChanged() { CodexManager.shared.syncAnswerHook() }
+
     static func claudeHooksChanged() { ClaudeCodeManager.shared.syncExperimentalHooks() }
 
     static func systemBannersChanged(_ on: Bool) {

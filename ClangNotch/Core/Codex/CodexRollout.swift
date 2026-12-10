@@ -336,6 +336,8 @@ struct CodexTurnReader {
                     .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["accepted"] as? Bool == true
                 if !(pending.isAsync && delivered) { state.pendingInputRequest = nil }
             }
+            // The notch's sleep hook hands the answer over as a denied sleep's output.
+            if let output { take(answers: output, into: &state) }
             if let index = state.activeTools.firstIndex(where: { $0.id == id }) {
                 var ended = state.activeTools.remove(at: index)
                 ended.endTime = at
@@ -350,11 +352,7 @@ struct CodexTurnReader {
 
     /// A user message: the prompt the session shows, or the answers to an async question.
     private func take(prompt text: String, into state: inout CodexState) {
-        if var request = state.pendingInputRequest, request.isAsync,
-           let answered = Self.answeredQuestions(in: text, for: request.id) {
-            request.answeredQuestionIndices.formUnion(answered.filter(request.questions.indices.contains))
-            state.pendingInputRequest = request.questions.indices.allSatisfy(request.answeredQuestionIndices.contains) ? nil : request
-        }
+        take(answers: text, into: &state)
         var prompt = Substring(text)
         // The app wraps a prompt in context; the person's words follow this heading.
         if let heading = prompt.range(of: "\n## My request") {
@@ -365,6 +363,13 @@ struct CodexTurnReader {
         state.lastUserPrompt = shown
         // Writing back instead of picking an option answers or replaces an async question.
         if state.pendingInputRequest?.isAsync == true { state.pendingInputRequest = nil }
+    }
+
+    private func take(answers text: String, into state: inout CodexState) {
+        guard var request = state.pendingInputRequest, request.isAsync,
+              let answered = Self.answeredQuestions(in: text, for: request.id) else { return }
+        request.answeredQuestionIndices.formUnion(answered.filter(request.questions.indices.contains))
+        state.pendingInputRequest = request.questions.indices.allSatisfy(request.answeredQuestionIndices.contains) ? nil : request
     }
 
     /// The question indices a `<send_user_message_question_reply>` block answers for one request.
