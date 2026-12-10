@@ -22,26 +22,43 @@ enum PermissionRisk: CaseIterable, Equatable {
 
     private static let shell = #"(sudo\s+)?(ba|z|da|k|fi)?sh\b|python3?\b|perl\b|ruby\b|node\b"#
     private static let loginFiles = #"\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)\b|Library/LaunchAgents|Library/LaunchDaemons"#
+        + #"|(?i:\$profile\b|_profile\.ps1\b|[\\/]start menu[\\/]programs[\\/]startup\b|shell:startup\b)"#
+    /// PowerShell's ways to fetch, and to run a string; its names and switches ignore case.
+    private static let fetch = #"iwr|irm|invoke-webrequest|invoke-restmethod|curl(\.exe)?|wget|downloadstring"#
+    private static let runString = #"iex|invoke-expression"#
 
     private var patterns: [String] {
         switch self {
         case .runsDownload:
             [#"\b(curl|wget)\b[^|;&\n]*\|\s*"# + Self.shell,
-             #"\$\(\s*(curl|wget)\b"#, #"<\(\s*(curl|wget)\b"#, #"`\s*(curl|wget)\b"#]
+             #"\$\(\s*(curl|wget)\b"#, #"<\(\s*(curl|wget)\b"#, #"`\s*(curl|wget)\b"#,
+             #"(?i)\b("# + Self.fetch + #")\b[^;\n]*\|\s*("# + Self.runString + #"|powershell(\.exe)?|pwsh(\.exe)?)\b"#,
+             #"(?i)\b("# + Self.runString + #")\b[^;\n]*\b("# + Self.fetch + #")\b"#]
         case .runsEncoded:
             [#"base64\s+(-d|-D|--decode)\b[^;&\n]*\|\s*"# + Self.shell,
-             #"\beval\b[^\n]*base64\s+(-d|-D|--decode)"#]
+             #"\beval\b[^\n]*base64\s+(-d|-D|--decode)"#,
+             #"(?i)\b(powershell|pwsh)(\.exe)?\b[^\n]*\s[-/]e(c|n[a-z]*)?\s+['"]?[A-Za-z0-9+/=]{16,}"#,
+             #"(?i)\b("# + Self.runString + #")\b[^\n]*frombase64string"#,
+             #"(?i)frombase64string[^;\n]*\|\s*("# + Self.runString + #")\b"#]
         case .admin:
-            [#"(^|[\s;&|(`])sudo\s"#]
+            [#"(^|[\s;&|(`])sudo\s"#,
+             #"(?i)\b(start-process|saps|start)\b[^\n]*\s-verb\s+['"]?runas\b"#,
+             #"(?i)(^|[\s;&|(])runas(\.exe)?\s+/"#]
         case .secrets:
-            [#"(^|[\s'"=/~])\.ssh(/|\b)"#, #"\bid_(rsa|ed25519|ecdsa|dsa)\b"#,
+            [#"(^|[\s'"=/~\\])\.ssh([/\\]|\b)"#, #"\bid_(rsa|ed25519|ecdsa|dsa)\b"#,
              #"\bsecurity\s+(find|dump|export)-"#,
-             #"(^|[\s'"/])\.env(\.(local|production|development))?($|[\s'";|&)])"#,
-             #"\.aws/credentials|\.gnupg\b|\.netrc\b"#]
+             #"(^|[\s'"/\\])\.env(\.(local|production|development))?($|[\s'";|&)])"#,
+             #"\.aws[/\\]credentials|\.gnupg\b|\.netrc\b"#,
+             #"(?i)\bcmdkey(\.exe)?\s+/list\b|\bvaultcmd(\.exe)?\b"#]
         case .wipes:
-            [#"\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(["']?(~|\$HOME|\$\{HOME\})["']?/?\*?|/\*?)(\s|$|;|&)"#]
+            [#"\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(["']?(~|\$HOME|\$\{HOME\})["']?/?\*?|/\*?)(\s|$|;|&)"#,
+             #"(?i)\b(remove-item|ri|rm|del|erase|rmdir|rd)\b(?=[^;\n|]*\s(-r|/s\b))[^;\n|]*\s['"]?(~|\$home|\$env:userprofile|[a-z]:)['"]?[\\/]?\*?['"]?(\s|$|;)"#,
+             #"(?i)\b(format-volume|clear-disk|initialize-disk)\b|(^|[\s;&|])format(\.com)?\s+[a-z]:"#]
         case .loginConfig:
-            [#"(>>?|\btee\b(\s+-a)?|\bcp\b[^\n]*|\bmv\b[^\n]*|\bsed\s+-i[^\n]*)\s*\S*("# + Self.loginFiles + ")"]
+            [#"(>>?|\btee\b(\s+-a)?|\bcp\b[^\n]*|\bmv\b[^\n]*|\bsed\s+-i[^\n]*)\s*\S*("# + Self.loginFiles + ")",
+             #"(?i)\b(add-content|ac|set-content|out-file|copy-item|copy|move-item|move|new-item|ni)\b[^\n]*("# + Self.loginFiles + ")",
+             #"(?i)\b(reg(\.exe)?\s+add|new-itemproperty|set-itemproperty|sp)\b[^\n]*\\currentversion\\run(once)?\b"#,
+             #"(?i)\bschtasks(\.exe)?\b[^\n]*/sc\s+on(logon|start)\b|\bnew-scheduledtasktrigger\b[^\n]*-at(logon|startup)\b"#]
         case .tooLongToCheck:
             []
         }
