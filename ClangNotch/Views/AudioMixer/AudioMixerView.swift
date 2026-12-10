@@ -31,7 +31,7 @@ struct AudioMixerView: View {
         let count = manager.apps.count
         if count <= 2 {
             HStack(spacing: 10) {
-                ForEach(manager.apps) { AppFader(app: $0, manager: manager).frame(width: 168) }
+                ForEach(manager.apps) { fader($0).frame(width: 168) }
             }
             .frame(maxWidth: .infinity)
         } else if count <= 5 {
@@ -40,13 +40,13 @@ struct AudioMixerView: View {
             GeometryReader { geometry in
                 let width = (geometry.size.width - spacing * CGFloat(count - 1)) / CGFloat(count)
                 HStack(spacing: spacing) {
-                    ForEach(manager.apps) { AppFader(app: $0, manager: manager).frame(width: width) }
+                    ForEach(manager.apps) { fader($0).frame(width: width) }
                 }
             }
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    ForEach(manager.apps) { AppFader(app: $0, manager: manager).frame(width: 96) }
+                    ForEach(manager.apps) { fader($0).frame(width: 96) }
                 }
                 .padding(.trailing, 24)
             }
@@ -56,7 +56,13 @@ struct AudioMixerView: View {
         }
     }
 
-    /// An app holds the mic while output is Bluetooth: lowering a tapped app can stutter the call.
+    private func fader(_ app: AudioApp) -> AppFader {
+        AppFader(app: app, manager: manager, call: manager.callMode,
+                 callMuted: manager.callMuted.contains(app.bundleID))
+    }
+
+    /// An app holds the mic while output is Bluetooth: a turned-down app's copy breaks the call's
+    /// microphone, so apps are only on or muted unless "그래도 조절" is on for this call.
     private func micWarning(_ app: String) -> some View {
         HStack(spacing: 10) {
             Label(L("\(app) 마이크 사용 중", "\(app) is using the mic"), systemImage: "mic")
@@ -64,34 +70,63 @@ struct AudioMixerView: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.88))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Label(L("블루투스 통화 끊김 주의", "Bluetooth call may drop"), systemImage: "exclamationmark.triangle")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(warning)
+            if manager.callOverride {
+                callDropChip
+            } else {
+                Text(L("조절 제한됨", "Adjustment limited"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.55))
+                    .lineLimit(1)
+            }
+            Text(L("그래도 조절", "Adjust anyway"))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.88))
                 .lineLimit(1)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(warning.opacity(0.13), in: Capsule())
-                .overlay(Capsule().strokeBorder(warning.opacity(0.32), lineWidth: 0.5))
+            Toggle("", isOn: Binding(
+                get: { manager.callOverride },
+                set: { manager.setCallOverride($0) }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .labelsHidden()
         }
         .padding(.horizontal, 15)
         .frame(height: compact ? 40 : 48)
         .notchTile()
     }
+
+    private var callDropChip: some View {
+        Label(L("블루투스 통화 끊김 주의", "Bluetooth call may drop"), systemImage: "exclamationmark.triangle")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundColor(warning)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(warning.opacity(0.13), in: Capsule())
+            .overlay(Capsule().strokeBorder(warning.opacity(0.32), lineWidth: 0.5))
+    }
 }
 
 /// An app's fader: its icon and name, a tall track filled from the bottom, the level under it.
 /// The gain is applied when the finger lifts.
+/// During a Bluetooth call (`call`) it only shows on or muted, and a click switches it.
 private struct AppFader: View {
     let app: AudioApp
     let manager: AudioMixerManager
+    let call: Bool
+    let callMuted: Bool
     @State private var gain: Float
     @Environment(\.notchTabCompact) private var compact
 
-    init(app: AudioApp, manager: AudioMixerManager) {
+    init(app: AudioApp, manager: AudioMixerManager, call: Bool, callMuted: Bool) {
         self.app = app
         self.manager = manager
+        self.call = call
+        self.callMuted = callMuted
         _gain = State(initialValue: app.gain)
     }
+
+    private var shown: Float { call ? (callMuted ? 0 : 1) : gain }
 
     var body: some View {
         VStack(spacing: compact ? 6 : 10) {
@@ -109,7 +144,7 @@ private struct AppFader: View {
             }
             .frame(maxHeight: .infinity)
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text("\(Int((gain * 100).rounded()))")
+                Text("\(Int((shown * 100).rounded()))")
                     .font(.system(size: compact ? 16 : 21, weight: .bold))
                 Text("%")
                     .font(.system(size: compact ? 10 : 12, weight: .medium))
@@ -128,8 +163,12 @@ private struct AppFader: View {
         }
         .accessibilityElement()
         .accessibilityLabel(app.name)
-        .accessibilityValue("\(Int(gain * 100))%")
+        .accessibilityValue("\(Int(shown * 100))%")
         .accessibilityAdjustableAction { direction in
+            if call {
+                manager.toggleCallMute(app)
+                return
+            }
             switch direction {
             case .increment: gain = min(1, gain + 0.05)
             case .decrement: gain = max(0, gain - 0.05)
@@ -168,14 +207,14 @@ private struct AppFader: View {
     private var track: some View {
         GeometryReader { geometry in
             let inner = geometry.size.height - 6
-            let fill = max(compact ? 26 : 34, inner * CGFloat(gain))
+            let fill = max(compact ? 26 : 34, inner * CGFloat(shown))
             ZStack(alignment: .bottom) {
                 Capsule().fill(NotchPalette.inkInverse.opacity(0.45))
                     .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.14), lineWidth: 0.5))
                 VStack(spacing: 0) {
                     Capsule().fill(NotchPalette.inkInverse.opacity(0.25)).frame(width: 16, height: 3)
                     Spacer(minLength: 0)
-                    Image(systemName: gain < 0.01 ? "speaker.slash.fill" : gain < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+                    Image(systemName: shown < 0.01 ? "speaker.slash.fill" : shown < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
                         .font(.system(size: compact ? 9 : 11, weight: .semibold))
                         .foregroundColor(NotchPalette.inkInverse.opacity(0.9))
                 }
@@ -190,9 +229,12 @@ private struct AppFader: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
+                        guard !call else { return }
                         gain = Float(min(max(1 - (value.location.y - 3) / inner, 0), 1))
                     }
-                    .onEnded { _ in manager.setGain(gain, for: app) }
+                    .onEnded { _ in
+                        if call { manager.toggleCallMute(app) } else { manager.setGain(gain, for: app) }
+                    }
             )
         }
         .frame(width: compact ? 38 : 46)

@@ -105,6 +105,26 @@ final class TapSession {
     }
 }
 
+/// Silences a process at the source and plays nothing itself. During a Bluetooth call a copy
+/// played back to the headset (`TapSession`) breaks the call's microphone; this is read through
+/// an aggregate with no output device and thrown away. A muted tap nothing reads mutes nothing.
+final class MuteTap {
+    private static let queue = DispatchQueue(label: "com.clangerror.ClangNotch.mute", qos: .utility)
+    private let tap: AudioTap
+
+    init?(processObjectID: AudioObjectID) {
+        let desc = CATapDescription(stereoMixdownOfProcesses: [processObjectID])
+        guard let tap = AudioTap(desc, name: "ClangNotchMute", queue: Self.queue, muted: true,
+                                 reader: { _, _ in { _ in } }) else { return nil }
+        self.tap = tap
+        AudioTap.log.info("ClangNotchMute: muting process object \(processObjectID)")
+    }
+
+    func stop() {
+        tap.stop()
+    }
+}
+
 @MainActor
 final class AudioMixerManager: ObservableObject {
     static let shared = AudioMixerManager()
@@ -113,9 +133,20 @@ final class AudioMixerManager: ObservableObject {
     /// The app capturing the mic while output is Bluetooth, when a tap can stutter the call.
     /// nil when output isn't Bluetooth or nothing holds the mic.
     @Published private(set) var micHolder: String?
+    /// During that call: apps muted from the mixer (bundle ids). Nothing else is changed: the
+    /// apps turned down play at full volume until the call ends.
+    @Published private(set) var callMuted: Set<String> = []
+    /// "그래도 조절" for this call: volumes work as usual, at the risk of the call's microphone.
+    @Published private(set) var callOverride = false
+
+    /// A call over Bluetooth: an app is either on or muted.
+    var callMode: Bool { micHolder != nil && !callOverride }
 
     private var sessions: [pid_t: TapSession] = [:]
     private var pendingCreations: Set<pid_t> = []
+    private var muteTaps: [pid_t: MuteTap] = [:]
+    private var pendingMutes: Set<pid_t> = []
+    private var deviceWatch: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerProc)] = []
     private var timer: Timer?
 
     private static let gainsKey = "audioMixerGains"
@@ -133,6 +164,7 @@ final class AudioMixerManager: ObservableObject {
     func start() {
         guard !DemoMode.isActive else { return }
         running = true
+        watchDevices()
         refresh()
         scheduleRefresh()
     }
@@ -150,7 +182,7 @@ final class AudioMixerManager: ObservableObject {
     private func scheduleRefresh() {
         timer?.invalidate()
         timer = nil
-        let interval: TimeInterval? = tabVisible ? 2 : (!savedGains.isEmpty || !sessions.isEmpty) ? 10 : nil
+        let interval: TimeInterval? = tabVisible ? 2 : (!savedGains.isEmpty || !sessions.isEmpty || !muteTaps.isEmpty) ? 10 : nil
         guard running, let interval else { return }
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
@@ -164,15 +196,72 @@ final class AudioMixerManager: ObservableObject {
     func stop() {
         running = false
         timer?.invalidate(); timer = nil
+        unwatchDevices()
         for s in sessions.values { s.stop() }
         sessions = [:]
+        for m in muteTaps.values { m.stop() }
+        muteTaps = [:]
         SoftwareVolume.shared.apply()
+    }
+
+    /// A call that starts while a copy plays has to be seen at once, not at the next 10 s look:
+    /// the default input starting or stopping somewhere, and either default device changing.
+    /// C callbacks, not listener blocks: a Swift closure is bridged to a new block on every
+    /// call, so removing it matched nothing and the listeners piled up.
+    private func watchDevices() {
+        unwatchDevices()
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        watch(system, kAudioHardwarePropertyDefaultInputDevice, Self.deviceChanged)
+        watch(system, kAudioHardwarePropertyDefaultOutputDevice, Self.deviceChanged)
+        if let input = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice) {
+            watch(input, kAudioDevicePropertyDeviceIsRunningSomewhere, Self.inputChanged)
+        }
+    }
+
+    private func watch(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                       _ proc: @escaping AudioObjectPropertyListenerProc) {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectAddPropertyListener(object, &address, proc, nil) == noErr {
+            deviceWatch.append((object, address, proc))
+        }
+    }
+
+    private func unwatchDevices() {
+        for (object, address, proc) in deviceWatch {
+            var address = address
+            AudioObjectRemovePropertyListener(object, &address, proc, nil)
+        }
+        deviceWatch = []
+    }
+
+    private static let inputChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let manager = AudioMixerManager.shared
+                if manager.running { manager.refresh() }
+            }
+        }
+        return noErr
+    }
+
+    /// A new default input needs a listener of its own.
+    private static let deviceChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let manager = AudioMixerManager.shared
+                guard manager.running else { return }
+                manager.watchDevices()
+                manager.refresh()
+            }
+        }
+        return noErr
     }
 
     /// A second tap still hears a process another tap muted, so `SoftwareVolume`'s global tap
     /// must leave these out.
     var tappedProcessObjects: [AudioObjectID] {
-        apps.filter { sessions[$0.pid] != nil }.map(\.processObjectID)
+        apps.filter { sessions[$0.pid] != nil || muteTaps[$0.pid] != nil }.map(\.processObjectID)
     }
 
     /// The software main volume moved; per-app copies bypass its global tap, so scale them too.
@@ -185,7 +274,62 @@ final class AudioMixerManager: ObservableObject {
             .map { Self.transportType($0) == kAudioDeviceTransportTypeBluetooth } ?? false
         let holder = outBT ? Self.micCapturingAppName() : nil
         // Unchanged values still publish and rebuild the whole notch every 2s.
-        if micHolder != holder { micHolder = holder }
+        guard micHolder != holder else { return }
+        if micHolder == nil {
+            callMuted = Set(savedGains.filter { $0.value < 0.01 }.keys)
+        } else if holder == nil {
+            callMuted = []
+            callOverride = false
+        }
+        micHolder = holder
+    }
+
+    func setCallOverride(_ on: Bool) {
+        callOverride = on
+        reconcile()
+    }
+
+    func toggleCallMute(_ app: AudioApp) {
+        if callMuted.contains(app.bundleID) { callMuted.remove(app.bundleID) } else { callMuted.insert(app.bundleID) }
+        reconcile()
+    }
+
+    /// Brings every app's taps in line: a played copy at its saved volume, or during a call only
+    /// a mute tap for the apps muted there.
+    private func reconcile() {
+        let call = callMode
+        for app in apps {
+            let mute = call && callMuted.contains(app.bundleID)
+            if !mute, let tap = muteTaps[app.pid] {
+                muteTaps[app.pid] = nil
+                Task.detached(priority: .userInitiated) { tap.stop() }
+                SoftwareVolume.shared.apply()
+            }
+            applyGain(call ? 1 : app.gain, pid: app.pid, processObjectID: app.processObjectID)
+            if mute, muteTaps[app.pid] == nil { startMuteTap(app) }
+        }
+    }
+
+    private func startMuteTap(_ app: AudioApp) {
+        guard !pendingMutes.contains(app.pid) else { return }
+        let pid = app.pid, object = app.processObjectID, bundleID = app.bundleID
+        pendingMutes.insert(pid)
+        Task.detached(priority: .userInitiated) {
+            let tap = MuteTap(processObjectID: object)
+            await MainActor.run {
+                let manager = AudioMixerManager.shared
+                manager.pendingMutes.remove(pid)
+                guard let tap else { return }
+                // The call may have ended, or the app been turned back on, meanwhile.
+                guard manager.callMode, manager.callMuted.contains(bundleID),
+                      manager.apps.contains(where: { $0.pid == pid }) else {
+                    Task.detached(priority: .userInitiated) { tap.stop() }
+                    return
+                }
+                manager.muteTaps[pid] = tap
+                SoftwareVolume.shared.apply()
+            }
+        }
     }
 
     func setGain(_ gain: Float, for app: AudioApp) {
@@ -199,7 +343,7 @@ final class AudioMixerManager: ObservableObject {
         savedGains = g
         // A first saved volume needs the slow check while the tab is closed; the last one gone, none.
         if !tabVisible { scheduleRefresh() }
-        applyGain(gain, pid: app.pid, processObjectID: app.processObjectID)
+        applyGain(callMode ? 1 : gain, pid: app.pid, processObjectID: app.processObjectID)
         if let i = apps.firstIndex(where: { $0.pid == app.pid }) { apps[i].gain = gain }
     }
 
@@ -227,8 +371,8 @@ final class AudioMixerManager: ObservableObject {
                     session?.stop()
                     return
                 }
-                // The user may have moved the slider back to 100% while creation was in flight.
-                if app.gain >= 0.99 {
+                // The user may have moved the slider back to 100%, or a call begun, meanwhile.
+                if app.gain >= 0.99 || self.callMode {
                     Task.detached(priority: .userInitiated) { session.stop() }
                 } else {
                     session.gainBox.value = app.gain * SoftwareVolume.shared.multiplier
@@ -261,16 +405,18 @@ final class AudioMixerManager: ObservableObject {
             let gain = saved[bundleID] ?? 1.0
             list.append(AudioApp(pid: pid, processObjectID: obj, bundleID: bundleID,
                                  name: name, icon: icon, gain: gain))
-            if gain < 0.99 && sessions[pid] == nil {
-                applyGain(gain, pid: pid, processObjectID: obj)
-            }
         }
         for (pid, s) in sessions where !livePids.contains(pid) {
             s.stop(); sessions[pid] = nil
             SoftwareVolume.shared.apply()
         }
+        for (pid, m) in muteTaps where !livePids.contains(pid) {
+            m.stop(); muteTaps[pid] = nil
+            SoftwareVolume.shared.apply()
+        }
         let sorted = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if sorted != apps { apps = sorted }
+        reconcile()
     }
 
     private static func shortName(_ bundleID: String) -> String {

@@ -17,11 +17,12 @@ final class AudioTap {
     static let log = Logger(subsystem: "com.clangerror.ClangNotch", category: "AudioTap")
 
     /// `reader` gets the rate and layout before the first buffer and returns what reads each one.
-    init?(_ description: CATapDescription, name: String, queue: DispatchQueue,
+    /// `muted` keeps the tapped processes off the speakers while the tap runs.
+    init?(_ description: CATapDescription, name: String, queue: DispatchQueue, muted: Bool = false,
           reader: (_ sampleRate: Double, _ format: AudioStreamBasicDescription) -> (UnsafeMutableAudioBufferListPointer) -> Void) {
         description.name = name
         description.isPrivate = true
-        description.muteBehavior = .unmuted
+        description.muteBehavior = muted ? .muted : .unmuted
         let status = AudioHardwareCreateProcessTap(description, &tapID)
         guard status == noErr, let tapUID = AudioMixerManager.strProp(tapID, kAudioTapPropertyUID) else {
             Self.log.error("\(name): tap not made (\(status)); audio capture may not be allowed")
