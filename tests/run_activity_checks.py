@@ -954,18 +954,18 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
     temp = Path(folder)
     (temp/'Checks.swift').write_text(swift)
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library',
-                    str(root/'ClangNotch/Models/AgentInputModels.swift'),
-                    str(root/'ClangNotch/Models/ClaudeCodeModels.swift'),
-                    str(root/'ClangNotch/Models/CodexModels.swift'),
-                    str(root/'ClangNotch/Models/JSONLLineBuffer.swift'),
-                    str(root/'ClangNotch/Models/SessionFileTail.swift'),
-                    str(root/'ClangNotch/Models/CodexActivityScan.swift'),
-                    str(root/'ClangNotch/Core/Codex/CodexScan.swift'),
+                    str(root/'ClangNotch/Shared/Models/AgentInputModels.swift'),
+                    str(root/'ClangNotch/Shared/Models/ClaudeCodeModels.swift'),
+                    str(root/'ClangNotch/Shared/Models/CodexModels.swift'),
+                    str(root/'ClangNotch/Shared/Models/JSONLLineBuffer.swift'),
+                    str(root/'ClangNotch/Shared/Models/SessionFileTail.swift'),
+                    str(root/'ClangNotch/Shared/Codex/CodexActivityScan.swift'),
+                    str(root/'ClangNotch/Shared/Codex/CodexScan.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
-                    str(root/'ClangNotch/Core/Codex/CodexRollout.swift'),
-                    str(root/'ClangNotch/Core/ClaudeCode/ClaudeTurnReader.swift'),
+                    str(root/'ClangNotch/Shared/Codex/CodexRollout.swift'),
+                    str(root/'ClangNotch/Shared/Claude/ClaudeTurnReader.swift'),
                     str(root/'ClangNotch/Core/Settings/SessionRetention.swift'),
                     str(root/'ClangNotch/Core/Settings/ShellWaitTime.swift'),
-                    str(root/'ClangNotch/Core/ClaudeCode/ClaudeBackgroundShells.swift'),
+                    str(root/'ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift'),
                     str(temp/'Checks.swift'), '-o', str(temp/'checks')], check=True)
     subprocess.run([str(temp/'checks'), *sys.argv[1:]], check=True)

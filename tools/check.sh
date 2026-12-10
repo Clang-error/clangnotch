@@ -107,6 +107,8 @@ report warning 'print(: app logging goes through debugLog() so release builds st
 
 report error 'Process: start a program by a path that is not a literal /usr/bin, /bin, /usr/sbin or /sbin one through DisclaimedLaunch.configure, so it does not get this app'"'"'s privacy grants (Accessibility, Input Monitoring, Location).' \
     "$(lines "ClangNotch" 'executableURL = (URL\(fileURLWithPath: [a-z]|[a-z][A-Za-z]*URL$|[a-z][A-Za-z]*$)' | grep -v 'Core/Update/UpdateInstaller.swift:.*fileURLWithPath: executable)' | grep -v 'Core/Helpers/DisclaimedLaunch.swift' | grep -v 'Core/Media/NowPlayingMonitor.swift:.*executableURL = perl$')"
+report error 'ClangNotch/Shared is compiled into the Windows app too: import Foundation only, and no Darwin-only calls (autoreleasepool, memmem, gmtime_r, timegm, makeFileSystemObjectSource). Mac-only code stays outside Shared.' \
+    "$(lines "ClangNotch/Shared" '^import [A-Za-z]|autoreleasepool|memmem\(|gmtime_r\(|timegm\(|makeFileSystemObjectSource' | grep -v ':import Foundation$')"
 report error 'sqlite3: pass "-init", "/dev/null" first; the sqlite3 shell runs ~/.sqliterc otherwise.' \
     "$(lines "ClangNotch" '"/usr/bin/sqlite3"' | grep -v '"-init", "/dev/null"')"
 report error 'Hooks reach the app on HookSocket (a Unix socket), not a 127.0.0.1 port another account could take.' \
