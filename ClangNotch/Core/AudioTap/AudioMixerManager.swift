@@ -197,10 +197,14 @@ final class AudioMixerManager: ObservableObject {
         running = false
         timer?.invalidate(); timer = nil
         unwatchDevices()
-        for s in sessions.values { s.stop() }
+        // Tearing a tap down waits on the audio server: off the main thread, as everywhere else.
+        let ending = (Array(sessions.values), Array(muteTaps.values))
         sessions = [:]
-        for m in muteTaps.values { m.stop() }
         muteTaps = [:]
+        Task.detached(priority: .userInitiated) {
+            ending.0.forEach { $0.stop() }
+            ending.1.forEach { $0.stop() }
+        }
         SoftwareVolume.shared.apply()
     }
 
@@ -320,8 +324,8 @@ final class AudioMixerManager: ObservableObject {
                 let manager = AudioMixerManager.shared
                 manager.pendingMutes.remove(pid)
                 guard let tap else { return }
-                // The call may have ended, or the app been turned back on, meanwhile.
-                guard manager.callMode, manager.callMuted.contains(bundleID),
+                // The tab may have been turned off, the call ended, or the app turned back on, meanwhile.
+                guard manager.running, manager.callMode, manager.callMuted.contains(bundleID),
                       manager.apps.contains(where: { $0.pid == pid }) else {
                     Task.detached(priority: .userInitiated) { tap.stop() }
                     return
@@ -367,12 +371,13 @@ final class AudioMixerManager: ObservableObject {
             guard let self else { session?.stop(); return }
             await MainActor.run {
                 self.pendingCreations.remove(pid)
-                guard let session, let app = self.apps.first(where: { $0.pid == pid }) else {
-                    session?.stop()
+                guard let session else { return }
+                guard let app = self.apps.first(where: { $0.pid == pid }) else {
+                    Task.detached(priority: .userInitiated) { session.stop() }
                     return
                 }
-                // The user may have moved the slider back to 100%, or a call begun, meanwhile.
-                if app.gain >= 0.99 || self.callMode {
+                // The tab may have been turned off, the slider moved back to 100%, or a call begun, meanwhile.
+                if !self.running || app.gain >= 0.99 || self.callMode {
                     Task.detached(priority: .userInitiated) { session.stop() }
                 } else {
                     session.gainBox.value = app.gain * SoftwareVolume.shared.multiplier
@@ -407,11 +412,13 @@ final class AudioMixerManager: ObservableObject {
                                  name: name, icon: icon, gain: gain))
         }
         for (pid, s) in sessions where !livePids.contains(pid) {
-            s.stop(); sessions[pid] = nil
+            sessions[pid] = nil
+            Task.detached(priority: .userInitiated) { s.stop() }
             SoftwareVolume.shared.apply()
         }
         for (pid, m) in muteTaps where !livePids.contains(pid) {
-            m.stop(); muteTaps[pid] = nil
+            muteTaps[pid] = nil
+            Task.detached(priority: .userInitiated) { m.stop() }
             SoftwareVolume.shared.apply()
         }
         let sorted = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
