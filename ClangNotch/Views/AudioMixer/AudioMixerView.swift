@@ -24,36 +24,14 @@ struct AudioMixerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// One fader per app. One or two keep a fader's own width in the middle; up to five share
-    /// the row; more keep a narrow width and scroll sideways, the right edge fading out.
-    @ViewBuilder
+    /// One row per app, scrolling once they don't fit.
     private var channels: some View {
-        let count = manager.apps.count
-        if count <= 2 {
-            HStack(spacing: 10) {
-                ForEach(manager.apps) { fader($0).frame(width: 168) }
+        ScrollView(.vertical) {
+            VStack(spacing: compact ? 6 : 8) {
+                ForEach(manager.apps) { fader($0) }
             }
-            .frame(maxWidth: .infinity)
-        } else if count <= 5 {
-            // Equal shares measured, not left to the HStack: a long name would widen its own fader.
-            let spacing: CGFloat = count > 3 ? 8 : 10
-            GeometryReader { geometry in
-                let width = (geometry.size.width - spacing * CGFloat(count - 1)) / CGFloat(count)
-                HStack(spacing: spacing) {
-                    ForEach(manager.apps) { fader($0).frame(width: width) }
-                }
-            }
-        } else {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(manager.apps) { fader($0).frame(width: 96) }
-                }
-                .padding(.trailing, 24)
-            }
-            .scrollIndicators(.never)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
-                                 startPoint: .leading, endPoint: .trailing))
         }
+        .scrollIndicators(.never)
     }
 
     private func fader(_ app: AudioApp) -> AppFader {
@@ -107,8 +85,9 @@ struct AudioMixerView: View {
     }
 }
 
-/// An app's fader: its icon and name, a tall track filled from the bottom, the level under it.
-/// The gain is applied when the finger lifts.
+/// An app's row: its icon and name, a wide track filled from the left, the level after it.
+/// The gain is applied when the finger lifts. A press on the speaker at the track's left end
+/// sets 0, and the next one brings the level back.
 /// During a Bluetooth call (`call`) it only shows on or muted, and a click switches it.
 private struct AppFader: View {
     let app: AudioApp
@@ -116,6 +95,8 @@ private struct AppFader: View {
     let call: Bool
     let callMuted: Bool
     @State private var gain: Float
+    /// The level a press on the speaker put to 0, for the next press to bring back.
+    @State private var beforeMute: Float?
     @Environment(\.notchTabCompact) private var compact
 
     init(app: AudioApp, manager: AudioMixerManager, call: Bool, callMuted: Bool) {
@@ -129,34 +110,28 @@ private struct AppFader: View {
     private var shown: Float { call ? (callMuted ? 0 : 1) : gain }
 
     var body: some View {
-        VStack(spacing: compact ? 6 : 10) {
-            VStack(spacing: compact ? 4 : 7) {
-                icon
-                Text(app.name)
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            HStack(spacing: 10) {
-                ticks
-                track
-            }
-            .frame(maxHeight: .infinity)
+        HStack(spacing: 12) {
+            icon
+            Text(app.name)
+                .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                .foregroundColor(NotchPalette.ink)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: compact ? 96 : 112, alignment: .leading)
+            track
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text("\(Int((shown * 100).rounded()))")
-                    .font(.system(size: compact ? 16 : 21, weight: .bold))
+                    .font(.system(size: compact ? 15 : 17, weight: .bold))
                 Text("%")
-                    .font(.system(size: compact ? 10 : 12, weight: .medium))
+                    .font(.system(size: compact ? 10 : 11, weight: .medium))
                     .foregroundColor(NotchPalette.ink.opacity(0.68))
             }
             .monospacedDigit()
             .foregroundColor(NotchPalette.ink)
+            .frame(width: 48, alignment: .trailing)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, compact ? 10 : 15)
-        .padding(.bottom, compact ? 9 : 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, compact ? 8 : 10)
         .notchTile()
         .onChange(of: app.gain) { _, newValue in
             if abs(newValue - gain) > 0.001 { gain = newValue }
@@ -180,48 +155,36 @@ private struct AppFader: View {
 
     @ViewBuilder
     private var icon: some View {
-        let size: CGFloat = compact ? 24 : 32
+        let size: CGFloat = compact ? 22 : 26
         if let image = app.icon {
             Image(nsImage: image).resizable().interpolation(.high).frame(width: size, height: size)
         } else {
             Image(systemName: "waveform")
-                .font(.system(size: compact ? 11 : 14, weight: .medium))
+                .font(.system(size: compact ? 10 : 12, weight: .medium))
                 .foregroundColor(NotchPalette.ink)
                 .frame(width: size, height: size)
-                .background(NotchPalette.ink.opacity(0.11), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(NotchPalette.ink.opacity(0.11), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
-    }
-
-    private var ticks: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            ForEach(0..<7) { index in
-                if index > 0 { Spacer(minLength: 0) }
-                Rectangle()
-                    .fill(NotchPalette.ink.opacity(index.isMultiple(of: 2) ? 0.34 : 0.18))
-                    .frame(width: index.isMultiple(of: 2) ? 9 : 5, height: 1)
-            }
-        }
-        .padding(.vertical, 8)
     }
 
     private var track: some View {
         GeometryReader { geometry in
-            let inner = geometry.size.height - 6
-            let fill = max(compact ? 26 : 34, inner * CGFloat(shown))
-            ZStack(alignment: .bottom) {
+            let inner = geometry.size.width - 6
+            let fill = max(compact ? 34 : 40, inner * CGFloat(shown))
+            ZStack(alignment: .leading) {
                 Capsule().fill(NotchPalette.inkInverse.opacity(0.45))
                     .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.14), lineWidth: 0.5))
-                VStack(spacing: 0) {
-                    Capsule().fill(NotchPalette.inkInverse.opacity(0.25)).frame(width: 16, height: 3)
-                    Spacer(minLength: 0)
+                HStack(spacing: 0) {
                     Image(systemName: shown < 0.01 ? "speaker.slash.fill" : shown < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: compact ? 9 : 11, weight: .semibold))
+                        .font(.system(size: compact ? 9 : 10, weight: .semibold))
                         .foregroundColor(NotchPalette.inkInverse.opacity(0.9))
+                    Spacer(minLength: 0)
+                    Capsule().fill(NotchPalette.inkInverse.opacity(0.25)).frame(width: 3, height: 12)
                 }
-                .padding(.top, 9)
-                .padding(.bottom, compact ? 7 : 10)
-                .frame(maxWidth: .infinity)
-                .frame(height: fill)
+                .padding(.leading, compact ? 8 : 10)
+                .padding(.trailing, 7)
+                .frame(width: fill)
+                .frame(maxHeight: .infinity)
                 .background(NotchPalette.ink.opacity(0.94), in: Capsule())
                 .padding(3)
             }
@@ -229,14 +192,37 @@ private struct AppFader: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        guard !call else { return }
-                        gain = Float(min(max(1 - (value.location.y - 3) / inner, 0), 1))
+                        guard !call, !pressesSpeaker(value) else { return }
+                        gain = Float(min(max((value.location.x - 3) / inner, 0), 1))
                     }
-                    .onEnded { _ in
-                        if call { manager.toggleCallMute(app) } else { manager.setGain(gain, for: app) }
+                    .onEnded { value in
+                        if call {
+                            manager.toggleCallMute(app)
+                        } else if pressesSpeaker(value) {
+                            toggleMute()
+                        } else {
+                            beforeMute = nil
+                            manager.setGain(gain, for: app)
+                        }
                     }
             )
         }
-        .frame(width: compact ? 38 : 46)
+        .frame(height: compact ? 24 : 28)
+    }
+
+    /// A press that started on the speaker and didn't move: a drag from there still slides.
+    private func pressesSpeaker(_ value: DragGesture.Value) -> Bool {
+        value.startLocation.x < (compact ? 30 : 34) && abs(value.translation.width) < 4
+    }
+
+    private func toggleMute() {
+        if gain < 0.01 {
+            gain = beforeMute ?? 1
+            beforeMute = nil
+        } else {
+            beforeMute = gain
+            gain = 0
+        }
+        manager.setGain(gain, for: app)
     }
 }
