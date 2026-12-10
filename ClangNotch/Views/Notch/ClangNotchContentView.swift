@@ -866,7 +866,10 @@ struct ClangNotchContentView: View {
                 .onChange(of: hasLiveAgentActivity) { wasActive, isActive in
                     if !wasActive && isActive {
                         cancelClosedJellyDismiss()
-                        triggerClosedJellyReveal()
+                        // Wings already out widen into the agent's; popping the surface in again snapped them shut first.
+                        let wingsOut = nowPlayingMonitor.isShowing || tetherMonitor.activePlaceName != nil
+                            || airPodsWingContent != nil || batteryManager.closedNotchLowBattery != nil
+                        if !wingsOut { triggerClosedJellyReveal() }
                     } else if !isActive {
                         resetClosedJellyReveal()
                     }
