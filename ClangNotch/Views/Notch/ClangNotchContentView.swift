@@ -2242,20 +2242,15 @@ struct ClangNotchContentView: View {
 
     /// The agent, then where the question comes from as chips: the SSH host, the session's
     /// title, its folder.
+    /// The asking session, named as the 완료 드롭다운 names it; the row beside the notch says whose question.
     private var questionHeader: some View {
         HStack(spacing: 6) {
-            Text(codexInputRequest == nil ? "Claude" : "Codex")
-                .fontWeight(.semibold)
             if let origin = askingSessionOrigin {
+                SessionLabelText(label: origin.label, size: 15 * questionScale, prominent: true)
                 if let host = origin.host { questionChip(host, symbol: "network") }
-                if let title = origin.label.title, !title.isEmpty { questionChip(title) }
-                if !origin.label.folder.isEmpty { questionChip(origin.label.folder) }
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 11.5 * questionScale))
-        .foregroundColor(NotchPalette.ink.opacity(0.5))
-        .lineLimit(1)
     }
 
     private func questionChip(_ text: String, symbol: String? = nil) -> some View {
@@ -2611,8 +2606,8 @@ struct ClangNotchContentView: View {
                             .foregroundColor(accentColor)
                     }
                     Text(question.question)
-                        .font(.system(size: 14.5 * scale, weight: .bold))
-                        .foregroundColor(NotchPalette.ink)
+                        .font(.system(size: 12.5 * scale))
+                        .foregroundColor(NotchPalette.ink.opacity(0.8))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1)
