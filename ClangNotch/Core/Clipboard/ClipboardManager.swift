@@ -69,11 +69,11 @@ final class ClipboardManager: ObservableObject {
 
         // Only what the history can keep shows the orb, not an app's own format.
         guard let item = readItem(types: types) else { return }
+        let repeated = items.first.map { $0.text == item.text && $0.files == item.files && item.imageFile == nil } ?? false
+        // Universal Clipboard can hand the same text over again every second: no copy here.
+        if repeated, typeStrings.contains("com.apple.is-remote-clipboard") { return }
         copied.send()
-
-        if let first = items.first, first.text == item.text, first.files == item.files, item.imageFile == nil {
-            return
-        }
+        if repeated { return }
         items.insert(item, at: 0)
         if items.filter({ !$0.isPinned }).count > maxItems,
            let oldest = items.lastIndex(where: { !$0.isPinned }) {
