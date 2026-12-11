@@ -24,7 +24,6 @@ struct PopIn: ViewModifier {
 }
 
 struct NewHighlight: ViewModifier {
-    var cornerRadius: CGFloat
     var delay: Double = 0
     var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,10 +32,6 @@ struct NewHighlight: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scaleEffect(lit ? 1.06 : 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(NotchPalette.ink.opacity(lit ? 0.75 : 0), lineWidth: 1.5)
-            )
             .task {
                 guard active, !reduceMotion else { return }
                 try? await Task.sleep(for: .seconds(delay))
@@ -67,8 +62,9 @@ extension View {
         modifier(PopIn(style: style, delay: delay))
     }
 
-    func newHighlight(cornerRadius: CGFloat, delay: Double = 0, active: Bool = true) -> some View {
-        modifier(NewHighlight(cornerRadius: cornerRadius, delay: delay, active: active))
+    /// Swells once as it appears.
+    func newHighlight(delay: Double = 0, active: Bool = true) -> some View {
+        modifier(NewHighlight(delay: delay, active: active))
     }
 }
 

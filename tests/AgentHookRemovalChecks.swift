@@ -20,6 +20,7 @@ struct AgentHookRemovalChecks {
         try PermissionHooks.install(in: file, socket: socket, maxTime: 600)
         try ClaudeNotificationHooks.install(in: file, socket: socket, types: ["permission_prompt"])
         try StatuslineBridge.install(in: file, socket: socket)
+        try SecurityGuardHooks.sync(in: file, socket: socket, maxTime: 65, enabled: true)
         let installed = try json()
         precondition(installed != before, "install changed nothing")
 
@@ -27,6 +28,7 @@ struct AgentHookRemovalChecks {
         try PermissionHooks.remove(from: file)
         try ClaudeNotificationHooks.remove(from: file)
         try StatuslineBridge.remove(from: file)
+        try SecurityGuardHooks.sync(in: file, socket: socket, maxTime: 65, enabled: false)
         let removed = try json()
         precondition(removed == before, "removal must leave exactly the user's settings: \(removed)")
 
@@ -48,7 +50,9 @@ struct AgentHookRemovalChecks {
         try Data(#"{"hooks":{"PermissionRequest":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}"#.utf8).write(to: codex)
         let codexBefore = try JSONSerialization.jsonObject(with: Data(contentsOf: codex)) as! NSDictionary
         try PermissionHooks.install(in: codex, socket: socket, maxTime: 35)
+        try SecurityGuardHooks.sync(in: codex, socket: socket, maxTime: 35, enabled: true, matcher: nil)
         try PermissionHooks.remove(from: codex)
+        try SecurityGuardHooks.sync(in: codex, socket: socket, maxTime: 35, enabled: false, matcher: nil)
         let codexAfter = try JSONSerialization.jsonObject(with: Data(contentsOf: codex)) as! NSDictionary
         precondition(codexAfter == codexBefore)
 

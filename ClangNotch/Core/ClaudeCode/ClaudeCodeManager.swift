@@ -123,6 +123,9 @@ final class ClaudeCodeManager: ObservableObject {
     private var heldCompletions: [String: CompletedTurn] = [:]
     /// 고친 줄 from the subagents' own transcripts.
     private var subagentChanges = ClaudeSubagentChanges()
+    private var subagentAudit = ClaudeSubagentAudit()
+    /// Process PIDs refreshed when scanning the session registry (`canInterrupt` reads memory only).
+    private var cachedLiveProcessPids: [String: pid_t] = [:]
     /// Transcripts that ended with "continued-in" (the conversation went on in another
     /// process and file), with the file's modification date then.
     private var continuedTranscripts: [String: Date] = [:]
@@ -486,6 +489,23 @@ final class ClaudeCodeManager: ObservableObject {
     private func logSubagentChanges(transcript path: String) {
         let folder = URL(fileURLWithPath: path).deletingPathExtension().appendingPathComponent("subagents")
         for change in subagentChanges.read(folder) { AgentActivityLog.shared.addChange(change) }
+        let sessionId = sessionJSONLPaths.first(where: { $0.value == path })?.key
+            ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
+        for call in subagentAudit.read(folder) {
+            SecurityAuditCenter.shared.inspectToolCall(
+                agent: .claude,
+                sessionId: sessionId,
+                callId: "sub:\(call.subagentId):\(call.callId)",
+                toolName: call.toolName,
+                command: call.command,
+                filePaths: call.filePaths,
+                content: call.content,
+                urls: call.urls,
+                isSubagent: true,
+                projectName: projectName
+            )
+        }
     }
 
     /// A subagent the session waits on runs only as long as its Agent tool call (`activeTools`):
@@ -584,6 +604,16 @@ final class ClaudeCodeManager: ObservableObject {
                                   enabled: settings.showSourceClaudeCode && settings.experimentalClaudeSessionOffers)
         } catch {
             debugLog("[ClaudeCode] Could not update the session offer hook: \(error.localizedDescription)")
+        }
+        do {
+            try SecurityGuardHooks.sync(
+                in: file,
+                socket: HookSocket.path,
+                maxTime: 65,
+                enabled: settings.showSourceClaudeCode && settings.enableSecurityAudit && settings.enablePreToolSecurityGuard
+            )
+        } catch {
+            debugLog("[ClaudeCode] Could not update the security guard hook: \(error.localizedDescription)")
         }
     }
 
@@ -1066,22 +1096,62 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     private func auditClaudeMessage(_ message: [String: Any], sessionId: String) {
-        guard message["role"] as? String == "assistant",
+        let role = message["role"] as? String
+        if role == "user" {
+            // Reset secret taint on a genuine new user prompt (not tool_result or system notifications).
+            let contentArray = message["content"] as? [[String: Any]]
+            let isToolResult = contentArray?.contains { $0["type"] as? String == "tool_result" } == true
+            let textSample: String = (message["content"] as? String)
+                ?? (contentArray?.compactMap { $0["text"] as? String }.joined() ?? "")
+            let trimmed = textSample.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isSynthetic = trimmed.hasPrefix("<task-notification>")
+                || trimmed.hasPrefix("<system-reminder>")
+                || trimmed.hasPrefix("<command-name>")
+                || trimmed.hasPrefix("<local-command-stdout>")
+            if !isToolResult && !isSynthetic {
+                SecurityAuditCenter.shared.clearTaintOnUserMessage(agent: .claude, sessionId: sessionId, userPrompt: trimmed)
+            }
+            return
+        }
+        guard role == "assistant",
               let blocks = message["content"] as? [[String: Any]] else { return }
+        let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
         for block in blocks where block["type"] as? String == "tool_use" {
             guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
             let input = block["input"] as? [String: Any]
             let command = input?["command"] as? String
-            let filePaths = [input?["file_path"] as? String].compactMap { $0 }
+            let filePaths = [
+                input?["file_path"] as? String,
+                input?["notebook_path"] as? String,
+                input?["path"] as? String,
+            ].compactMap { $0 }
+            let urls = [
+                input?["url"] as? String,
+                input?["uri"] as? String,
+                input?["endpoint"] as? String,
+            ].compactMap { $0 }
+            let content = Self.extractClaudeAuditContent(input: input, toolName: name)
             SecurityAuditCenter.shared.inspectToolCall(
                 agent: .claude,
                 sessionId: sessionId,
                 callId: id,
                 toolName: name,
                 command: command,
-                filePaths: filePaths
+                filePaths: filePaths,
+                content: content,
+                urls: urls,
+                projectName: projectName
             )
         }
+    }
+
+    private static func extractClaudeAuditContent(input: [String: Any]?, toolName: String) -> String? {
+        guard let input else { return nil }
+        if toolName == "MultiEdit", let edits = input["edits"] as? [[String: Any]] {
+            let joined = edits.compactMap { $0["new_string"] as? String }.joined(separator: "\n")
+            return joined.isEmpty ? nil : joined
+        }
+        return (input["content"] as? String) ?? (input["new_string"] as? String)
     }
 
     /// `toolResult`: the line's `toolUseResult`, which holds an Edit's or Write's real diff.
@@ -1314,6 +1384,7 @@ final class ClaudeCodeManager: ObservableObject {
         let statusChangedAt: Date?
         let entrypoint: ClaudeEntrypoint?
         let hostSessionId: String?
+        var processPid: Int = 0
     }
 
     /// From Claude Code's registry (`~/.claude/sessions/<pid>.json`). nil when the registry doesn't
@@ -1349,13 +1420,52 @@ final class ClaudeCodeManager: ObservableObject {
                 waitsOnShells: status == "shell",
                 statusChangedAt: (record["statusUpdatedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 entrypoint: entrypoint == .unknown ? nil : entrypoint,
-                hostSessionId: record["hostSessionId"] as? String
+                hostSessionId: record["hostSessionId"] as? String,
+                processPid: pid
             )
         }
         for (conversationId, job) in jobs {
             if let terminal = parkedBy[job] { live[conversationId]?.terminalPid = terminal }
         }
+        var pidMap: [String: pid_t] = [:]
+        for (conversationId, record) in live where record.processPid > 1 {
+            pidMap[conversationId] = pid_t(record.processPid)
+        }
+        cachedLiveProcessPids = pidMap
         return live
+    }
+
+    func canInterrupt(sessionId: String) -> Bool {
+        cachedLiveProcessPid(for: sessionId) != nil
+    }
+
+    @discardableResult
+    func interruptSession(id sessionId: String) -> Bool {
+        guard let pid = cachedLiveProcessPid(for: sessionId) ?? liveProcessPid(for: sessionId) else { return false }
+        let ok = kill(pid, SIGINT) == 0
+        debugLog("Sent SIGINT to Claude session \(sessionId) pid=\(pid) ok=\(ok)")
+        return ok
+    }
+
+    private func cachedLiveProcessPid(for sessionId: String) -> pid_t? {
+        guard availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil else { return nil }
+        let conversation = sessionJSONLPaths[sessionId].map {
+            URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
+        } ?? sessionId
+        guard let pid = cachedLiveProcessPids[conversation], pid > 1, isProcessRunning(pid: Int(pid)) else {
+            return nil
+        }
+        return pid
+    }
+
+    private func liveProcessPid(for sessionId: String) -> pid_t? {
+        guard availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil else { return nil }
+        let conversation = sessionJSONLPaths[sessionId].map {
+            URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
+        } ?? sessionId
+        guard let record = liveSessionRecords()?[conversation], record.processPid > 1,
+              isProcessRunning(pid: record.processPid) else { return nil }
+        return pid_t(record.processPid)
     }
 
     // MARK: - Remote (SSH) Sessions

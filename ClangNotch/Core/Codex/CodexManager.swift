@@ -239,8 +239,10 @@ final class CodexManager: ObservableObject {
         guard !DemoMode.isActive else { return }
         do {
             try PermissionHooks.remove(from: codexDir.appendingPathComponent("hooks.json"))
+            try SecurityGuardHooks.sync(in: codexDir.appendingPathComponent("hooks.json"),
+                                        socket: HookSocket.path, maxTime: 35, enabled: false, matcher: nil)
         } catch {
-            debugLog("[Codex] Could not remove permission hook: \(error.localizedDescription)")
+            debugLog("[Codex] Could not remove hooks: \(error.localizedDescription)")
         }
         syncAnswerHook()
     }
@@ -511,6 +513,22 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Session Scanning
 
+    func syncSecurityGuardHook() {
+        guard !DemoMode.isActive else { return }
+        let s = AppSettings.shared
+        do {
+            try SecurityGuardHooks.sync(
+                in: codexDir.appendingPathComponent("hooks.json"),
+                socket: HookSocket.path,
+                maxTime: 35,
+                enabled: s.showSourceCodex && s.enableSecurityAudit && s.enablePreToolSecurityGuard,
+                matcher: nil
+            )
+        } catch {
+            debugLog("[Codex] Could not update security guard hook: \(error.localizedDescription)")
+        }
+    }
+
     private func startSessionScanning() {
         guard sessionScanTimer == nil, !DemoMode.isActive else { return }
         do {
@@ -518,6 +536,7 @@ final class CodexManager: ObservableObject {
         } catch {
             debugLog("[Codex] Could not install permission hook: \(error.localizedDescription)")
         }
+        syncSecurityGuardHook()
         syncAnswerHook()
         scanForSessions()
         sessionScanTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
@@ -959,17 +978,31 @@ final class CodexManager: ObservableObject {
     }
 
     private func auditCodexRecord(_ record: CodexRecord, sessionId: String) {
+        if case .item(.prompt(let text)) = record.kind {
+            SecurityAuditCenter.shared.clearTaintOnUserMessage(agent: .codex, sessionId: sessionId, userPrompt: text)
+            return
+        }
         guard case .item(.call(let id, let name, let input)) = record.kind,
               let id, let name else { return }
         let filePaths = TranscriptAudit.extractPaths(fromApplyPatch: input)
-        let command = filePaths.isEmpty ? TranscriptAudit.extractCommand(fromCodexInput: input) : nil
+        let command = (name == "exec" || filePaths.isEmpty) ? TranscriptAudit.extractCommand(fromCodexInput: input) : nil
+        let content = filePaths.isEmpty ? nil : input
+        var urls: [String] = []
+        if let data = input.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            urls = [dict["url"] as? String, dict["uri"] as? String, dict["endpoint"] as? String].compactMap { $0 }
+        }
+        let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
         SecurityAuditCenter.shared.inspectToolCall(
             agent: .codex,
             sessionId: sessionId,
             callId: id,
             toolName: name,
             command: command,
-            filePaths: filePaths
+            filePaths: filePaths,
+            content: content,
+            urls: urls,
+            projectName: projectName
         )
     }
 

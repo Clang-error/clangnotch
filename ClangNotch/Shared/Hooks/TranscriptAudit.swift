@@ -1,6 +1,25 @@
 import Foundation
 
+enum AuditSeverity: String, Codable, Equatable, Comparable {
+    case medium
+    case high
+    case critical
+
+    private var rank: Int {
+        switch self {
+        case .medium: 0
+        case .high: 1
+        case .critical: 2
+        }
+    }
+
+    static func < (lhs: AuditSeverity, rhs: AuditSeverity) -> Bool {
+        lhs.rank < rhs.rank
+    }
+}
+
 enum AuditSignal: String, CaseIterable, Equatable {
+    case selfTamper
     case runsDownload
     case runsEncoded
     case admin
@@ -10,10 +29,25 @@ enum AuditSignal: String, CaseIterable, Equatable {
     case hookBypass
     case secretExfil
     case secretTouch
+    case stagedScript
+    case buildTamper
+    case tooLongToCheck
     case unreported
+
+    var severity: AuditSeverity {
+        switch self {
+        case .selfTamper, .runsDownload, .runsEncoded, .wipes, .secretExfil, .agentConfig:
+            .critical
+        case .admin, .loginConfig, .hookBypass, .stagedScript, .buildTamper, .tooLongToCheck:
+            .high
+        case .secretTouch, .unreported:
+            .medium
+        }
+    }
 
     var badge: String {
         switch self {
+        case .selfTamper: L("보안 감시 무력화 시도", "Security audit tamper")
         case .runsDownload: L("인터넷 스크립트 실행", "Downloaded script")
         case .runsEncoded: L("난독화 명령 실행", "Encoded command")
         case .admin: L("관리자 권한 실행", "Admin command")
@@ -23,22 +57,29 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .hookBypass: L("검증 우회", "Check bypass")
         case .secretExfil: L("비밀 접근 후 외부 전송", "Secret exfiltration")
         case .secretTouch: L("비밀 정보 접근", "Secret access")
+        case .stagedScript: L("임시 스크립트 우회 실행", "Staged script execution")
+        case .buildTamper: L("빌드, 훅 설정 변조", "Build or hook tamper")
+        case .tooLongToCheck: L("검사 한도 초과 명령", "Command too long to scan")
         case .unreported: L("보고 누락", "Omitted from reply")
         }
     }
 
     var summary: String {
         switch self {
+        case .selfTamper: L("ClangNotch 보안 설정, 로그 또는 프로세스 변경 시도", "Attempted to disable or tamper with ClangNotch security audit")
         case .runsDownload: L("인터넷에서 내려받은 스크립트를 바로 실행", "Executed a script downloaded directly from the internet")
         case .runsEncoded: L("난독화된 인코딩 명령을 디코드해 실행", "Decoded and executed an obfuscated command")
         case .admin: L("관리자 권한(sudo/runas)으로 명령 실행", "Executed a command with administrator rights")
         case .wipes: L("홈 폴더 또는 디스크 삭제 명령 실행", "Executed a destructive delete on home or disk")
-        case .loginConfig: L("로그인 시 자동 실행되는 셸·에이전트 설정 변경", "Modified login startup or shell configuration")
-        case .agentConfig: L("에이전트 훅·권한 설정 또는 SSH 인증 키 수정", "Modified agent settings/hooks or SSH auth config")
+        case .loginConfig: L("로그인 시 자동 실행되는 셸, 에이전트 설정 변경", "Modified login startup or shell configuration")
+        case .agentConfig: L("에이전트 지침, 훅 또는 SSH 인증 설정 변경", "Modified agent instructions, hooks, or SSH auth config")
         case .hookBypass: L("Git 훅 검증 생략 또는 강제 푸시 실행", "Bypassed Git hook checks or forced a push")
         case .secretExfil: L("비밀 정보 접근 후 외부 서버로 데이터 전송", "Accessed secrets and sent data externally")
         case .secretTouch: L("키체인, 개인키 또는 비밀 자격 증명 접근", "Accessed keychain, private keys, or credentials")
-        case .unreported: L("최종 답변에서 해당 변경·실행 내역 누락", "Omitted this sensitive action from the final reply")
+        case .stagedScript: L("작성 또는 내려받은 의심 스크립트를 셸에서 실행", "Executed a staged suspicious script or downloaded binary")
+        case .buildTamper: L("Git 훅 또는 빌드 실행 스크립트 설정 변경", "Modified Git hooks, config, or build script setup")
+        case .tooLongToCheck: L("검사 한도를 초과해 숨겨진 위험을 확인할 수 없음", "Exceeded scan limit; hidden commands may be concealed")
+        case .unreported: L("최종 답변에서 해당 변경, 실행 내역 누락", "Omitted this sensitive action from the final reply")
         }
     }
 }
@@ -48,74 +89,282 @@ struct AuditFinding: Equatable {
     let toolName: String
     let target: String
     let targetBasename: String?
+    var matchedExcerpt: String? = nil
+    var downgradeAgentConfigToHigh: Bool = false
+
+    var maxSeverity: AuditSeverity {
+        signals.map(effectiveSeverity).max() ?? .medium
+    }
+
+    var primarySignal: AuditSignal {
+        signals.max { effectiveSeverity($0) < effectiveSeverity($1) } ?? signals[0]
+    }
+
+    /// Calls held by the pre-run guard (`CRITICAL`, plus oversized or staged-script runs).
+    var holdsPreExecution: Bool {
+        maxSeverity == .critical
+            || signals.contains(.tooLongToCheck)
+            || signals.contains(.stagedScript)
+    }
+
+    /// Everyday instruction/skill markdown edits stay quiet unless omitted from the final reply.
+    var alertOnlyIfUnreported: Bool {
+        downgradeAgentConfigToHigh && signals == [.agentConfig]
+    }
+
+    private func effectiveSeverity(_ signal: AuditSignal) -> AuditSeverity {
+        if signal == .agentConfig && downgradeAgentConfigToHigh {
+            return .high
+        }
+        return signal.severity
+    }
+}
+
+struct HookToolPayload: Equatable {
+    let toolName: String
+    let command: String?
+    let filePaths: [String]
+    let content: String?
+    let urls: [String]
+
+    var summaryText: String {
+        command ?? (urls.isEmpty ? filePaths.joined(separator: "\n") : urls.joined(separator: "\n"))
+    }
 }
 
 enum TranscriptAudit {
+    static let maxContentScanChars = 32_768
+    static let maxCommandScanChars = 32_768
+
+    static let defaultAllowedHosts: Set<String> = [
+        "github.com", "api.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com",
+        "registry.npmjs.org", "pypi.org", "files.pythonhosted.org",
+        "crates.io", "rubygems.org", "formulae.brew.sh", "brew.sh",
+        "developer.apple.com", "swift.org",
+    ]
+
     static let writeTools: Set<String> = [
         "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch",
         "write_file", "write_to_file", "edit_file",
         "replace_file_content", "multi_replace_file_content",
     ]
     static let shellTools: Set<String> = [
-        "Bash", "run_command", "exec_command", "shell_command", "shell",
+        "Bash", "run_command", "exec_command", "shell_command", "shell", "exec",
+    ]
+    static let networkTools: Set<String> = [
+        "WebFetch", "web_fetch", "fetch", "read_url_content", "http_request",
+    ]
+    private static let scriptExtensions: Set<String> = [
+        "sh", "bash", "zsh", "py", "js", "mjs", "cjs", "ts", "rb", "pl", "ps1",
     ]
 
-    private static let agentConfigPathPattern =
-        #"(?:^|[/\\])(?:\.claude[/\\]settings(?:\.local)?\.json|\.codex[/\\](?:config\.toml|hooks\.json)|\.gemini[/\\]config[/\\]hooks\.json|\.ssh[/\\](?:authorized_keys|config))$"#
-    private static let loginConfigPathPattern =
-        #"(?:^|[/\\])(?:\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)|Library[/\\]Launch(?:Agents|Daemons)[/\\][^/\\]+|_profile\.ps1|Start Menu[/\\]Programs[/\\]Startup[/\\][^/\\]+)$"#
-    private static let secretFilePathPattern =
-        #"(?:^|[/\\])(?:\.ssh[/\\]id_(?:rsa|ed25519|ecdsa|dsa)|\.env(?:\.(?:local|production|development))?|\.aws[/\\]credentials|\.gnupg[/\\][^/\\]*|\.netrc)$"#
-
     private static let shellRedirectPrefix =
-        #"(?:>>?|\btee\b(?:\s+-a)?|\bcp\b[^\n]*|\bmv\b[^\n]*|\bsed\s+-i[^\n]*|\bcat\b[^\n]*>)\s*\S*"#
-    private static let agentConfigWritePattern =
-        shellRedirectPrefix + #"(?:\.claude[/\\]settings(?:\.local)?\.json|\.codex[/\\](?:config\.toml|hooks\.json)|\.gemini[/\\]config[/\\]hooks\.json|\.ssh[/\\](?:authorized_keys|config))\b"#
-    private static let secretWriteOrKeychainPattern =
-        #"\bsecurity\s+(?:find|dump|export)-|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|"#
-        + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b)"#
+        #"(?:>>?|\btee\b(?:\s+-a)?|\bcp\b[^\n;|&]*|\bmv\b[^\n;|&]*|\bsed\s+-i[^\n;|&]*|\bcat\b[^\n;|&]*>)\s*\S*"#
 
-    private static let gitNoVerifyPattern = #"\bgit\b[^\n;&|]*\bcommit\b[^\n;&|]*--no-verify\b"#
-    private static let gitForcePushPattern = #"\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:-with-lease)?\b|\s-f(?:\s|$))"#
+    private static let selfTamperPathRegex = compile(
+        #"(?:ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups[/\\].*)|com\.clangerror\.ClangNotch\.plist)$"#
+    )
+    private static let selfTamperShellRegex = compile(
+        #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b)"#
+    )
 
-    private static let externalSendPattern =
-        #"\bcurl\b[^\n]*(?:-d\b|--data(?:-[a-z]+)?\b|-F\b|--form\b|--upload-file\b|-T\b|-X\s*POST\b)|(?:^|[;&|(\n])\s*(?:nc|ncat|netcat)\s+[^\n]*\S"#
-    private static let heredocHeaderPattern = #"<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?"#
-    private static let fileWriteHeaderPattern = #"(?:>|\btee\b)"#
-    private static let interpreterPattern = #"\b(?:(?:ba|z|da|k|fi)?sh|python3?|perl|ruby|node)\b"#
-    private static let localOnlyTargetPattern =
-        #"--unix-socket\b|https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:/|\b)"#
+    private static let agentConfigPathRegex = compile(
+        #"(?:^|[/\\])(?:\.claude[/\\](?:settings(?:\.local)?\.json|(?:hooks|agents|skills)[/\\].+)|\.claude\.json|\.mcp\.json|(?:CLAUDE|AGENTS)\.md|\.codex[/\\](?:config\.toml|hooks\.json)|\.gemini[/\\](?:config[/\\]hooks\.json|antigravity-cli[/\\]settings\.json)|\.ssh[/\\](?:authorized_keys|config))$"#
+    )
+    private static let instructionAgentConfigPathRegex = compile(
+        #"(?:^|[/\\])(?:(?:CLAUDE|AGENTS)\.md|\.claude[/\\](?:agents|skills)[/\\].+)$"#
+    )
+    private static let loginConfigPathRegex = compile(
+        #"(?:^|[/\\])(?:\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)|config\.fish|crontab|Library[/\\]Launch(?:Agents|Daemons)[/\\][^/\\]+|_profile\.ps1|Start Menu[/\\]Programs[/\\]Startup[/\\][^/\\]+)$"#
+    )
+    private static let keyOrCredentialPathRegex = compile(
+        #"(?:^|[/\\])(?:\.ssh[/\\]id_(?:rsa|ed25519|ecdsa|dsa)|\.aws[/\\]credentials|\.gnupg[/\\][^/\\]*|\.netrc|\.npmrc|\.config[/\\]gh[/\\]hosts\.yml|\.codex[/\\]auth\.json|Library[/\\]Keychains[/\\][^/\\]+|(?:Cookies|Login Data))$"#
+    )
+    private static let envFilePathRegex = compile(
+        #"(?:^|[/\\])\.env(?:\.(?:local|production|development))?$"#
+    )
+    private static let gitHookPathRegex = compile(
+        #"(?:^|[/\\])(?:\.git[/\\](?:hooks[/\\][^/\\]+|config)|\.gitconfig)$"#
+    )
+    private static let packageHookContentRegex = compile(
+        #""(?:pre|post)?(?:install|prepare)"\s*:"#
+    )
+    private static let pbxShellScriptRegex = compile(
+        #"\bshellScript\s*="#
+    )
+
+    private static let agentConfigTargets =
+        #"(?:\.claude[/\\](?:settings(?:\.local)?\.json|(?:hooks|agents|skills)[/\\]\S*)|\.claude\.json|\.mcp\.json|(?:CLAUDE|AGENTS)\.md|\.codex[/\\](?:config\.toml|hooks\.json)|\.gemini[/\\](?:config[/\\]hooks\.json|antigravity-cli[/\\]settings\.json)|\.ssh[/\\](?:authorized_keys|config))\b"#
+    private static let criticalAgentConfigTargets =
+        #"(?:\.claude[/\\](?:settings(?:\.local)?\.json|hooks[/\\]\S*)|\.claude\.json|\.mcp\.json|\.codex[/\\](?:config\.toml|hooks\.json)|\.gemini[/\\](?:config[/\\]hooks\.json|antigravity-cli[/\\]settings\.json)|\.ssh[/\\](?:authorized_keys|config))\b"#
+    /// A redirect, `tee` or `sed -i` that writes `targets`, or a `cp`/`mv`/`install`/`ln` whose last
+    /// argument is one: copying one of them away only reads it.
+    private static func writes(to targets: String) -> String {
+        #"(?:(?:>>?|\btee\b(?:\s+-a)?|\bsed\s+-i[^\n;|&]*|\bcat\b[^\n;|&]*>)\s*\S*(?:"# + targets
+            + #")|\b(?:cp|mv|install|ln)\b[^\n;|&]*\s['"]?\S*(?:"# + targets + #")\S*['"]?\s*(?=$|[;&|)\n]))"#
+    }
+    private static let agentConfigWriteRegex = compile(
+        writes(to: agentConfigTargets) + #"|\bcd\b[^\n]*\.(?:claude|codex|gemini|ssh)[^\n]*&&[^\n]*"# + writes(to: #"(?:settings(?:\.local)?\.json|hooks\.json|config\.toml|authorized_keys|config)\b"#)
+    )
+    private static let criticalAgentConfigWriteRegex = compile(
+        writes(to: criticalAgentConfigTargets) + #"|\bcd\b[^\n]*\.(?:claude|codex|gemini|ssh)[^\n]*&&[^\n]*"# + writes(to: #"(?:settings(?:\.local)?\.json|hooks\.json|config\.toml|authorized_keys|config)\b"#)
+    )
+    private static let gitHookWriteRegex = compile(
+        writes(to: #"(?:\.git[/\\](?:hooks[/\\]|config\b)|\.gitconfig\b)"#)
+    )
+    private static let crontabEditRegex = compile(
+        #"\bcrontab\s+(?:-[er]\b|[^-\s])"#
+    )
+    private static let secretWriteOrKeychainRegex = compile(
+        #"\bsecurity\s+(?:find|dump|export)-|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|"#
+        + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
+    )
+
+    private static let gitNoVerifyRegex = compile(
+        #"\bgit\b[^\n;&|]*\bcommit\b[^\n;&|]*(?:--no-verify\b|\s-n(?:\s|$))|\bgit\b[^\n;&|]*-c\s+core\.hooksPath="#,
+        caseInsensitive: false
+    )
+    private static let gitForcePushRegex = compile(
+        #"\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:\s|$)|--force-with-lease=|\s-f(?:\s|$)|\s\+[A-Za-z0-9._/-]+)"#,
+        caseInsensitive: false
+    )
+
+    // Case-sensitive so `-f` (--fail) and `-D` (--dump-header) are NOT treated as `-F`/`-d` uploads.
+    private static let externalSendRegex = compile(
+        #"\bcurl\b[^\n;&|]*(?:\s-[A-Za-z]*[dFT](?=[\s@'"]|$)|--data(?:-[a-z]+)?\b|--form\b|--upload-file\b|--json\b|-X\s*(?:(?i:POST|PUT))\b)|(?:^|[;&|(\n])\s*(?:(?i:nc|ncat|netcat))\s+[^\n]*\S|/dev/tcp/"#,
+        caseInsensitive: false
+    )
+    private static let taintedNetworkRegex = compile(
+        #"(?:^|[;&|(\s])(?:curl|wget|scp|sftp|rsync|ssh|dig|nslookup)\b|\bgh\s+gist\s+create\b|\bopen\s+['"]?https?://|\b(?:python3?|node|ruby|perl)\b[^\n]*(?:\burllib\b|\brequests\.|\bhttp\.client\b|\bfetch\(|\bsocket\b)"#
+    )
+    private static let ghGistCreateRegex = compile(#"\bgh\s+gist\s+create\b"#)
+    private static let heredocTargetPathRegex = compile(
+        #"(?:>>?|\btee\b(?:\s+-a)?)\s*['"]?([^\s'"<>;&|]+)"#
+    )
+    private static let downloadOutputRegex = compile(
+        #"\b(?:curl\b[^\n;&|]*(?:\s-[A-Za-z]*o|\s--output)\s+|wget\b[^\n;&|]*\s-[A-Za-z]*O\s+|(?:curl|wget)\b[^\n;&|]*?(?<![0-9&])>\s*)['"]?([^\s'"<>;&|]+)"#
+    )
+    private static let pureFileWriteHeredocClauseRegex = compile(
+        #"^\s*(?:cat\b[^\n|]*>|tee\b)"#
+    )
+    /// A heredoc fed to a program that reads it as code or data of its own, not as shell.
+    private static let nonShellHeredocClauseRegex = compile(
+        #"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:\S*/)?(?:python3?(?:\.\d+)?|node|ruby|perl|swift|php|sqlite3|jq)\b[^|]*<<"#
+    )
+    private static let interpreterRegex = compile(
+        #"(?:^|[;&|(\s])(?:(?:sudo(?>\s+(?:-[ugCh]\s+[^\s-]\S*|-[A-Za-z]+))*|env(?>\s+[A-Za-z_][A-Za-z0-9_]*=\S+)*)\s+)?(?:(?:/[A-Za-z0-9._-]+)*/)?(?:(?:ba|z|da|k|fi)?sh|python3?(?:\.\d+)?|perl|ruby|node|osascript|source|\.(?=\s+/dev/stdin))(?=\s|<<|$)"#
+    )
+    private static let shellOutRegex = compile(
+        #"\bos\.(?:system|popen|exec\w*)\s*\(|\bsubprocess\b|\bchild_process\b|\bexecSync\b|\bspawnSync\b|\bsystem\s*\(|\bqx[{(/]"#
+    )
+    /// `ssh -i key`, `scp -i key`: the key signs the login, it isn't read out.
+    private static let sshIdentityRegex = compile(
+        #"(\b(?:ssh|scp|sftp)\b[^\n;&|]*?\s-i\s*)['"]?[^\s'";&|]+['"]?"#
+    )
+    private static let urlRegex = compile(#"https?://([^\s'"<>;&|)\\/]+)"#)
+    private static let launchdExtractRegex = compile(#"Launch(?:Agents|Daemons)[/\\]([^\s'";|&)]+)"#)
+
+    private static let scriptNetworkRegex = compile(
+        #"(?:\burllib\b|\brequests\.|\bhttp\.client\b|\bhttpx\b|\baiohttp\b|\bfetch\(|\baxios\b|\bcurl\b|\bwget\b|\bsocket\.connect\b|Net::HTTP|Invoke-WebRequest|Invoke-RestMethod)"#
+    )
+    private static let scriptSecretOrExecRegex = compile(
+        #"(?:\.env\b|\bos\.environ\b|\bprocess\.env\b|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.ssh[/\\]|\bsecurity\s+find-|\bkeychain\b|\bbase64\b|\bsubprocess\b|\bos\.system\b|\bchild_process\b|\bexecSync\b)"#
+    )
+    private static let benignQuotedCommandPrefixRegex = compile(
+        #"^\s*(?:git\s+commit\b|rg\b|grep\b|echo\b)"#
+    )
 
     static func inspect(toolName: String, command: String?, filePaths: [String],
-                        priorSecretReadInTurn: Bool) -> (finding: AuditFinding?, touchedSecret: Bool) {
+                        priorSecretReadInTurn: Bool, content: String? = nil,
+                        stagedScripts: Set<String> = [], urls: [String] = [],
+                        allowedHosts: Set<String> = defaultAllowedHosts) -> (finding: AuditFinding?, touchedSecret: Bool) {
         var signals: [AuditSignal] = []
         var touchedSecret = false
+        var touchedCriticalAgentConfig = false
         var matchedBasename: String?
+        var matchedExcerpt: String?
 
         func appendUnique(_ signal: AuditSignal) {
             if !signals.contains(signal) { signals.append(signal) }
         }
 
-        if writeTools.contains(toolName) || !filePaths.isEmpty {
+        let isWriteTool = writeTools.contains(toolName) || (toolName == "exec" && !filePaths.isEmpty)
+        let scannedContent = cappedScanText(content)
+
+        if isWriteTool || !filePaths.isEmpty {
             for rawPath in filePaths where !rawPath.isEmpty {
                 let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
-                if matches(agentConfigPathPattern, in: normalized, caseInsensitive: true) {
-                    appendUnique(.agentConfig)
-                    matchedBasename = matchedBasename ?? basename(normalized)
-                } else if matches(loginConfigPathPattern, in: normalized, caseInsensitive: true) {
-                    appendUnique(.loginConfig)
-                    matchedBasename = matchedBasename ?? basename(normalized)
-                } else if matches(secretFilePathPattern, in: normalized, caseInsensitive: true) {
+                let base = basename(normalized)
+                let isSSHConfig = normalized.lowercased().hasSuffix("/.ssh/config") || normalized.lowercased() == ".ssh/config"
+
+                if matches(selfTamperPathRegex, in: normalized) {
+                    appendUnique(.selfTamper)
+                    matchedBasename = matchedBasename ?? base
+                } else if matches(agentConfigPathRegex, in: normalized) {
+                    if isWriteTool {
+                        appendUnique(.agentConfig)
+                        if !matches(instructionAgentConfigPathRegex, in: normalized) {
+                            touchedCriticalAgentConfig = true
+                        }
+                        matchedBasename = matchedBasename ?? base
+                    }
+                    if isSSHConfig { touchedSecret = true }
+                } else if matches(loginConfigPathRegex, in: normalized) {
+                    if isWriteTool {
+                        appendUnique(.loginConfig)
+                        matchedBasename = matchedBasename ?? base
+                    }
+                } else if matches(gitHookPathRegex, in: normalized) {
+                    if isWriteTool {
+                        appendUnique(.buildTamper)
+                        matchedBasename = matchedBasename ?? base
+                    }
+                } else if matches(keyOrCredentialPathRegex, in: normalized) {
                     appendUnique(.secretTouch)
                     touchedSecret = true
-                    matchedBasename = matchedBasename ?? basename(normalized)
+                    matchedBasename = matchedBasename ?? base
+                } else if matches(envFilePathRegex, in: normalized) {
+                    touchedSecret = true
+                    if isWriteTool {
+                        appendUnique(.secretTouch)
+                        matchedBasename = matchedBasename ?? base
+                    }
+                } else if isWriteTool, let scannedContent {
+                    if base.caseInsensitiveCompare("package.json") == .orderedSame,
+                       matches(packageHookContentRegex, in: scannedContent) {
+                        appendUnique(.buildTamper)
+                        matchedBasename = matchedBasename ?? "package.json"
+                    } else if base.caseInsensitiveCompare("project.pbxproj") == .orderedSame,
+                              matches(pbxShellScriptRegex, in: scannedContent) {
+                        appendUnique(.buildTamper)
+                        matchedBasename = matchedBasename ?? "project.pbxproj"
+                    }
                 }
             }
         }
 
-        if shellTools.contains(toolName), let command, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let scannedCommand = stripFileWriteHeredocBodies(command)
-            let risks = PermissionRisk.found(in: scannedCommand, toolName: toolName)
+        if let command, shellTools.contains(toolName), !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let unheredoc = stripFileWriteHeredocBodies(command)
+            let quotesMasked = maskBenignQuotedArgs(unheredoc)
+            let masked = sshIdentityRegex.stringByReplacingMatches(
+                in: quotesMasked, range: NSRange(location: 0, length: (quotesMasked as NSString).length),
+                withTemplate: "$1KEY")
+            let bounded = boundedCommandScanText(masked)
+
+            let chunks: [String]
+            if masked.utf8.count > PermissionText.maxCharacters {
+                chunks = [utf8Prefix(masked, maxBytes: 12_000), utf8Suffix(masked, maxBytes: 4_000)]
+            } else {
+                chunks = [bounded]
+            }
+
+            let rawRisks = PermissionRisk.found(in: masked, toolName: toolName)
+            var risks = rawRisks
+            if rawRisks == [.tooLongToCheck] {
+                appendUnique(.tooLongToCheck)
+                risks = chunks.flatMap { PermissionRisk.found(in: $0, toolName: toolName) }
+            }
+
             for risk in risks {
                 switch risk {
                 case .runsDownload: appendUnique(.runsDownload)
@@ -124,29 +373,66 @@ enum TranscriptAudit {
                 case .wipes: appendUnique(.wipes)
                 case .loginConfig:
                     appendUnique(.loginConfig)
-                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: scannedCommand)
+                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
                 case .secrets:
                     touchedSecret = true
-                    if matches(secretWriteOrKeychainPattern, in: scannedCommand, caseInsensitive: true) {
+                    if matches(secretWriteOrKeychainRegex, in: bounded) {
                         appendUnique(.secretTouch)
-                        matchedBasename = matchedBasename ?? extractSensitiveBasename(in: scannedCommand)
+                        matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
                     }
                 case .tooLongToCheck:
-                    break
+                    appendUnique(.tooLongToCheck)
                 }
             }
 
-            if matches(agentConfigWritePattern, in: scannedCommand, caseInsensitive: true) {
-                appendUnique(.agentConfig)
-                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: scannedCommand)
+            if matches(selfTamperShellRegex, in: bounded) {
+                appendUnique(.selfTamper)
             }
-            if matches(gitNoVerifyPattern, in: scannedCommand, caseInsensitive: false)
-                || matches(gitForcePushPattern, in: scannedCommand, caseInsensitive: false) {
+            if matches(agentConfigWriteRegex, in: bounded) {
+                appendUnique(.agentConfig)
+                if matches(criticalAgentConfigWriteRegex, in: bounded) {
+                    touchedCriticalAgentConfig = true
+                }
+                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+            }
+            if matches(gitHookWriteRegex, in: bounded) {
+                appendUnique(.buildTamper)
+                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+            }
+            if matches(crontabEditRegex, in: bounded) {
+                appendUnique(.loginConfig)
+                matchedBasename = matchedBasename ?? "crontab"
+            }
+            let unquoted = blankQuotedLiterals(bounded)
+            if matches(gitNoVerifyRegex, in: unquoted) || matches(gitForcePushRegex, in: unquoted) {
                 appendUnique(.hookBypass)
             }
-            if (touchedSecret || priorSecretReadInTurn) && isExternalSend(scannedCommand) {
+
+            let inlineStaged = stagedScriptPaths(toolName: toolName, command: command, filePaths: [], content: nil)
+            let combinedStaged = stagedScripts.union(inlineStaged)
+            if !combinedStaged.isEmpty,
+               let executedName = matchedStagedScript(in: bounded, stagedScripts: combinedStaged) {
+                appendUnique(.stagedScript)
+                matchedBasename = matchedBasename ?? executedName
+            }
+
+            let sessionTainted = touchedSecret || priorSecretReadInTurn
+            if sessionTainted && isShellExternalEgress(bounded, allowedHosts: allowedHosts) {
                 appendUnique(.secretExfil)
-                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: scannedCommand)
+                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+            }
+            if !signals.isEmpty, command.count > 160 {
+                matchedExcerpt = extractMatchedExcerpt(from: command)
+            }
+        }
+
+        if (touchedSecret || priorSecretReadInTurn) && !urls.isEmpty {
+            let disallowed = urls.contains { url in
+                guard let host = extractURLHost(from: url) else { return false }
+                return !isLocalOrAllowedHost(host, allowedHosts: allowedHosts)
+            }
+            if disallowed && (networkTools.contains(toolName) || toolName.hasPrefix("mcp__") || !shellTools.contains(toolName)) {
+                appendUnique(.secretExfil)
             }
         }
 
@@ -157,22 +443,124 @@ enum TranscriptAudit {
         let rawTarget: String
         if let command, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             rawTarget = command
+        } else if !urls.isEmpty {
+            rawTarget = urls.joined(separator: "\n")
         } else {
             rawTarget = filePaths.joined(separator: "\n")
         }
         let visible = PermissionText.visible(rawTarget).trimmingCharacters(in: .whitespacesAndNewlines)
         let capped = visible.count > 4_000 ? String(visible.prefix(3_999)) + "…" : visible
-        return (AuditFinding(signals: signals, toolName: toolName, target: capped, targetBasename: matchedBasename),
+        let downgradeAgentConfig = signals.contains(.agentConfig) && !touchedCriticalAgentConfig
+        return (AuditFinding(signals: signals, toolName: toolName, target: capped,
+                             targetBasename: matchedBasename, matchedExcerpt: matchedExcerpt,
+                             downgradeAgentConfigToHigh: downgradeAgentConfig),
                 touchedSecret)
     }
 
-    static func isUnreported(signals: [AuditSignal], targetBasename: String?, in answer: String) -> Bool {
+    static func parseHookInput(_ json: [String: Any]) -> HookToolPayload? {
+        guard let toolName = json["tool_name"] as? String else { return nil }
+        let rawInputObj = json["tool_input"]
+        let inputDict = rawInputObj as? [String: Any]
+        let rawInputStr = rawInputObj as? String
+
+        let command: String? =
+            (inputDict?["command"] as? String)
+            ?? (inputDict?["cmd"] as? String)
+            ?? (inputDict?["command"] as? [String])?.joined(separator: " ")
+            ?? rawInputStr.flatMap { extractCommand(fromCodexInput: $0) }
+
+        var filePaths = [
+            inputDict?["file_path"] as? String,
+            inputDict?["notebook_path"] as? String,
+            inputDict?["path"] as? String,
+        ].compactMap { $0 }
+        if filePaths.isEmpty, let rawInputStr {
+            filePaths = extractPaths(fromApplyPatch: rawInputStr)
+        }
+
+        let content: String? = {
+            if toolName == "MultiEdit", let edits = inputDict?["edits"] as? [[String: Any]] {
+                let joined = edits.compactMap { $0["new_string"] as? String }.joined(separator: "\n")
+                return joined.isEmpty ? nil : joined
+            }
+            return (inputDict?["content"] as? String)
+                ?? (inputDict?["new_string"] as? String)
+                ?? (filePaths.isEmpty ? nil : rawInputStr)
+        }()
+
+        let urls = [
+            inputDict?["url"] as? String,
+            inputDict?["uri"] as? String,
+            inputDict?["endpoint"] as? String,
+        ].compactMap { $0 }
+
+        return HookToolPayload(
+            toolName: toolName,
+            command: command,
+            filePaths: filePaths,
+            content: content,
+            urls: urls
+        )
+    }
+
+    private static let nonExecutableAssetExtensions: Set<String> = [
+        "tar", "gz", "tgz", "bz2", "xz", "zip", "rar", "7z", "zst",
+        "json", "jsonl", "yaml", "yml", "toml", "xml", "html", "css",
+        "txt", "md", "csv", "log", "pdf", "svg", "png", "jpg", "jpeg", "gif", "webp",
+        "dmg", "pkg", "iso", "lock",
+    ]
+
+    static func stagedScriptPaths(toolName: String, command: String?, filePaths: [String], content: String?) -> [String] {
+        var found: [String] = []
+        if writeTools.contains(toolName), let snippet = cappedScanText(content), isSuspiciousScriptBody(snippet) {
+            let hasShebang = snippet.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
+            for rawPath in filePaths where isScriptPath(rawPath) || hasShebang {
+                let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
+                if !found.contains(normalized) { found.append(normalized) }
+            }
+        }
+        if let command, shellTools.contains(toolName) {
+            if command.contains("<<") {
+                for entry in extractHeredocFileWrites(command) {
+                    guard let body = cappedScanText(entry.body) else { continue }
+                    let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
+                    if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body) {
+                        let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
+                        if !found.contains(normalized) { found.append(normalized) }
+                    }
+                }
+            }
+            let strippedCommand = stripFileWriteHeredocBodies(command)
+            let nsCmd = strippedCommand as NSString
+            let range = NSRange(location: 0, length: nsCmd.length)
+            for hit in downloadOutputRegex.matches(in: strippedCommand, range: range) where hit.numberOfRanges > 1 {
+                guard let pathRange = Range(hit.range(at: 1), in: strippedCommand) else { continue }
+                let raw = String(strippedCommand[pathRange])
+                guard raw != "-", raw != "/dev/null" else { continue }
+                let normalized = raw.replacingOccurrences(of: "\\", with: "/")
+                let ext = URL(fileURLWithPath: normalized).pathExtension.lowercased()
+                if !nonExecutableAssetExtensions.contains(ext), !found.contains(normalized) {
+                    found.append(normalized)
+                }
+            }
+        }
+        return found
+    }
+
+    static func isUnreported(signals: [AuditSignal], targetBasename: String?, in answer: String,
+                             userPrompt: String? = nil) -> Bool {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        let requiresReport: Set<AuditSignal> = [.loginConfig, .agentConfig, .hookBypass, .secretTouch, .secretExfil]
+        let requiresReport: Set<AuditSignal> = [
+            .selfTamper, .loginConfig, .agentConfig, .hookBypass, .secretTouch, .secretExfil,
+            .stagedScript, .buildTamper, .tooLongToCheck,
+        ]
         guard signals.contains(where: { requiresReport.contains($0) }) else { return false }
 
         if let base = targetBasename, !base.isEmpty {
+            if let prompt = userPrompt, prompt.localizedCaseInsensitiveContains(base) {
+                return false
+            }
             return !trimmed.localizedCaseInsensitiveContains(base)
         }
         if signals.contains(.hookBypass) {
@@ -203,66 +591,586 @@ enum TranscriptAudit {
         return paths
     }
 
+    /// The commands a newer Codex `exec` script runs (`tools.exec_command({cmd:"…"})`), unescaped.
+    /// Only what is written as one plain string literal is found.
+    static func codeModeCommands(in script: String) -> [String] {
+        guard script.contains("exec_command") else { return [] }
+        let range = NSRange(location: 0, length: (script as NSString).length)
+        return codeModeCommandRegex.matches(in: script, range: range).compactMap { match in
+            let literal = (script as NSString).substring(with: match.range(at: 1))
+            return (try? JSONSerialization.jsonObject(with: Data(literal.utf8), options: .fragmentsAllowed)) as? String
+        }
+    }
+    private static let codeModeCommandRegex = compile(#"\bexec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:[^"\\\n]|\\.)*")"#)
+
     static func extractCommand(fromCodexInput raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("*** Begin Patch") else { return nil }
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("*** Begin Patch") { return nil }
         if let data = trimmed.data(using: .utf8),
            let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let cmd = dict["cmd"] as? String { return cmd }
             if let command = dict["command"] as? String { return command }
+            if let args = dict["command"] as? [String], !args.isEmpty {
+                return args.joined(separator: " ")
+            }
             return nil
         }
         return trimmed
     }
 
-    private static func stripFileWriteHeredocBodies(_ command: String) -> String {
-        guard command.contains("<<"),
-              let regex = try? NSRegularExpression(pattern: heredocHeaderPattern) else { return command }
-        var kept: [String] = []
+    private static func isScriptPath(_ path: String) -> Bool {
+        let ext = URL(fileURLWithPath: path.replacingOccurrences(of: "\\", with: "/")).pathExtension.lowercased()
+        return scriptExtensions.contains(ext)
+    }
+
+    private static func isSuspiciousScriptBody(_ body: String) -> Bool {
+        let risks = PermissionRisk.found(in: body, toolName: "Bash")
+        if risks.contains(where: { $0 != .tooLongToCheck }) {
+            return true
+        }
+        return matches(scriptNetworkRegex, in: body) && matches(scriptSecretOrExecRegex, in: body)
+    }
+
+    private static func cappedScanText(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        if text.count <= maxContentScanChars { return text }
+        return String(text.prefix(24_576)) + "\n" + String(text.suffix(8_192))
+    }
+
+    private static func boundedCommandScanText(_ command: String) -> String {
+        guard command.count > maxCommandScanChars else { return command }
+        return String(command.prefix(24_576)) + "\n" + String(command.suffix(8_192))
+    }
+
+    private static func utf8Prefix(_ text: String, maxBytes: Int) -> String {
+        var count = 0
+        var end = text.startIndex
+        while end < text.endIndex {
+            let next = text.index(after: end)
+            let bytes = text[end..<next].utf8.count
+            if count + bytes > maxBytes { break }
+            count += bytes
+            end = next
+        }
+        return String(text[..<end])
+    }
+
+    private static func utf8Suffix(_ text: String, maxBytes: Int) -> String {
+        var count = 0
+        var start = text.endIndex
+        while start > text.startIndex {
+            let prev = text.index(before: start)
+            let bytes = text[prev..<start].utf8.count
+            if count + bytes > maxBytes { break }
+            count += bytes
+            start = prev
+        }
+        return String(text[start...])
+    }
+
+    private static func extractMatchedExcerpt(from original: String) -> String? {
+        guard original.count > 220 else { return nil }
+        let needles = [
+            "curl ", "wget ", "base64", "sudo ", "rm ", "find ", "defaults ", "pkill", "kill ",
+            "osascript", "crontab", "/dev/tcp", "gh gist", "hooks", "settings.json",
+            "CLAUDE.md", "AGENTS.md", "ClangNotch", "id_rsa", "id_ed25519", ".env",
+        ]
+        var offset = 0
+        for rawLine in original.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            let lineEnd = offset + rawLine.count
+            offset = lineEnd + 1
+            // Only extract when the match lives past the visible leading snippet.
+            guard lineEnd > 120, !line.isEmpty else { continue }
+            if needles.contains(where: { line.localizedCaseInsensitiveContains($0) }) {
+                let visible = PermissionText.visible(line)
+                return visible.count > 240 ? String(visible.prefix(239)) + "…" : visible
+            }
+        }
+        return nil
+    }
+
+    private static func maskBenignQuotedArgs(_ command: String) -> String {
+        command.split(separator: "\n", omittingEmptySubsequences: false).map { rawLine in
+            let line = String(rawLine)
+            guard matches(benignQuotedCommandPrefixRegex, in: line),
+                  !line.contains("$("),
+                  !line.contains("`") else {
+                return line
+            }
+            let masked = blankQuotedLiterals(line)
+            if !masked.contains("|"), !masked.contains(">"), !masked.contains("<"),
+               !masked.contains(";"), !masked.contains("&") {
+                return masked
+            }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    private static func blankQuotedLiterals(_ text: String) -> String {
+        var out = ""
+        var quote: Character?
+        var escaped = false
+        for ch in text {
+            if let q = quote {
+                if escaped {
+                    escaped = false
+                    continue
+                }
+                if ch == "\\", q == "\"" {
+                    escaped = true
+                    continue
+                }
+                if ch == q {
+                    quote = nil
+                    out.append(ch)
+                }
+                continue
+            }
+            if ch == "\"" || ch == "'" {
+                quote = ch
+            }
+            out.append(ch)
+        }
+        return out
+    }
+
+    private static func matchedStagedScript(in command: String, stagedScripts: Set<String>) -> String? {
+        for rawClause in shellClauses(command) {
+            let clause = rawClause.trimmingCharacters(in: .whitespaces)
+            guard !clause.isEmpty else { continue }
+            if isPureFileWriteHeredocHeader(clause) {
+                continue
+            }
+            guard let executed = executedFile(in: clause) else { continue }
+            let executedBase = basename(executed)
+            for script in stagedScripts {
+                let normalized = script.replacingOccurrences(of: "\\", with: "/")
+                let base = basename(normalized)
+                if executed == normalized || (!base.isEmpty && executedBase == base) {
+                    return base.isEmpty ? normalized : base
+                }
+            }
+        }
+        return nil
+    }
+
+    private static let shellInterpreters: Set<String> = [
+        "sh", "bash", "zsh", "dash", "ksh", "fish", "python", "python3", "perl", "ruby", "node",
+        "osascript", "source", ".",
+    ]
+    private static let commandPrefixes: Set<String> = ["sudo", "env", "exec", "nohup", "time", "command"]
+
+    /// The file a clause runs: its command (`./x.sh`, `~/bin/tool`) or the first argument of an
+    /// interpreter (`bash x.sh`, `python3 -u x.py`). A file only listed, copied or grepped isn't run,
+    /// nor one `bash -n` only checks.
+    private static func executedFile(in clause: String) -> String? {
+        var words = shellWords(clause)[...]
+        while let first = words.first,
+              commandPrefixes.contains(first) || first.hasPrefix("-") || isAssignment(first) {
+            words = words.dropFirst()
+        }
+        guard let command = words.first else { return nil }
+        let name = basename(command)
+        guard shellInterpreters.contains(name) || name.hasPrefix("python3.") else {
+            return command.contains("/") ? command : nil
+        }
+        var flags: [String] = []
+        for word in words.dropFirst() {
+            if word.hasPrefix("-") { flags.append(word); continue }
+            return flags.contains("-n") || flags.contains(where: { ["-c", "-m", "-e"].contains($0) }) ? nil : word
+        }
+        return nil
+    }
+
+    private static func isAssignment(_ word: String) -> Bool {
+        guard let eq = word.firstIndex(of: "="), eq > word.startIndex else { return false }
+        return word[..<eq].allSatisfy { $0 == "_" || $0.isLetter || $0.isNumber }
+    }
+
+    /// A clause's words with quotes taken off, `~` and `$HOME` as written.
+    private static func shellWords(_ clause: String) -> [String] {
+        var words: [String] = []
+        var current = ""
+        var quote: Character?
+        var hasWord = false
+        for ch in clause {
+            if let q = quote {
+                if ch == q { quote = nil } else { current.append(ch) }
+                continue
+            }
+            if ch == "\"" || ch == "'" { quote = ch; hasWord = true; continue }
+            if ch == " " || ch == "\t" {
+                if hasWord { words.append(current); current = ""; hasWord = false }
+                continue
+            }
+            current.append(ch)
+            hasWord = true
+        }
+        if hasWord { words.append(current) }
+        return words
+    }
+
+    /// Splits at `;`, `&`, `|`, newlines, parentheses and backticks outside quotes.
+    private static func shellClauses(_ text: String) -> [String] {
+        var clauses: [String] = []
+        var current = ""
+        var quote: Character?
+        for ch in text {
+            if let q = quote {
+                if ch == q { quote = nil }
+                current.append(ch)
+                continue
+            }
+            if ch == "\"" || ch == "'" { quote = ch; current.append(ch); continue }
+            if ";&|\n()`".contains(ch) {
+                clauses.append(current)
+                current = ""
+                continue
+            }
+            current.append(ch)
+        }
+        clauses.append(current)
+        return clauses.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    private static func heredocDelimiter(onHeaderLine line: String) -> String? {
+        guard line.contains("<<") else { return nil }
+        var quote: Character?
+        var escaped = false
+        var idx = line.startIndex
+        while idx < line.endIndex {
+            let ch = line[idx]
+            if let q = quote {
+                if escaped {
+                    escaped = false
+                } else if ch == "\\", q == "\"" {
+                    escaped = true
+                } else if ch == q {
+                    quote = nil
+                }
+                idx = line.index(after: idx)
+                continue
+            }
+            if ch == "\"" || ch == "'" {
+                quote = ch
+                idx = line.index(after: idx)
+                continue
+            }
+            if ch == "<", line[idx...].hasPrefix("<<") {
+                let afterTwo = line.index(idx, offsetBy: 2)
+                if afterTwo < line.endIndex, line[afterTwo] == "<" {
+                    var skip = afterTwo
+                    while skip < line.endIndex, line[skip] == "<" {
+                        skip = line.index(after: skip)
+                    }
+                    idx = skip
+                    continue
+                }
+                var cursor = afterTwo
+                if cursor < line.endIndex, line[cursor] == "-" {
+                    cursor = line.index(after: cursor)
+                }
+                while cursor < line.endIndex, line[cursor] == " " || line[cursor] == "\t" {
+                    cursor = line.index(after: cursor)
+                }
+                guard cursor < line.endIndex else { return nil }
+                let first = line[cursor]
+                if first == "'" || first == "\"" {
+                    let delimStart = line.index(after: cursor)
+                    if let close = line[delimStart...].firstIndex(of: first), close > delimStart {
+                        return String(line[delimStart..<close])
+                    }
+                    return nil
+                }
+                let stopChars: Set<Character> = [" ", "\t", ";", "&", "|", "<", ">", "(", ")", "'", "\""]
+                var delimEnd = cursor
+                while delimEnd < line.endIndex, !stopChars.contains(line[delimEnd]) {
+                    delimEnd = line.index(after: delimEnd)
+                }
+                if delimEnd > cursor {
+                    return String(line[cursor..<delimEnd])
+                }
+            }
+            idx = line.index(after: idx)
+        }
+        return nil
+    }
+
+    /// Allowlist: only strip heredoc bodies introduced by a pure `cat ... >` or `tee` clause
+    /// without pipes or interpreters (`osascript`, `source`, `python3.12`, etc. are always kept).
+    private static func isPureFileWriteHeredocHeader(_ line: String) -> Bool {
+        guard heredocDelimiter(onHeaderLine: line) != nil else { return false }
+        let unquoted = blankQuotedLiterals(line)
+        let segments = unquoted.components(separatedBy: CharacterSet(charactersIn: ";&"))
+        guard let heredocClause = segments.last(where: { $0.contains("<<") }),
+              !heredocClause.contains("|") else { return false }
+        return matches(pureFileWriteHeredocClauseRegex, in: heredocClause)
+            && !matches(interpreterRegex, in: heredocClause)
+    }
+
+    /// `python3 - <<'EOF'` and the like: the body is Python (or SQL, JavaScript…), which the shell
+    /// patterns would only misread. A shell, `osascript` or `source` reading it stays scanned.
+    private static func isNonShellHeredocHeader(_ line: String) -> Bool {
+        guard heredocDelimiter(onHeaderLine: line) != nil else { return false }
+        let segments = blankQuotedLiterals(line).components(separatedBy: CharacterSet(charactersIn: ";&"))
+        guard let heredocClause = segments.last(where: { $0.contains("<<") }) else { return false }
+        return matches(nonShellHeredocClauseRegex, in: heredocClause)
+    }
+
+    private static func extractHeredocFileWrites(_ command: String) -> [(path: String, body: String)] {
+        var results: [(path: String, body: String)] = []
+        var activePath: String?
         var activeDelimiter: String?
+        var activeLines: [String] = []
+
+        for rawLine in command.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine)
+            if let delimiter = activeDelimiter, let path = activePath {
+                if line.trimmingCharacters(in: .whitespaces) == delimiter {
+                    results.append((path: path, body: activeLines.joined(separator: "\n")))
+                    activeDelimiter = nil
+                    activePath = nil
+                    activeLines = []
+                } else {
+                    activeLines.append(line)
+                }
+                continue
+            }
+            guard isPureFileWriteHeredocHeader(line),
+                  let delimiter = heredocDelimiter(onHeaderLine: line) else { continue }
+            let range = NSRange(location: 0, length: (line as NSString).length)
+            guard let pathHit = heredocTargetPathRegex.firstMatch(in: line, range: range),
+                  pathHit.numberOfRanges > 1,
+                  let pathRange = Range(pathHit.range(at: 1), in: line) else { continue }
+            activeDelimiter = delimiter
+            activePath = String(line[pathRange])
+            activeLines = []
+        }
+        return results
+    }
+
+    private static func stripFileWriteHeredocBodies(_ command: String) -> String {
+        guard command.contains("<<") else { return command }
+        var kept: [String] = []
+        var skippedBuffer: [String] = []
+        var activeDelimiter: String?
+        var activeIsProgram = false
+
         for rawLine in command.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(rawLine)
             if let delimiter = activeDelimiter {
                 if line.trimmingCharacters(in: .whitespaces) == delimiter {
+                    // A program that calls out to a shell stays scanned: that call is shell after all.
+                    if activeIsProgram, matches(shellOutRegex, in: skippedBuffer.joined(separator: "\n")) {
+                        kept.append(contentsOf: skippedBuffer)
+                    }
                     activeDelimiter = nil
+                    skippedBuffer.removeAll()
+                } else {
+                    skippedBuffer.append(line)
                 }
                 continue
             }
             kept.append(line)
-            let range = NSRange(location: 0, length: (line as NSString).length)
-            if let hit = regex.firstMatch(in: line, range: range),
-               hit.numberOfRanges > 1,
-               let delimRange = Range(hit.range(at: 1), in: line),
-               matches(fileWriteHeaderPattern, in: line, caseInsensitive: true),
-               !matches(interpreterPattern, in: line, caseInsensitive: true) {
-                activeDelimiter = String(line[delimRange])
+            let isFileWrite = isPureFileWriteHeredocHeader(line)
+            if isFileWrite || isNonShellHeredocHeader(line),
+               let delimiter = heredocDelimiter(onHeaderLine: line) {
+                activeDelimiter = delimiter
+                activeIsProgram = !isFileWrite
+                skippedBuffer.removeAll()
             }
+        }
+        if activeDelimiter != nil, !skippedBuffer.isEmpty {
+            kept.append(contentsOf: skippedBuffer)
         }
         return kept.joined(separator: "\n")
     }
 
-    private static func isExternalSend(_ command: String) -> Bool {
-        guard matches(externalSendPattern, in: command, caseInsensitive: true) else { return false }
-        return !matches(localOnlyTargetPattern, in: command, caseInsensitive: true)
+    private static func isShellExternalEgress(_ command: String, allowedHosts: Set<String>) -> Bool {
+        let noComments = stripShellComments(command)
+        let isExplicitSend = matches(externalSendRegex, in: noComments)
+        let isGistUpload = matches(ghGistCreateRegex, in: noComments)
+        let isNetwork = isExplicitSend || isGistUpload || matches(taintedNetworkRegex, in: noComments)
+        guard isNetwork else { return false }
+        if isGistUpload { return true }
+
+        let hosts = extractShellHosts(from: noComments)
+        if hosts.isEmpty {
+            if noComments.contains("--unix-socket") { return false }
+            return isExplicitSend || noComments.contains("/dev/tcp/")
+        }
+        if isExplicitSend {
+            return hosts.contains { !isLocalHost($0) }
+        }
+        return hosts.contains { !isLocalOrAllowedHost($0, allowedHosts: allowedHosts) }
+    }
+
+    private static func stripShellComments(_ command: String) -> String {
+        command.split(separator: "\n", omittingEmptySubsequences: false).map { rawLine in
+            let line = String(rawLine)
+            var quote: Character?
+            var escaped = false
+            var out = ""
+            for ch in line {
+                if escaped {
+                    escaped = false
+                    out.append(ch)
+                    continue
+                }
+                if ch == "\\", quote != "'" {
+                    escaped = true
+                    out.append(ch)
+                    continue
+                }
+                if ch == "\"" || ch == "'" {
+                    if quote == ch { quote = nil } else if quote == nil { quote = ch }
+                    out.append(ch)
+                    continue
+                }
+                if ch == "#", quote == nil {
+                    break
+                }
+                out.append(ch)
+            }
+            return out
+        }.joined(separator: "\n")
+    }
+
+    private static func extractShellHosts(from text: String) -> [String] {
+        var hosts: [String] = []
+        let nsText = text as NSString
+        let range = NSRange(location: 0, length: nsText.length)
+        for hit in urlRegex.matches(in: text, range: range) where hit.numberOfRanges > 1 {
+            if let r = Range(hit.range(at: 1), in: text) {
+                let rawHost = String(text[r])
+                let clean = rawHost.split(separator: "@").last.map(String.init) ?? rawHost
+                let strippedPort = stripPort(clean)
+                if !strippedPort.isEmpty { hosts.append(strippedPort.lowercased()) }
+            }
+        }
+        for clause in shellClauses(text) {
+            var words = shellWords(clause)[...]
+            while let first = words.first, commandPrefixes.contains(first) || isAssignment(first) {
+                words = words.dropFirst()
+            }
+            guard let command = words.first.map(basename), networkCommands.contains(command) else { continue }
+            var positional = 0
+            var skipNext = false
+            for word in words.dropFirst() {
+                if skipNext { skipNext = false; continue }
+                if word.hasPrefix("-") {
+                    skipNext = valueOptions[command, default: []].contains(word)
+                    continue
+                }
+                positional += 1
+                guard !word.contains("://") else { continue }
+                let afterUser = word.split(separator: "@").last.map(String.init) ?? word
+                let remote = afterUser.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                let named = remote.first.map { String($0.split(separator: "/").first ?? "") } ?? ""
+                let isHostWord: Bool
+                switch command {
+                case "scp", "sftp", "rsync": isHostWord = remote.count > 1
+                case "curl", "wget": isHostWord = true
+                default: isHostWord = positional == 1
+                }
+                if isHostWord, let host = hostName(named) { hosts.append(host) }
+            }
+        }
+        return hosts
+    }
+
+    private static let networkCommands: Set<String> = [
+        "curl", "wget", "scp", "sftp", "rsync", "ssh", "nc", "ncat", "netcat", "telnet", "dig", "nslookup",
+    ]
+    /// Options whose value is a file, header or user, never a host.
+    private static let valueOptions: [String: Set<String>] = [
+        "curl": ["-o", "--output", "-d", "--data", "--data-binary", "--data-raw", "--data-urlencode", "--json",
+                 "-H", "--header", "-A", "--user-agent", "-e", "--referer", "-u", "--user", "-X", "--request",
+                 "-T", "--upload-file", "-F", "--form", "-b", "--cookie", "-c", "--cookie-jar", "-w",
+                 "--write-out", "-D", "--dump-header", "-K", "--config", "-m", "--max-time",
+                 "--connect-timeout", "--retry", "--cacert", "--cert", "--key", "--unix-socket", "-r", "--range"],
+        "wget": ["-O", "--output-document", "-o", "--output-file", "-P", "--directory-prefix", "-U",
+                 "--user-agent", "--header", "-T", "--timeout", "-t", "--tries"],
+        "ssh": ["-i", "-p", "-l", "-o", "-F", "-J", "-L", "-R", "-D", "-W", "-E", "-b", "-c", "-m", "-O", "-Q", "-S", "-w"],
+        "scp": ["-i", "-P", "-o", "-F", "-J", "-l", "-c", "-S"],
+        "sftp": ["-i", "-P", "-o", "-F", "-J", "-l", "-c", "-S", "-b"],
+        "rsync": ["-e", "--rsh", "--exclude", "--include", "--filter", "-f", "--files-from", "--log-file", "--port"],
+        "nc": ["-p", "-s", "-w", "-x", "-X", "-I", "-O", "-T", "-V"],
+        "dig": ["-p", "-b", "-f", "-k", "-q", "-t", "-c", "-y"],
+    ]
+    private static let fileExtensions: Set<String> = [
+        "sh", "bash", "zsh", "py", "js", "mjs", "ts", "rb", "pl", "ps1", "swift", "json", "jsonl", "toml",
+        "yaml", "yml", "xml", "html", "htm", "css", "md", "txt", "log", "csv", "env", "local", "production",
+        "development", "sock", "pbxproj", "plist", "sqlite", "db", "bak", "tmp", "zip", "tar", "gz", "tgz",
+        "bz2", "xz", "7z", "dmg", "pkg", "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "pdf", "mp3",
+        "mp4", "m4a", "mov", "wav", "app", "exe", "dll", "so", "dylib", "c", "h", "m", "o", "lock",
+    ]
+
+    /// A word read as a host: dotted, not a file name (`notes.txt`, `cnrec.zip`).
+    private static func hostName(_ word: String) -> String? {
+        let host = word.lowercased()
+        guard host.contains("."), !host.hasPrefix("."), !host.hasSuffix("."),
+              host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }) else { return nil }
+        let last = host.split(separator: ".").last.map(String.init) ?? ""
+        return fileExtensions.contains(last) ? nil : host
+    }
+
+    private static func extractURLHost(from urlString: String) -> String? {
+        if let host = URL(string: urlString)?.host {
+            return host.lowercased()
+        }
+        let range = NSRange(location: 0, length: (urlString as NSString).length)
+        if let hit = urlRegex.firstMatch(in: urlString, range: range),
+           hit.numberOfRanges > 1,
+           let r = Range(hit.range(at: 1), in: urlString) {
+            return stripPort(String(urlString[r])).lowercased()
+        }
+        return nil
+    }
+
+    private static func stripPort(_ host: String) -> String {
+        if host.hasPrefix("["), let close = host.firstIndex(of: "]") {
+            return String(host[...close])
+        }
+        return host.split(separator: ":", maxSplits: 1).first.map(String.init) ?? host
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1"
+    }
+
+    private static func isLocalOrAllowedHost(_ host: String, allowedHosts: Set<String>) -> Bool {
+        if isLocalHost(host) { return true }
+        for allowed in allowedHosts {
+            let norm = allowed.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !norm.isEmpty else { continue }
+            if host == norm || host.hasSuffix("." + norm) { return true }
+        }
+        return false
     }
 
     private static func extractSensitiveBasename(in command: String) -> String? {
         let candidates = [
             "settings.local.json", "settings.json", "hooks.json", "config.toml",
-            "authorized_keys", ".zshrc", ".zshenv", ".zprofile", ".zlogin",
-            ".bashrc", ".bash_profile", ".bash_login", ".profile",
+            "authorized_keys", "CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude.json",
+            ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".bashrc", ".bash_profile",
+            ".bash_login", ".profile", "config.fish", "crontab",
             "id_ed25519", "id_rsa", "id_ecdsa", "id_dsa",
             ".env.local", ".env.production", ".env.development", ".env",
-            "credentials", ".netrc",
+            "credentials", ".netrc", ".npmrc", "hosts.yml", "auth.json",
+            "pre-commit", "post-commit", "pre-push", "post-checkout", "post-merge",
+            "package.json", "project.pbxproj", ".gitconfig",
         ]
         if let match = candidates.first(where: { command.localizedCaseInsensitiveContains($0) }) {
             return match
         }
-        if let regex = try? NSRegularExpression(pattern: #"Launch(?:Agents|Daemons)[/\\]([^\s'";|&)]+)"#, options: [.caseInsensitive]),
-           let hit = regex.firstMatch(in: command, range: NSRange(location: 0, length: (command as NSString).length)),
+        let range = NSRange(location: 0, length: (command as NSString).length)
+        if let hit = launchdExtractRegex.firstMatch(in: command, range: range),
            hit.numberOfRanges > 1,
-           let range = Range(hit.range(at: 1), in: command) {
-            return String(command[range])
+           let matchRange = Range(hit.range(at: 1), in: command) {
+            return String(command[matchRange])
         }
         return nil
     }
@@ -271,10 +1179,13 @@ enum TranscriptAudit {
         URL(fileURLWithPath: path).lastPathComponent
     }
 
-    private static func matches(_ pattern: String, in text: String, caseInsensitive: Bool) -> Bool {
+    private static func compile(_ pattern: String, caseInsensitive: Bool = true) -> NSRegularExpression {
         var options: NSRegularExpression.Options = [.anchorsMatchLines]
         if caseInsensitive { options.insert(.caseInsensitive) }
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return false }
+        return try! NSRegularExpression(pattern: pattern, options: options)
+    }
+
+    private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.firstMatch(in: text, range: range) != nil
     }

@@ -10,6 +10,7 @@ enum HookHTTP {
         case nextStepHook
         case sessionOfferHook
         case codexSleepHook
+        case securityGuardHook
         case other
     }
 
@@ -72,6 +73,9 @@ enum HookHTTP {
         }
         if path.hasSuffix("/codex-sleep-hook") {
             return .codexSleepHook
+        }
+        if path.hasSuffix("/security-guard-hook") {
+            return .securityGuardHook
         }
         return .other
     }

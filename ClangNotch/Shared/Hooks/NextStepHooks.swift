@@ -37,15 +37,24 @@ enum HookSettingsFile {
 
         var hooks = settings["hooks"] as? [String: Any] ?? [:]
         let before = hooks[event] as? [[String: Any]] ?? []
-        var groups = before.compactMap { group -> [String: Any]? in
-            let handlers = group["hooks"] as? [[String: Any]] ?? []
+        // Ours goes back where it was: Codex remembers which hooks it trusts by their place in the
+        // list, so moving one would make Codex skip it and the hooks after it.
+        var groups: [[String: Any]] = []
+        var ownPlace: Int?
+        for var existing in before {
+            let handlers = existing["hooks"] as? [[String: Any]] ?? []
             let others = handlers.filter { ($0["command"] as? String)?.hasSuffix(marker) != true }
-            guard others.count != handlers.count else { return group }
-            var group = group
-            group["hooks"] = others
-            return others.isEmpty ? nil : group
+            guard others.count != handlers.count else {
+                groups.append(existing)
+                continue
+            }
+            if ownPlace == nil { ownPlace = groups.count }
+            if !others.isEmpty {
+                existing["hooks"] = others
+                groups.append(existing)
+            }
         }
-        if let group { groups.append(group) }
+        if let group { groups.insert(group, at: ownPlace ?? groups.count) }
         guard !NSArray(array: groups).isEqual(to: before) else { return }
         hooks[event] = groups.isEmpty ? nil : groups
         settings["hooks"] = hooks.isEmpty ? nil : hooks

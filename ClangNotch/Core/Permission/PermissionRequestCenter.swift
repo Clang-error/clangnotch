@@ -14,10 +14,21 @@ struct PermissionRequestItem: Identifiable, Equatable {
     let text: PermissionText
     /// Any of them keeps 허용 off in the notch.
     let risks: [PermissionRisk]
+    /// Guard-only findings (`selfTamper`, `agentConfig`, `secretExfil`, `stagedScript`) also
+    /// surfaced in the risk banner when PreToolUse routes here via `ask`.
+    var extraRiskReasons: [String] = []
     let receivedAt: Date
     /// Set for a session offer (`SessionOffer`): 허용 is 새 세션, 거부 is 여기서 하기 and
     /// 터미널에서 is 앱에서 고르기, which allows the tool so the app draws its card.
     var offerTitle: String? = nil
+
+    var riskReasons: [String] {
+        risks.map(\.reason) + extraRiskReasons
+    }
+
+    var hasRisks: Bool {
+        !risks.isEmpty || !extraRiskReasons.isEmpty
+    }
 }
 
 /// Holds `PermissionRequest` hooks from Claude Code and Codex until the notch answers.
@@ -135,20 +146,39 @@ final class PermissionRequestCenter: ObservableObject {
         case .codex: CodexManager.shared.availableSessions.first { $0.jsonlFile.path == transcript }?.id
         case .gemini: nil
         }
+        let detail = PermissionText.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)
+        if SecurityAuditCenter.shared.consumeGuardTerminalHandoff(
+            agent: agent, sessionId: sessionId, transcript: transcript, detail: detail
+        ) {
+            reply.send(nil)
+            return
+        }
+        if SecurityAuditCenter.shared.consumeGuardApprovedFollowUp(
+            agent: agent, sessionId: sessionId, transcript: transcript, detail: detail
+        ) {
+            SecurityAuditCenter.shared.recordUserApproval(agent: agent, sessionId: sessionId, text: detail)
+            reply.send(Self.allowBody)
+            return
+        }
         // Hidden from the notch: no decision, so the agent asks in its own window.
         guard !HiddenSessions.contains(sessionId) else {
             reply.send(nil)
             return
         }
         let cwd = json["cwd"] as? String ?? ""
-        let detail = PermissionText.detail(of: json["tool_input"] as? [String: Any] ?? [:], toolName: toolName)
+        let risks = PermissionRisk.found(in: detail, toolName: toolName)
+        let builtInReasons = Set(risks.map(\.reason))
+        let extraRiskReasons = SecurityAuditCenter.shared
+            .guardRisksForPermissionRequest(json, agent: agent, sessionId: sessionId)
+            .filter { !builtInReasons.contains($0) }
         let item = PermissionRequestItem(
             agent: agent,
             sessionId: sessionId,
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: toolName,
             text: PermissionText(detail),
-            risks: PermissionRisk.found(in: detail, toolName: toolName),
+            risks: risks,
+            extraRiskReasons: extraRiskReasons,
             receivedAt: Date()
         )
         queue.append(item)
@@ -195,7 +225,7 @@ final class PermissionRequestCenter: ObservableObject {
         releaseNextStep(sessionId)
     }
 
-    func decide(_ id: UUID, _ decision: Decision) {
+    func decide(_ id: UUID, _ decision: Decision, hasReadToEnd: Bool = false) {
         if let title = queue.first(where: { $0.id == id })?.offerTitle {
             if decision != .deny, let transcript = offerTranscripts[id] {
                 offerFollowUps.append(SessionOffer.FollowUp(transcript: transcript, title: title, newSession: decision == .allow))
@@ -203,6 +233,17 @@ final class PermissionRequestCenter: ObservableObject {
             replies[id]?.send(decision == .terminal ? nil : SessionOffer.deny(newSession: decision == .allow, title: title))
             remove(id)
             return
+        }
+        if decision == .allow, let item = queue.first(where: { $0.id == id }) {
+            let policy = NotchAllowPolicy.evaluate(
+                hasRisk: item.hasRisks,
+                text: item.text,
+                hasReadToEnd: hasReadToEnd,
+                canHandOff: true,
+                allowFlagged: AppSettings.shared.permissionAllowFlagged,
+                allowUnread: AppSettings.shared.permissionAllowUnread
+            )
+            guard policy.isAllowed else { return }
         }
         let body: Data? = switch decision {
         case .allow: Self.allowBody

@@ -320,6 +320,7 @@ struct ClangNotchContentView: View {
 
     private var hasChatQuestions: Bool { !chatQuestions.isEmpty }
     private var claudeHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .claude } }
+    private var chatQuestionSessionIDs: Set<String> { Set(chatQuestions.map(\.sessionId)) }
     private var codexHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .codex } }
     private var geminiHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .gemini } }
 
@@ -1075,12 +1076,24 @@ struct ClangNotchContentView: View {
                         geminiActive: key.geminiActive,
                         geminiListed: key.geminiListed
                     )
+                    let liveKeys = Set(
+                        key.claudeListed.map { SecurityAuditCenter.sessionKey(agent: .claude, sessionId: $0) }
+                        + key.codexListed.map { SecurityAuditCenter.sessionKey(agent: .codex, sessionId: $0) }
+                        + key.geminiListed.map { SecurityAuditCenter.sessionKey(agent: .gemini, sessionId: $0) }
+                    )
+                    securityAuditCenter.pruneSessions(liveSessionKeys: liveKeys)
                 }
                 .onChange(of: settings.detectChatQuestions) { _, enabled in
                     if !enabled { chatQuestionCenter.clearAll() }
                 }
                 .onChange(of: settings.enableSecurityAudit) { _, enabled in
                     if !enabled { securityAuditCenter.clearAll() }
+                    claudeCodeManager.syncExperimentalHooks()
+                    codexManager.syncSecurityGuardHook()
+                }
+                .onChange(of: settings.enablePreToolSecurityGuard) { _, _ in
+                    claudeCodeManager.syncExperimentalHooks()
+                    codexManager.syncSecurityGuardHook()
                 }
                 .onChange(of: securityAlerts) { old, alerts in
                     if alerts.isEmpty {
@@ -1438,6 +1451,9 @@ struct ClangNotchContentView: View {
         input.claude.activeTool = claudeActiveTool.map(claudeTool)
         input.claude.recentTool = recentClaudeTool.map(claudeTool)
         input.claude.isQuestionWaiting = settings.showSourceClaudeCode && (!claudeQuestions.isEmpty || claudeHasChatQuestion)
+        input.claude.worksBesideQuestion = claudeStates.contains {
+            $1.isActive && $1.pendingInputRequests.isEmpty && !chatQuestionSessionIDs.contains($0)
+        }
         input.claude.iconCount = claudeSessions
             .filter { claudeStates[$0.id]?.isActive == true }.count
             + claudeSessions
@@ -1464,6 +1480,9 @@ struct ClangNotchContentView: View {
         input.codex.activeTool = codexActiveTool.map(codexTool)
         input.codex.recentTool = recentCodexTool.map(codexTool)
         input.codex.isQuestionWaiting = settings.showSourceCodex && (!codexQuestions.isEmpty || codexHasChatQuestion)
+        input.codex.worksBesideQuestion = settings.showSourceCodex && codexStates.contains {
+            $1.isActive && $1.pendingInputRequest == nil && !chatQuestionSessionIDs.contains($0)
+        }
         input.codex.iconCount = codexSessions
             .filter { codexStates[$0.id]?.isActive == true }.count
         input.codex.shells = codexWingShells
@@ -1475,6 +1494,9 @@ struct ClangNotchContentView: View {
         input.gemini.isActive = settings.showSourceGemini && geminiActive
         input.gemini.isWorking = geminiHasRealActivity
         input.gemini.isQuestionWaiting = settings.showSourceGemini && geminiHasChatQuestion
+        input.gemini.worksBesideQuestion = settings.showSourceGemini && geminiStates.contains {
+            $1.isActive && !chatQuestionSessionIDs.contains($0)
+        }
         input.gemini.activeTool = geminiShown.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
             .map { .init(name: $0.displayName) }
         input.gemini.iconCount = max(geminiWorkingIcons, 1)
@@ -2111,6 +2133,7 @@ struct ClangNotchContentView: View {
                 NotchTileHeader(title: L("세션", "Sessions"))
                 ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agent,
                                       onSelect: { showSessionDetail($0) })
+                    .id(agent)
             }
         }
         switch agent {
@@ -2222,7 +2245,12 @@ struct ClangNotchContentView: View {
                             accent: errorBrightColor,
                             openTitle: openTitle(src, alert.sessionId),
                             openIcon: openIcon(src, alert.sessionId),
-                            onOpen: { goToSecurityAlertSession(alert) }
+                            onOpen: { goToSecurityAlertSession(alert) },
+                            onInterrupt: canInterruptSecuritySession(alert) ? { interruptSecuritySession(alert) } : nil,
+                            onBlock: alert.isPreExecution ? { securityAuditCenter.resolvePreExecution(id: alert.id, decision: .block) } : nil,
+                            onAllowOnce: alert.isPreExecution ? { readToEnd in securityAuditCenter.resolvePreExecution(id: alert.id, decision: .allow(hasReadToEnd: readToEnd)) } : nil,
+                            onHandOffToTerminal: alert.isPreExecution && alert.canHandOffToTerminal ? { handOffSecurityAlertToTerminal(alert) } : nil,
+                            onIgnoreForProject: ignoreAction(for: alert)
                         )
                         .id(alert.id)
                     }
@@ -2977,7 +3005,7 @@ struct ClangNotchContentView: View {
                 if let onGo, let goTitle {
                     PeekBarButton(title: goTitle, icon: goIcon, height: 28 * scale, action: onGo)
                         .fixedSize()
-                        .newHighlight(cornerRadius: 10, delay: 0.25)
+                        .newHighlight(delay: 0.25)
                         .help(L("질문이 나온 터미널이나 앱으로 이동", "Go to the terminal or app running the agent that asked"))
                         // Clear of the 크기 손잡이 in the corner.
                         .padding(.trailing, onSubmit != nil ? 18 : 0)
@@ -3602,8 +3630,56 @@ struct ClangNotchContentView: View {
                              width: permissionNotchWidth)
             },
             onOpen: { goToSecurityAlertSession(alert) },
-            onClear: { clearSecurityAlertNotice() }
+            onClear: { clearSecurityAlertNotice() },
+            onInterrupt: canInterruptSecuritySession(alert) ? { interruptSecuritySession(alert) } : nil,
+            onBlock: alert.isPreExecution ? { securityAuditCenter.resolvePreExecution(id: alert.id, decision: .block) } : nil,
+            onAllowOnce: alert.isPreExecution ? { readToEnd in securityAuditCenter.resolvePreExecution(id: alert.id, decision: .allow(hasReadToEnd: readToEnd)) } : nil,
+            onHandOffToTerminal: alert.isPreExecution && alert.canHandOffToTerminal ? { handOffSecurityAlertToTerminal(alert) } : nil,
+            onIgnoreForProject: ignoreAction(for: alert)
         )
+    }
+
+    private func handOffSecurityAlertToTerminal(_ alert: SecurityAuditCenter.Alert) {
+        securityAuditCenter.resolvePreExecution(id: alert.id, decision: .terminal)
+        goToSecurityAlertSession(alert)
+    }
+
+    private func ignoreAction(for alert: SecurityAuditCenter.Alert) -> ((Bool) -> Void)? {
+        guard let project = alert.projectName, !project.isEmpty,
+              !alert.signals.contains(.selfTamper) else { return nil }
+        return { hasReadToEnd in
+            if alert.isPreExecution {
+                securityAuditCenter.ignoreAndAllowPreExecution(id: alert.id, project: project, signals: alert.signals, hasReadToEnd: hasReadToEnd)
+            } else {
+                securityAuditCenter.ignore(project: project, signals: alert.signals)
+            }
+        }
+    }
+
+    private func canInterruptSecuritySession(_ alert: SecurityAuditCenter.Alert) -> Bool {
+        switch alert.agent {
+        case .claude: claudeCodeManager.canInterrupt(sessionId: alert.sessionId)
+        case .gemini: geminiManager.canInterrupt(sessionId: alert.sessionId)
+        case .codex: false
+        }
+    }
+
+    private func interruptSecuritySession(_ alert: SecurityAuditCenter.Alert) {
+        let interrupted: Bool
+        switch alert.agent {
+        case .claude: interrupted = claudeCodeManager.interruptSession(id: alert.sessionId)
+        case .gemini: interrupted = geminiManager.interruptSession(id: alert.sessionId)
+        case .codex: interrupted = false
+        }
+        guard interrupted else { return }
+        if settings.doneHapticsEnabled {
+            TrackpadHaptics.tap(strength: settings.notchHapticStrength)
+        }
+        securityAuditCenter.dismiss(id: alert.id)
+        if securityAlertItem?.id == alert.id {
+            securityAlertItem = nil
+            dismissSecurityAlertNotice()
+        }
     }
 
     private func triggerSecurityAlertNotice(_ alert: SecurityAuditCenter.Alert) {
@@ -3775,8 +3851,8 @@ struct ClangNotchContentView: View {
                 notchVM.peek(duration: nil, additionalHeight: peekHeight(for: permissionDropdown(item, expanded: true), width: permissionNotchWidth),
                              width: permissionNotchWidth)
             }
-        ) { decision in
-            permissionCenter.decide(item.id, decision)
+        ) { decision, hasReadToEnd in
+            permissionCenter.decide(item.id, decision, hasReadToEnd: hasReadToEnd)
             // "In terminal" also brings that terminal forward, where the prompt will be.
             if decision == .terminal, let sessionId = item.sessionId {
                 focusSession(DoneFlash.Source(item.agent), sessionId)

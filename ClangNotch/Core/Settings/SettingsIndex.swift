@@ -193,9 +193,15 @@ struct SettingsItem: Identifiable {
             SettingsItem("mobileLink", .mobile, W("모바일 앱 연결", "Mobile app"), ["아이폰", "아이패드", "tailscale", "iphone", "ipad"]),
 
             // 개인정보와 보안
-            SettingsItem("securityAudit", .security, W("실행된 명령 보안 감시", "Audit executed commands"), ["보안", "경고", "은폐", "감사", "security", "alert", "audit"]),
-            SettingsItem("allowFlagged", .security, W("위험 표시가 있는 명령도 허용", "Allow despite a danger sign")),
-            SettingsItem("allowUnread", .security, W("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them")),
+            SettingsItem("securityAudit", .security, W("실행 명령 보안 감시", "Audit executed commands"), ["보안", "경고", "은폐", "감사", "security", "alert", "audit"]),
+            SettingsItem("preToolSecurityGuard", .security, W("위험 명령 실행 전 확인", "Confirm dangerous actions before execution"), ["보안", "차단", "확인", "pretooluse", "security", "block", "confirm"]),
+            SettingsItem("allowFlagged", .security, W("위험 표시가 있는 명령도 노치에서 허용", "Allow danger-flagged commands in the notch")),
+            SettingsItem("securityAuditLog", .security, W("최근 보안 기록", "Recent security log"), ["보안", "기록", "로그", "감사", "security", "log", "audit"]),
+            SettingsItem("allowUnread", .security, advanced: true, W("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them")),
+            SettingsItem("preToolGuardBypass", .security, advanced: true, W("권한 건너뛰기 세션에서도 확인", "Confirm even in skip-permissions sessions"), ["보안", "권한", "무시", "우회", "bypass"], shown: { $0.enablePreToolSecurityGuard && $0.enableSecurityAudit }),
+            SettingsItem("preToolGuardTimeout", .security, advanced: true, W("응답 없이 시간 초과 시", "If nobody answers in time"), ["보안", "시간", "초과", "통과", "timeout"], shown: { $0.enablePreToolSecurityGuard && $0.enableSecurityAudit }),
+            SettingsItem("securityAllowlist", .security, advanced: true, W("외부 전송 허용 호스트", "Allowed external hosts"), ["보안", "호스트", "예외", "무시", "allowlist", "host"]),
+            SettingsItem("securitySupportMatrix", .security, advanced: true, W("에이전트별 지원 범위", "Support by agent"), ["보안", "지원", "클로드", "코덱스", "제미나이", "claude", "codex", "gemini", "support"]),
 
             // 실험 기능
             SettingsItem("externalIsland", .experimental, W("외부 모니터에서 다이내믹 아일랜드", "Dynamic Island on external displays")),

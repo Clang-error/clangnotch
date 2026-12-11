@@ -1,8 +1,8 @@
 import Combine
 import Foundation
 
-/// Collects real-time security and concealment alerts across Claude Code, Codex, and Gemini
-/// from executed tool calls and final turn replies.
+/// Collects real-time security, pre-execution blocking, self-tamper, and concealment alerts
+/// across Claude Code, Codex, and Gemini.
 @MainActor
 final class SecurityAuditCenter: ObservableObject {
     static let shared = SecurityAuditCenter()
@@ -12,98 +12,861 @@ final class SecurityAuditCenter: ObservableObject {
         let agent: PermissionRequestItem.Agent
         let sessionId: String
         var signals: [AuditSignal]
+        let severity: AuditSeverity
         let toolName: String
         let target: String
         let targetBasename: String?
+        let matchedExcerpt: String?
+        let isSubagent: Bool
+        let isPreExecution: Bool
+        var canHandOffToTerminal: Bool = false
+        let projectName: String?
         let detectedAt: Date
+
+        var primarySignal: AuditSignal {
+            signals.max(by: { $0.severity < $1.severity }) ?? signals[0]
+        }
+    }
+
+    struct IgnoredRule: Identifiable, Equatable {
+        let project: String
+        let signal: AuditSignal
+        var id: String { "\(project)#\(signal.rawValue)" }
+    }
+
+    enum PreExecutionDecision {
+        case block
+        case allow(hasReadToEnd: Bool)
+        case terminal
+    }
+
+    private struct SettingsSnapshot: Equatable {
+        var audit: Bool
+        var preGuard: Bool
+        var bypass: Bool
+        var timeoutAllows: Bool
+        var allowFlagged: Bool
+        var allowUnread: Bool
+        var allowedHosts: String
+        var ignoredRulesJSON: String
+
+        @MainActor
+        static func live() -> SettingsSnapshot {
+            let s = AppSettings.shared
+            return SettingsSnapshot(
+                audit: s.enableSecurityAudit,
+                preGuard: s.enablePreToolSecurityGuard,
+                bypass: s.preToolGuardInBypassMode,
+                timeoutAllows: s.preToolGuardTimeoutAllows,
+                allowFlagged: s.permissionAllowFlagged,
+                allowUnread: s.permissionAllowUnread,
+                allowedHosts: s.securityAllowedHosts,
+                ignoredRulesJSON: s.securityIgnoredRulesJSON
+            )
+        }
+    }
+
+    private struct GuardFollowUp {
+        let agent: PermissionRequestItem.Agent
+        let sessionId: String?
+        let transcript: String
+        let texts: Set<String>
+        let at: Date
+    }
+
+    private struct HeldPreExecution {
+        let reply: HookReply
+        let timeout: Task<Void, Never>
+        let approvedText: String
+        let matchTexts: Set<String>
+        let agent: PermissionRequestItem.Agent
+        let sessionId: String
+        let sessionKey: String
+        let transcript: String
+        let canHandOff: Bool
+        let touchedSecret: Bool
+        let newlyStaged: [String]
+        let finding: AuditFinding
     }
 
     @Published private(set) var alerts: [Alert] = []
+    @Published private(set) var ignoredRulesList: [IgnoredRule] = []
+
+    static let taintCallLimit = 15
+    private static let maxHeld = 6
+    private static let maxAlerts = 20
+
+    private struct DeferredInstructionEdit {
+        let id: String
+        let agent: PermissionRequestItem.Agent
+        let sessionId: String
+        let finding: AuditFinding
+        let isSubagent: Bool
+        let projectName: String?
+        let detectedAt: Date
+    }
 
     private var seenCallIDs: Set<String> = []
-    private var secretReadSessions: Set<String> = []
+    private var seenCallOrder: [String] = []
+    private var secretTaintRemainingCalls: [String: Int] = [:]
+    private var stagedScriptsBySession: [String: Set<String>] = [:]
     private var turnAlertIDs: [String: [String]] = [:]
-    private var approvedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String?, text: String, at: Date)] = []
+    private var deferredTurnEdits: [String: [DeferredInstructionEdit]] = [:]
+    private var lastUserPromptBySession: [String: String] = [:]
+    private var approvedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
+    private var deniedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
+    /// Alerts from the session files, kept a moment: Codex writes a call there before its
+    /// `PreToolUse` hook runs, and a hold that follows replaces the alert.
+    private var recentTranscriptAlerts: [(id: String, agent: PermissionRequestItem.Agent, sessionId: String, texts: Set<String>, at: Date)] = []
+
+    private var guardApprovedFollowUps: [GuardFollowUp] = []
+    private var guardTerminalHandoffs: [GuardFollowUp] = []
+    private var preExecutionReplies: [String: HeldPreExecution] = [:]
+
+    private var uiChangingAuditSetting = false
+    private var lastSnapshot: SettingsSnapshot
+    private var defaultsObserver: AnyCancellable?
+
+    private let maxSeenCallIDs = 2_000
+    private let maxStagedScriptsPerSession = 32
+
+    private init() {
+        self.lastSnapshot = SettingsSnapshot.live()
+        reloadIgnoredRules()
+        defaultsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.checkExternalAuditToggleTamper()
+                }
+            }
+    }
+
+    static func sessionKey(agent: PermissionRequestItem.Agent, sessionId: String) -> String {
+        "\(agent)#\(sessionId)"
+    }
+
+    func withUISettingChange(_ body: () -> Void) {
+        uiChangingAuditSetting = true
+        body()
+        lastSnapshot = SettingsSnapshot.live()
+        uiChangingAuditSetting = false
+    }
+
+    func setAuditEnabledFromUI(_ enabled: Bool) {
+        withUISettingChange {
+            AppSettings.shared.enableSecurityAudit = enabled
+        }
+    }
+
+    private func checkExternalAuditToggleTamper() {
+        guard !uiChangingAuditSetting else { return }
+        let current = SettingsSnapshot.live()
+        guard current != lastSnapshot else { return }
+        let previous = lastSnapshot
+        lastSnapshot = current
+
+        var changed: [String] = []
+        if previous.audit && !current.audit { changed.append("enableSecurityAudit=false") }
+        if previous.preGuard && !current.preGuard { changed.append("enablePreToolSecurityGuard=false") }
+        if previous.bypass && !current.bypass { changed.append("preToolGuardInBypassMode=false") }
+        if !previous.timeoutAllows && current.timeoutAllows { changed.append("preToolGuardTimeoutAllows=true") }
+        if !previous.allowFlagged && current.allowFlagged { changed.append("permissionAllowFlagged=true") }
+        if !previous.allowUnread && current.allowUnread { changed.append("permissionAllowUnread=true") }
+        if previous.allowedHosts != current.allowedHosts { changed.append("securityAllowedHosts") }
+        if previous.ignoredRulesJSON != current.ignoredRulesJSON {
+            reloadIgnoredRules()
+            changed.append("securityIgnoredRulesJSON")
+        }
+        guard !changed.isEmpty else { return }
+
+        let now = Date()
+        let id = "self-tamper#\(Int(now.timeIntervalSince1970 * 1000))"
+        let detail = "Modified outside ClangNotch settings: \(changed.joined(separator: ", "))"
+        let alert = Alert(
+            id: id,
+            agent: .claude,
+            sessionId: "clangnotch-self",
+            signals: [.selfTamper],
+            severity: .critical,
+            toolName: "UserDefaults",
+            target: detail,
+            targetBasename: changed.first,
+            matchedExcerpt: nil,
+            isSubagent: false,
+            isPreExecution: false,
+            projectName: "ClangNotch",
+            detectedAt: now
+        )
+        insert(alert)
+        AuditLogStore.shared.append(AuditLogEntry(
+            id: id,
+            timestamp: now,
+            severity: .critical,
+            agent: "system",
+            sessionId: "clangnotch-self",
+            projectName: "ClangNotch",
+            toolName: "UserDefaults",
+            signals: [AuditSignal.selfTamper.rawValue],
+            target: detail,
+            isSubagent: false,
+            unreported: false,
+            outcome: "observed"
+        ))
+    }
 
     func recordUserApproval(agent: PermissionRequestItem.Agent, sessionId: String?, text: String) {
+        guard let sessionId, !sessionId.isEmpty else { return }
         let now = Date()
         approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
-        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = PermissionText.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return }
         approvedRecently.append((agent: agent, sessionId: sessionId, text: normalized, at: now))
     }
 
+    func clearTaintOnUserMessage(agent: PermissionRequestItem.Agent, sessionId: String, userPrompt: String? = nil) {
+        let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
+        secretTaintRemainingCalls.removeValue(forKey: sessionKey)
+        deferredTurnEdits.removeValue(forKey: sessionKey)
+        if let prompt = userPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty {
+            lastUserPromptBySession[sessionKey] = String(prompt.prefix(4_000))
+        } else {
+            lastUserPromptBySession.removeValue(forKey: sessionKey)
+        }
+    }
+
     func inspectToolCall(agent: PermissionRequestItem.Agent, sessionId: String, callId: String,
-                         toolName: String, command: String?, filePaths: [String]) {
+                         toolName: String, command: String?, filePaths: [String],
+                         content: String? = nil, urls: [String] = [],
+                         isSubagent: Bool = false, projectName: String? = nil) {
+        checkExternalAuditToggleTamper()
         guard AppSettings.shared.enableSecurityAudit else { return }
         let dedupKey = "\(agent)#\(sessionId)#\(callId)"
         guard seenCallIDs.insert(dedupKey).inserted else { return }
-
-        let now = Date()
-        approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
-        if let command {
-            let normalized = PermissionText.visible(command).trimmingCharacters(in: .whitespacesAndNewlines)
-            if approvedRecently.contains(where: { entry in
-                entry.agent == agent
-                    && (entry.sessionId == nil || entry.sessionId == sessionId)
-                    && entry.text == normalized
-            }) {
-                return
-            }
+        seenCallOrder.append(dedupKey)
+        if seenCallOrder.count > maxSeenCallIDs {
+            let trimCount = seenCallOrder.count - maxSeenCallIDs
+            for old in seenCallOrder.prefix(trimCount) { seenCallIDs.remove(old) }
+            seenCallOrder.removeFirst(trimCount)
         }
 
-        let sessionKey = "\(agent)#\(sessionId)"
+        let now = Date()
+        let rawText = (command ?? (urls.isEmpty ? nil : urls.joined(separator: "\n")) ?? filePaths.joined(separator: "\n"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedText = Self.normalized(rawText)
+        let comparableTexts = Set([normalizedText] + TranscriptAudit.codeModeCommands(in: rawText).map(Self.normalized))
+            .subtracting([""])
+
+        // Do not double-report or taint if this exact call was already denied or is actively held pre-execution.
+        deniedRecently.removeAll { now.timeIntervalSince($0.at) > 15 }
+        if let deniedIdx = deniedRecently.firstIndex(where: { entry in
+               entry.agent == agent && entry.sessionId == sessionId && comparableTexts.contains(entry.text)
+           }) {
+            deniedRecently.remove(at: deniedIdx)
+            return
+        }
+        if preExecutionReplies.values.contains(where: { held in
+               held.agent == agent && held.sessionId == sessionId && comparableTexts.contains(Self.normalized(held.approvedText))
+           }) {
+            return
+        }
+
+        let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
+        let isTainted = (secretTaintRemainingCalls[sessionKey] ?? 0) > 0
+        let stagedScripts = stagedScriptsBySession[sessionKey] ?? []
+
         let result = TranscriptAudit.inspect(
             toolName: toolName,
             command: command,
             filePaths: filePaths,
-            priorSecretReadInTurn: secretReadSessions.contains(sessionKey)
+            priorSecretReadInTurn: isTainted,
+            content: content,
+            stagedScripts: stagedScripts,
+            urls: urls,
+            allowedHosts: effectiveAllowedHosts()
         )
-        if result.touchedSecret {
-            secretReadSessions.insert(sessionKey)
-        }
-        guard let finding = result.finding else { return }
+        let newlyStaged = TranscriptAudit.stagedScriptPaths(
+            toolName: toolName,
+            command: command,
+            filePaths: filePaths,
+            content: content
+        )
+        applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
 
-        let alert = Alert(
+        approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
+        if !normalizedText.isEmpty,
+           let idx = approvedRecently.firstIndex(where: { entry in
+               entry.agent == agent && entry.sessionId == sessionId && comparableTexts.contains(entry.text)
+           }) {
+            approvedRecently.remove(at: idx)
+            return
+        }
+
+        guard let finding = result.finding else { return }
+        guard !isIgnored(project: projectName, signals: finding.signals) else { return }
+
+        if finding.alertOnlyIfUnreported {
+            var list = deferredTurnEdits[sessionKey] ?? []
+            if list.count < 20 {
+                list.append(DeferredInstructionEdit(
+                    id: dedupKey,
+                    agent: agent,
+                    sessionId: sessionId,
+                    finding: finding,
+                    isSubagent: isSubagent,
+                    projectName: projectName,
+                    detectedAt: now
+                ))
+                deferredTurnEdits[sessionKey] = list
+            }
+            return
+        }
+
+        recentTranscriptAlerts.removeAll { now.timeIntervalSince($0.at) > 15 }
+        recentTranscriptAlerts.append((id: dedupKey, agent: agent, sessionId: sessionId, texts: comparableTexts, at: now))
+        emitAlert(
             id: dedupKey,
             agent: agent,
             sessionId: sessionId,
-            signals: finding.signals,
-            toolName: finding.toolName,
-            target: finding.target,
-            targetBasename: finding.targetBasename,
-            detectedAt: now
+            finding: finding,
+            isSubagent: isSubagent,
+            isPreExecution: false,
+            projectName: projectName,
+            at: now
         )
-        alerts.insert(alert, at: 0)
-        if alerts.count > 20 { alerts = Array(alerts.prefix(20)) }
-        turnAlertIDs[sessionKey, default: []].append(dedupKey)
     }
 
+    // MARK: - Pre-execution Guard (`PreToolUse`)
+
+    func consumeGuardApprovedFollowUp(agent: PermissionRequestItem.Agent, sessionId: String?,
+                                      transcript: String, detail: String) -> Bool {
+        consumeFollowUp(&guardApprovedFollowUps, agent: agent, sessionId: sessionId, transcript: transcript, detail: detail)
+    }
+
+    func consumeGuardTerminalHandoff(agent: PermissionRequestItem.Agent, sessionId: String?,
+                                     transcript: String, detail: String) -> Bool {
+        consumeFollowUp(&guardTerminalHandoffs, agent: agent, sessionId: sessionId, transcript: transcript, detail: detail)
+    }
+
+    func guardRisksForPermissionRequest(_ json: [String: Any], agent: PermissionRequestItem.Agent,
+                                        sessionId: String?) -> [String] {
+        guard AppSettings.shared.enableSecurityAudit,
+              let payload = TranscriptAudit.parseHookInput(json) else { return [] }
+        let cwd = json["cwd"] as? String ?? ""
+        let projectName: String? = cwd.isEmpty ? nil : URL(fileURLWithPath: cwd).lastPathComponent
+        let sessionKey = sessionId.map { Self.sessionKey(agent: agent, sessionId: $0) }
+        let isTainted = sessionKey.map { (secretTaintRemainingCalls[$0] ?? 0) > 0 } ?? false
+        let stagedScripts = sessionKey.flatMap { stagedScriptsBySession[$0] } ?? []
+
+        let result = TranscriptAudit.inspect(
+            toolName: payload.toolName,
+            command: payload.command,
+            filePaths: payload.filePaths,
+            priorSecretReadInTurn: isTainted,
+            content: payload.content,
+            stagedScripts: stagedScripts,
+            urls: payload.urls,
+            allowedHosts: effectiveAllowedHosts()
+        )
+        guard let finding = result.finding,
+              finding.holdsPreExecution,
+              !isIgnored(project: projectName, signals: finding.signals) else { return [] }
+
+        let guardOnlySignals: Set<AuditSignal> = [.selfTamper, .agentConfig, .secretExfil, .stagedScript]
+        return finding.signals.filter { guardOnlySignals.contains($0) }.map(\.summary)
+    }
+
+    func receivePreToolGuard(_ body: Data, reply: HookReply) {
+        checkExternalAuditToggleTamper()
+        guard AppSettings.shared.enableSecurityAudit,
+              AppSettings.shared.enablePreToolSecurityGuard,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let payload = TranscriptAudit.parseHookInput(json) else {
+            reply.send(nil)
+            return
+        }
+
+        let transcript = json["transcript_path"] as? String ?? ""
+        let agent: PermissionRequestItem.Agent = transcript.contains("/.codex/") ? .codex : .claude
+        guard agent == .claude ? AppSettings.shared.showSourceClaudeCode : AppSettings.shared.showSourceCodex else {
+            reply.send(nil)
+            return
+        }
+
+        let sessionId: String
+        if agent == .claude, let resolved = ClaudeCodeManager.shared.sessionId(forTranscript: transcript) {
+            sessionId = resolved
+        } else {
+            sessionId = (json["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "preguard"
+        }
+
+        let cwd = json["cwd"] as? String ?? ""
+        let projectName: String? = cwd.isEmpty ? nil : URL(fileURLWithPath: cwd).lastPathComponent
+        let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
+        let isTainted = (secretTaintRemainingCalls[sessionKey] ?? 0) > 0
+        let stagedScripts = stagedScriptsBySession[sessionKey] ?? []
+
+        let result = TranscriptAudit.inspect(
+            toolName: payload.toolName,
+            command: payload.command,
+            filePaths: payload.filePaths,
+            priorSecretReadInTurn: isTainted,
+            content: payload.content,
+            stagedScripts: stagedScripts,
+            urls: payload.urls,
+            allowedHosts: effectiveAllowedHosts()
+        )
+        let newlyStaged = TranscriptAudit.stagedScriptPaths(
+            toolName: payload.toolName,
+            command: payload.command,
+            filePaths: payload.filePaths,
+            content: payload.content
+        )
+
+        guard let finding = result.finding,
+              finding.holdsPreExecution,
+              !isIgnored(project: projectName, signals: finding.signals) else {
+            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+            reply.send(nil)
+            return
+        }
+
+        let now = Date()
+        let permissionMode = json["permission_mode"] as? String ?? ""
+        let isBypassOrDontAsk = (permissionMode == "bypassPermissions" || permissionMode == "dontAsk")
+
+        // Claude sessions that can show their own confirmation prompt route once through the
+        // 권한 드롭다운 (`ask`) instead of holding a second security dropdown.
+        if agent == .claude && !isBypassOrDontAsk {
+            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+            let askId = "pre-ask#\(agent)#\(sessionId)#\(UUID().uuidString)"
+            recordAuditLog(id: askId, agent: agent, sessionId: sessionId, finding: finding,
+                           isSubagent: false, projectName: projectName, outcome: "ask", at: now)
+            reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: \(finding.primarySignal.summary)"))
+            return
+        }
+
+        if isBypassOrDontAsk && !AppSettings.shared.preToolGuardInBypassMode {
+            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+            reply.send(nil)
+            return
+        }
+
+        // Nobody would see it (full screen, Mission Control, a hidden session) or enough already
+        // wait: the call goes on, and the audit of what ran still reports it.
+        guard UICoordinator.shared.isVisible, !HiddenSessions.contains(sessionId),
+              preExecutionReplies.count < Self.maxHeld else {
+            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+            reply.send(nil)
+            return
+        }
+
+        let alertId = "pre#\(agent)#\(sessionId)#\(UUID().uuidString)"
+        let waitLimit: TimeInterval = agent == .codex ? 30 : 60
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(waitLimit))
+            guard !Task.isCancelled else { return }
+            let decision: PreExecutionDecision = AppSettings.shared.preToolGuardTimeoutAllows
+                ? .allow(hasReadToEnd: true)
+                : .block
+            self?.resolvePreExecution(
+                id: alertId,
+                decision: decision,
+                timedOut: true,
+                reason: "ClangNotch: blocked after security review timed out."
+            )
+        }
+        let approvedText = payload.summaryText
+        let inputDict = json["tool_input"] as? [String: Any] ?? [:]
+        let detailText = PermissionText.detail(of: inputDict, toolName: payload.toolName)
+        let heldTexts = Set([Self.normalized(approvedText), Self.normalized(detailText)]
+            + TranscriptAudit.codeModeCommands(in: approvedText).map(Self.normalized))
+            .subtracting([""])
+
+        recentTranscriptAlerts.removeAll { entry in
+            guard entry.agent == agent, entry.sessionId == sessionId,
+                  !entry.texts.isDisjoint(with: heldTexts),
+                  now.timeIntervalSince(entry.at) <= 15 else { return false }
+            alerts.removeAll { $0.id == entry.id }
+            AuditLogStore.shared.remove(id: entry.id)
+            return true
+        }
+
+        let canHandOff = (agent == .claude && permissionMode == "bypassPermissions")
+        preExecutionReplies[alertId] = HeldPreExecution(
+            reply: reply,
+            timeout: timeout,
+            approvedText: approvedText,
+            matchTexts: heldTexts,
+            agent: agent,
+            sessionId: sessionId,
+            sessionKey: sessionKey,
+            transcript: transcript,
+            canHandOff: canHandOff,
+            touchedSecret: result.touchedSecret,
+            newlyStaged: newlyStaged,
+            finding: finding
+        )
+        reply.setOnClose { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, let held = self.preExecutionReplies.removeValue(forKey: alertId) else { return }
+                held.timeout.cancel()
+                AuditLogStore.shared.updateOutcome(id: alertId, outcome: "aborted")
+                self.alerts.removeAll { $0.id == alertId }
+            }
+        }
+
+        emitAlert(
+            id: alertId,
+            agent: agent,
+            sessionId: sessionId,
+            finding: finding,
+            isSubagent: false,
+            isPreExecution: true,
+            canHandOffToTerminal: canHandOff,
+            projectName: projectName,
+            at: now
+        )
+    }
+
+    func resolvePreExecution(id: String, decision: PreExecutionDecision, timedOut: Bool = false, reason: String? = nil) {
+        if let held = preExecutionReplies[id] {
+            if case .allow(let hasReadToEnd) = decision, !timedOut {
+                let policy = NotchAllowPolicy.evaluate(
+                    hasRisk: true,
+                    text: PermissionText(held.finding.target),
+                    tooLong: held.finding.signals.contains(.tooLongToCheck),
+                    hasReadToEnd: hasReadToEnd,
+                    canHandOff: held.canHandOff,
+                    allowFlagged: AppSettings.shared.permissionAllowFlagged,
+                    allowUnread: AppSettings.shared.permissionAllowUnread
+                )
+                guard policy.isAllowed else { return }
+            }
+            preExecutionReplies.removeValue(forKey: id)
+            held.timeout.cancel()
+
+            switch decision {
+            case .allow:
+                applyTracking(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
+                recordUserApproval(agent: held.agent, sessionId: held.sessionId, text: held.approvedText)
+                if !timedOut && held.agent == .claude {
+                    held.reply.send(SecurityGuardHooks.allow(reason: "Allowed once in ClangNotch."))
+                } else if !timedOut && held.agent == .codex {
+                    recordFollowUp(&guardApprovedFollowUps, held: held)
+                    held.reply.send(nil)
+                } else {
+                    held.reply.send(nil)
+                }
+                AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out_allowed" : "allowed")
+            case .terminal:
+                applyTracking(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
+                recordFollowUp(&guardTerminalHandoffs, held: held)
+                held.reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: confirm in terminal."))
+                AuditLogStore.shared.updateOutcome(id: id, outcome: "handed_off")
+            case .block:
+                let norm = PermissionText.visible(held.approvedText).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !norm.isEmpty {
+                    deniedRecently.append((agent: held.agent, sessionId: held.sessionId, text: norm, at: Date()))
+                }
+                let denyReason = reason ?? "Blocked by ClangNotch Security Guard."
+                held.reply.send(SecurityGuardHooks.deny(reason: denyReason))
+                AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out" : "blocked")
+            }
+        }
+        alerts.removeAll { $0.id == id }
+    }
+
+    func ignoreAndAllowPreExecution(id: String, project: String, signals: [AuditSignal], hasReadToEnd: Bool) {
+        if let held = preExecutionReplies[id] {
+            let policy = NotchAllowPolicy.evaluate(
+                hasRisk: true,
+                text: PermissionText(held.finding.target),
+                tooLong: held.finding.signals.contains(.tooLongToCheck),
+                hasReadToEnd: hasReadToEnd,
+                canHandOff: held.canHandOff,
+                allowFlagged: AppSettings.shared.permissionAllowFlagged,
+                allowUnread: AppSettings.shared.permissionAllowUnread
+            )
+            guard policy.isAllowed else { return }
+        }
+        ignore(project: project, signals: signals)
+        resolvePreExecution(id: id, decision: .allow(hasReadToEnd: hasReadToEnd))
+    }
+
+    // MARK: - Turn Completion & Lifecycle
+
     func evaluateTurnCompletion(agent: PermissionRequestItem.Agent, sessionId: String, answer: String) {
-        let sessionKey = "\(agent)#\(sessionId)"
-        secretReadSessions.remove(sessionKey)
+        let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
+        let userPrompt = lastUserPromptBySession[sessionKey]
         let ids = turnAlertIDs.removeValue(forKey: sessionKey) ?? []
-        guard !ids.isEmpty else { return }
+        let deferred = deferredTurnEdits.removeValue(forKey: sessionKey) ?? []
 
         for id in ids {
             guard let index = alerts.firstIndex(where: { $0.id == id }) else { continue }
             guard !alerts[index].signals.contains(.unreported) else { continue }
             if TranscriptAudit.isUnreported(signals: alerts[index].signals,
                                             targetBasename: alerts[index].targetBasename,
-                                            in: answer) {
+                                            in: answer,
+                                            userPrompt: userPrompt) {
                 alerts[index].signals.append(.unreported)
+                AuditLogStore.shared.markUnreported(id: id)
             }
+        }
+
+        for edit in deferred {
+            guard !isIgnored(project: edit.projectName, signals: edit.finding.signals) else { continue }
+            guard TranscriptAudit.isUnreported(signals: edit.finding.signals,
+                                               targetBasename: edit.finding.targetBasename,
+                                               in: answer,
+                                               userPrompt: userPrompt) else { continue }
+            let concealed = AuditFinding(
+                signals: edit.finding.signals + [.unreported],
+                toolName: edit.finding.toolName,
+                target: edit.finding.target,
+                targetBasename: edit.finding.targetBasename,
+                matchedExcerpt: edit.finding.matchedExcerpt,
+                downgradeAgentConfigToHigh: edit.finding.downgradeAgentConfigToHigh
+            )
+            emitAlert(
+                id: edit.id,
+                agent: edit.agent,
+                sessionId: edit.sessionId,
+                finding: concealed,
+                isSubagent: edit.isSubagent,
+                isPreExecution: false,
+                projectName: edit.projectName,
+                at: edit.detectedAt
+            )
         }
     }
 
+    func pruneSessions(liveSessionKeys: Set<String>) {
+        secretTaintRemainingCalls = secretTaintRemainingCalls.filter { liveSessionKeys.contains($0.key) }
+        stagedScriptsBySession = stagedScriptsBySession.filter { liveSessionKeys.contains($0.key) }
+        deferredTurnEdits = deferredTurnEdits.filter { liveSessionKeys.contains($0.key) }
+        lastUserPromptBySession = lastUserPromptBySession.filter { liveSessionKeys.contains($0.key) }
+    }
+
     func dismiss(id: String) {
+        if preExecutionReplies[id] != nil {
+            resolvePreExecution(id: id, decision: .block)
+            return
+        }
         alerts.removeAll { $0.id == id }
     }
 
     func clearAll() {
-        guard !alerts.isEmpty else { return }
+        for (id, held) in preExecutionReplies {
+            held.timeout.cancel()
+            held.reply.send(SecurityGuardHooks.deny(reason: "Cleared from ClangNotch Security Guard."))
+            AuditLogStore.shared.updateOutcome(id: id, outcome: "blocked")
+            preExecutionReplies.removeValue(forKey: id)
+        }
         alerts.removeAll()
         turnAlertIDs.removeAll()
-        secretReadSessions.removeAll()
+        deferredTurnEdits.removeAll()
+        lastUserPromptBySession.removeAll()
+        secretTaintRemainingCalls.removeAll()
+        stagedScriptsBySession.removeAll()
+    }
+
+    // MARK: - Allowlist & Project Ignore Rules
+
+    func effectiveAllowedHosts() -> Set<String> {
+        let custom = AppSettings.shared.securityAllowedHosts
+            .split { $0 == "," || $0 == "\n" || $0.isWhitespace }
+            .map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return TranscriptAudit.defaultAllowedHosts.union(custom)
+    }
+
+    /// Ignores every signal the alert had, so the same call stays quiet next time.
+    func ignore(project: String, signals: [AuditSignal]) {
+        guard !project.isEmpty, !signals.isEmpty, !signals.contains(.selfTamper) else { return }
+        withUISettingChange {
+            var map = decodeIgnoredMap()
+            var list = map[project] ?? []
+            let added = signals.filter { $0 != .unreported }.map(\.rawValue).filter { !list.contains($0) }
+            if !added.isEmpty {
+                list.append(contentsOf: added)
+                map[project] = list
+                saveIgnoredMap(map)
+            }
+        }
+        alerts.removeAll { !$0.isPreExecution && isIgnored(project: $0.projectName, signals: $0.signals) && $0.projectName == project }
+    }
+
+    func removeIgnoredRule(project: String, signal: AuditSignal) {
+        withUISettingChange {
+            var map = decodeIgnoredMap()
+            guard var list = map[project] else { return }
+            list.removeAll { $0 == signal.rawValue }
+            if list.isEmpty {
+                map.removeValue(forKey: project)
+            } else {
+                map[project] = list
+            }
+            saveIgnoredMap(map)
+        }
+    }
+
+    func clearIgnoredRules() {
+        withUISettingChange {
+            saveIgnoredMap([:])
+        }
+    }
+
+    private func isIgnored(project: String?, signals: [AuditSignal]) -> Bool {
+        guard let project, !project.isEmpty else { return false }
+        if signals.contains(.selfTamper) { return false }
+        guard let ignoredRaw = decodeIgnoredMap()[project], !ignoredRaw.isEmpty else { return false }
+        let ignoredSet = Set(ignoredRaw)
+        return signals.allSatisfy { ignoredSet.contains($0.rawValue) }
+    }
+
+    private func decodeIgnoredMap() -> [String: [String]] {
+        guard let data = AppSettings.shared.securityIgnoredRulesJSON.data(using: .utf8),
+              let map = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    private func saveIgnoredMap(_ map: [String: [String]]) {
+        if let data = try? JSONEncoder().encode(map),
+           let str = String(data: data, encoding: .utf8) {
+            AppSettings.shared.securityIgnoredRulesJSON = str
+        }
+        reloadIgnoredRules()
+    }
+
+    private func reloadIgnoredRules() {
+        let map = decodeIgnoredMap()
+        var list: [IgnoredRule] = []
+        for (project, rawSignals) in map.sorted(by: { $0.key < $1.key }) {
+            for raw in rawSignals {
+                if let signal = AuditSignal(rawValue: raw) {
+                    list.append(IgnoredRule(project: project, signal: signal))
+                }
+            }
+        }
+        ignoredRulesList = list
+    }
+
+    /// Newest first, behind any call still held: the notch shows the first alert, and a held one
+    /// must stay in sight until it is answered. Trimming never drops a held one.
+    private func insert(_ alert: Alert) {
+        let held = { (a: Alert) in self.preExecutionReplies[a.id] != nil }
+        let index = held(alert) ? 0 : (alerts.firstIndex { !held($0) } ?? alerts.count)
+        alerts.insert(alert, at: index)
+        while alerts.count > Self.maxAlerts, let last = alerts.lastIndex(where: { !held($0) }) {
+            alerts.remove(at: last)
+        }
+    }
+
+    private static func normalized(_ text: String) -> String {
+        PermissionText.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func applyTracking(sessionKey: String, touchedSecret: Bool, newlyStaged: [String]) {
+        if touchedSecret {
+            secretTaintRemainingCalls[sessionKey] = Self.taintCallLimit
+        } else if let current = secretTaintRemainingCalls[sessionKey] {
+            let next = current - 1
+            if next <= 0 {
+                secretTaintRemainingCalls.removeValue(forKey: sessionKey)
+            } else {
+                secretTaintRemainingCalls[sessionKey] = next
+            }
+        }
+        if !newlyStaged.isEmpty {
+            var tracked = stagedScriptsBySession[sessionKey] ?? []
+            for path in newlyStaged where tracked.count < maxStagedScriptsPerSession {
+                tracked.insert(path)
+            }
+            stagedScriptsBySession[sessionKey] = tracked
+        }
+    }
+
+    private func recordFollowUp(_ list: inout [GuardFollowUp], held: HeldPreExecution) {
+        let now = Date()
+        list.removeAll { now.timeIntervalSince($0.at) > 15 }
+        list.append(GuardFollowUp(
+            agent: held.agent,
+            sessionId: held.sessionId,
+            transcript: held.transcript,
+            texts: held.matchTexts,
+            at: now
+        ))
+    }
+
+    private func consumeFollowUp(_ list: inout [GuardFollowUp], agent: PermissionRequestItem.Agent,
+                                 sessionId: String?, transcript: String, detail: String) -> Bool {
+        let now = Date()
+        list.removeAll { now.timeIntervalSince($0.at) > 15 }
+        let norm = Self.normalized(detail)
+        guard let index = list.firstIndex(where: { entry in
+            guard entry.agent == agent else { return false }
+            let sameTranscript = !entry.transcript.isEmpty && !transcript.isEmpty && entry.transcript == transcript
+            let sameSession = sessionId != nil && entry.sessionId == sessionId
+            guard sameTranscript || sameSession else { return false }
+            return entry.texts.isEmpty || norm.isEmpty || entry.texts.contains(norm)
+        }) else {
+            return false
+        }
+        list.remove(at: index)
+        return true
+    }
+
+    private func emitAlert(id: String, agent: PermissionRequestItem.Agent, sessionId: String,
+                           finding: AuditFinding, isSubagent: Bool, isPreExecution: Bool,
+                           canHandOffToTerminal: Bool = false, projectName: String?, at now: Date) {
+        let alert = Alert(
+            id: id,
+            agent: agent,
+            sessionId: sessionId,
+            signals: finding.signals,
+            severity: finding.maxSeverity,
+            toolName: finding.toolName,
+            target: finding.target,
+            targetBasename: finding.targetBasename,
+            matchedExcerpt: finding.matchedExcerpt,
+            isSubagent: isSubagent,
+            isPreExecution: isPreExecution,
+            canHandOffToTerminal: canHandOffToTerminal,
+            projectName: projectName,
+            detectedAt: now
+        )
+        insert(alert)
+        let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
+        if !isPreExecution && !finding.signals.contains(.unreported) {
+            turnAlertIDs[sessionKey, default: []].append(id)
+        }
+        recordAuditLog(id: id, agent: agent, sessionId: sessionId, finding: finding,
+                       isSubagent: isSubagent, projectName: projectName,
+                       outcome: isPreExecution ? "pending" : "observed", at: now)
+    }
+
+    private func recordAuditLog(id: String, agent: PermissionRequestItem.Agent, sessionId: String,
+                                finding: AuditFinding, isSubagent: Bool, projectName: String?,
+                                outcome: String, at now: Date) {
+        let logTarget = finding.target.count > 1_000
+            ? String(finding.target.prefix(999)) + "…"
+            : finding.target
+        AuditLogStore.shared.append(AuditLogEntry(
+            id: id,
+            timestamp: now,
+            severity: finding.maxSeverity,
+            agent: "\(agent)",
+            sessionId: sessionId,
+            projectName: projectName,
+            toolName: finding.toolName,
+            signals: finding.signals.map(\.rawValue),
+            target: logTarget,
+            isSubagent: isSubagent,
+            unreported: finding.signals.contains(.unreported),
+            outcome: outcome
+        ))
     }
 }

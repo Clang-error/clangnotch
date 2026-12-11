@@ -175,7 +175,7 @@ struct PermissionDropdownView: View {
     /// 전체 보기 was pressed: 허용 works once the whole text is read to the end.
     var expanded = false
     var onExpand: () -> Void = {}
-    let onDecide: (PermissionRequestCenter.Decision) -> Void
+    let onDecide: (PermissionRequestCenter.Decision, Bool) -> Void
     @State private var timeLeft: CGFloat = 1
     @State private var seenEnd = false
     /// A click meant for the request before this one can land on 허용 right after it is replaced.
@@ -184,12 +184,20 @@ struct PermissionDropdownView: View {
     @ObservedObject private var settings = AppSettings.shared
 
     /// Shorter under the risk banner, so the dropdown stays under `maximumPeekHeight`.
-    private var expandedHeight: CGFloat { item.risks.isEmpty ? 150 : 90 }
+    private var expandedHeight: CGFloat { item.hasRisks ? 90 : 150 }
     private var text: PermissionText { item.text }
-    private var blockedByRisk: Bool { !item.risks.isEmpty && !settings.permissionAllowFlagged }
-    private var canAllow: Bool {
-        !blockedByRisk && (text.isWhole || settings.permissionAllowUnread || (expanded && seenEnd && !text.isTooLong))
+    private var hasReadToEnd: Bool { expanded && seenEnd }
+    private var allowDecision: NotchAllowPolicy.Decision {
+        NotchAllowPolicy.evaluate(
+            hasRisk: item.hasRisks,
+            text: text,
+            hasReadToEnd: hasReadToEnd,
+            canHandOff: true,
+            allowFlagged: settings.permissionAllowFlagged,
+            allowUnread: settings.permissionAllowUnread
+        )
     }
+    private var canAllow: Bool { allowDecision.isAllowed }
     static let warning = Color(red: 1, green: 0.42, blue: 0.36)
     static let allowBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
@@ -207,7 +215,7 @@ struct PermissionDropdownView: View {
             }
             .popIn()
 
-            if !item.risks.isEmpty { riskBanner }
+            if item.hasRisks { riskBanner }
 
             if !text.full.isEmpty {
                 VStack(alignment: .leading, spacing: 3) { detailText }
@@ -220,9 +228,9 @@ struct PermissionDropdownView: View {
 
             HStack(spacing: 6) {
                 PeekBarButton(title: inTerminal ? L("터미널에서", "In terminal") : L("앱에서", "In app"),
-                              icon: inTerminal ? "terminal" : "macwindow", style: .ghost) { onDecide(.terminal) }
+                              icon: inTerminal ? "terminal" : "macwindow", style: .ghost) { onDecide(.terminal, false) }
                     .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
-                PeekBarButton(title: L("거부", "Deny")) { onDecide(.deny) }
+                PeekBarButton(title: L("거부", "Deny")) { onDecide(.deny, false) }
                 allowButton
                     .frame(minWidth: 160)
             }
@@ -232,7 +240,7 @@ struct PermissionDropdownView: View {
     }
 
     private var allowButton: some View {
-        Button { if canAllow, Date().timeIntervalSince(shownAt) >= Self.clickGuard { onDecide(.allow) } } label: {
+        Button { if canAllow, Date().timeIntervalSince(shownAt) >= Self.clickGuard { onDecide(.allow, hasReadToEnd) } } label: {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(canAllow ? Self.allowBlue.opacity(0.35) : NotchPalette.ink.opacity(0.07))
@@ -249,8 +257,8 @@ struct PermissionDropdownView: View {
                             let left = Int(max(0, PermissionRequestCenter.waitLimit - context.date.timeIntervalSince(item.receivedAt)).rounded(.up))
                             Text(L("허용 (\(left)초)", "Allow (\(left)s)")).monospacedDigit()
                         }
-                    } else {
-                        Text(lockReason)
+                    } else if let reason = allowDecision.lockedReason {
+                        Text(reason.label)
                     }
                 }
                 .font(.system(size: 12.5, weight: .semibold))
@@ -262,11 +270,7 @@ struct PermissionDropdownView: View {
         }
         .buttonStyle(.plain)
         .disabled(!canAllow)
-        .help(canAllow ? "" : blockedByRisk
-              ? L("터미널에서 확인", "Check it in the terminal")
-              : text.isTooLong
-              ? L("긴 명령은 노치에서 허용 불가", "Too long to allow from the notch (security)")
-              : L("전체 보기 확인 후 허용", "Show all of it before allowing"))
+        .help(allowDecision.lockedReason?.helpText ?? "")
         .onAppear {
             let remaining = max(0, PermissionRequestCenter.waitLimit - Date().timeIntervalSince(item.receivedAt))
             timeLeft = remaining / PermissionRequestCenter.waitLimit
@@ -274,16 +278,10 @@ struct PermissionDropdownView: View {
         }
     }
 
-    private var lockReason: String {
-        if blockedByRisk { return L("터미널에서 확인", "Check in terminal") }
-        if text.isTooLong { return L("길이 초과", "Too long") }
-        return L("끝까지 확인 후 허용", "Read it all first")
-    }
-
     private var riskBanner: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(item.risks, id: \.self) { risk in
-                Label(risk.reason, systemImage: "exclamationmark.triangle.fill")
+            ForEach(item.riskReasons, id: \.self) { reason in
+                Label(reason, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(Self.warning)
                     .padding(.horizontal, 9)
@@ -469,7 +467,7 @@ struct ChatQuestionDropdownView: View {
             .popIn()
 
             PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                .newHighlight(cornerRadius: 10, delay: 0.25)
+                .newHighlight(delay: 0.25)
                 .popIn(delay: 0.07)
         }
         .padding(.top, 8)
@@ -561,6 +559,13 @@ struct SecurityAlertPeekHeader: View {
     }
 }
 
+/// Where the bottom of expanded `SecurityEvidenceBox` text sits in its scroll box.
+private struct SecurityEndKey: PreferenceKey {
+    static let space = "securityEvidenceText"
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
+}
+
 /// Shared expandable monospace evidence box for security alerts (dropdown + SECURITY ALERT card).
 private struct SecurityEvidenceBox: View {
     let text: String
@@ -570,12 +575,16 @@ private struct SecurityEvidenceBox: View {
     let collapsedLines: Int
     let expandedMaxHeight: CGFloat
     let expanded: Bool
+    var isTooLong: Bool = false
+    var trackScrollEnd: Bool = false
+    var showScrollHint: Bool = false
+    var onReachEnd: (() -> Void)? = nil
     let onToggle: () -> Void
     @State private var copied = false
 
     private var lines: [String] { text.components(separatedBy: "\n") }
     private var canExpand: Bool {
-        lines.count > collapsedLines || text.count > (collapsedLines == 2 ? 70 : 130)
+        !isTooLong && (lines.count > collapsedLines || text.count > (collapsedLines == 2 ? 70 : 130))
     }
 
     var body: some View {
@@ -585,7 +594,7 @@ private struct SecurityEvidenceBox: View {
                 .frame(width: railWidth)
 
             VStack(alignment: .leading, spacing: 5) {
-                if expanded {
+                if expanded && !isTooLong {
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 2) {
                             if lines.count > 1 {
@@ -606,22 +615,42 @@ private struct SecurityEvidenceBox: View {
                                     .foregroundColor(NotchPalette.ink.opacity(0.9))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            if trackScrollEnd {
+                                Color.clear.frame(height: 1)
+                                    .background(GeometryReader { proxy in
+                                        Color.clear.preference(key: SecurityEndKey.self,
+                                                               value: proxy.frame(in: .named(SecurityEndKey.space)).maxY)
+                                    })
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     }
                     .scrollIndicators(.never)
+                    .coordinateSpace(name: SecurityEndKey.space)
                     .frame(maxHeight: expandedMaxHeight)
+                    .onPreferenceChange(SecurityEndKey.self) { bottom in
+                        if trackScrollEnd, bottom <= expandedMaxHeight + 1 { onReachEnd?() }
+                    }
                 } else {
                     Text(text)
                         .font(.system(size: fontSize, design: .monospaced))
                         .foregroundColor(NotchPalette.ink.opacity(0.88))
                         .lineLimit(collapsedLines)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if isTooLong {
+                        Text(L("… 노치 허용 길이 초과", "… Too long to allow here (security)"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
+                    }
                 }
 
                 HStack(spacing: 10) {
-                    if canExpand {
+                    if expanded && showScrollHint {
+                        Text(L("↓ 끝까지 내리면 허용", "↓ Scroll to the end to allow"))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(NotchPalette.ink.opacity(0.55))
+                    } else if canExpand {
                         Button(action: onToggle) {
                             Text(expanded
                                  ? L("접기", "Collapse")
@@ -665,7 +694,7 @@ private struct SecurityEvidenceBox: View {
     }
 }
 
-/// 보안 경고 드롭다운: high-urgency crimson alert for risky or concealed agent executions.
+/// 보안 경고 드롭다운: high-urgency crimson alert for risky, pre-execution blocked, or concealed executions.
 struct SecurityAlertDropdownView: View {
     let alert: SecurityAuditCenter.Alert
     let projectName: SessionLabel
@@ -676,16 +705,70 @@ struct SecurityAlertDropdownView: View {
     var onToggleExpand: () -> Void = {}
     let onOpen: () -> Void
     let onClear: () -> Void
+    var onInterrupt: (() -> Void)? = nil
+    var onBlock: (() -> Void)? = nil
+    var onAllowOnce: ((Bool) -> Void)? = nil
+    var onHandOffToTerminal: (() -> Void)? = nil
+    var onIgnoreForProject: ((Bool) -> Void)? = nil
+    @ObservedObject private var settings = AppSettings.shared
+    @State private var seenEnd = false
+
+    private var sortedSignals: [AuditSignal] {
+        alert.signals.sorted { $0.severity > $1.severity }
+    }
+
+    private var evidenceText: PermissionText { PermissionText(alert.target) }
+    private var isTargetTooLong: Bool {
+        evidenceText.isTooLong || alert.signals.contains(.tooLongToCheck)
+    }
+    private var hasReadToEnd: Bool { expanded && seenEnd }
+    private var allowDecision: NotchAllowPolicy.Decision {
+        NotchAllowPolicy.evaluate(
+            hasRisk: true,
+            text: evidenceText,
+            tooLong: alert.signals.contains(.tooLongToCheck),
+            hasReadToEnd: hasReadToEnd,
+            canHandOff: alert.canHandOffToTerminal,
+            allowFlagged: settings.permissionAllowFlagged,
+            allowUnread: settings.permissionAllowUnread
+        )
+    }
+    private var canAllow: Bool { allowDecision.isAllowed }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     if !projectName.isEmpty {
                         SessionLabelText(label: projectName, size: 15, prominent: true)
                     }
+                    if alert.isSubagent {
+                        Text("Subagent")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink.opacity(0.85))
+                            .padding(.horizontal, 6)
+                            .frame(height: 18)
+                            .background(NotchPalette.ink.opacity(0.12), in: Capsule())
+                            .fixedSize()
+                    }
+                    if alert.isPreExecution {
+                        Text(L("실행 전 확인", "Pre-run check"))
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(accent)
+                            .padding(.horizontal, 6)
+                            .frame(height: 18)
+                            .background(accent.opacity(0.22), in: Capsule())
+                            .fixedSize()
+                    }
                     Spacer(minLength: 4)
+                    Text(alert.severity.rawValue.uppercased())
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(alert.severity == .critical ? accent : NotchPalette.ink.opacity(0.8))
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background((alert.severity == .critical ? accent : NotchPalette.ink).opacity(0.16), in: Capsule())
+                        .fixedSize()
                     Text(alert.toolName)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundColor(NotchPalette.ink.opacity(0.72))
@@ -696,7 +779,7 @@ struct SecurityAlertDropdownView: View {
                 }
 
                 HStack(spacing: 5) {
-                    ForEach(Array(alert.signals.prefix(3)), id: \.rawValue) { signal in
+                    ForEach(Array(sortedSignals.prefix(3)), id: \.rawValue) { signal in
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 9, weight: .bold))
@@ -711,14 +794,24 @@ struct SecurityAlertDropdownView: View {
                         .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 0.75))
                         .fixedSize()
                     }
+                    Spacer(minLength: 0)
+                    if let onIgnoreForProject {
+                        let ignoreLocked = alert.isPreExecution && !canAllow
+                        Button { onIgnoreForProject(hasReadToEnd) } label: {
+                            Text(L("이 프로젝트에서 무시", "Ignore in project"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(ignoreLocked)
+                        .help(ignoreLocked ? (allowDecision.lockedReason?.helpText ?? "") : "")
+                    }
                 }
 
-                if let summary = alert.signals.first?.summary {
-                    Text(summary)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(NotchPalette.ink.opacity(0.9))
-                        .lineLimit(2)
-                }
+                Text(alert.primarySignal.summary)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.9))
+                    .lineLimit(2)
 
                 SecurityEvidenceBox(
                     text: alert.target,
@@ -728,8 +821,23 @@ struct SecurityAlertDropdownView: View {
                     collapsedLines: 3,
                     expandedMaxHeight: 130,
                     expanded: expanded,
+                    isTooLong: isTargetTooLong,
+                    trackScrollEnd: alert.isPreExecution,
+                    showScrollHint: alert.isPreExecution && allowDecision == .locked(.unread),
+                    onReachEnd: { seenEnd = true },
                     onToggle: onToggleExpand
                 )
+
+                if let excerpt = alert.matchedExcerpt {
+                    Text(L("끝부분 탐지: ", "Tail match: ") + excerpt)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(accent.opacity(0.9))
+                        .lineLimit(2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
             }
             .padding(11)
             .background(
@@ -744,15 +852,60 @@ struct SecurityAlertDropdownView: View {
             .popIn()
 
             HStack(spacing: 8) {
-                PeekBarButton(title: openTitle, icon: openIcon, style: .tint(accent), glass: true, action: onOpen)
-                    .newHighlight(cornerRadius: 10, delay: 0.25)
-                PeekBarButton(title: L("확인함", "Acknowledge"), style: .ghost, action: onClear)
-                    .frame(minWidth: 96)
-                    .fixedSize(horizontal: true, vertical: false)
+                if alert.isPreExecution, let onBlock, let onAllowOnce {
+                    PeekBarButton(title: L("차단", "Block"), icon: "xmark.shield.fill",
+                                  style: .tint(accent), glass: true, action: onBlock)
+                        .newHighlight(delay: 0.25)
+                    if canAllow {
+                        PeekBarButton(title: L("이번만 허용", "Allow once"), style: .ghost) {
+                            onAllowOnce(hasReadToEnd)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    } else if let reason = allowDecision.lockedReason {
+                        Button {} label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(reason.label)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundColor(NotchPalette.ink.opacity(0.4))
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(NotchPalette.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(true)
+                        .help(reason.helpText)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    if alert.canHandOffToTerminal, let onHandOffToTerminal {
+                        PeekBarButton(title: L("터미널에서", "In terminal"), icon: "terminal",
+                                      style: .ghost, action: onHandOffToTerminal)
+                            .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
+                    } else {
+                        PeekBarButton(title: openTitle, icon: openIcon, style: .ghost, action: onOpen)
+                    }
+                } else if let onInterrupt {
+                    PeekBarButton(title: L("세션 중단", "Stop session"), icon: "stop.circle.fill",
+                                  style: .tint(accent), glass: true, action: onInterrupt)
+                        .newHighlight(delay: 0.25)
+                    PeekBarButton(title: openTitle, icon: openIcon, style: .ghost, action: onOpen)
+                    PeekBarButton(title: L("확인함", "Ack"), style: .ghost, action: onClear)
+                        .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    PeekBarButton(title: openTitle, icon: openIcon, style: .tint(accent), glass: true, action: onOpen)
+                        .newHighlight(delay: 0.25)
+                    PeekBarButton(title: L("확인함", "Acknowledge"), style: .ghost, action: onClear)
+                        .frame(minWidth: 96)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
             .popIn(delay: 0.07)
         }
         .padding(.top, 8)
+        .onChange(of: alert.id) { _, _ in seenEnd = false }
         .id(alert.id)
     }
 }
@@ -765,7 +918,36 @@ struct SecurityAlertCardView: View {
     let openTitle: String
     let openIcon: String
     let onOpen: () -> Void
+    var onInterrupt: (() -> Void)? = nil
+    var onBlock: (() -> Void)? = nil
+    var onAllowOnce: ((Bool) -> Void)? = nil
+    var onHandOffToTerminal: (() -> Void)? = nil
+    var onIgnoreForProject: ((Bool) -> Void)? = nil
+    @ObservedObject private var settings = AppSettings.shared
     @State private var expanded = false
+    @State private var seenEnd = false
+
+    private var sortedSignals: [AuditSignal] {
+        alert.signals.sorted { $0.severity > $1.severity }
+    }
+
+    private var evidenceText: PermissionText { PermissionText(alert.target) }
+    private var isTargetTooLong: Bool {
+        evidenceText.isTooLong || alert.signals.contains(.tooLongToCheck)
+    }
+    private var hasReadToEnd: Bool { expanded && seenEnd }
+    private var allowDecision: NotchAllowPolicy.Decision {
+        NotchAllowPolicy.evaluate(
+            hasRisk: true,
+            text: evidenceText,
+            tooLong: alert.signals.contains(.tooLongToCheck),
+            hasReadToEnd: hasReadToEnd,
+            canHandOff: alert.canHandOffToTerminal,
+            allowFlagged: settings.permissionAllowFlagged,
+            allowUnread: settings.permissionAllowUnread
+        )
+    }
+    private var canAllow: Bool { allowDecision.isAllowed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -773,7 +955,36 @@ struct SecurityAlertCardView: View {
                 if !projectName.isEmpty {
                     SessionLabelText(label: projectName, size: 12, prominent: true)
                 }
-                ForEach(Array(alert.signals.prefix(2)), id: \.rawValue) { signal in
+                if alert.isSubagent {
+                    Text("Subagent")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(NotchPalette.ink.opacity(0.8))
+                        .padding(.horizontal, 5)
+                        .frame(height: 16)
+                        .background(NotchPalette.ink.opacity(0.12), in: Capsule())
+                        .fixedSize()
+                }
+                if alert.isPreExecution {
+                    Text(L("실행 전 확인", "Pre-run check"))
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 5)
+                        .frame(height: 16)
+                        .background(accent.opacity(0.2), in: Capsule())
+                        .fixedSize()
+                }
+                Spacer(minLength: 4)
+                Text(alert.severity.rawValue.uppercased())
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(alert.severity == .critical ? accent : NotchPalette.ink.opacity(0.75))
+                    .padding(.horizontal, 5)
+                    .frame(height: 16)
+                    .background((alert.severity == .critical ? accent : NotchPalette.ink).opacity(0.15), in: Capsule())
+                    .fixedSize()
+            }
+
+            HStack(spacing: 5) {
+                ForEach(Array(sortedSignals.prefix(3)), id: \.rawValue) { signal in
                     Text(signal.badge)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(accent)
@@ -782,7 +993,24 @@ struct SecurityAlertCardView: View {
                         .background(accent.opacity(0.18), in: Capsule())
                         .fixedSize()
                 }
+                Spacer(minLength: 0)
+                if let onIgnoreForProject {
+                    let ignoreLocked = alert.isPreExecution && !canAllow
+                    Button { onIgnoreForProject(hasReadToEnd) } label: {
+                        Text(L("무시", "Ignore"))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(ignoreLocked)
+                    .help(ignoreLocked ? (allowDecision.lockedReason?.helpText ?? "") : "")
+                }
             }
+
+            Text(alert.primarySignal.summary)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.85))
+                .lineLimit(2)
 
             SecurityEvidenceBox(
                 text: alert.target,
@@ -792,6 +1020,10 @@ struct SecurityAlertCardView: View {
                 collapsedLines: 2,
                 expandedMaxHeight: 180,
                 expanded: expanded,
+                isTooLong: isTargetTooLong,
+                trackScrollEnd: alert.isPreExecution,
+                showScrollHint: alert.isPreExecution && allowDecision == .locked(.unread),
+                onReachEnd: { seenEnd = true },
                 onToggle: {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         expanded.toggle()
@@ -799,15 +1031,91 @@ struct SecurityAlertCardView: View {
                 }
             )
 
-            Button(action: onOpen) {
-                Label(openTitle, systemImage: openIcon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(accent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+            HStack(spacing: 6) {
+                if alert.isPreExecution, let onBlock, let onAllowOnce {
+                    Button(action: onBlock) {
+                        Label(L("차단", "Block"), systemImage: "xmark.shield.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(NotchHoverButtonStyle())
+
+                    if canAllow {
+                        Button { onAllowOnce(hasReadToEnd) } label: {
+                            Text(L("이번만 허용", "Allow once"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(NotchPalette.ink.opacity(0.85))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(NotchHoverButtonStyle())
+                    } else if let reason = allowDecision.lockedReason {
+                        Button {} label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(reason.label)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(NotchPalette.ink.opacity(0.4))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(true)
+                        .help(reason.helpText)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if alert.canHandOffToTerminal, let onHandOffToTerminal {
+                        Button(action: onHandOffToTerminal) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(NotchHoverButtonStyle())
+                        .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
+                    } else {
+                        Button(action: onOpen) {
+                            Image(systemName: openIcon)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(NotchHoverButtonStyle())
+                    }
+                } else {
+                    Button(action: onOpen) {
+                        Label(openTitle, systemImage: openIcon)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(NotchHoverButtonStyle())
+
+                    if let onInterrupt {
+                        Button(action: onInterrupt) {
+                            Label(L("세션 중단", "Stop"), systemImage: "stop.circle.fill")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        .buttonStyle(NotchHoverButtonStyle())
+                    }
+                }
             }
-            .buttonStyle(NotchHoverButtonStyle())
         }
     }
 }
@@ -861,7 +1169,7 @@ struct DoneDropdownView: View {
             }
             .popIn()
             PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                .newHighlight(cornerRadius: 10, delay: 0.25)
+                .newHighlight(delay: 0.25)
                 .popIn(delay: 0.07)
         }
         .padding(.top, 14)
@@ -972,7 +1280,7 @@ struct PermissionPeekHeader: View {
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
         } right: {
-            if !item.risks.isEmpty {
+            if item.hasRisks {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10, weight: .semibold))

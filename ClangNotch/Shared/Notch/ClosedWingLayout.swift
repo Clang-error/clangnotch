@@ -30,6 +30,8 @@ struct ClosedWingInput {
         var activeTool: Tool?
         var recentTool: Tool?
         var isQuestionWaiting = false
+        /// A session of its is at work that isn't the one waiting on a question.
+        var worksBesideQuestion = false
         var iconCount = 0
         var shells = 0
         var turnStart: Date?
@@ -222,7 +224,10 @@ struct ClosedWingLayout {
         let claudeQuestionOnRight = claude.isQuestionWaiting && isPaired
         let geminiQuestionOnRight = gemini.isQuestionWaiting && geminiOnRight
         let questionOnRight = claudeQuestionOnRight || geminiQuestionOnRight || (isQuestionWait && !isPaired)
-        let questionWaitOnLeft = isQuestionWait && !isPaired
+        // While another session works, the left wing keeps showing that work and the question takes
+        // only the right wing.
+        let worksBesideQuestion = claude.worksBesideQuestion || codex.worksBesideQuestion || gemini.worksBesideQuestion
+        let questionWaitOnLeft = isQuestionWait && !isPaired && !worksBesideQuestion
 
         // Done and the AirPods wings never cover something that waits on the user.
         let done = isLocked || isQuestionWait || needsPermission ? nil : input.done

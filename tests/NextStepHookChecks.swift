@@ -28,6 +28,15 @@ struct NextStepHookChecks {
         let restored = try json()
         precondition(stop.count == 1 && NSDictionary(dictionary: restored).isEqual(to: before), "turning it off leaves the file as it was")
 
+        // A changed hook of ours keeps its place, so the hooks after it keep theirs (Codex trusts by place).
+        let placed = dir.appendingPathComponent("placed.json")
+        try Data(#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"old # mine"}]},{"matcher":"x","hooks":[{"type":"command","command":"echo theirs"}]}]}}"#.utf8).write(to: placed)
+        try HookSettingsFile.sync(placed, event: "PreToolUse", marker: "# mine", backupSuffix: "bak",
+                                  group: ["hooks": [["type": "command", "command": "new # mine"]]])
+        let pre = ((try JSONSerialization.jsonObject(with: Data(contentsOf: placed)) as! [String: Any])["hooks"] as! [String: Any])["PreToolUse"] as! [[String: Any]]
+        precondition(pre.count == 2 && ((pre[0]["hooks"] as! [[String: Any]])[0]["command"] as? String) == "new # mine"
+                     && pre[1]["matcher"] as? String == "x", "rewriting ours must not move it behind the others")
+
         // Only ours in Stop: turning it off removes the key again.
         let bare = dir.appendingPathComponent("bare.json")
         try Data(#"{"keep":"me"}"#.utf8).write(to: bare)

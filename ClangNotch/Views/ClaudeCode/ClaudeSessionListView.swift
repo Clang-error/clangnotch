@@ -80,6 +80,11 @@ struct ClaudeSessionListView: View {
                             SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
                                          shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
                                          showsShells: AppSettings.shared.showClaudeBackgroundShells,
+                                         openSubagent: { subagent in
+                                             guard let session = row.claude.first else { return }
+                                             manager.selectSession(session)
+                                             onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: subagent.awaitedToolUseId))
+                                         },
                                          openShell: { shell in
                                              guard let session = row.claude.first else { return }
                                              manager.selectSession(session)
@@ -89,7 +94,7 @@ struct ClaudeSessionListView: View {
                     }
                     // Only the first eight are staggered; past that the wait would be noticeable.
                     .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
-                    .newHighlight(cornerRadius: 10, active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
+                    .newHighlight(active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                 }
             }
             .padding(4)
@@ -685,6 +690,7 @@ private struct SubagentRows: View {
     let subagents: [ClaudeSubagent]
     var shells: [ClaudeBackgroundShell] = []
     var showsShells = true
+    var openSubagent: (ClaudeSubagent) -> Void = { _ in }
     var openShell: (ClaudeBackgroundShell) -> Void = { _ in }
     @ObservedObject private var settings = AppSettings.shared
     /// Rows shown before "+N개 더", subagents first.
@@ -699,24 +705,28 @@ private struct SubagentRows: View {
         if total > 0 {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(subagents.prefix(limit)) { subagent in
-                    line {
-                        Image("ClaudeIcon")
-                            .resizable()
-                            .foregroundColor(NotchPalette.ink)
-                            .frame(width: 11, height: 11)
-                            .shadow(color: Color.orange.opacity(0.8), radius: 3)
-                            .overlay {
-                                if settings.experimentalClaudeIconHats {
-                                    ClaudeIconHatView(hat: .propeller, iconSize: 11)
+                    Button { openSubagent(subagent) } label: {
+                        line {
+                            Image("ClaudeIcon")
+                                .resizable()
+                                .foregroundColor(NotchPalette.ink)
+                                .frame(width: 11, height: 11)
+                                .shadow(color: Color.orange.opacity(0.8), radius: 3)
+                                .overlay {
+                                    if settings.experimentalClaudeIconHats {
+                                        ClaudeIconHatView(hat: .propeller, iconSize: 11)
+                                    }
                                 }
-                            }
-                    } name: {
-                        Text(subagent.description.isEmpty || subagent.agentType.isEmpty
-                             ? (subagent.description.isEmpty ? subagent.agentType : subagent.description)
-                             : "\(subagent.agentType): \(subagent.description)")
-                    } detail: {
-                        activity(of: subagent)
+                        } name: {
+                            Text(subagent.description.isEmpty || subagent.agentType.isEmpty
+                                 ? (subagent.description.isEmpty ? subagent.agentType : subagent.description)
+                                 : "\(subagent.agentType): \(subagent.description)")
+                        } detail: {
+                            activity(of: subagent)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: 7))
                     .help(subagent.agentType)
                 }
                 ForEach(shownShells) { shell in

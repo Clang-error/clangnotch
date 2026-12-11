@@ -294,6 +294,11 @@ final class GeminiManager: ObservableObject {
 
         let now = Date()
         let finishes = turns.receive(json, at: now) { _ in GeminiTranscript.parent(transcript) }
+        if !turns.subagents.contains(id),
+           json["hookEventName"] as? String == "PreInvocation",
+           json["invocationNum"] as? Int == 0 {
+            SecurityAuditCenter.shared.clearTaintOnUserMessage(agent: .gemini, sessionId: id, userPrompt: json["prompt"] as? String)
+        }
         if json["hookEventName"] as? String == "PostToolUse",
            let call = json["toolCall"] as? [String: Any],
            let name = call["name"] as? String {
@@ -302,13 +307,25 @@ final class GeminiManager: ObservableObject {
             let args = call["args"] as? [String: Any] ?? [:]
             let command = args["CommandLine"] as? String
             let filePaths = [args["Path"] as? String, args["TargetFile"] as? String].compactMap { $0 }
+            let urls = [
+                args["Url"] as? String,
+                args["URL"] as? String,
+                args["url"] as? String,
+                args["Uri"] as? String,
+            ].compactMap { $0 }
+            let content = Self.extractGeminiAuditContent(args: args)
+            let projectName = availableSessions.first(where: { $0.id == ownerId })?.displayName
             SecurityAuditCenter.shared.inspectToolCall(
                 agent: .gemini,
                 sessionId: ownerId,
                 callId: callId,
                 toolName: name,
                 command: command,
-                filePaths: filePaths
+                filePaths: filePaths,
+                content: content,
+                urls: urls,
+                isSubagent: turns.subagents.contains(id),
+                projectName: projectName
             )
         }
         guard !turns.subagents.contains(id) else {
@@ -483,6 +500,32 @@ final class GeminiManager: ObservableObject {
 
     func focusApp(for sessionId: String) {
         resolveTerminal(sessionId, host: host(of: sessionId), thenOpen: true)
+    }
+
+    /// Only Gemini CLI (`agy`) owns a dedicated process per conversation; the IDE app shares
+    /// `language_server` across sessions so it must never be interrupted via SIGINT.
+    func canInterrupt(sessionId: String) -> Bool {
+        guard host(of: sessionId) == .cli, let pid = pids[sessionId], pid > 1 else { return false }
+        return kill(pid, 0) == 0
+    }
+
+    @discardableResult
+    func interruptSession(id sessionId: String) -> Bool {
+        guard canInterrupt(sessionId: sessionId), let pid = pids[sessionId] else { return false }
+        let ok = kill(pid, SIGINT) == 0
+        debugLog("Sent SIGINT to Gemini CLI session \(sessionId) pid=\(pid) ok=\(ok)")
+        return ok
+    }
+
+    private static func extractGeminiAuditContent(args: [String: Any]) -> String? {
+        if let chunks = args["ReplacementChunks"] as? [[String: Any]] {
+            let joined = chunks.compactMap { $0["ReplacementContent"] as? String }.joined(separator: "\n")
+            if !joined.isEmpty { return joined }
+        }
+        return (args["Content"] as? String)
+            ?? (args["CodeContent"] as? String)
+            ?? (args["ReplacementContent"] as? String)
+            ?? (args["Replacement"] as? String)
     }
 
     // MARK: - While a turn runs

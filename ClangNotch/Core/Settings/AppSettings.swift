@@ -141,6 +141,12 @@ public final class AppSettings: ObservableObject {
     @AppStorage("permissionAllowFlagged") public var permissionAllowFlagged: Bool = false
     @AppStorage("permissionAllowUnread") public var permissionAllowUnread: Bool = false
     @AppStorage("enableSecurityAudit") public var enableSecurityAudit: Bool = true
+    @AppStorage("enablePreToolSecurityGuard") public var enablePreToolSecurityGuard: Bool = true
+    @AppStorage("preToolGuardInBypassMode") public var preToolGuardInBypassMode: Bool = true
+    /// A held call nobody answered in time runs instead of being blocked.
+    @AppStorage("preToolGuardTimeoutAllows") public var preToolGuardTimeoutAllows: Bool = false
+    @AppStorage("securityAllowedHosts") public var securityAllowedHosts: String = ""
+    @AppStorage("securityIgnoredRulesJSON") public var securityIgnoredRulesJSON: String = "{}"
     @AppStorage("experimentalClaudeIconHats") public var experimentalClaudeIconHats: Bool = false
     @AppStorage("experimentalExternalIsland") public var experimentalExternalIsland: Bool = false
     @AppStorage("experimentalExternalIslandIdle") public var experimentalExternalIslandIdle: Bool = true

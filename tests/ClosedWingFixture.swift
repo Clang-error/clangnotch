@@ -98,4 +98,5 @@ struct FixtureSession { let id: String }
     var claudeHasChatQuestion = false
     var codexHasChatQuestion = false
     var geminiHasChatQuestion = false
+    var chatQuestionSessionIDs: Set<String> = []
 }

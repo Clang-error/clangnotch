@@ -78,6 +78,10 @@ final class HookReceiver {
             if let reply = request.reply {
                 CodexSleepHolds.shared.receive(request.body, reply: reply)
             }
+        case .securityGuardHook:
+            if let reply = request.reply {
+                SecurityAuditCenter.shared.receivePreToolGuard(request.body, reply: reply)
+            }
         case .other:
             break
         }
@@ -98,7 +102,7 @@ final class HookReceiver {
             ClaudeCodeManager.shared.handleRemoteHook(host: host, json: json)
         case .permissionHook:
             if let reply = request.reply { PermissionRequestCenter.shared.receiveRemoteQuestion(json, reply: reply) }
-        case .geminiHook, .geminiStatus, .nextStepHook, .sessionOfferHook, .codexSleepHook, .other:
+        case .geminiHook, .geminiStatus, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook, .other:
             request.reply?.send(nil)
         }
     }

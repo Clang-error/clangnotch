@@ -126,7 +126,7 @@ private final class HookConnection {
             break
         case .refused(let status):
             respond(status)
-        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook, .codexSleepHook].contains(route):
+        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook].contains(route):
             let reply = HookReply { [weak self] answer in self?.respond(200, body: answer) }
             heldReply = reply
             deliver(.init(route: route, body: body, reply: reply))
