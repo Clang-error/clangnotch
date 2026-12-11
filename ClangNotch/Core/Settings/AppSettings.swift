@@ -111,6 +111,9 @@ public final class AppSettings: ObservableObject {
     @AppStorage("sessionCardPageOrder") public var sessionCardPageOrder: String = ""
 
 
+    /// 빛 번짐: how strongly the glow's widest halo spreads light around the notch, 0…1.
+    @AppStorage("glowSpread") public var glowSpread: Double = 0.6
+
     // On battery the glow is capped at 30 fps; no cap while charging.
     @AppStorage("batterySaverEnabled") public var batterySaverEnabled: Bool = true
 

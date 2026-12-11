@@ -30,31 +30,51 @@ enum ClaudeIconHat: Equatable {
 struct ClaudeIconHatView: View {
     let hat: ClaudeIconHat
     var iconSize: CGFloat = 12
+    /// The ring cuts away what is under it instead of painting the notch's colour, which shows as
+    /// a dark outline on glass. Only inside a compositing group (the closed wing's icon stack).
+    var cutsOut = false
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Canvas { context, size in
-            // Shapes are in icon points (a 12pt icon), from the middle of the hat's base.
-            let unit = iconSize / 12
-            let transform = CGAffineTransform(translationX: size.width / 2 + unit, y: size.height / 2 - 3.5 * unit)
-                .rotated(by: 13 * .pi / 180)
-                .scaledBy(x: unit, y: unit)
-            let pieces = Self.pieces(hat).map { (path: $0.path.applying(transform), color: $0.color) }
-            let ring = GraphicsContext.Shading.color(colorScheme == .dark ? .black : .white)
-            for piece in pieces {
-                context.stroke(piece.path, with: ring, style: StrokeStyle(lineWidth: 1.5 * unit, lineJoin: .round))
+        ZStack {
+            if cutsOut {
+                Canvas { context, size in
+                    for piece in pieces(in: size) {
+                        context.stroke(piece.path, with: .color(.black), style: StrokeStyle(lineWidth: 1.5 * iconSize / 12, lineJoin: .round))
+                    }
+                }
+                .blendMode(.destinationOut)
             }
-            for piece in pieces { context.fill(piece.path, with: .color(piece.color)) }
-            if hat == .crown, let points = pieces.first {
-                // Rounds the crown's points.
-                context.stroke(points.path, with: .color(points.color),
-                               style: StrokeStyle(lineWidth: 0.45 * unit, lineJoin: .round))
+            Canvas { context, size in
+                let unit = iconSize / 12
+                let pieces = pieces(in: size)
+                if !cutsOut {
+                    let ring = GraphicsContext.Shading.color(colorScheme == .dark ? .black : .white)
+                    for piece in pieces {
+                        context.stroke(piece.path, with: ring, style: StrokeStyle(lineWidth: 1.5 * unit, lineJoin: .round))
+                    }
+                }
+                for piece in pieces { context.fill(piece.path, with: .color(piece.color)) }
+                if hat == .crown, let points = pieces.first {
+                    // Rounds the crown's points.
+                    context.stroke(points.path, with: .color(points.color),
+                                   style: StrokeStyle(lineWidth: 0.45 * unit, lineJoin: .round))
+                }
             }
         }
         .frame(width: iconSize * 2, height: iconSize * 2)
         .frame(width: iconSize, height: iconSize)
         .allowsHitTesting(false)
+    }
+
+    /// Shapes are in icon points (a 12pt icon), from the middle of the hat's base.
+    private func pieces(in size: CGSize) -> [(path: Path, color: Color)] {
+        let unit = iconSize / 12
+        let transform = CGAffineTransform(translationX: size.width / 2 + unit, y: size.height / 2 - 3.5 * unit)
+            .rotated(by: 13 * .pi / 180)
+            .scaledBy(x: unit, y: unit)
+        return Self.pieces(hat).map { (path: $0.path.applying(transform), color: $0.color) }
     }
 
     private static func pieces(_ hat: ClaudeIconHat) -> [(path: Path, color: Color)] {

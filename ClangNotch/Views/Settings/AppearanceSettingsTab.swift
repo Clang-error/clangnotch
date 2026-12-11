@@ -151,6 +151,22 @@ struct AppearanceSettingsTab: View {
                 }
             }
 
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L("빛 번짐", "Glow spread"))
+                        Spacer()
+                        Text("\(Int((settings.glowSpread * 100).rounded()))%")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $settings.glowSpread, in: 0...1, step: 0.05)
+                }
+                .settingsRow("glowSpread")
+            } header: {
+                Text(L("글로우", "Glow"))
+            }
+
             AdvancedSections(.appearance) {
                 if glass {
                     Section {

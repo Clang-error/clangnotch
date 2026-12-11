@@ -88,6 +88,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("glassAirPodsCard", .appearance, advanced: true, W("에어팟 드롭다운", "AirPods dropdown"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassMacCard", .appearance, advanced: true, W("맥 배터리 드롭다운", "Mac battery dropdown"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassCopyOrb", .appearance, advanced: true, W("복사 드롭다운", "Copy dropdown"), ["유리", "glass"], shown: { glass($0) }),
+            SettingsItem("glowSpread", .appearance, W("빛 번짐", "Glow spread"), ["빛", "번짐", "glow", "light", "bloom"]),
             SettingsItem("claudeIconHats", .appearance, advanced: true, W("Claude 아이콘에 모자 씌우기", "Hats on the Claude icon"), ["모자", "hat"]),
 
             // 노치

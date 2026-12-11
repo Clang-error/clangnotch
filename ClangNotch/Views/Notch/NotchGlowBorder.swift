@@ -44,6 +44,7 @@ struct NotchGlowBorder: View {
             // (about 170 mW), +10%p at 30.
             maxFrameRate: settings.batterySaverEnabled && !powerMonitor.isCharging ? 30 : 0,
             wingFade: wingFade,
+            spread: settings.glowSpread,
             tabProgress: hintShown ? 1 : 0
         )
         .animation(WingOpenHint.animation, value: hintShown)

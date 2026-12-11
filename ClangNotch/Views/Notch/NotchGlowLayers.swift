@@ -12,6 +12,8 @@ struct NotchGlowLayers: NSViewRepresentable, Animatable {
     /// 0 lets the display decide; battery saver caps it at 30.
     let maxFrameRate: Float
     let wingFade: WingFade?
+    /// 빛 번짐 (`AppSettings.glowSpread`): the widest halo's strength.
+    let spread: Double
     /// How far the 열리는 곳 표시 tab is out, 0…1.
     var tabProgress: CGFloat = 0
 
@@ -27,8 +29,8 @@ struct NotchGlowLayers: NSViewRepresentable, Animatable {
             topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
             glows: tones.map { NSColor($0.glow).srgb }, brights: tones.map { NSColor($0.bright).srgb },
             weights: tones.map(\.weight), blends: tones.map(\.blends),
-            tracesOutline: tracesOutline, paused: paused, maxFrameRate: maxFrameRate, wingFade: wingFade, tabProgress: tabProgress,
-            island: context.environment.notchIsland))
+            tracesOutline: tracesOutline, paused: paused, maxFrameRate: maxFrameRate, wingFade: wingFade, spread: spread,
+            tabProgress: tabProgress, island: context.environment.notchIsland))
     }
 }
 
@@ -45,6 +47,7 @@ final class NotchGlowLayerView: NSView {
         var paused: Bool
         var maxFrameRate: Float
         var wingFade: WingFade?
+        var spread: Double
         var tabProgress: CGFloat
         var island: Bool
     }
@@ -60,8 +63,8 @@ final class NotchGlowLayerView: NSView {
     private static let outlineLayers: [(length: CGFloat, opacity: CGFloat, isBright: Bool)] =
         (0..<32).map { (0.34 - CGFloat($0) * 0.01, 0.1, false) }
         + (0..<16).map { (0.16 - CGFloat($0) * 0.009, 0.11, true) }
-    /// Innermost first.
-    private static let halos: [(radius: CGFloat, opacity: CGFloat)] = [(8, 0.7), (16, 0.4), (24, 0.2)]
+    /// Innermost first. The last is the wide bloom around everything inside it, at 빛 번짐.
+    private static let halos: [(radius: CGFloat, opacity: CGFloat)] = [(8, 0.7), (16, 0.4), (24, 0.2), (40, 1)]
     static let lineWidth: CGFloat = 2.5
 
     private var config: Config?
@@ -261,8 +264,10 @@ final class NotchGlowLayerView: NSView {
         let bright = Self.tone(config.brights, times: times, at: phase)
         for (halo, style) in zip(haloLayers, Self.halos) {
             halo.shadowRadius = style.radius
-            halo.shadowColor = glow.withAlphaComponent(style.opacity).cgColor
+            halo.shadowColor = glow.withAlphaComponent(haloAlpha(halo, style.opacity, config)).cgColor
         }
+        // At 0 the bloom costs no blur pass.
+        haloLayers.last?.shadowOpacity = config.spread > 0 ? 1 : 0
         if config.tracesOutline {
             for (layer, style) in zip(traceLayers, Self.outlineLayers) {
                 let (from, to) = config.island ? Self.loopSegment(style.length, at: CGFloat(phase))
@@ -323,7 +328,7 @@ final class NotchGlowLayerView: NSView {
             return animation
         }
         for (halo, style) in zip(haloLayers, Self.halos) {
-            add(colourKeyframes("shadowColor", config.glows.map { $0.withAlphaComponent(style.opacity).cgColor }),
+            add(colourKeyframes("shadowColor", config.glows.map { $0.withAlphaComponent(haloAlpha(halo, style.opacity, config)).cgColor }),
                 to: halo, key: "colour")
         }
         if config.tracesOutline {
@@ -336,6 +341,10 @@ final class NotchGlowLayerView: NSView {
             add(colourKeyframes("colors", zip(config.glows, config.brights).map { Self.bandColors(glow: $0, bright: $1) }),
                 to: band, key: "colour")
         }
+    }
+
+    private func haloAlpha(_ halo: CALayer, _ opacity: CGFloat, _ config: Config) -> CGFloat {
+        halo === haloLayers.last ? CGFloat(min(max(config.spread, 0), 1)) : opacity
     }
 
     /// The closed band is on the notch only while its centre is: the tones are laid over that part

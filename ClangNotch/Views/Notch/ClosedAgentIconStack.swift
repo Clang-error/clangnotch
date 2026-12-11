@@ -44,10 +44,16 @@ struct ClosedAgentIconStack: View {
     var body: some View {
         let width = Self.width(for: count)
         return ZStack(alignment: spreadsLeading ? .trailing : .leading) {
-            // Outermost first, so each nearer icon lands on top of the ones behind it.
+            // Outermost first, so each nearer icon lands on top of the ones behind it, its ring
+            // first cutting them away around it.
             ForEach(copies.reversed()) { copy in
                 let column = CGFloat(copy.column)
-                icon(outlined: true)
+                ring
+                    .scaleEffect(max(0.6, 1 - 0.1 * column))
+                    .offset(x: (spreadsLeading ? -1 : 1) * Self.columnStep * column,
+                            y: copy.row * Self.rowOffset)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.1).combined(with: .opacity))
+                icon
                     .scaleEffect(max(0.6, 1 - 0.1 * column))
                     .opacity(max(0.45, 1 - 0.15 * column))
                     .offset(x: (spreadsLeading ? -1 : 1) * Self.columnStep * column,
@@ -60,7 +66,7 @@ struct ClosedAgentIconStack: View {
             ForEach(copies.reversed()) { copy in
                 if let hat = hat(at: copy.id) {
                     let column = CGFloat(copy.column)
-                    ClaudeIconHatView(hat: hat, iconSize: Self.iconSize)
+                    ClaudeIconHatView(hat: hat, iconSize: Self.iconSize, cutsOut: true)
                         .scaleEffect(max(0.6, 1 - 0.1 * column))
                         .opacity(max(0.75, 1 - 0.15 * column))
                         .offset(x: (spreadsLeading ? -1 : 1) * Self.columnStep * column,
@@ -68,15 +74,18 @@ struct ClosedAgentIconStack: View {
                         .transition(hatTransition)
                 }
             }
-            // The lone icon keeps its soft glow; on a stack the glow would wrap the black
-            // ring too and swell into an orange blob behind the front icon.
-            icon(outlined: count > 1)
+            if count > 1 { ring }
+            // The lone icon keeps its soft glow; on a stack it would swell into a blob behind the
+            // front icon.
+            icon
                 .shadow(color: glowColor.opacity(count > 1 ? 0 : 0.6), radius: 3)
             if let hat = hat(at: 0) {
-                ClaudeIconHatView(hat: hat, iconSize: Self.iconSize)
+                ClaudeIconHatView(hat: hat, iconSize: Self.iconSize, cutsOut: true)
                     .transition(hatTransition)
             }
         }
+        // Keeps the rings' cut to the stack.
+        .compositingGroup()
         .frame(width: width, height: Self.iconSize + Self.rowOffset * 2,
                alignment: spreadsLeading ? .trailing : .leading)
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.5),
@@ -93,27 +102,30 @@ struct ClosedAgentIconStack: View {
         reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity)
     }
 
-    @ViewBuilder
-    private func icon(outlined: Bool) -> some View {
+    /// A gap around the silhouette that cuts away the icons behind it, so it shows the notch's own
+    /// background, black or glass: eight offset copies, like a text stroke.
+    private var ring: some View {
         ZStack {
-            if outlined {
-                // A ring in the notch's own dark/light around the silhouette: eight offset copies, like a text stroke.
-                ForEach(0..<8, id: \.self) { step in
-                    let angle = Double(step) * .pi / 4
-                    base.renderingMode(.template)
-                        .foregroundColor(NotchPalette.inkInverse)
-                        .frame(width: Self.iconSize, height: Self.iconSize)
-                        .offset(x: cos(angle) * 1.2, y: sin(angle) * 1.2)
-                }
-            }
-            switch agent {
-            case .claude, .gemini:
-                base.frame(width: Self.iconSize, height: Self.iconSize)
-            case .codex:
+            ForEach(0..<8, id: \.self) { step in
+                let angle = Double(step) * .pi / 4
                 base.renderingMode(.template)
-                    .foregroundColor(NotchPalette.ink)
+                    .foregroundColor(.black)
                     .frame(width: Self.iconSize, height: Self.iconSize)
+                    .offset(x: cos(angle) * 1.2, y: sin(angle) * 1.2)
             }
+        }
+        .blendMode(.destinationOut)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        switch agent {
+        case .claude, .gemini:
+            base.frame(width: Self.iconSize, height: Self.iconSize)
+        case .codex:
+            base.renderingMode(.template)
+                .foregroundColor(NotchPalette.ink)
+                .frame(width: Self.iconSize, height: Self.iconSize)
         }
     }
 

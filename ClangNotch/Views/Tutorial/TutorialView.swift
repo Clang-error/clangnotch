@@ -192,6 +192,20 @@ struct TutorialView: View {
         }
     }
 
+    /// Only in 2.1.0's 새로운 점: a risky command an agent ran, and whether its reply said so.
+    static var securityTitle: String { L("보안 경고", "Security alerts") }
+    static var securityCaption: String {
+        L("에이전트가 비밀 정보를 외부로 보내는 등 위험한 명령을 실행하면 노치에 경고 표시. 답에서 빠뜨리면 보고 누락도 표시.",
+          "When an agent runs a risky command, like sending secrets out, an alert comes down from the notch. If its reply leaves it out, that shows too.")
+    }
+
+    /// Only in 2.1.0's 새로운 점: a question asked at the end of a chat reply.
+    static var chatQuestionTitle: String { L("채팅 질문 감지", "Questions in chat") }
+    static var chatQuestionCaption: String {
+        L("에이전트가 채팅 답 끝에 물어본 질문도 노치에 드롭다운으로 표시.",
+          "A question an agent asks at the end of its chat reply also comes down from the notch.")
+    }
+
     /// Only in 2.1.0's 새로운 점: the tabs as they were redrawn.
     static var redesignTitle: String { L("새로 그린 탭", "Redrawn tabs") }
     static var redesignCaption: String {

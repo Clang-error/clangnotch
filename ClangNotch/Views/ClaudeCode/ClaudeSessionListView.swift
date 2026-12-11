@@ -519,12 +519,15 @@ private struct UnifiedWorkspaceSessionRow: View {
                     if sessionTitle != nil || subtitle != nil {
                         HStack(spacing: 5) {
                             if sessionTitle != nil {
-                                Text(displayName)
-                                    .foregroundStyle(NotchPalette.ink.opacity(0.58))
-                                    .layoutPriority(subtitle == nil ? 1 : 0)
-                                if subtitle != nil {
-                                    Text("·").foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                HStack(spacing: 3) {
+                                    Image(systemName: "folder")
+                                        .font(.system(size: 9.5))
+                                        .accessibilityHidden(true)
+                                    Text(displayName)
                                 }
+                                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                .layoutPriority(subtitle == nil ? 1 : 0)
+                                .padding(.trailing, subtitle == nil ? 0 : 3)
                             }
                             if let subtitle {
                                 if let dot = activeOutline?.first {
