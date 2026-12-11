@@ -294,6 +294,23 @@ final class GeminiManager: ObservableObject {
 
         let now = Date()
         let finishes = turns.receive(json, at: now) { _ in GeminiTranscript.parent(transcript) }
+        if json["hookEventName"] as? String == "PostToolUse",
+           let call = json["toolCall"] as? [String: Any],
+           let name = call["name"] as? String {
+            let ownerId = turns.parents[id] ?? id
+            let callId = call["id"] as? String ?? "\(name)-\(now.timeIntervalSince1970)"
+            let args = call["args"] as? [String: Any] ?? [:]
+            let command = args["CommandLine"] as? String
+            let filePaths = [args["Path"] as? String, args["TargetFile"] as? String].compactMap { $0 }
+            SecurityAuditCenter.shared.inspectToolCall(
+                agent: .gemini,
+                sessionId: ownerId,
+                callId: callId,
+                toolName: name,
+                command: command,
+                filePaths: filePaths
+            )
+        }
         guard !turns.subagents.contains(id) else {
             finish(finishes, at: now)
             return

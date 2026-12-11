@@ -77,6 +77,7 @@ final class ClaudeFixture {
     let turnSafetyTimeout: TimeInterval = 300
     func holdsWrapUpForStopHook(_ sessionId: String) -> Bool { false }
     func logChange(_ change: ToolChange?, sessionId: String) {}
+    func auditClaudeMessage(_ message: [String: Any], sessionId: String) {}
     func logSubagentChanges(transcript: String) {}
     func updateSessionsNeedingPermission() {}
     func scanForSessions() { availableSessions = Array(remoteSessions.values) }
@@ -116,6 +117,7 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     func markUsageLimitExceeded(at: Date) {}
     func mergeRateLimits(_ limits: CodexRateLimits, at: Date) {}
     func isRemote(_ sessionId: String) -> Bool { false }
+    func auditCodexRecord(_ record: CodexRecord, sessionId: String) {}
     // The app reads off the main thread; the checks read in place, one pass at a time.
     func scanForSessions() { if let input = scanInput() { applyScan(CodexScan.read(input)) } }
     // The record methods these checks once called directly, now one record through the reader.

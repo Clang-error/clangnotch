@@ -958,11 +958,29 @@ final class CodexManager: ObservableObject {
         apply(CodexRecord(json), sessionId: sessionId)
     }
 
+    private func auditCodexRecord(_ record: CodexRecord, sessionId: String) {
+        guard case .item(.call(let id, let name, let input)) = record.kind,
+              let id, let name else { return }
+        let filePaths = TranscriptAudit.extractPaths(fromApplyPatch: input)
+        let command = filePaths.isEmpty ? TranscriptAudit.extractCommand(fromCodexInput: input) : nil
+        SecurityAuditCenter.shared.inspectToolCall(
+            agent: .codex,
+            sessionId: sessionId,
+            callId: id,
+            toolName: name,
+            command: command,
+            filePaths: filePaths
+        )
+    }
+
     private func apply(_ record: CodexRecord, sessionId: String) {
         guard var sessionState = sessionStates[sessionId],
               let effects = read(record, into: &sessionState, sessionId: sessionId) else { return }
         handle(effects, sessionId: sessionId)
         sessionStates[sessionId] = sessionState
+        if isLoadingHistoryBySession[sessionId] != true {
+            auditCodexRecord(record, sessionId: sessionId)
+        }
         if selectedSession?.id == sessionId { state = sessionState }
     }
 

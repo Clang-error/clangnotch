@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private struct AgentIcon: View {
@@ -513,6 +514,290 @@ struct ChatQuestionCardView: View {
                     }
                 }
             }
+            Button(action: onOpen) {
+                Label(openTitle, systemImage: openIcon)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(NotchHoverButtonStyle())
+        }
+    }
+}
+
+/// Crimson wing header for executed security & concealment alerts.
+struct SecurityAlertPeekHeader: View {
+    let alert: SecurityAuditCenter.Alert
+    let position: Int
+    let total: Int
+    let accent: Color
+    let side: CGFloat
+    @Binding var dismissOpen: Bool
+    let onDismiss: () -> Void
+    let onClear: () -> Void
+
+    var body: some View {
+        WingHeader(side: side) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(accent)
+            AgentIcon(agent: alert.agent)
+            Text(L("보안 경고", "Security alert"))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(accent)
+            if total > 1 {
+                Text("\(position)/\(total)")
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundColor(accent.opacity(0.75))
+            }
+        } right: {
+            DismissPill(expanded: $dismissOpen, onCollapse: onDismiss, onClear: onClear, dropsDown: true)
+                .foregroundColor(NotchPalette.ink.opacity(0.7))
+        }
+        .popIn()
+    }
+}
+
+/// Shared expandable monospace evidence box for security alerts (dropdown + SECURITY ALERT card).
+private struct SecurityEvidenceBox: View {
+    let text: String
+    let accent: Color
+    let railWidth: CGFloat
+    let fontSize: CGFloat
+    let collapsedLines: Int
+    let expandedMaxHeight: CGFloat
+    let expanded: Bool
+    let onToggle: () -> Void
+    @State private var copied = false
+
+    private var lines: [String] { text.components(separatedBy: "\n") }
+    private var canExpand: Bool {
+        lines.count > collapsedLines || text.count > (collapsedLines == 2 ? 70 : 130)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(accent)
+                .frame(width: railWidth)
+
+            VStack(alignment: .leading, spacing: 5) {
+                if expanded {
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if lines.count > 1 {
+                                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Text("\(index + 1)")
+                                            .foregroundColor(NotchPalette.ink.opacity(0.35))
+                                            .frame(width: 20, alignment: .trailing)
+                                        Text(line.isEmpty ? " " : line)
+                                            .foregroundColor(NotchPalette.ink.opacity(0.9))
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .font(.system(size: fontSize, design: .monospaced))
+                                }
+                            } else {
+                                Text(text)
+                                    .font(.system(size: fontSize, design: .monospaced))
+                                    .foregroundColor(NotchPalette.ink.opacity(0.9))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                    }
+                    .scrollIndicators(.never)
+                    .frame(maxHeight: expandedMaxHeight)
+                } else {
+                    Text(text)
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .foregroundColor(NotchPalette.ink.opacity(0.88))
+                        .lineLimit(collapsedLines)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                HStack(spacing: 10) {
+                    if canExpand {
+                        Button(action: onToggle) {
+                            Text(expanded
+                                 ? L("접기", "Collapse")
+                                 : L("… \(lines.count > 1 ? "\(lines.count)줄" : "\(text.count)자") 전체 보기",
+                                     "… Show all \(lines.count > 1 ? "\(lines.count) lines" : "\(text.count) chars")"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(accent)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            await MainActor.run { copied = false }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(copied ? L("복사됨", "Copied") : L("복사", "Copy"))
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundColor(copied ? accent : NotchPalette.ink.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, collapsedLines == 2 ? 8 : 10)
+            .padding(.vertical, collapsedLines == 2 ? 6 : 8)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if canExpand && !expanded { onToggle() }
+            }
+        }
+        .background(NotchPalette.ink.opacity(collapsedLines == 2 ? 0.05 : 0.06))
+        .clipShape(RoundedRectangle(cornerRadius: collapsedLines == 2 ? 6 : 8, style: .continuous))
+    }
+}
+
+/// 보안 경고 드롭다운: high-urgency crimson alert for risky or concealed agent executions.
+struct SecurityAlertDropdownView: View {
+    let alert: SecurityAuditCenter.Alert
+    let projectName: SessionLabel
+    let accent: Color
+    let openTitle: String
+    let openIcon: String
+    var expanded = false
+    var onToggleExpand: () -> Void = {}
+    let onOpen: () -> Void
+    let onClear: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    if !projectName.isEmpty {
+                        SessionLabelText(label: projectName, size: 15, prominent: true)
+                    }
+                    Spacer(minLength: 4)
+                    Text(alert.toolName)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundColor(NotchPalette.ink.opacity(0.72))
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+                        .fixedSize()
+                }
+
+                HStack(spacing: 5) {
+                    ForEach(Array(alert.signals.prefix(3)), id: \.rawValue) { signal in
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(signal.badge)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 8)
+                        .frame(height: 20)
+                        .background(accent.opacity(0.22), in: Capsule())
+                        .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 0.75))
+                        .fixedSize()
+                    }
+                }
+
+                if let summary = alert.signals.first?.summary {
+                    Text(summary)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(NotchPalette.ink.opacity(0.9))
+                        .lineLimit(2)
+                }
+
+                SecurityEvidenceBox(
+                    text: alert.target,
+                    accent: accent,
+                    railWidth: 3,
+                    fontSize: 11.5,
+                    collapsedLines: 3,
+                    expandedMaxHeight: 130,
+                    expanded: expanded,
+                    onToggle: onToggleExpand
+                )
+            }
+            .padding(11)
+            .background(
+                LinearGradient(
+                    colors: [accent.opacity(0.16), accent.opacity(0.04)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: shape
+            )
+            .overlay(shape.stroke(accent.opacity(0.35), lineWidth: 1))
+            .popIn()
+
+            HStack(spacing: 8) {
+                PeekBarButton(title: openTitle, icon: openIcon, style: .tint(accent), glass: true, action: onOpen)
+                    .newHighlight(cornerRadius: 10, delay: 0.25)
+                PeekBarButton(title: L("확인함", "Acknowledge"), style: .ghost, action: onClear)
+                    .frame(width: 96)
+            }
+            .popIn(delay: 0.07)
+        }
+        .padding(.top, 8)
+        .id(alert.id)
+    }
+}
+
+/// SECURITY ALERT card view in the expanded Agents tab.
+struct SecurityAlertCardView: View {
+    let alert: SecurityAuditCenter.Alert
+    let projectName: SessionLabel
+    let accent: Color
+    let openTitle: String
+    let openIcon: String
+    let onOpen: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if !projectName.isEmpty {
+                    SessionLabelText(label: projectName, size: 12, prominent: true)
+                }
+                ForEach(Array(alert.signals.prefix(2)), id: \.rawValue) { signal in
+                    Text(signal.badge)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 6)
+                        .frame(height: 16)
+                        .background(accent.opacity(0.18), in: Capsule())
+                        .fixedSize()
+                }
+            }
+
+            SecurityEvidenceBox(
+                text: alert.target,
+                accent: accent,
+                railWidth: 2.5,
+                fontSize: 11,
+                collapsedLines: 2,
+                expandedMaxHeight: 180,
+                expanded: expanded,
+                onToggle: {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        expanded.toggle()
+                    }
+                }
+            )
+
             Button(action: onOpen) {
                 Label(openTitle, systemImage: openIcon)
                     .font(.system(size: 12, weight: .medium))

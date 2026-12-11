@@ -2,7 +2,7 @@ import Foundation
 
 /// What a notch dropdown can be down for, highest priority first.
 enum DropdownNotice: Equatable {
-    case permission, claudeQuestion, codexQuestion, chatQuestion, speed, tether, done, pendingDone, media, song
+    case permission, securityAlert, claudeQuestion, codexQuestion, chatQuestion, speed, tether, done, pendingDone, media, song
 }
 
 enum DropdownExit: Equatable {
@@ -22,6 +22,7 @@ struct DropdownNotices {
     /// A request waits in the queue, shown or not: one that came while the panel was open was never shown.
     var permissionWaiting = false
     var permissionShown = false
+    var securityAlertShown = false
     /// The 질문 드롭다운 is showing (or folded away, to come back).
     var questionShown = false
     var claudeQuestion = false
@@ -39,6 +40,7 @@ struct DropdownNotices {
     /// The notice the dropdown re-fits to, or nil: nothing wants it, it folds.
     var next: DropdownNotice? {
         if permissionWaiting { return .permission }
+        if securityAlertShown { return .securityAlert }
         if questionShown, claudeQuestion { return .claudeQuestion }
         if questionShown, codexQuestion { return .codexQuestion }
         if chatQuestionShown { return .chatQuestion }
@@ -52,7 +54,7 @@ struct DropdownNotices {
     }
 
     /// Its dropdown stays down until answered or dismissed.
-    var waitsOnAnswer: Bool { permissionShown || questionShown || chatQuestionShown }
+    var waitsOnAnswer: Bool { permissionShown || securityAlertShown || questionShown || chatQuestionShown }
 
     /// A Done that comes now waits behind these (`pendingDone`) instead of dropping over them.
     var holdsDoneBack: Bool { waitsOnAnswer || speed || tether }
@@ -73,7 +75,7 @@ struct DropdownNotices {
     /// Only `.permission`, `.done`, `.media` and `.song` leave this way; a question or tethering
     /// goes through its own dismiss.
     func hasNotice(besides leaving: DropdownNotice? = nil) -> Bool {
-        (leaving != .permission && permissionShown) || questionShown || chatQuestionShown || speed || tether
+        (leaving != .permission && permissionShown) || securityAlertShown || questionShown || chatQuestionShown || speed || tether
             || (leaving != .done && done) || pendingDone || (leaving != .media && media)
             || (leaving != .song && song)
     }

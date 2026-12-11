@@ -20,7 +20,7 @@ enum PermissionRisk: CaseIterable, Equatable {
         }
     }
 
-    private static let shell = #"(sudo\s+)?(ba|z|da|k|fi)?sh\b|python3?\b|perl\b|ruby\b|node\b"#
+    private static let shell = #"(?:sudo\s+)?(?:(?:ba|z|da|k|fi)?sh|python3?|perl|ruby|node)\b"#
     private static let loginFiles = #"\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)\b|Library/LaunchAgents|Library/LaunchDaemons"#
         + #"|(?i:\$profile\b|_profile\.ps1\b|[\\/]start menu[\\/]programs[\\/]startup\b|shell:startup\b)"#
     /// PowerShell's ways to fetch, and to run a string; its names and switches ignore case.

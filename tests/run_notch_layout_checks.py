@@ -104,6 +104,7 @@ questions += '''
     var claudeAwaitingSessions: [Int] { claudeCodeManager.sessionsAwaitingInput }
     var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
     var hasChatQuestions = false
+    var hasSecurityAlerts = false
 '''
 questions += block("private var baseNotchActive:").replace("private var", "var", 1) + "\n}\n"
 # The wings: the view's `closedWingInput`, laid out by ClosedWingLayout over ClosedWingFixture.swift.

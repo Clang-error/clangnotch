@@ -7,6 +7,15 @@ struct SecuritySettingsTab: View {
         Form {
             PermissionsSection()
             Section {
+                SettingToggle(L("실행된 명령 보안 감시", "Audit executed commands"),
+                              L("승인 없이 실행된 위험 명령, 로그인, 에이전트 설정 변조, 보고 누락 시 보안 경고 드롭다운 표시.",
+                                "Show a security alert dropdown for dangerous unapproved commands, config tampering, or omitted changes."),
+                              isOn: $settings.enableSecurityAudit)
+                    .settingsRow("securityAudit")
+            } header: {
+                Text(L("실행 감시", "Execution audit"))
+            }
+            Section {
                 SettingToggle(L("위험 표시가 있는 명령도 허용", "Allow despite a danger sign"),
                               L("다운로드 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시 시에도 노치에서 허용 가능.",
                                 "Allow from the notch even when it flags a downloaded script, administrator rights (sudo) or secrets."),

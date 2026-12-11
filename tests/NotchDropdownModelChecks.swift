@@ -122,7 +122,7 @@ func dismissSong(_ s: inout S) {
 func restorePeek(_ s: inout S) {
     switch notices(s).next {
     case .permission: handlePermissionQueue(&s)
-    case .claudeQuestion, .codexQuestion, .chatQuestion: showInputNotice(&s)
+    case .claudeQuestion, .codexQuestion, .chatQuestion, .securityAlert: showInputNotice(&s)
     case .speed, .tether, .done, .media, .song: peek(&s)
     case .pendingDone: s.pendingDone = false; showDoneNotice(&s)
     case nil: if s.notch == .peeking { fold(&s) }
@@ -268,6 +268,13 @@ struct NotchDropdownModelChecks {
         precondition(underQuestion.next == .codexQuestion, "formal hook questions rank above chatQuestion")
         let underPerm = DropdownNotices(permissionWaiting: true, permissionShown: true, chatQuestionShown: true)
         precondition(underPerm.next == .permission, "permission ranks above chatQuestion")
+
+        // Security alert priority and wait invariants in DropdownNotices.
+        let sec = DropdownNotices(securityAlertShown: true, questionShown: true, claudeQuestion: true, chatQuestionShown: true, done: true)
+        precondition(sec.next == .securityAlert, "securityAlert ranks above questions and done")
+        precondition(sec.waitsOnAnswer && sec.holdsDoneBack && sec.keepsTetherOut && sec.holdsAgainstHover)
+        let secUnderPerm = DropdownNotices(permissionWaiting: true, permissionShown: true, securityAlertShown: true)
+        precondition(secUnderPerm.next == .permission, "permission ranks above securityAlert")
 
         print("NotchDropdownModelChecks: \(order.count) states, all rules hold")
     }

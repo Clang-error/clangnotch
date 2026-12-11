@@ -192,6 +192,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("mobileLink", .mobile, W("모바일 앱 연결", "Mobile app"), ["아이폰", "아이패드", "tailscale", "iphone", "ipad"]),
 
             // 개인정보와 보안
+            SettingsItem("securityAudit", .security, W("실행된 명령 보안 감시", "Audit executed commands"), ["보안", "경고", "은폐", "감사", "security", "alert", "audit"]),
             SettingsItem("allowFlagged", .security, W("위험 표시가 있는 명령도 허용", "Allow despite a danger sign")),
             SettingsItem("allowUnread", .security, W("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them")),
 

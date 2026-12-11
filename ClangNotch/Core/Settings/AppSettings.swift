@@ -137,6 +137,7 @@ public final class AppSettings: ObservableObject {
     // doesn't fit until it is read to its end; these let someone who knows the risk allow anyway.
     @AppStorage("permissionAllowFlagged") public var permissionAllowFlagged: Bool = false
     @AppStorage("permissionAllowUnread") public var permissionAllowUnread: Bool = false
+    @AppStorage("enableSecurityAudit") public var enableSecurityAudit: Bool = true
     @AppStorage("experimentalClaudeIconHats") public var experimentalClaudeIconHats: Bool = false
     @AppStorage("experimentalExternalIsland") public var experimentalExternalIsland: Bool = false
     @AppStorage("experimentalExternalIslandIdle") public var experimentalExternalIslandIdle: Bool = true

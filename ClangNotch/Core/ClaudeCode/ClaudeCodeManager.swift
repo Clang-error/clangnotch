@@ -1065,6 +1065,25 @@ final class ClaudeCodeManager: ObservableObject {
         AgentActivityLog.shared.addChange(change)
     }
 
+    private func auditClaudeMessage(_ message: [String: Any], sessionId: String) {
+        guard message["role"] as? String == "assistant",
+              let blocks = message["content"] as? [[String: Any]] else { return }
+        for block in blocks where block["type"] as? String == "tool_use" {
+            guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
+            let input = block["input"] as? [String: Any]
+            let command = input?["command"] as? String
+            let filePaths = [input?["file_path"] as? String].compactMap { $0 }
+            SecurityAuditCenter.shared.inspectToolCall(
+                agent: .claude,
+                sessionId: sessionId,
+                callId: id,
+                toolName: name,
+                command: command,
+                filePaths: filePaths
+            )
+        }
+    }
+
     /// `toolResult`: the line's `toolUseResult`, which holds an Edit's or Write's real diff.
     private func parseMessageForSession(_ message: [String: Any], sessionId: String, lineDate: Date? = nil,
                                         source: ClaudeUserLineSource = .person, toolResult: Any? = nil) {
@@ -1105,6 +1124,9 @@ final class ClaudeCodeManager: ObservableObject {
             }
         }
         sessionStates[sessionId] = sessionState
+        if isLoadingHistoryBySession[sessionId] != true {
+            auditClaudeMessage(message, sessionId: sessionId)
+        }
         syncStateIfSelected(sessionId)
         for _ in 0..<permissionRefreshes { updateSessionsNeedingPermission() }
         objectWillChange.send()

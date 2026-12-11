@@ -209,6 +209,9 @@ final class PermissionRequestCenter: ObservableObject {
         case .deny: Data(#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from ClangNotch"}}}"#.utf8)
         case .terminal: nil
         }
+        if decision == .allow, let item = queue.first(where: { $0.id == id }), item.offerTitle == nil {
+            SecurityAuditCenter.shared.recordUserApproval(agent: item.agent, sessionId: item.sessionId, text: item.text.full)
+        }
         replies[id]?.send(body)
         remove(id)
     }
