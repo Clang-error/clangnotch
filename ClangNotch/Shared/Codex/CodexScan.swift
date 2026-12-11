@@ -36,11 +36,17 @@ struct CodexScan: Sendable {
         /// Only while no limits are known.
         var readsRateLimits: Bool
         var activity: [URL: Activity]
+        /// Each rollout's size at the last pass. Windows leaves the modification date of a file
+        /// Codex keeps open as it was when opened, so a rollout that grew counts as written now.
+        var sizes: [URL: UInt64] = [:]
     }
 
     var sessions: [CodexSession] = []
     var limitEvents: [LimitEvent] = []
     var activity: [URL: Activity] = [:]
+    var sizes: [URL: UInt64] = [:]
+    /// Rollouts that grew since the last pass.
+    var grown: Set<URL> = []
 
     /// No window is longer than a week.
     private static let limitsWithin: TimeInterval = 7 * 86_400
@@ -50,12 +56,19 @@ struct CodexScan: Sendable {
         var limitFiles: [URL] = []
         let limitsAfter = input.now.addingTimeInterval(-limitsWithin)
         for root in input.roots {
-            let files = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: [.contentModificationDateKey],
+            let files = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
                                                        options: [.skipsHiddenFiles])
             while let file = files?.nextObject() as? URL {
                 let fileName = file.lastPathComponent
                 guard fileName.hasSuffix(".jsonl"), fileName.hasPrefix("rollout-") else { continue }
-                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                var modified = values?.contentModificationDate ?? .distantPast
+                let size = UInt64(values?.fileSize ?? 0)
+                scan.sizes[file] = size
+                if let before = input.sizes[file], before != size {
+                    scan.grown.insert(file)
+                    modified = max(modified, input.now)
+                }
                 if input.readsRateLimits, !root.isRemote, modified > limitsAfter { limitFiles.append(file) }
 
                 let name = fileName.dropLast(6)
