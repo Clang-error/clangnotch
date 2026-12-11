@@ -1684,7 +1684,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// `.distantPast` when there's no JSONL (an IDE lock with no Claude history), so real
     /// sessions win the limited slots over an empty editor window.
     /// Where a local session's transcript is: its folder under ~/.claude/projects, named by its conversation.
-    private func transcript(of session: ClaudeSession) -> URL? {
+    func transcript(of session: ClaudeSession) -> URL? {
         session.conversation.map { projectsDir.appendingPathComponent(session.projectKey).appendingPathComponent($0 + ".jsonl") }
     }
 

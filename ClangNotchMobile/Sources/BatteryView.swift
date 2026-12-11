@@ -6,33 +6,28 @@ struct BatteryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let battery = link.battery {
                         let devices = Self.others(battery.devices)
-                        let macs = devices.filter { $0.kind == .mac }
                         let rest = devices.filter { $0.kind != .mac }
-                        if !macs.isEmpty {
-                            DesignSection(title: L("맥", "Mac")) {
-                                ForEach(macs) { DeviceRow(device: $0) }
-                            }
-                        }
-                        DesignSection(title: L("기기", "Devices")) {
-                            if rest.isEmpty {
-                                Text(L("찾은 기기 없음", "No devices found")).foregroundStyle(.secondary)
-                            } else {
-                                ForEach(rest) { DeviceRow(device: $0) }
+                        ForEach(devices.filter { $0.kind == .mac }) { MacTile(device: $0) }
+                        if rest.isEmpty {
+                            Text(L("찾은 기기 없음", "No devices found"))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                        } else {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                                ForEach(rest) { DeviceTile(device: $0) }
                             }
                         }
                     }
-                    FetchedLine(error: link.fetchError, fetchedAt: link.batteryFetchedAt)
+                    FetchedLine(link: link, fetchedAt: \.batteryFetchedAt)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .tabPage()
             }
+            .background { ScreenWash() }
             .navigationTitle(L("배터리", "Battery"))
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
@@ -56,84 +51,112 @@ struct BatteryView: View {
     }()
 }
 
-/// As the notch's battery tab: a thick bar filled to the level, the name, a bolt while charging and
-/// the percent inside it, dark where they sit on the fill.
-private struct DeviceRow: View {
+/// As the notch's battery tab: the Mac large, its level as a bar.
+private struct MacTile: View {
     let device: MobileBattery.Device
-    private static let height: CGFloat = 32
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 10) {
-                Image(systemName: UIImage(systemName: device.symbol) != nil ? device.symbol : "battery.100")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28)
-                GeometryReader { geometry in
-                    let fill = max(Self.height, geometry.size.width * CGFloat(min(device.percent, 100)) / 100)
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.1))
-                        labels(Color.primary)
-                        Capsule().fill(tone).frame(width: fill)
-                        // White on the red of a low level: dark on it, the name's start couldn't be read.
-                        labels(low ? Color.white : Color.black.opacity(0.8))
-                            .frame(width: geometry.size.width, alignment: .leading)
-                            .frame(width: fill, alignment: .leading)
-                            .clipped()
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                DeviceSymbol(device: device, size: 20)
+                    .frame(width: 42, height: 42)
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.25), lineWidth: 1.5))
+                Text(device.name).font(.title3.weight(.bold)).lineLimit(1)
+                Spacer(minLength: 6)
+                (Text("\(device.percent)") + Text("%").font(.title3.weight(.bold)))
+                    .font(.system(size: 40, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(device.isLow ? Color.red : Color.primary)
+                    .contentTransition(.numericText())
+            }
+            LimitBar(fraction: Double(device.percent) / 100, color: device.isLow ? .red : Color.primary.opacity(0.92), height: 8)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+            if let detail = device.detail {
+                HStack(spacing: 4) {
+                    if device.charging { Image(systemName: "bolt.fill").font(.caption) }
+                    detail
                 }
-                .frame(height: Self.height)
-            }
-            if let detail {
-                detail
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, 38)
-            }
-        }
-        .animation(.smooth, value: device.percent)
-        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: device.charging)
-        .opacity(device.seenAt == nil ? 1 : 0.6)
-    }
-
-    private func labels(_ color: Color) -> some View {
-        HStack(spacing: 5) {
-            Text(device.name)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
-            if device.charging {
-                Image(systemName: "bolt.fill")
-                    .font(.caption.weight(.bold))
-                    .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
-            Spacer(minLength: 6)
-            Text("\(device.percent)%")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 12)
+        .padding(16)
+        .tile()
+        .animation(.smooth, value: device.percent)
+        .opacity(device.seenAt == nil ? 1 : 0.55)
     }
+}
 
-    private var tone: Color {
-        low ? Color(red: 1.0, green: 0.27, blue: 0.23) : Color(red: 0.3, green: 0.85, blue: 0.45)
+/// A device tile: its symbol in a ring filled to the level, the percent, the name, a detail.
+private struct DeviceTile: View {
+    let device: MobileBattery.Device
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                ZStack {
+                    Circle().stroke(Color.primary.opacity(0.14), lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(min(device.percent, 100)) / 100)
+                        .stroke(device.isLow ? Color.red : Color.primary.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    DeviceSymbol(device: device, size: 15)
+                }
+                .frame(width: 38, height: 38)
+                Spacer(minLength: 2)
+                (Text("\(device.percent)") + Text("%").font(.caption.weight(.bold)))
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(device.isLow ? Color.red : Color.primary)
+            }
+            HStack(spacing: 3) {
+                Text(device.name).font(.subheadline.weight(.bold)).lineLimit(1)
+                if device.charging { Image(systemName: "bolt.fill").font(.caption2.weight(.bold)) }
+            }
+            .padding(.top, 10)
+            (device.detail ?? Text(" "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 2)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tile(cornerRadius: 18)
+        .animation(.smooth, value: device.percent)
+        .opacity(device.seenAt == nil ? 1 : 0.55)
     }
+}
 
-    private var low: Bool { device.percent <= 20 && !device.charging }
+private struct DeviceSymbol: View {
+    let device: MobileBattery.Device
+    let size: CGFloat
 
-    private var detail: Text? {
-        if let seenAt = device.seenAt {
+    var body: some View {
+        Image(systemName: UIImage(systemName: device.symbol) != nil ? device.symbol : "battery.100")
+            .font(.system(size: size))
+    }
+}
+
+private extension MobileBattery.Device {
+    var isLow: Bool { percent <= 20 && !charging }
+
+    /// The last read for a device out of reach, the parts of AirPods, or the time to full or empty.
+    var detail: Text? {
+        if let seenAt {
             return Text(L("마지막 값, ", "Last read ")) + Text(seenAt, format: .relative(presentation: .named))
         }
-        if let parts = device.parts {
+        if let parts {
             return Text(parts.map { "\($0.label == "case" ? L("케이스", "Case") : $0.label) \($0.percent)%" }
                 .joined(separator: " · "))
         }
-        if let minutes = device.minutesLeft {
-            let time = minutes < 60 ? L("\(minutes)분", "\(minutes)m")
-                : L("\(minutes / 60)시간 \(minutes % 60)분", "\(minutes / 60)h \(minutes % 60)m")
-            return Text(device.charging ? L("완충까지 \(time)", "\(time) to full") : L("\(time) 남음", "\(time) left"))
+        if let minutesLeft {
+            let time = minutesLeft < 60 ? L("\(minutesLeft)분", "\(minutesLeft)m")
+                : L("\(minutesLeft / 60)시간 \(minutesLeft % 60)분", "\(minutesLeft / 60)h \(minutesLeft % 60)m")
+            return Text(charging ? L("완충까지 \(time)", "\(time) to full") : L("\(time) 남음", "\(time) left"))
         }
         return nil
     }

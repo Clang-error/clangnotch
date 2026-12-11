@@ -9,8 +9,10 @@ import os
 /// - The APNs key is `~/Library/Application Support/ClangNotch/apns/AuthKey_<Key ID>.p8`; its
 ///   name gives the Key ID. Without one nothing is sent.
 /// - Only counts, usage percents and which limit reset go through Apple. No folder or session names.
-/// - A change in the counts goes at priority 10: at 5 a sleeping phone held it until its screen
-///   woke. Usage moving alone goes at 5. The same state is sent again now and then to move the
+/// - Sessions starting, finishing or asking, and a Done appearing, go at priority 10: at 5 a
+///   sleeping phone held them until its screen woke. The rest goes at 5, as each priority-10 push
+///   wakes the phone to draw the activity again; usage pushes only in steps of 5. The same state
+///   is sent again now and then to move the
 ///   stale date on, so a Mac that went to sleep leaves an activity marked stale.
 /// - A phone set to 항상 켜 두기 (`Device.alwaysOn`) keeps its activity through the quiet too.
 /// - 한도 초기화 알림 go to the app's own token as plain alerts (`MobileResetAlerts`).
@@ -39,14 +41,24 @@ final class MobileLiveActivity {
         var done: String?
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
-        /// What decides a push: the battery only in steps of 5 (20% stays a step's edge), so a
-        /// draining battery alone doesn't push every few minutes; what goes is still exact.
+        /// What decides a push: the battery and usage only in steps of 5 (20% and 100% stay a
+        /// step's edge), so a draining battery or a session's use alone doesn't push every few
+        /// minutes; what goes is still exact.
         var pushed: State {
             var state = self
             state.macBattery = macBattery.map { $0 / 5 }
+            state.claudeUsage = claudeUsage?.pushed
+            state.codexUsage = codexUsage?.pushed
+            state.geminiUsage = geminiUsage?.pushed
             return state
         }
-        var counts: [Int] { [claude, codex, gemini, asking, shells, subagents] }
+
+        /// Whether the push wakes the phone (priority 10) rather than waiting for it to wake.
+        func wakes(after old: State?) -> Bool {
+            let old = old ?? .quiet
+            return [claude, codex, gemini, asking] != [old.claude, old.codex, old.gemini, old.asking]
+                || done != nil && done != old.done
+        }
 
         static let quiet = State(claude: 0, codex: 0, gemini: 0, asking: 0, since: nil, shells: 0, subagents: 0)
     }
@@ -60,6 +72,13 @@ final class MobileLiveActivity {
         /// Percent at reset at this pace, in steps of 5: time passing alone moves it a little.
         var fiveAt: Int?
         var weekAt: Int?
+
+        var pushed: Usage {
+            var usage = self
+            usage.five = five.map { $0 / 5 }
+            usage.week = week.map { $0 / 5 }
+            return usage
+        }
     }
 
     private struct Sent {
@@ -78,7 +97,8 @@ final class MobileLiveActivity {
     private static let refreshEvery: TimeInterval = 10 * 60
     private static let quietStaleAfter: TimeInterval = 45 * 60
     private static let quietRefreshEvery: TimeInterval = 30 * 60
-    private static let endAfterQuiet: TimeInterval = 60
+    /// Ending sooner made the next work start a new one, and a start must alert.
+    private static let endAfterQuiet: TimeInterval = 10 * 60
     /// An activity's start asked by push and not yet reported: don't ask again for this long.
     private static let startWait: TimeInterval = 90
     /// An activity may run 8 hours.
@@ -230,9 +250,9 @@ final class MobileLiveActivity {
                     end(device)
                     record.state = nil
                 } else if record.state?.isQuiet == false || record.state?.done != state.done {
-                    // The work just ended: say so now, not only at the end a minute on, or the
-                    // Lock Screen goes on saying "작업 중". At priority 5 the Done's end came late.
-                    push(update: state, alerting: false, urgent: true, to: token, device: device)
+                    // The work just ended: say so now, not only at the end ten minutes on, or the
+                    // Lock Screen goes on saying "작업 중".
+                    push(update: state, alerting: false, urgent: state.wakes(after: record.state), to: token, device: device)
                     record.state = state
                     record.at = now
                 }
@@ -260,11 +280,7 @@ final class MobileLiveActivity {
             let newAsking = state.asking > (record.state?.asking ?? 0)
             let refreshEvery = state.isQuiet ? Self.quietRefreshEvery : Self.refreshEvery
             guard state.pushed != record.state?.pushed || now.timeIntervalSince(record.at) > refreshEvery else { continue }
-            // Priority 5 waits for the phone to wake; the counts shouldn't, so they go at 10 (a
-            // few an hour, inside Apple's budget, raised by the app's frequent-updates key).
-            let urgent = state.counts != (record.state ?? .quiet).counts
-                || state.done != record.state?.done
-            push(update: state, alerting: newAsking, urgent: urgent, to: token, device: device)
+            push(update: state, alerting: newAsking, urgent: state.wakes(after: record.state), to: token, device: device)
             record.state = state
             record.at = now
         }

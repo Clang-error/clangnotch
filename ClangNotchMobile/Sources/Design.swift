@@ -1,7 +1,61 @@
 import SwiftUI
 
-/// The notch's look (2026-12-04): SF Pro numbers, sections split by hairlines instead of boxes,
-/// small glass chips, thin limit bars whose forecast is hatched.
+/// The open notch's look: a colour wash behind translucent tiles, section titles outside the tiles,
+/// choices in one capsule with the picked one an ink pill.
+
+/// Behind each tab: Claude's orange from the top, blue and violet from below.
+struct ScreenWash: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack {
+                dark ? Color(red: 0.03, green: 0.03, blue: 0.05) : Color(red: 0.96, green: 0.95, blue: 0.93)
+                glow(dark ? Color(red: 0.9, green: 0.4, blue: 0.1).opacity(0.45) : Color(red: 1, green: 0.59, blue: 0.31).opacity(0.38),
+                     at: UnitPoint(x: 0.5, y: -0.06), radius: width * 1.1)
+                glow(Color(red: 0.2, green: 0.43, blue: 1).opacity(dark ? 0.22 : 0.2),
+                     at: UnitPoint(x: 0, y: 0.7), radius: width * 0.9)
+                glow(Color(red: 0.61, green: 0.45, blue: 0.8).opacity(dark ? 0.2 : 0.2),
+                     at: UnitPoint(x: 1, y: 1), radius: width * 0.85)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private func glow(_ color: Color, at center: UnitPoint, radius: CGFloat) -> some View {
+        RadialGradient(colors: [color, color.opacity(0)], center: center, startRadius: 0, endRadius: radius)
+    }
+}
+
+extension View {
+    /// The notch's tile: a translucent fill over the wash, not glass of its own.
+    func tile(cornerRadius: CGFloat = 20) -> some View {
+        modifier(Tile(cornerRadius: cornerRadius))
+    }
+
+    /// The tab's scroll page: the wash behind it, at most 680 wide.
+    func tabPage() -> some View {
+        padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+private struct Tile: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let dark = scheme == .dark
+        content
+            .background(shape.fill(dark ? Color(red: 0.11, green: 0.11, blue: 0.125).opacity(0.62) : Color.white.opacity(0.66)))
+            .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.09) : Color.white.opacity(0.85), lineWidth: 1))
+    }
+}
 
 struct Hairline: View {
     var body: some View {
@@ -9,25 +63,25 @@ struct Hairline: View {
     }
 }
 
-/// A section: a hairline over it, its title small and grey.
+/// A section: its title outside the tiles, what goes with it at the right.
 struct DesignSection<Trailing: View, Content: View>: View {
     let title: String
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Text(title)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.headline)
                 trailing
             }
+            .padding(.horizontal, 4)
+            .frame(minHeight: 30)
             content
         }
-        .padding(.top, 14)
+        .padding(.top, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Hairline() }
     }
 }
 
@@ -38,14 +92,27 @@ extension DesignSection where Trailing == EmptyView {
 }
 
 extension View {
-    /// Glass on iOS 26, a light fill before it.
+    /// The choice group's capsule.
+    func choiceTrack() -> some View {
+        padding(3).glassCapsule()
+    }
+
+    /// Glass on iOS 26, a faint fill before it.
     @ViewBuilder
-    func chipBackground(picked: Bool) -> some View {
+    func glassCapsule() -> some View {
         if #available(iOS 26, *) {
-            glassEffect(.regular.tint(picked ? Color.primary.opacity(0.16) : .clear), in: Capsule())
+            glassEffect(.regular, in: Capsule())
         } else {
-            background(Capsule().fill(Color.primary.opacity(picked ? 0.16 : 0.06)))
+            background(Capsule().fill(Color.primary.opacity(0.08)))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
         }
+    }
+
+    /// The picked choice, as the notch's: an ink pill, the text in the background's colour.
+    func inkPill(_ picked: Bool) -> some View {
+        foregroundStyle(picked ? Color(.systemBackground) : Color.secondary)
+            .background { if picked { Capsule().fill(Color.primary.opacity(0.92)) } }
+            .contentShape(Capsule())
     }
 }
 
@@ -55,21 +122,51 @@ struct ChoiceChips: View {
     @Binding var selection: String
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(options, id: \.id) { option in
-                let picked = option.id == selection
-                Button { selection = option.id } label: {
+                Button { withAnimation(.smooth(duration: 0.25)) { selection = option.id } } label: {
                     Text(option.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(picked ? Color.primary : Color.secondary)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
                         .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .chipBackground(picked: picked)
-                        .contentShape(Capsule())
+                        .frame(height: 26)
+                        .inkPill(option.id == selection)
                 }
                 .buttonStyle(.plain)
             }
         }
+        .choiceTrack()
+        .fixedSize()
+    }
+}
+
+/// A number over its label (or under it, `labelFirst`), in a tile of its own.
+struct StatTile: View {
+    let label: String
+    let value: String
+    var labelFirst = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if labelFirst { caption }
+            Text(value)
+                .font(.title2.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if !labelFirst { caption }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tile(cornerRadius: 18)
+    }
+
+    private var caption: some View {
+        Text(label)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 }
 
@@ -79,6 +176,7 @@ struct LimitBar: View {
     let fraction: Double
     let color: Color
     var projected: Double? = nil
+    var height: CGFloat = 5
 
     var body: some View {
         GeometryReader { geometry in
@@ -98,7 +196,7 @@ struct LimitBar: View {
                 }
             }
         }
-        .frame(height: 5)
+        .frame(height: height)
     }
 
     private struct Hatching: View {
@@ -204,19 +302,17 @@ enum Pace {
     }
 }
 
-/// ↻ and the time left to a reset; `strong` once a limit is reached, as that is when work resumes.
+/// The time left to a reset, beside a clock; `strong` once a limit is reached, as that is when
+/// work resumes.
 struct ResetTime: View {
     let date: Date
     var strong = false
-    /// "뒤 리셋" after the time (an agent's page); 전체's column is the time alone.
-    var worded = true
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let left = date.timeIntervalSince(context.date)
             if left > 0 {
-                // Words, not a ↻: the arrow read as a refresh button (2026-12-04).
-                Text(worded ? L("\(Pace.duration(left)) 뒤 리셋", "resets in \(Pace.duration(left))") : Pace.duration(left)).monospacedDigit()
+                Text(Pace.duration(left)).monospacedDigit()
                     .foregroundStyle(strong ? Color.primary : Color.secondary)
                     .fontWeight(strong ? .semibold : .medium)
             }

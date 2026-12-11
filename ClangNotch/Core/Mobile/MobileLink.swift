@@ -5,7 +5,9 @@ import Network
 
 /// ClangNotch Mobile reads this Mac's sessions and usage over Tailscale (`MobileWire`, `MobileServer`).
 /// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
-/// out is what the notch shows: no account, no prompt, no answer, no whole command.
+/// out is what the notch shows, and a session's conversation when the phone opens it
+/// (`MobileTranscriptReader`): no account, no tool output, no whole command. What comes in is
+/// pairing, push tokens, and a pick among a waiting question's own options (`/answer`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -52,7 +54,7 @@ final class MobileLink: ObservableObject {
     private var lastSeenSave = Date.distantPast
 
     private init() {
-        server.onRequest = { request in MobileLink.shared.answer(request) }
+        server.onRequest = { request in await MobileLink.shared.answer(request) }
         server.onError = { message in debugLog("[Mobile] \(message)") }
     }
 
@@ -118,7 +120,7 @@ final class MobileLink: ObservableObject {
 
     // MARK: Requests
 
-    private func answer(_ request: MobileServer.Request) -> MobileServer.Response {
+    private func answer(_ request: MobileServer.Request) async -> MobileServer.Response {
         switch (request.method, request.path) {
         case ("POST", "/pair"):
             return pair(request.body)
@@ -174,6 +176,27 @@ final class MobileLink: ObservableObject {
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
             return Self.reply(activity(), ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/transcript"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
+            guard let source = transcriptSource(asked.session) else { return .status(404) }
+            let read = await Task.detached(priority: .userInitiated) {
+                MobileTranscriptReader.page(source, before: asked.before)
+            }.value
+            guard var page = read else { return .status(404) }
+            if asked.before == nil { page.question = pendingQuestion(asked.session)?.question }
+            guard let body = try? MobileWire.encoder.encode(page) else { return .status(500) }
+            return MobileServer.Response(status: 200, body: body)
+        case ("POST", "/answer"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileAnswerRequest.self, from: request.body) else { return .status(400) }
+            // Answered or gone since the phone read it.
+            guard let pending = pendingQuestion(asked.session), pending.question.id == asked.question else { return .status(409) }
+            guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
+            pending.send(answers)
+            return .status(200)
         case ("GET", "/battery"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -240,6 +263,59 @@ final class MobileLink: ObservableObject {
         guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
         devices[index].pushToStartToken = token
         Self.saveDevices(devices)
+    }
+
+    /// A `MobileSession.id`'s agent and the agent's own session id.
+    private static func split(_ id: String) -> (agent: Substring, session: String) {
+        (id.prefix { $0 != ":" }, String(id.drop { $0 != ":" }.dropFirst()))
+    }
+
+    /// The question a session waits on, where the notch could answer it too: a Claude question
+    /// whose hook the notch holds, a Codex one the notch's 실험 기능 can send.
+    private func pendingQuestion(_ id: String) -> (question: MobileQuestion, send: ([String: Any]) -> Void)? {
+        let settings = AppSettings.shared
+        let (agent, rest) = Self.split(id)
+        func question(_ request: String, _ list: [AgentInputQuestion]) -> MobileQuestion {
+            MobileQuestion(id: request, parts: list.map { part in
+                MobileQuestion.Part(text: part.question, options: part.options.map {
+                    MobileTranscriptItem.Option(label: $0.label, detail: $0.description.isEmpty ? nil : $0.description)
+                }, multiSelect: part.multiSelect)
+            })
+        }
+        switch agent {
+        case "claude" where settings.showSourceClaudeCode:
+            let center = PermissionRequestCenter.shared
+            guard let request = ClaudeCodeManager.shared.sessionStates[rest]?.pendingInputRequests.first(where: { !$0.isWrapUp }),
+                  center.answerableQuestionSessions.contains(rest) else { return nil }
+            return (question(request.id, request.questions), { center.answerQuestion(sessionId: rest, answers: $0) })
+        case "codex" where settings.showSourceCodex && settings.experimentalCodexAppAnswers:
+            let codex = CodexManager.shared
+            guard let request = codex.sessionStates[rest]?.pendingInputRequest,
+                  codex.canAnswerFromNotch(request, sessionId: rest) else { return nil }
+            return (question(request.id, request.questions), { codex.answerInputRequest(request, sessionId: rest, answers: $0) })
+        default:
+            return nil
+        }
+    }
+
+    /// The file of a session `status()` lists, by its `MobileSession.id`: a path never comes from
+    /// the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
+    private func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
+        let settings = AppSettings.shared
+        let (agent, rest) = Self.split(id)
+        switch agent {
+        case "claude" where settings.showSourceClaudeCode:
+            let claude = ClaudeCodeManager.shared
+            guard let session = claude.availableSessions.first(where: { $0.id == rest }), session.remoteHost == nil,
+                  let file = claude.transcript(of: session) else { return nil }
+            return .claude(file)
+        case "codex" where settings.showSourceCodex:
+            return CodexManager.shared.availableSessions.first { $0.id == rest }.map { .codex($0.jsonlFile) }
+        case "gemini" where settings.showSourceGemini:
+            return GeminiManager.shared.availableSessions.first { $0.id == rest }.map { .gemini($0.transcript) }
+        default:
+            return nil
+        }
     }
 
     // MARK: Status
@@ -320,7 +396,7 @@ final class MobileLink: ObservableObject {
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
-                                battery: settings.enableBattery),
+                                battery: settings.enableBattery, transcripts: true),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 

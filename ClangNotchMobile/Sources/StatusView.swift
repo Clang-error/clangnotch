@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// The 에이전트 tab: the paired Mac's agents, sessions and usage. On an iPad's full width, two columns.
-/// The 에이전트 tab, as the notch's (2026-12-04): 전체 (every agent's limits and sessions) or an
-/// agent's page (its limits, sessions at work, 토큰 and 작업량).
+/// The 에이전트 tab, as the open notch: the header's counts, then 전체 (every agent's limits and
+/// sessions, 요약) or an agent's page (its limits, sessions at work, 토큰 and 작업량).
 struct StatusView: View {
     let link: MacLink
     @AppStorage("agentsLimitWindow") private var limitWindow = "five"
     @AppStorage("agentsActivityUnit") private var activityUnit = "day"
     @State private var page: MobileAgent? = Self.firstPage
+    @State private var path: [TranscriptRoute] = Self.firstRoute
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let status = link.status {
+                        AgentsHeader(sessions: status.sessions)
                         let agents = Self.agents(status)
                         if agents.count > 1 {
                             AgentPageBar(agents: agents, page: $page)
@@ -24,19 +25,18 @@ struct StatusView: View {
                             overview(status)
                         }
                     }
-                    FetchedLine(error: link.fetchError, fetchedAt: link.fetchedAt)
+                    FetchedLine(link: link, fetchedAt: \.fetchedAt)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .tabPage()
             }
+            .background { ScreenWash() }
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
+            .navigationDestination(for: TranscriptRoute.self) { TranscriptView(link: link, sessionID: $0.session) }
             .refreshable { await link.refresh() }
             // 전체 reads it too: the latest finishes, today and the week's tokens.
             .task(id: page) {
@@ -59,6 +59,17 @@ struct StatusView: View {
         return nil
     }
 
+    /// `-demoSession 2` opens a demo session's conversation, in a DEBUG build.
+    private static var firstRoute: [TranscriptRoute] {
+        #if DEBUG
+        let arguments = CommandLine.arguments
+        if let index = arguments.firstIndex(of: "-demoSession"), index + 1 < arguments.count {
+            return [TranscriptRoute(session: arguments[index + 1])]
+        }
+        #endif
+        return []
+    }
+
     /// The agents the Mac reports on: with a limit read or a session listed.
     private static func agents(_ status: MobileStatus) -> [MobileAgent] {
         MobileAgent.allCases.filter { agent in
@@ -73,9 +84,10 @@ struct StatusView: View {
                 withAnimation(.smooth) { page = agent }
             }
         }
-        SessionsSections(sessions: status.sessions)
+        SessionsSections(sessions: status.sessions, opens: status.features?.transcripts == true)
         if let activity = link.activity {
-            RecentAndToday(activity: activity, listed: Set(status.sessions.map(\.id)))
+            Summary(activity: activity)
+            RecentFinishes(activity: activity, listed: Set(status.sessions.map(\.id)))
         }
     }
 
@@ -88,7 +100,7 @@ struct StatusView: View {
         if !busy.isEmpty {
             DesignSection(title: L("세션", "Sessions")) {
                 ForEach(busy) { session in
-                    GlowCard(colors: session.agent.glowColors, since: session.since) { SessionBlock(session: session) }
+                    OpensTranscript(session: session, opens: status.features?.transcripts == true) { SessionTile(session: session) }
                 }
             }
         }
@@ -98,11 +110,14 @@ struct StatusView: View {
     }
 }
 
+/// Reads the link itself, so a poll the Mac answers with 304 redraws this line alone, not the tab.
 struct FetchedLine: View {
-    let error: String?
-    let fetchedAt: Date?
+    let link: MacLink
+    let fetchedAt: KeyPath<MacLink, Date?>
 
     var body: some View {
+        let error = link.fetchError
+        let fetchedAt = link[keyPath: fetchedAt]
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Group {
                 if let error {
@@ -140,57 +155,132 @@ private struct SettingsButton: ViewModifier {
     }
 }
 
+/// The notch header's left side: at work an ink pill with the working agents' marks and 작업 중 N,
+/// at rest an outlined 대기 중; each agent's session count; answers waiting, a red pill. Short of
+/// room the pills keep only their numbers, as the notch's compact header.
+private struct AgentsHeader: View {
+    let sessions: [MobileSession]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(compact: false)
+            line(compact: true)
+        }
+        .font(.subheadline.weight(.bold))
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
+    private func line(compact: Bool) -> some View {
+        let busy = sessions.filter { $0.state != .idle }
+        let working = MobileAgent.allCases.filter { agent in busy.contains { $0.agent == agent } }
+        let asking = sessions.filter { $0.state == .asking }.count
+        return HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                if working.isEmpty {
+                    Circle().fill(Color.secondary).frame(width: 7, height: 7)
+                    Text(L("대기 중", "Quiet")).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 2) {
+                        ForEach(working, id: \.self) { AgentMark(agent: $0, size: 15) }
+                    }
+                    Text(compact ? "\(busy.count)" : L("작업 중 \(busy.count)", "Working \(busy.count)"))
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .inkPill(!working.isEmpty)
+            .overlay { if working.isEmpty { Capsule().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1) } }
+            ForEach(MobileAgent.allCases, id: \.self) { agent in
+                let count = sessions.filter { $0.agent == agent }.count
+                if count > 0 {
+                    HStack(spacing: 4) {
+                        AgentMark(agent: agent, size: 14)
+                        Text("\(count)")
+                    }
+                }
+            }
+            if asking > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.fill").font(.caption.weight(.semibold))
+                    Text(compact ? "\(asking)" : L("응답 대기 \(asking)", "\(asking) waiting"))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule().fill(Color.red.opacity(0.85)))
+            }
+        }
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A session at work: a tile of its own, its outline tracing in the agent's colours, in orange
+/// while it waits for an answer.
+private struct SessionTile: View {
+    let session: MobileSession
+    private static let radius: CGFloat = 20
+
+    var body: some View {
+        SessionBlock(session: session)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tile(cornerRadius: Self.radius)
+            .overlay {
+                GlowOutline(cornerRadius: Self.radius,
+                            colors: session.state == .asking ? [.orange] : session.agent.glowColors,
+                            since: session.since)
+            }
+    }
+}
+
 private struct SessionBlock: View {
     let session: MobileSession
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
             SessionRow(session: session)
-            // Two at most; the rest as "+N" (a card holding six of them pushed the next session
-            // under the tab bar, 2026-12-04 review).
+            // Two at most; the rest as "+N": six of them pushed the next session under the tab bar.
             let subagents = session.subagentList ?? [], shells = session.shells ?? []
             let shownSubagents = Array(subagents.prefix(2))
             let shownShells = Array(shells.prefix(max(0, 2 - shownSubagents.count)))
-            ForEach(shownSubagents) { subagent in
-                Divider().padding(.leading, 16)
-                SubagentRow(subagent: subagent, color: session.agent.color)
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(shownSubagents) { SubagentRow(subagent: $0, color: session.agent.color) }
+                ForEach(shownShells) { ShellRow(shell: $0) }
+                let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
+                if hidden > 0 {
+                    Text("+\(hidden)")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
-            ForEach(shownShells) { shell in
-                Divider().padding(.leading, 16)
-                ShellRow(shell: shell)
-            }
-            let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
-            if hidden > 0 {
-                Divider().padding(.leading, 16)
-                Text("+\(hidden)")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .padding(.leading, 24)
         }
     }
 }
 
-/// The grouped list's card, drawn here so its border can glow.
-private struct GlowCard<Content: View>: View {
-    let colors: [Color]
-    let since: Date?
+/// A session row that opens its conversation, when the Mac gives one: a Claude session over SSH
+/// has none on the Mac.
+private struct OpensTranscript<Content: View>: View {
+    let session: MobileSession
+    let opens: Bool
     @ViewBuilder let content: Content
-    static var radius: CGFloat { 26 }
 
     var body: some View {
-        VStack(spacing: 10) { content }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-            .overlay { GlowOutline(cornerRadius: Self.radius, colors: colors, since: since) }
+        if opens, !(session.agent == .claude && session.host != nil) {
+            NavigationLink(value: TranscriptRoute(session: session.id)) { content }
+                .buttonStyle(.plain)
+        } else {
+            content
+        }
     }
 }
 
 private struct SessionsSections: View {
     let sessions: [MobileSession]
+    let opens: Bool
 
     /// "작업 중 2 · 답 대기 1", as the notch's.
     static func counts(working: Int, asking: Int) -> String {
@@ -206,83 +296,115 @@ private struct SessionsSections: View {
         let asking = busy.filter { $0.state == .asking }.count
         DesignSection(title: L("세션", "Sessions")) {
             Text(Self.counts(working: busy.count - asking, asking: asking))
-                .font(.footnote)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
         } content: {
             if busy.isEmpty {
                 Text(L("일하는 세션 없음", "Nothing running"))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
             } else {
                 ForEach(busy) { session in
-                    GlowCard(colors: session.agent.glowColors, since: session.since) { SessionBlock(session: session) }
+                    OpensTranscript(session: session, opens: opens) { SessionTile(session: session) }
                 }
             }
-        }
-        if !idle.isEmpty {
-            DesignSection(title: L("쉬는 세션", "Idle")) {
-                VStack(spacing: 12) {
-                    ForEach(idle) { session in
-                        SessionRow(session: session)
-                        ForEach(session.subagentList ?? []) { SubagentRow(subagent: $0, color: session.agent.color) }
-                        ForEach(session.shells ?? []) { ShellRow(shell: $0) }
-                    }
+            // At rest: rows on the wash, no tile.
+            ForEach(idle) { session in
+                OpensTranscript(session: session, opens: opens) {
+                    SessionBlock(session: session)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                 }
             }
         }
     }
 }
 
+/// At work: the title, the model and where it runs, then the folder and the state. At rest one
+/// line: the title, the folder, when it last worked.
 private struct SessionRow: View {
     let session: MobileSession
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.project)
+        if session.state == .idle {
+            HStack(spacing: 8) {
+                AgentMark(agent: session.agent, size: 15).opacity(0.55)
+                Text(session.title ?? session.project)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                subtitle
-                    .font(.subheadline)
-                    .lineLimit(1)
-                if let title = session.title {
-                    Text(title)
+                if session.title != nil {
+                    Text(session.project).font(.footnote).foregroundStyle(.tertiary).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if let last = session.lastActivity {
+                    Text(last, format: .relative(presentation: .named))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .foregroundStyle(.tertiary)
+                        .layoutPriority(1)
                 }
             }
-            Spacer(minLength: 8)
-            trailing
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    AgentMark(agent: session.agent, size: 17)
+                    Text(session.title ?? session.project)
+                        .font(.body.weight(.bold))
+                        .lineLimit(1)
+                    if let model = session.model {
+                        Text(model)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(session.agent.color)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(session.agent.color.opacity(0.18)))
+                            .fixedSize()
+                    }
+                    let environment = [session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
+                    if !environment.isEmpty {
+                        Text(environment)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.28), lineWidth: 1))
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 6) {
+                    if session.title != nil {
+                        Text(session.project).lineLimit(1)
+                        Text("·")
+                    }
+                    state
+                }
                 .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 24)
+            }
         }
-        .padding(.vertical, 2)
-    }
-
-    private var subtitle: Text {
-        let environment = [session.environment, session.host].compactMap { $0 }.joined(separator: " ")
-        let rest = [session.model, environment.isEmpty ? nil : environment].compactMap { $0 }.joined(separator: " · ")
-        let agent = Text(session.agent.name).foregroundColor(session.agent.color)
-        return rest.isEmpty ? agent : agent + Text("  " + rest).foregroundColor(.secondary)
     }
 
     @ViewBuilder
-    private var trailing: some View {
-        switch session.state {
-        case .asking:
-            Text(L("답 대기", "Waiting")).foregroundStyle(.orange)
-        case .working:
-            if let since = session.since {
-                Text(since, style: .timer)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, alignment: .trailing)
-            } else {
-                Text(L("작업 중", "Working")).foregroundStyle(.secondary)
+    private var state: some View {
+        if session.state == .asking {
+            Text(L("답 대기", "Waiting"))
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.orange.opacity(0.18)))
+                .fixedSize()
+        } else {
+            HStack(spacing: 5) {
+                Circle().fill(session.agent.color).frame(width: 7, height: 7)
+                Text(L("작업 중", "Working"))
+                if let since = session.since {
+                    Text(since, style: .timer).monospacedDigit()
+                }
             }
-        case .idle:
-            if let last = session.lastActivity {
-                Text(last, format: .relative(presentation: .named))
-                    .foregroundStyle(.secondary)
-            }
+            .fixedSize()
         }
     }
 }
@@ -293,30 +415,10 @@ private struct ShellRow: View {
     private static let blue = Color(red: 0.2, green: 0.6, blue: 1.0)
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(shell.title)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                subtitle
-                    .font(.footnote)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Text(shell.since, style: .timer)
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, alignment: .trailing)
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 1)
-    }
-
-    private var subtitle: Text {
-        let kind = Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")).foregroundColor(Self.blue)
-        guard let event = shell.lastEvent else { return kind }
-        return kind + Text("  " + event).foregroundColor(.secondary)
+        SubLine(title: shell.title,
+                detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")).foregroundColor(Self.blue)
+                    + Text(shell.lastEvent.map { "  " + $0 } ?? "").foregroundColor(.secondary),
+                since: shell.since)
     }
 }
 
@@ -327,31 +429,34 @@ private struct SubagentRow: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(subagent.title)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                subtitle
-                    .font(.footnote)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            if let since = subagent.since {
+        SubLine(title: subagent.title,
+                detail: Text(subagent.type).foregroundColor(color)
+                    + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))).foregroundColor(.secondary),
+                since: subagent.since)
+    }
+}
+
+private struct SubLine: View {
+    let title: String
+    let detail: Text
+    let since: Date?
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            detail.font(.footnote).lineLimit(1)
+            Spacer(minLength: 6)
+            if let since {
                 Text(since, style: .timer)
-                    .font(.subheadline)
+                    .font(.footnote.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, alignment: .trailing)
+                    .layoutPriority(1)
             }
         }
-        .padding(.leading, 16)
-        .padding(.vertical, 1)
-    }
-
-    private var subtitle: Text {
-        let kind = Text(subagent.type).foregroundColor(color)
-        return kind + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))).foregroundColor(.secondary)
     }
 }
 
@@ -503,50 +608,68 @@ extension MobileAgent {
 }
 
 
-/// Under the sessions on 전체 (2026-12-04): the latest two finishes not still listed above, then
-/// today's sessions and time and the last seven days' tokens, as the notch's 요약.
-private struct RecentAndToday: View {
+/// 요약 under the sessions on 전체: today's sessions, time and tokens, then the tokens chart.
+private struct Summary: View {
     let activity: MobileActivity
-    let listed: Set<String>
     @AppStorage("summaryTokenSpan") private var span = "week"
 
     var body: some View {
-        let recent = Array((activity.finished ?? []).filter { !listed.contains($0.session) }.prefix(2))
-        if !recent.isEmpty {
-            DesignSection(title: L("최근 끝남", "Just finished")) {
-                VStack(spacing: 10) {
-                    ForEach(recent) { finish in
-                        HStack(spacing: 8) {
-                            AgentMark(agent: finish.agent, size: 13)
-                            Text(finish.title).font(.subheadline.weight(.medium)).lineLimit(1).layoutPriority(1)
-                            if let headline = finish.headline {
-                                Text(headline).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 6)
-                            Text(finish.finished.formatted(.relative(presentation: .named)))
-                                .font(.caption).foregroundStyle(.tertiary).layoutPriority(1)
-                        }
-                    }
-                }
-            }
-        }
         DesignSection(title: L("요약", "Summary")) {
-            if let today = activity.today, today.sessions > 0 {
-                Text(L("오늘 \(today.sessions)세션 · \(Self.duration(today.seconds))", "Today \(today.sessions) sessions · \(Self.duration(today.seconds))"))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
             Spacer(minLength: 0)
             ChoiceChips(options: [("week", L("7일", "7 days")), ("all", L("전체", "All"))], selection: $span)
         } content: {
+            if let today = activity.today {
+                let key = DayKey.of(Date())
+                let tokens = activity.days.values.reduce(Int64(0)) { $0 + ($1[key] ?? 0) }
+                HStack(spacing: 8) {
+                    StatTile(label: L("오늘 세션", "Sessions today"), value: "\(today.sessions)")
+                    StatTile(label: L("작업 시간", "Time at work"), value: Self.duration(today.seconds))
+                    StatTile(label: L("오늘 토큰", "Tokens today"), value: AgentTokens.short(tokens))
+                }
+            }
             WeekTokens(days: activity.days, all: span == "all")
+                .padding(16)
+                .tile()
         }
     }
 
     static func duration(_ seconds: Double) -> String {
         let minutes = Int(seconds / 60), hours = minutes / 60
         return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
+    }
+}
+
+/// The latest two finishes not still listed above.
+private struct RecentFinishes: View {
+    let activity: MobileActivity
+    let listed: Set<String>
+
+    var body: some View {
+        let recent = Array((activity.finished ?? []).filter { !listed.contains($0.session) }.prefix(2))
+        if !recent.isEmpty {
+            DesignSection(title: L("최근 끝남", "Just finished")) {
+                VStack(spacing: 0) {
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, finish in
+                        if index > 0 { Hairline().padding(.leading, 44) }
+                        HStack(spacing: 10) {
+                            AgentMark(agent: finish.agent, size: 17)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(finish.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                if let headline = finish.headline {
+                                    Text(headline).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            Text(finish.finished.formatted(.relative(presentation: .named)))
+                                .font(.caption).foregroundStyle(.tertiary).layoutPriority(1)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
+                }
+                .tile()
+            }
+        }
     }
 }
 

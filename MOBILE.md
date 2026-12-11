@@ -32,6 +32,17 @@ Each agent has its own page with its limits and where they're heading by the res
 
 The last reading stays on the iPhone, so the app shows it at once when it opens and updates as the Mac answers.
 
+## Conversations
+
+Tap a session to read its conversation: your prompts, the agent's replies, and each run of tools folded into one capsule you can open. The Mac sends it only when you open the session; scroll to the top for earlier messages. Claude, Codex and Gemini sessions open this way, except Claude sessions over SSH. Needs ClangNotch 2.1.0 or later on the Mac.
+
+When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex. Permission requests are answered on the Mac.
+
+<p align="center">
+  <img src="assets/mobile/en-7-conversation.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
+  <img src="assets/mobile/en-8-answer.webp" width="30%" alt="A waiting question with options to pick">
+</p>
+
 ## Network and Battery
 
 **Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards.

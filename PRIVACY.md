@@ -4,7 +4,7 @@
 
 # ClangNotch Privacy Policy
 
-Effective: December 6, 2026
+Effective: December 11, 2026
 
 This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account [Clang-error](https://github.com/Clang-error) ("the developer"). It follows Korea's Personal Information Protection Act.
 
@@ -12,7 +12,7 @@ This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone ap
 
 - The developer receives no account, name, email, location or usage history.
 - The only thing that passes through the developer's server is the **push relay**, and what it gets is deleted as soon as it goes to Apple.
-- In the app, sessions, limits and tokens go straight between your Mac and your iPhone over Tailscale, through no server.
+- In the app, sessions, limits, tokens and the conversations you open go straight between your Mac and your iPhone over Tailscale, through no server.
 
 ## 2. What is processed, and why
 
@@ -21,6 +21,12 @@ This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone ap
 | Push relay | The iPhone's push token, the Mac's name, counts of sessions at work and waiting, counts of shells and subagents, each agent's limit usage (%), the Mac's battery level and whether it is charging, which agent just finished | Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed |
 
 No folder or session names, questions or answers, code or file contents pass through the relay.
+
+Between your Mac and your iPhone, with no server in between:
+
+- When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone. Tool output and full commands are not sent. There is no setting to turn this off; nothing is sent for a session you don't open.
+- When a question waits, the iPhone can send back one of that question's own options. It sends no text of its own and can't approve permission requests.
+- This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.
 
 The push token and the Mac's name (for example "Jane's MacBook Pro") can identify a person when combined with other information, so they are treated as personal information. The other items are numbers that identify no one.
 

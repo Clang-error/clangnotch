@@ -9,6 +9,9 @@ final class LiveActivityLink {
     private var watching = false
     private var sentPushToStart: String?
     private var sentActivity: String?
+    private var quietSince: Date?
+    /// As the Mac's `MobileLiveActivity.endAfterQuiet`: a pause shorter than this keeps the activity.
+    private static let endAfterQuiet: TimeInterval = 10 * 60
 
     init(link: MacLink) {
         self.link = link
@@ -51,6 +54,12 @@ final class LiveActivityLink {
         }
     }
 
+    /// Quiet seen before the app went to the back doesn't count: the Mac's pushes ran the
+    /// activity meanwhile, and the Mac decides its end.
+    func cameToFront() {
+        quietSince = nil
+    }
+
     func sendAlwaysOn() async {
         _ = await link?.sendTokens(MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox,
                                                 alwaysOn: LiveActivityPrefs.alwaysOn))
@@ -88,10 +97,16 @@ final class LiveActivityLink {
         // The Mac's push brings the Done and takes it off; the app's reading knows nothing of it.
         state.done = current?.content.state.done
         let quiet = state.working == 0 && state.asking == 0
+        quietSince = quiet ? quietSince ?? Date() : nil
         let alwaysOn = LiveActivityPrefs.alwaysOn
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(quiet ? 45 * 60 : 15 * 60))
         if quiet, !alwaysOn, state.done == nil {
-            if let current { Task { await current.end(content, dismissalPolicy: .immediate) } }
+            guard let current else { return }
+            if let quietSince, Date().timeIntervalSince(quietSince) >= Self.endAfterQuiet {
+                Task { await current.end(content, dismissalPolicy: .immediate) }
+            } else if current.content.state != state {
+                Task { await current.update(content) }
+            }
         } else if let current {
             if alwaysOn, let began = startedAt[current.id], Date().timeIntervalSince(began) > Self.renewAfter {
                 // A new one from the open app, with no alert; `follow` ends the old one.

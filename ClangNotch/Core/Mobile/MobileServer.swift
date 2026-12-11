@@ -27,7 +27,7 @@ final class MobileServer {
     static let idleLimit: TimeInterval = 10
 
     /// Set before `start`.
-    var onRequest: (@MainActor (Request) -> Response)?
+    var onRequest: (@MainActor (Request) async -> Response)?
     var onError: ((String) -> Void)?
 
     private var listener: NWListener?
@@ -97,7 +97,7 @@ final class MobileServer {
 private final class MobileConnection: @unchecked Sendable {
     private let connection: NWConnection
     private let queue: DispatchQueue
-    private let answer: @MainActor (MobileServer.Request) -> MobileServer.Response
+    private let answer: @MainActor (MobileServer.Request) async -> MobileServer.Response
     private let onComplete: (MobileConnection) -> Void
     private var buffer = Data()
     private var header: (method: String, path: String, bearer: String?, ifNoneMatch: String?, length: Int)?
@@ -105,7 +105,7 @@ private final class MobileConnection: @unchecked Sendable {
     private var finished = false
 
     init(connection: NWConnection, queue: DispatchQueue,
-         answer: @escaping @MainActor (MobileServer.Request) -> MobileServer.Response,
+         answer: @escaping @MainActor (MobileServer.Request) async -> MobileServer.Response,
          onComplete: @escaping (MobileConnection) -> Void) {
         self.connection = connection
         self.queue = queue
@@ -155,7 +155,7 @@ private final class MobileConnection: @unchecked Sendable {
                                            body: Data(buffer.prefix(header.length)))
         let answer = self.answer
         Task { @MainActor [weak self] in
-            let response = answer(request)
+            let response = await answer(request)
             self?.queue.async { self?.send(response) }
         }
     }

@@ -221,7 +221,7 @@ enum GeminiTranscript {
     }
 
     /// The text inside `<USER_REQUEST>`, without the metadata after it.
-    private static func userRequest(_ content: String) -> String {
+    static func userRequest(_ content: String) -> String {
         guard let open = content.range(of: "<USER_REQUEST>") else {
             return content.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -230,7 +230,7 @@ enum GeminiTranscript {
         return body[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func argument(of args: [String: Any]) -> String? {
+    static func argument(of args: [String: Any]) -> String? {
         for key in ["toolSummary", "CommandLine", "AbsolutePath", "Path", "TargetFile", "Query", "SearchPath", "DirectoryPath"] {
             if let raw = args[key] as? String, let value = decoded(raw), !value.isEmpty {
                 return String(value.prefix { !$0.isNewline }.prefix(200))

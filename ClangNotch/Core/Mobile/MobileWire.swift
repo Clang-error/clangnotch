@@ -77,6 +77,8 @@ struct MobilePower: Codable, Equatable {
 struct MobileFeatures: Codable, Equatable {
     var network: Bool
     var battery: Bool
+    /// The Mac answers `POST /transcript`; nil from an older Mac.
+    var transcripts: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -233,6 +235,81 @@ struct MobileUsage: Codable, Equatable {
     /// Shortest window first.
     var windows: [Window]
     var limitReached: Bool
+}
+
+/// `POST /transcript`: a page of a session's conversation, the newest without `before`.
+struct MobileTranscriptRequest: Codable {
+    /// `MobileSession.id`.
+    var session: String
+    /// The `before` of the page the phone has; nil for the newest.
+    var before: Int?
+}
+
+/// The person's prompts, the agent's words and the tools it ran, with no tool output. A page can
+/// come back short, even empty, when it ran into what the Mac reads per request: only a nil
+/// `before` is the conversation's start.
+struct MobileTranscript: Codable, Equatable {
+    /// Oldest first.
+    var items: [MobileTranscriptItem]
+    /// The Mac's place above this page, to ask for the one before it.
+    var before: Int?
+    /// On the newest page: the question the session waits on, when the Mac can answer it as the
+    /// notch does.
+    var question: MobileQuestion?
+}
+
+struct MobileQuestion: Codable, Equatable {
+    struct Part: Codable, Equatable {
+        var text: String
+        var options: [MobileTranscriptItem.Option]
+        var multiSelect: Bool
+    }
+
+    /// The agent's request id.
+    var id: String
+    var parts: [Part]
+
+    /// The notch's answer: each part's text to its label, or to its labels when it takes several.
+    /// nil unless every part has a pick of its own options.
+    func answers(_ picks: [[String]]) -> [String: Any]? {
+        guard picks.count == parts.count else { return nil }
+        var answers: [String: Any] = [:]
+        for (part, labels) in zip(parts, picks) {
+            let offered = Set(part.options.map(\.label))
+            guard !labels.isEmpty, labels.allSatisfy(offered.contains), part.multiSelect || labels.count == 1 else { return nil }
+            answers[part.text] = part.multiSelect ? labels : labels[0]
+        }
+        return answers
+    }
+}
+
+/// `POST /answer`: the labels picked for each part, in order. Only an option's own label: no
+/// text of the phone's own reaches the session.
+struct MobileAnswerRequest: Codable {
+    var session: String
+    var question: String
+    var picks: [[String]]
+}
+
+struct MobileTranscriptItem: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable {
+        case prompt, answer, tool, question
+    }
+
+    struct Option: Codable, Equatable {
+        var label: String
+        var detail: String?
+    }
+
+    /// The same item has the same id on every page.
+    var id: String
+    var kind: Kind
+    /// Markdown for a prompt or an answer, the name for a tool, the question for a question.
+    var text: String
+    /// A tool's short argument, as the notch shows it.
+    var detail: String?
+    var options: [Option]?
+    var at: Date?
 }
 
 struct MobilePairRequest: Codable {

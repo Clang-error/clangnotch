@@ -67,6 +67,7 @@ final class MacLink {
 
     func becameActive() {
         guard mac != nil else { return }
+        liveActivity.cameToFront()
         Task {
             await ResetAlerts.register()
             await liveActivity.resendTokens()
@@ -96,7 +97,130 @@ final class MacLink {
         return response?.status == 200
     }
 
+    /// A page of a session's conversation, newest without `before`; nil when the Mac gave none.
+    func transcript(_ session: String, before: Int?) async -> MobileTranscript? {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") {
+            if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
+            return Self.demoTranscript(session, before: before)
+        }
+        #endif
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileTranscriptRequest(session: session, before: before)),
+              let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/transcript",
+                                                     token: token, body: body),
+              response.status == 200 else { return nil }
+        return try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body)
+    }
+
+    /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
+    func answer(_ session: String, question: String, picks: [[String]]) async -> Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { return true }
+        #endif
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileAnswerRequest(session: session, question: question, picks: picks)),
+              let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
+                                                     token: token, body: body) else { return false }
+        return response.status == 200
+    }
+
     #if DEBUG
+    /// Three pages for the working demo session (the middle one short), one for the waiting one.
+    private static func demoTranscript(_ session: String, before: Int?) -> MobileTranscript {
+        let start = Date().addingTimeInterval(-1_400)
+        func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
+        func tool(_ id: String, _ name: String, _ detail: String, _ minutes: Double) -> MobileTranscriptItem {
+            MobileTranscriptItem(id: id, kind: .tool, text: name, detail: detail, at: at(minutes))
+        }
+        if session == "1" {
+            let options: [MobileTranscriptItem.Option] = [
+                .init(label: L("설정 맨 위", "Top of Settings"), detail: L("가장 먼저 보임", "Seen first")),
+                .init(label: L("화면 섹션 안", "In the Display section")), .init(label: L("헤더 메뉴", "Header menu")),
+            ]
+            return MobileTranscript(items: [
+                .init(id: "p1", kind: .prompt, text: L("설정에 다크 모드 토글 넣어줘.", "Add a dark mode toggle to Settings."), at: at(14)),
+                tool("t1", "Grep", "colorScheme", 14.2), tool("t2", "Read", "SettingsView.tsx", 14.3), tool("t3", "Edit", "theme.ts", 15),
+                .init(id: "a1", kind: .answer, text: L("`theme.ts`에 테마 상태를 두고 `prefers-color-scheme`을 기본값으로 읽게 했습니다.",
+                                                         "`theme.ts` holds the theme now, with `prefers-color-scheme` as the default."), at: at(16)),
+                .init(id: "q1", kind: .question, text: L("토글은 어디에 둘까요?", "Where should the toggle go?"),
+                      options: options, at: at(16.5)),
+            ], before: nil, question: MobileQuestion(id: "q1", parts: [
+                .init(text: L("토글은 어디에 둘까요?", "Where should the toggle go?"), options: options, multiSelect: false),
+            ]))
+        }
+        if before == nil {
+            return MobileTranscript(items: [
+                .init(id: "p1", kind: .prompt, text: L("세율 표는 어디서 가져와?", "Where do the rates come from?"), at: at(9)),
+                tool("t1", "WebFetch", "tax.example.org/rates", 9.3), tool("t2", "Write", "src/region/taxTable.ts", 10),
+                .init(id: "a1", kind: .answer, text: L("""
+                    공개된 시·도 세율 표를 `taxTable.ts`에 옮겨 두었습니다.
+
+                    | 지역 | 세율 |
+                    |---|---|
+                    | 서울 | 1.0% |
+                    | 부산 | 0.8% |
+
+                    표는 분기마다 바뀔 수 있어서 출처 주소를 파일 위에 적어 두었습니다.
+                    """, """
+                    The published regional rates are in `taxTable.ts` now.
+
+                    | Region | Rate |
+                    |---|---|
+                    | Seoul | 1.0% |
+                    | Busan | 0.8% |
+
+                    The table can change each quarter, so its source is noted at the top of the file.
+                    """), at: at(11)),
+                .init(id: "p2", kind: .prompt, text: L("반올림은 원 단위 내림으로 해줘. 테스트도 돌려.", "Round down to the won. Run the tests too."), at: at(17)),
+                tool("t4", "Edit", "src/invoice/total.ts", 17.5), tool("t5", "Edit", "src/region/taxTable.ts", 18),
+                tool("t6", "Bash", "pnpm test billing", 18.4),
+                .init(id: "a2", kind: .answer, text: L("""
+                    지역 세금을 합계에 넣었습니다.
+
+                    - 세율은 `TaxTable`에서 시·도로 찾습니다.
+                    - 반올림은 원 단위 **내림**입니다.
+                    - 세율이 없는 지역은 0%로 계산합니다.
+
+                    ```
+                    const tax = Math.floor(subtotal * rate)
+                    return subtotal + tax
+                    ```
+                    테스트 14개가 모두 통과했습니다.
+                    """, """
+                    Regional tax is in the total now.
+
+                    - Rates come from `TaxTable` by region.
+                    - Rounding goes **down** to the won.
+                    - A region with no rate counts 0%.
+
+                    ```
+                    const tax = Math.floor(subtotal * rate)
+                    return subtotal + tax
+                    ```
+                    All 14 tests pass.
+                    """), at: at(20)),
+                .init(id: "p3", kind: .prompt, text: L("좋아, PR 올려줘.", "Good, open a PR."), at: at(21)),
+                tool("t7", "Bash", "git push -u origin regional-tax", 21.2), tool("t8", "Bash", "gh pr create", 21.4),
+                .init(id: "a3", kind: .answer, text: L("PR #212를 열었습니다. CI가 도는 중입니다.", "Opened PR #212. CI is running."), at: at(22)),
+            ], before: 2)
+        }
+        if before == 2 {
+            return MobileTranscript(items: [
+                .init(id: "a0b", kind: .answer, text: L("세율 표 자리를 확인했습니다.", "Found where the rate table goes."), at: at(5)),
+            ], before: 1)
+        }
+        return MobileTranscript(items: [
+            .init(id: "p0", kind: .prompt, text: L("인보이스 합계에 지역 세금 넣어줘. 세율은 주소의 시·도 기준으로.",
+                                                   "Add regional tax to the invoice total, by the address's region."), at: at(0)),
+            tool("t0", "Grep", "taxRate", 0.3), tool("t0b", "Read", "src/invoice/total.ts", 0.4),
+            tool("t0c", "Read", "src/region/region.ts", 0.5),
+            .init(id: "a0", kind: .answer, text: L("합계는 `Invoice.total()` 한 곳에서 계산합니다. 지역 정보는 `Address.region`에 이미 있어서 세율 표만 붙이면 됩니다.",
+                                                   "The total is worked out in `Invoice.total()` alone, and `Address.region` already has the region: only the rate table is missing."),
+                  at: at(2)),
+        ], before: nil)
+    }
+
     private static func demoActivity() -> MobileActivity {
         var days: [String: [String: Int64]] = [:]
         for (agent, scale) in [("claude", Int64(300_000_000)), ("codex", 40_000_000), ("gemini", 8_000_000)] {
@@ -164,7 +288,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true), power: MobilePower(percent: 82, pluggedIn: false))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true), power: MobilePower(percent: 82, pluggedIn: false))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }

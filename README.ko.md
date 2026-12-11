@@ -132,11 +132,12 @@ macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위�
 
 ## ClangNotch Mobile (베타)
 
-맥의 세션, 한도, 토큰을 아이폰에서 봅니다. Tailscale 위에서 QR로 맥과 짝짓고, 맥에 ClangNotch 2.0.2 이상이 있어야 합니다.
+맥의 세션, 한도, 토큰을 아이폰에서 봅니다. 세션을 열면 대화를 읽고 질문에 답할 수 있습니다. Tailscale 위에서 QR로 맥과 짝짓고, 맥에 ClangNotch 2.0.2 이상(대화 보기는 2.1.0 이상)이 있어야 합니다.
 
 <p align="center">
   <img src="assets/mobile/ko-1-overview.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
   <img src="assets/mobile/ko-3-gemini.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
+  <img src="assets/mobile/ko-7-conversation.webp" width="30%" alt="세션 대화: 프롬프트, 답, 접힌 도구">
 </p>
 
 [TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 더 보기](MOBILE.ko.md) · [개인정보처리방침](PRIVACY.ko.md)

@@ -353,16 +353,22 @@ struct CodexTurnReader {
     /// A user message: the prompt the session shows, or the answers to an async question.
     private func take(prompt text: String, into state: inout CodexState) {
         take(answers: text, into: &state)
+        guard let shown = Self.shownPrompt(text) else { return }
+        state.lastUserPrompt = shown
+        // Writing back instead of picking an option answers or replaces an async question.
+        if state.pendingInputRequest?.isAsync == true { state.pendingInputRequest = nil }
+    }
+
+    /// The person's words in a user message; nil for the context Codex writes as one (AGENTS.md,
+    /// the environment).
+    static func shownPrompt(_ text: String) -> String? {
         var prompt = Substring(text)
         // The app wraps a prompt in context; the person's words follow this heading.
         if let heading = prompt.range(of: "\n## My request") {
             prompt = prompt[heading.upperBound...].drop { $0 != "\n" }
         }
         let shown = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !shown.isEmpty, !shown.hasPrefix("<"), !shown.hasPrefix("#") else { return }
-        state.lastUserPrompt = shown
-        // Writing back instead of picking an option answers or replaces an async question.
-        if state.pendingInputRequest?.isAsync == true { state.pendingInputRequest = nil }
+        return shown.isEmpty || shown.hasPrefix("<") || shown.hasPrefix("#") ? nil : shown
     }
 
     private func take(answers text: String, into state: inout CodexState) {

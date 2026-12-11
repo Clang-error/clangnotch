@@ -1,54 +1,29 @@
 import SwiftUI
 
+/// As the notch's 앱별 사용량 card: a tile a network, its total, the apps stacked in one bar in
+/// shades of the ink, then two columns of them.
 struct NetworkView: View {
     let link: MacLink
-    @AppStorage("networkKind") private var kind = MobileNetwork.Kind.wifi
     @AppStorage("networkPeriod") private var period = MobileNetwork.Period.today
-    private static let accent = Color(red: 0.2, green: 0.72, blue: 0.45)
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let network = link.network, let record = network.records.first(where: { $0.kind == kind }) ?? network.records.first {
-                        VStack(spacing: 8) {
-                            if network.records.count > 1 {
-                                Picker(L("네트워크", "Network"), selection: $kind) {
-                                    ForEach(network.records, id: \.kind) { Text(Self.title($0.kind)).tag($0.kind) }
-                                }
-                                .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: 12) {
+                    if let network = link.network {
+                        ForEach(network.records, id: \.kind) { record in
+                            if let totals = record.periods.first(where: { $0.period == period }) {
+                                usageTile(record.kind, totals, counting: network.counting == record.kind)
                             }
-                            Picker(L("기간", "Period"), selection: $period) {
-                                ForEach(MobileNetwork.Period.allCases, id: \.self) { Text(Self.title($0)).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if let totals = record.periods.first(where: { $0.period == period }) {
-                            VStack(spacing: 2) {
-                                Text(Self.bytes(totals.bytes))
-                                    .font(.system(size: 38, weight: .semibold))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                Text(network.counting == record.kind
-                                     ? L("\(Self.title(record.kind)), 지금 연결됨", "\(Self.title(record.kind)), connected now")
-                                     : Self.title(record.kind))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            apps(totals)
                         }
                     }
-                    FetchedLine(error: link.fetchError, fetchedAt: link.networkFetchedAt)
+                    FetchedLine(link: link, fetchedAt: \.networkFetchedAt)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .tabPage()
             }
+            .background { ScreenWash() }
             .navigationTitle(L("네트워크", "Network"))
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
@@ -56,26 +31,50 @@ struct NetworkView: View {
         }
     }
 
-    @ViewBuilder
-    private func apps(_ totals: MobileNetwork.Totals) -> some View {
-        DesignSection(title: L("앱", "Apps")) {
+    private var periodChoice: Binding<String> {
+        Binding { period.rawValue } set: { period = MobileNetwork.Period(rawValue: $0) ?? .today }
+    }
+
+    private func usageTile(_ kind: MobileNetwork.Kind, _ totals: MobileNetwork.Totals, counting: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(L("\(Self.title(kind)) 앱별 사용량", "\(Self.title(kind)) by app")).font(.body.weight(.bold))
+                Spacer(minLength: 6)
+                ChoiceChips(options: MobileNetwork.Period.allCases.map { ($0.rawValue, Self.title($0)) }, selection: periodChoice)
+            }
+            Text(Self.bytes(totals.bytes))
+                .font(.title.weight(.bold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .padding(.top, 4)
             if totals.apps.isEmpty {
-                Text(L("쓴 앱 없음", "No app used data")).foregroundStyle(.secondary)
+                Text(L("쓴 앱 없음", "No app used data"))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
             } else {
-                let largest = max(totals.apps.map(\.bytes).max() ?? 1, 1)
-                VStack(spacing: 12) {
-                    ForEach(totals.apps) { app in
-                        AppRow(app: app, share: Double(app.bytes) / Double(largest), accent: Self.accent)
+                StackedBar(apps: totals.apps, rest: totals.restBytes)
+                    .padding(.vertical, 12)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 9) {
+                    ForEach(Array(totals.apps.enumerated()), id: \.element.id) { index, app in
+                        let unattributed = app.id == MobileNetwork.unattributedID
+                        AppCell(name: unattributed ? L("앱으로 나누지 못한 양", "Not by app") : app.name, bytes: app.bytes,
+                                shade: unattributed ? StackedBar.restShade : StackedBar.shade(index), dim: unattributed)
+                    }
+                    if totals.restCount > 0 {
+                        AppCell(name: L("외 \(totals.restCount)개", "\(totals.restCount) more"), bytes: totals.restBytes,
+                                shade: StackedBar.restShade, dim: true)
                     }
                 }
-                if totals.restCount > 0 {
-                    Text(L("그 밖 \(totals.restCount)개, \(Self.bytes(totals.restBytes))",
-                           "\(totals.restCount) more, \(Self.bytes(totals.restBytes))"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+            }
+            if counting {
+                Label(L("지금 연결됨", "Connected now"), systemImage: kind == .wifi ? "wifi" : "personalhotspot")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 12)
             }
         }
+        .padding(16)
+        .tile()
     }
 
     static func bytes(_ count: Int64) -> String {
@@ -98,34 +97,54 @@ struct NetworkView: View {
     }
 }
 
-private struct AppRow: View {
-    let app: MobileNetwork.App
-    let share: Double
-    let accent: Color
+/// The apps side by side in one bar, widest first, each a shade of the ink.
+private struct StackedBar: View {
+    let apps: [MobileNetwork.App]
+    let rest: Int64
+    private static let shades: [Double] = [0.92, 0.62, 0.45, 0.34, 0.26, 0.2]
+    static let restShade = 0.12
+
+    static func shade(_ index: Int) -> Double { shades[min(index, shades.count - 1)] }
 
     var body: some View {
-        let unattributed = app.id == MobileNetwork.unattributedID
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text(unattributed ? L("앱으로 나누지 못한 양", "Not by app") : app.name)
-                    .foregroundStyle(unattributed ? .secondary : .primary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(NetworkView.bytes(app.bytes))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    if app.bytes > 0 {
-                        Capsule()
-                            .fill(unattributed ? Color.secondary : accent)
-                            .frame(width: max(4, geo.size.width * min(share, 1)))
-                    }
+        let parts = apps.enumerated().map { index, app in
+            (bytes: app.bytes, shade: app.id == MobileNetwork.unattributedID ? Self.restShade : Self.shade(index))
+        } + (rest > 0 ? [(bytes: rest, shade: Self.restShade)] : [])
+        let total = max(parts.reduce(Int64(0)) { $0 + $1.bytes }, 1)
+        GeometryReader { geometry in
+            let room = geometry.size.width - CGFloat(max(parts.count - 1, 0)) * 2
+            HStack(spacing: 2) {
+                ForEach(parts.indices, id: \.self) { index in
+                    Rectangle()
+                        .fill(Color.primary.opacity(parts[index].shade))
+                        .frame(width: max(2, room * CGFloat(Double(parts[index].bytes) / Double(total))))
                 }
             }
-            .frame(height: 5)
+        }
+        .frame(height: 9)
+        .clipShape(Capsule())
+    }
+}
+
+private struct AppCell: View {
+    let name: String
+    let bytes: Int64
+    let shade: Double
+    let dim: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(shade)).frame(width: 9, height: 9)
+            Text(name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(dim ? .secondary : .primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(NetworkView.bytes(bytes))
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .layoutPriority(1)
         }
     }
 }

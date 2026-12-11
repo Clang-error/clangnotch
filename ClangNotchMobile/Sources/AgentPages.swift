@@ -1,25 +1,25 @@
 import SwiftUI
 
-/// 전체 · Claude · Codex · Gemini, sharing the row.
+/// 전체 · Claude · Codex · Gemini in one capsule, the picked one an ink pill.
 struct AgentPageBar: View {
     let agents: [MobileAgent]
     @Binding var page: MobileAgent?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             chip(nil)
             ForEach(agents, id: \.self) { chip($0) }
         }
+        .choiceTrack()
     }
 
     private func chip(_ agent: MobileAgent?) -> some View {
-        let picked = page == agent
-        return Button {
+        Button {
             withAnimation(.smooth) { page = agent }
         } label: {
             HStack(spacing: 5) {
                 if let agent {
-                    AgentMark(agent: agent, size: 13)
+                    AgentMark(agent: agent, size: 14)
                 } else {
                     Image(systemName: "square.grid.2x2").font(.caption.weight(.semibold))
                 }
@@ -28,36 +28,104 @@ struct AgentPageBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(picked ? Color.primary : Color.secondary)
             .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .chipBackground(picked: picked)
-            .contentShape(Capsule())
+            .frame(height: 34)
+            .inkPill(page == agent)
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - 전체's 한도
+// MARK: - 한도
 
-/// One line an agent, as the notch's (2026-12-04): its 5-hour or weekly bar with the hatched
-/// forecast and its percent, the pace word leading the forecast under the bar, and the time to the
-/// reset alone at the right (no ↻: it read as a refresh button). A reached limit says so.
+/// A window's line, as the notch's: the agent (on 전체) or the window's name, the time to its
+/// reset and the percent; the bar with the hatched forecast; the pace word and the forecast.
+private struct LimitLine: View {
+    var agent: MobileAgent? = nil
+    let title: String
+    let window: MobileUsage.Window?
+    /// The agent is blocked: the line says 한도 도달 and the reset is when work resumes.
+    let blocked: Bool
+    let reset: Date?
+
+    var body: some View {
+        let percent = window?.usedPercent ?? 0
+        let tier = window?.pace?.tier
+        let full = blocked || percent >= 100
+        let color: Color = full ? .red : Pace.color(tier)
+        let forecast = full ? nil : window?.pace.flatMap(Pace.forecast)
+        let alarm = full || tier == .fast
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                if let agent {
+                    AgentMark(agent: agent, size: 17)
+                    Text(agent.name).font(.body.weight(.bold)).padding(.trailing, 2)
+                }
+                Text(title)
+                    .font(agent == nil ? .body.weight(.bold) : .subheadline.weight(.medium))
+                    .foregroundStyle(agent == nil ? Color.primary : Color.secondary)
+                if let reset {
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary)
+                        ResetTime(date: reset, strong: blocked)
+                    }
+                    .font(.footnote)
+                }
+                Spacer(minLength: 4)
+                Group {
+                    if window == nil {
+                        Text("–")
+                    } else {
+                        Text("\(Int(percent.rounded()))") + Text("%").font(.subheadline.weight(.bold))
+                    }
+                }
+                .font(.title2.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(alarm ? Color.red : Color.primary)
+            }
+            .lineLimit(1)
+            LimitBar(fraction: percent / 100, color: color, projected: full ? nil : window?.pace?.projected, height: 6)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+            Group {
+                if blocked {
+                    Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(.red)
+                } else if let tier {
+                    Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.color(tier))
+                        + Text(forecast.map { ", \($0.text)" } ?? "")
+                            .foregroundStyle(forecast?.warns == true ? Color.red : Color.secondary)
+                } else {
+                    Text(" ")
+                }
+            }
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 13)
+        .padding(.bottom, 11)
+    }
+}
+
+/// 전체's 한도: a tile, an agent to a line; a line opens the agent's page.
 struct OverviewLimits: View {
     let usage: [MobileUsage]
     @Binding var window: String
     let open: (MobileAgent) -> Void
-
-    private static let line: CGFloat = 18
 
     var body: some View {
         DesignSection(title: L("한도", "Limits")) {
             Spacer(minLength: 0)
             ChoiceChips(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))], selection: $window)
         } content: {
-            Grid(horizontalSpacing: 9, verticalSpacing: 12) {
-                ForEach(usage, id: \.agent) { row($0) }
+            VStack(spacing: 0) {
+                ForEach(Array(usage.enumerated()), id: \.element.agent) { index, line in
+                    if index > 0 { Hairline().padding(.leading, 16) }
+                    row(line)
+                }
             }
+            .tile()
         }
     }
 
@@ -69,125 +137,45 @@ struct OverviewLimits: View {
 
     private func row(_ line: MobileUsage) -> some View {
         let shown = picked(line)
-        let percent = shown?.usedPercent ?? 0
-        let blocked = line.limitReached
         // Reached: when the window that blocks lifts.
-        let reset = blocked ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
-        let tier = shown?.pace?.tier
-        let color: Color = blocked || percent >= 100 ? .red : Pace.color(tier)
-        let forecast = blocked ? nil : shown?.pace.flatMap(Pace.forecast)
-        return GridRow(alignment: .top) {
-            AgentMark(agent: line.agent, size: 14).frame(height: Self.line)
-            Text(line.agent.name)
-                .font(.subheadline.weight(.medium))
-                .frame(height: Self.line)
-                .gridColumnAlignment(.leading)
-            VStack(alignment: .leading, spacing: 4) {
-                LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected)
-                    .frame(height: Self.line)
-                if blocked {
-                    Text(L("한도 도달", "Limit reached"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.red)
-                } else if let tier {
-                    (Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.color(tier))
-                        + Text(forecast.map { " · \($0.text)" } ?? "")
-                            .fontWeight(forecast?.warns == true ? .semibold : .regular)
-                            .foregroundStyle(forecast?.warns == true ? Color.orange : Color.secondary))
-                        .font(.caption2)
-                        .lineLimit(1)
-                }
-            }
-            Text(shown == nil ? "–" : "\(Int(percent.rounded()))%")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(blocked ? Color.red : Color.primary)
-                .frame(height: Self.line)
-                .gridColumnAlignment(.trailing)
-            Group {
-                if let reset {
-                    ResetTime(date: reset, strong: blocked, worded: false)
-                } else {
-                    Color.clear.frame(width: 0)
-                }
-            }
-            .font(.caption.weight(.medium))
-            .frame(height: Self.line)
-            .gridColumnAlignment(.trailing)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { open(line.agent) }
+        let reset = line.limitReached ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
+        return LimitLine(agent: line.agent, title: Pace.windowTitle(shown?.minutes ?? (window == "week" ? 10_080 : 300)),
+                         window: shown, blocked: line.limitReached, reset: reset)
+            .contentShape(Rectangle())
+            .onTapGesture { open(line.agent) }
     }
 }
 
-// MARK: - An agent's 한도
-
-/// The plan beside the title, the windows two to a row: percent above a thin bar, 사용량 추정 and
-/// the time to the reset below.
+/// An agent's 한도: the plan beside the title, a line a window.
 struct AgentLimits: View {
     let usage: MobileUsage
 
     var body: some View {
-        DesignSection(title: L("한도", "Limits")) {
-            if let plan = usage.plan {
-                let stops = usage.agent.stops.count > 1 ? usage.agent.stops : [usage.agent.color, usage.agent.color]
-                Text(plan)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(LinearGradient(colors: stops.map { $0.opacity(0.18) },
-                                                              startPoint: .leading, endPoint: .trailing)))
-            }
-            Spacer(minLength: 0)
-        } content: {
-            // Rows of two, tops in line: one cell may have a forecast line the other lacks.
-            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 14) {
-                ForEach(Array(stride(from: 0, to: usage.windows.count, by: 2)), id: \.self) { start in
-                    GridRow {
-                        ForEach(start..<min(start + 2, usage.windows.count), id: \.self) { index in
-                            cell(usage.windows[index]).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func cell(_ window: MobileUsage.Window) -> some View {
-        let full = window.usedPercent >= 100
-        let color: Color = full ? .red : Pace.color(window.pace?.tier)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Pace.windowTitle(window.minutes))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Text("\(Int(window.usedPercent.rounded()))%")
-                    .font(.title3.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(full ? Color.red : Color.primary)
-            }
-            LimitBar(fraction: window.usedPercent / 100, color: color, projected: full ? nil : window.pace?.projected)
-            // Two lines: a half-width cell on a phone cut one line off.
-            HStack(spacing: 4) {
-                if full && usage.limitReached {
-                    Text(L("한도 도달", "Limit reached")).foregroundStyle(.red)
-                } else if let pace = window.pace {
-                    Text(Pace.label(pace.tier)).foregroundStyle(Pace.color(pace.tier))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                AgentMark(agent: usage.agent, size: 17)
+                Text(L("한도", "Limits")).font(.body.weight(.bold))
+                if let plan = usage.plan {
+                    let stops = usage.agent.stops.count > 1 ? usage.agent.stops : [usage.agent.color, usage.agent.color]
+                    Text(plan)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(LinearGradient(colors: stops.map { $0.opacity(0.18) }, startPoint: .leading, endPoint: .trailing)))
                 }
                 Spacer(minLength: 0)
-                if let resets = window.resetsAt { ResetTime(date: resets, strong: full) }
             }
-            .font(.caption2.weight(.medium))
-            .lineLimit(1)
-            if !full, let forecast = window.pace.flatMap(Pace.forecast) {
-                Text(forecast.text)
-                    .font(.caption2.weight(forecast.warns ? .semibold : .regular))
-                    .foregroundStyle(forecast.warns ? Color.orange : Color.secondary)
-                    .lineLimit(1)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            ForEach(Array(usage.windows.enumerated()), id: \.offset) { index, window in
+                if index > 0 { Hairline().padding(.leading, 16) }
+                let blocked = window.usedPercent >= 100 && usage.limitReached
+                LimitLine(title: Pace.windowTitle(window.minutes), window: window, blocked: blocked, reset: window.resetsAt)
             }
         }
+        .tile()
     }
 }
 
@@ -198,32 +186,14 @@ struct AgentTokens: View {
     let reading: Bool
 
     var body: some View {
-        DesignSection(title: L("토큰", "Tokens")) {
-            if reading { ProgressView().controlSize(.mini) }
-            Spacer(minLength: 0)
-        } content: {
-            HStack(spacing: 0) {
-                stat(L("최근 1일", "Last day"), Self.sum(days, last: 1))
-                divider
-                stat(L("30일", "30 days"), Self.sum(days, last: 30))
-                divider
-                stat(L("누적", "All time"), days.values.reduce(0, +))
-            }
+        HStack(spacing: 8) {
+            StatTile(label: L("최근 1일 토큰", "Last day"), value: Self.short(Self.sum(days, last: 1)), labelFirst: true)
+                .overlay(alignment: .topTrailing) {
+                    if reading { ProgressView().controlSize(.mini).padding(10) }
+                }
+            StatTile(label: L("30일", "30 days"), value: Self.short(Self.sum(days, last: 30)), labelFirst: true)
+            StatTile(label: L("누적", "All time"), value: Self.short(days.values.reduce(0, +)), labelFirst: true)
         }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 34).padding(.trailing, 12)
-    }
-
-    private func stat(_ label: String, _ value: Int64) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(Self.short(value))
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Today and the days before it, `last` in all.
@@ -258,10 +228,12 @@ struct AgentActivity: View {
     private static var gridHeight: CGFloat { 7 * cell + 6 * gap }
 
     var body: some View {
-        DesignSection(title: L("작업량", "Activity")) {
-            Spacer(minLength: 0)
-            ChoiceChips(options: [("day", L("일별", "Daily")), ("week", L("주별", "Weekly"))], selection: $unit)
-        } content: {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(L("작업량", "Activity")).font(.body.weight(.bold))
+                Spacer(minLength: 0)
+                ChoiceChips(options: [("day", L("일별", "Daily")), ("week", L("주별", "Weekly"))], selection: $unit)
+            }
             GeometryReader { geometry in
                 let width = geometry.size.width - (unit == "week" ? 0 : Self.labelWidth + Self.gap)
                 chart(columns: max(1, Int((width + Self.gap) / (Self.cell + Self.gap))))
@@ -269,6 +241,8 @@ struct AgentActivity: View {
             .frame(height: Self.gridHeight + 14)
             if unit == "day" { legend }
         }
+        .padding(16)
+        .tile()
     }
 
     private func tokens(_ day: Date) -> Int64 { days[DayKey.of(day)] ?? 0 }
@@ -285,7 +259,7 @@ struct AgentActivity: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         let value = totals[column]
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? Color.primary.opacity(0.07) : agent.color(at: along(column, of: weeks.count)).opacity(0.85))
+                            .fill(value == 0 ? Color.primary.opacity(0.09) : agent.color(at: along(column, of: weeks.count)).opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
                     }
@@ -333,7 +307,7 @@ struct AgentActivity: View {
     private func square(level: Double, future: Bool, along: Double?) -> some View {
         let tint = along.map { agent.color(at: $0) } ?? (agent.stops.count > 1 ? Color.primary : agent.color)
         return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
+            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.09) : tint.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)
     }
 
