@@ -747,7 +747,8 @@ struct SecurityAlertDropdownView: View {
                 PeekBarButton(title: openTitle, icon: openIcon, style: .tint(accent), glass: true, action: onOpen)
                     .newHighlight(cornerRadius: 10, delay: 0.25)
                 PeekBarButton(title: L("확인함", "Acknowledge"), style: .ghost, action: onClear)
-                    .frame(width: 96)
+                    .frame(minWidth: 96)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .popIn(delay: 0.07)
         }
