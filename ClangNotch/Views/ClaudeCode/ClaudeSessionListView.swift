@@ -245,6 +245,7 @@ private struct UnifiedWorkspaceSessionRow: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager: GeminiManager
+    @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
     /// Bumped when the session reaches the hard hat, to redraw the row.
@@ -286,7 +287,22 @@ private struct UnifiedWorkspaceSessionRow: View {
     }
 
     private var awaitingAnswer: Bool {
-        group.claude.contains { manager.sessionStates[$0.id]?.isAwaitingInput == true }
+        group.claude.contains {
+            manager.sessionStates[$0.id]?.isAwaitingInput == true
+                || (settings.detectChatQuestions && chatQuestionCenter.hasQuestion(agent: .claude, sessionId: $0.id))
+        }
+    }
+
+    private var codexAwaitingChatAnswer: Bool {
+        settings.detectChatQuestions && group.codex.contains {
+            chatQuestionCenter.hasQuestion(agent: .codex, sessionId: $0.id)
+        }
+    }
+
+    private var geminiAwaitingChatAnswer: Bool {
+        settings.detectChatQuestions && group.gemini.contains {
+            chatQuestionCenter.hasQuestion(agent: .gemini, sessionId: $0.id)
+        }
     }
 
     private var subagentCount: Int {
@@ -295,6 +311,8 @@ private struct UnifiedWorkspaceSessionRow: View {
 
     private var preview: String? {
         if awaitingAnswer { return L("Claude: 답변 대기", "Claude: Waiting for your answer") }
+        if codexAwaitingChatAnswer { return L("Codex: 답변 대기", "Codex: Waiting for your answer") }
+        if geminiAwaitingChatAnswer { return L("Gemini: 답변 대기", "Gemini: Waiting for your answer") }
         if needsPermission { return L("Claude: 권한 대기", "Claude: Waiting for permission") }
         if let tool = group.claude.compactMap({ manager.sessionStates[$0.id]?.currentToolName }).first {
             return "Claude: \(tool)"

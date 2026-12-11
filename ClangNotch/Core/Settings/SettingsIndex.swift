@@ -157,6 +157,7 @@ struct SettingsItem: Identifiable {
             // 에이전트
             SettingsItem("contextBar", .agents, W("컨텍스트 막대 표시", "Show context bar")),
             SettingsItem("permissionIndicator", .agents, W("권한 대기 표시", "Show waiting approvals"), ["needs ok", "needs you", "권한", "approval"]),
+            SettingsItem("detectChatQuestions", .agents, W("채팅 질문 감지", "Detect questions in chat"), ["확인 필요", "질문", "채팅", "needs reply", "question", "chat"]),
             SettingsItem("bothLimitWindows", .agents, W("5시간, 주간 한도 함께 표시", "Show 5-hour and weekly limits together"), ["사용량", "usage"]),
             SettingsItem("limitGauges", .agents, W("한도 표시 방식", "Limit display"), ["막대", "게이지", "bars", "gauges"]),
             SettingsItem("usagePace", .agents, W("사용량 추정", "Usage forecast")),

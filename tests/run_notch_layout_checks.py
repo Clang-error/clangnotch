@@ -57,6 +57,9 @@ questions = dropdowns[button_start:dropdowns.index("\n}\n", button_start) + 3] +
 if "struct PeekBarButton: View {" in dropdowns:
     bar_start = dropdowns.index("struct PeekBarButton: View {")
     questions = dropdowns[bar_start:dropdowns.index("\n}\n", bar_start) + 3] + "\n" + questions
+if "struct SessionLabelText: View {" in dropdowns:
+    label_start = dropdowns.index("struct SessionLabelText: View {")
+    questions = dropdowns[label_start:dropdowns.index("\n}\n", label_start) + 3] + "\n" + questions
 for signature in ["private var questionNoticeColor:",
                   "private var questionContent:", "private var plainQuestionContent:",
                   "private struct QuestionOptionsView:"]:
@@ -100,6 +103,7 @@ questions += '''
     var claudePermissionSessions: [Int] { claudeCodeManager.sessionsNeedingPermission }
     var claudeAwaitingSessions: [Int] { claudeCodeManager.sessionsAwaitingInput }
     var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
+    var hasChatQuestions = false
 '''
 questions += block("private var baseNotchActive:").replace("private var", "var", 1) + "\n}\n"
 # The wings: the view's `closedWingInput`, laid out by ClosedWingLayout over ClosedWingFixture.swift.

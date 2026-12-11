@@ -190,14 +190,15 @@ struct ClosedWingLayout {
         let claude = input.claude, codex = input.codex, gemini = input.gemini
         let claudePresent = claude.isWorking || claude.isQuestionWaiting
         let codexPresent = codex.isWorking || codex.isQuestionWaiting
+        let geminiPresent = gemini.isWorking || gemini.isQuestionWaiting
         // An agent in its grace (active, no session at work) takes a wing only while no other agent
         // works.
-        let claudeShown = claude.isActive && (claudePresent || !(codexPresent || gemini.isWorking))
-        let codexShown = codex.isActive && (codexPresent || !(claudePresent || gemini.isWorking))
+        let claudeShown = claude.isActive && (claudePresent || !(codexPresent || geminiPresent))
+        let codexShown = codex.isActive && (codexPresent || !(claudePresent || geminiPresent))
             || codex.activeTool != nil
-        let geminiOnLeft = gemini.isWorking && claudePresent && !codexPresent
-        let geminiOnRight = gemini.isWorking && codexPresent && !claudePresent
-        let geminiAlone = gemini.isActive && !claudeShown && !codexShown && !claudePresent && !codexPresent
+        let geminiOnLeft = geminiPresent && claudePresent && !codexPresent
+        let geminiOnRight = geminiPresent && codexPresent && !claudePresent
+        let geminiAlone = (gemini.isActive || gemini.isQuestionWaiting) && !claudeShown && !codexShown && !claudePresent && !codexPresent
         let isPaired = (claudePresent && codexPresent) || geminiOnLeft || geminiOnRight
         isPairedWings = isPaired
 
@@ -215,10 +216,12 @@ struct ClosedWingLayout {
         let geminiLabel = geminiTool?.name ?? "Thinking"
 
         // A lone question shows a short "Waiting": its tool name would widen both wings for nothing.
-        let isQuestionWait = claude.isQuestionWaiting || codex.isQuestionWaiting
+        let isQuestionWait = claude.isQuestionWaiting || codex.isQuestionWaiting || gemini.isQuestionWaiting
         let codexQuestionOnLeft = codex.isQuestionWaiting && isPaired
+        let geminiQuestionOnLeft = gemini.isQuestionWaiting && geminiOnLeft
         let claudeQuestionOnRight = claude.isQuestionWaiting && isPaired
-        let questionOnRight = claudeQuestionOnRight || (isQuestionWait && !isPaired)
+        let geminiQuestionOnRight = gemini.isQuestionWaiting && geminiOnRight
+        let questionOnRight = claudeQuestionOnRight || geminiQuestionOnRight || (isQuestionWait && !isPaired)
         let questionWaitOnLeft = isQuestionWait && !isPaired
 
         // Done and the AirPods wings never cover something that waits on the user.
@@ -242,8 +245,10 @@ struct ClosedWingLayout {
         var agentLeft: [Item] = []
         if codexQuestionOnLeft {
             agentLeft = [Item(id: "codexAnswer", part: .answer(.codex))]
+        } else if geminiQuestionOnLeft {
+            agentLeft = [Item(id: "geminiAnswer", part: .answer(.gemini))]
         } else if questionWaitOnLeft {
-            let agent: ClosedWingAgent = codex.isQuestionWaiting ? .codex : .claude
+            let agent: ClosedWingAgent = codex.isQuestionWaiting ? .codex : claude.isQuestionWaiting ? .claude : .gemini
             agentLeft = [Item(id: "wait.\(agent)", part: .mark(agent, done: false)),
                          Item(id: "wait.label", part: .label(shownLabel, strong: false, tone: agent, paused: true))]
         } else if let done {
@@ -276,7 +281,7 @@ struct ClosedWingLayout {
         let claudeLabel = claudeTool?.name ?? "Thinking"
         let claudeWing = isPaired && !geminiOnRight && !claude.isQuestionWaiting
             && (codex.isQuestionWaiting || !needsPermission) && done == nil
-        let geminiWing = geminiOnRight && (codex.isQuestionWaiting || !needsPermission) && done == nil
+        let geminiWing = geminiOnRight && !gemini.isQuestionWaiting && (codex.isQuestionWaiting || !needsPermission) && done == nil
         let geminiBesideClaude = claudeWing && gemini.isWorking && !geminiOnLeft
         let claudeShells = !noShells && (claudeWing || claudeIcon && !isPaired) ? claude.shells : 0
         let timeShells = claudeShells > 0 ? claudeShells : geminiShells > 0 && geminiAlone ? geminiShells
@@ -303,7 +308,11 @@ struct ClosedWingLayout {
             agentRight = [Item(id: "check", part: .check)]
         } else if questionOnRight {
             group = "answer"
-            agentRight = [Item(id: "answer", part: .answer(claudeQuestionOnRight || !codex.isQuestionWaiting ? .claude : .codex))]
+            let agent: ClosedWingAgent = claudeQuestionOnRight ? .claude
+                : geminiQuestionOnRight ? .gemini
+                : claude.isQuestionWaiting ? .claude
+                : codex.isQuestionWaiting ? .codex : .gemini
+            agentRight = [Item(id: "answer", part: .answer(agent))]
         } else if claudeWing {
             group = "claudeWing"
             spacing = 6

@@ -95,4 +95,7 @@ struct FixtureSession { let id: String }
     var geminiStates: [String: GeminiState] { geminiManager.sessionStates }
     var geminiActive: Bool { geminiManager.hasAnySessionActivity }
     var geminiWorkingIcons: Int { geminiManager.workingIconCount }
+    var claudeHasChatQuestion = false
+    var codexHasChatQuestion = false
+    var geminiHasChatQuestion = false
 }

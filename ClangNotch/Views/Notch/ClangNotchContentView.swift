@@ -80,6 +80,10 @@ struct ClangNotchContentView: View {
     @State private var questionDismissOpen = false
     @State private var codexInputRequest: CodexInputRequest?
     @State private var claudeInputRequest: ClaudeInputRequest?
+    @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
+    @State private var showChatQuestionNotice = false
+    @State private var chatQuestionItem: ChatQuestionCenter.Item?
+    @State private var chatQuestionDismissOpen = false
     /// Sending the answer lets the hook go, so the session leaves `answerableQuestionSessions`
     /// a moment before the question itself goes; an answered one stays drawn as answered until then.
     @State private var answeredClaudeQuestions: Set<String> = []
@@ -296,6 +300,56 @@ struct ClangNotchContentView: View {
             : geminiStates.values.filter(\.isActive).count + geminiManager.workingSubagents.count
     }
 
+    private var chatQuestions: [ChatQuestionCenter.Item] {
+        guard settings.detectChatQuestions else { return [] }
+        let hidden = hiddenSessions
+        return chatQuestionCenter.items.filter { item in
+            guard !hidden.contains(item.sessionId) else { return false }
+            switch item.agent {
+            case .claude: return settings.showSourceClaudeCode
+            case .codex: return settings.showSourceCodex
+            case .gemini: return settings.showSourceGemini
+            }
+        }
+    }
+
+    private var hasChatQuestions: Bool { !chatQuestions.isEmpty }
+    private var claudeHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .claude } }
+    private var codexHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .codex } }
+    private var geminiHasChatQuestion: Bool { chatQuestions.contains { $0.agent == .gemini } }
+
+    private struct ChatQuestionSyncKey: Equatable {
+        let claudeActive: Set<String>
+        let claudeListed: Set<String>
+        let claudeHookSessions: Set<String>
+        let codexActive: Set<String>
+        let codexListed: Set<String>
+        let codexHookSessions: Set<String>
+        let geminiActive: Set<String>
+        let geminiListed: Set<String>
+    }
+
+    private var chatQuestionSyncKey: ChatQuestionSyncKey {
+        ChatQuestionSyncKey(
+            claudeActive: Set(claudeCodeManager.sessionStates.filter { $0.value.isActive }.map(\.key)),
+            claudeListed: Set(claudeCodeManager.availableSessions.map(\.id)),
+            claudeHookSessions: Set(claudeCodeManager.sessionStates.filter { !$0.value.pendingInputRequests.isEmpty || $0.value.stagedWrapUp != nil }.map(\.key)),
+            codexActive: Set(codexManager.sessionStates.filter { $0.value.isActive }.map(\.key)),
+            codexListed: Set(codexManager.availableSessions.map(\.id)),
+            codexHookSessions: Set(codexManager.sessionStates.filter { $0.value.pendingInputRequest != nil }.map(\.key)),
+            geminiActive: Set(geminiManager.sessionStates.filter { $0.value.isActive }.map(\.key)),
+            geminiListed: Set(geminiManager.availableSessions.map(\.id))
+        )
+    }
+
+    private func mobileAgent(for agent: PermissionRequestItem.Agent) -> MobileAgent {
+        switch agent {
+        case .claude: .claude
+        case .codex: .codex
+        case .gemini: .gemini
+        }
+    }
+
     private var claudeHasRealActivity: Bool {
         claudeState.isActive
             || claudeStates.values.contains { $0.isActive }
@@ -471,6 +525,7 @@ struct ClangNotchContentView: View {
             || !claudePermissionSessions.isEmpty
             || !claudeAwaitingSessions.isEmpty
             || (settings.showSourceCodex && !codexQuestions.isEmpty)
+            || hasChatQuestions
             || batteryManager.closedNotchLowBattery != nil
             || doneFlash != nil
             || nowPlayingMonitor.isShowing
@@ -570,6 +625,9 @@ struct ClangNotchContentView: View {
         if showQuestionNotice && notchVM.notchState == .peeking {
             return codexInputRequest == nil ? claudeGlowColor : codexGlowColor
         }
+        if showChatQuestionNotice && notchVM.notchState == .peeking, let item = chatQuestionItem {
+            return agentAccent(item.agent)
+        }
         if claudeHasRealActivity {
             return claudeGlowColor
         } else if codexHasRealActivity {
@@ -590,6 +648,13 @@ struct ClangNotchContentView: View {
         }
         if showQuestionNotice && notchVM.notchState == .peeking {
             return codexInputRequest == nil ? claudeBrightColor : codexBrightColor
+        }
+        if showChatQuestionNotice && notchVM.notchState == .peeking, let item = chatQuestionItem {
+            switch item.agent {
+            case .claude: return claudeBrightColor
+            case .codex: return codexBrightColor
+            case .gemini: return GlowTone.gemini[0].bright
+            }
         }
         if claudeHasRealActivity {
             return claudeBrightColor
@@ -972,6 +1037,36 @@ struct ClangNotchContentView: View {
                         }
                     }
                 }
+                .onChange(of: chatQuestionSyncKey) { _, key in
+                    chatQuestionCenter.sync(
+                        claudeActive: key.claudeActive,
+                        claudeListed: key.claudeListed,
+                        claudeHookSessions: key.claudeHookSessions,
+                        codexActive: key.codexActive,
+                        codexListed: key.codexListed,
+                        codexHookSessions: key.codexHookSessions,
+                        geminiActive: key.geminiActive,
+                        geminiListed: key.geminiListed
+                    )
+                }
+                .onChange(of: settings.detectChatQuestions) { _, enabled in
+                    if !enabled { chatQuestionCenter.clearAll() }
+                }
+                .onChange(of: chatQuestions) { _, items in
+                    if items.isEmpty {
+                        if chatQuestionItem != nil {
+                            chatQuestionItem = nil
+                            dismissChatQuestionNotice()
+                        }
+                    } else if let current = chatQuestionItem, !items.contains(where: { $0.id == current.id }),
+                              let next = items.first {
+                        if showChatQuestionNotice {
+                            triggerChatQuestionNotice(next)
+                        } else {
+                            chatQuestionItem = next
+                        }
+                    }
+                }
                 .onChange(of: notchVM.notchState) { _, newState in
                     handleSpeedNotchState(newState)
                     if newState != .peeking { dismissTetherNotice() }
@@ -1279,7 +1374,7 @@ struct ClangNotchContentView: View {
         input.claude.isWorking = claudeHasRealActivity
         input.claude.activeTool = claudeActiveTool.map(claudeTool)
         input.claude.recentTool = recentClaudeTool.map(claudeTool)
-        input.claude.isQuestionWaiting = settings.showSourceClaudeCode && !claudeQuestions.isEmpty
+        input.claude.isQuestionWaiting = settings.showSourceClaudeCode && (!claudeQuestions.isEmpty || claudeHasChatQuestion)
         input.claude.iconCount = claudeSessions
             .filter { claudeStates[$0.id]?.isActive == true }.count
             + claudeSessions
@@ -1305,7 +1400,7 @@ struct ClangNotchContentView: View {
         input.codex.isWorking = codexHasRealActivity
         input.codex.activeTool = codexActiveTool.map(codexTool)
         input.codex.recentTool = recentCodexTool.map(codexTool)
-        input.codex.isQuestionWaiting = settings.showSourceCodex && !codexQuestions.isEmpty
+        input.codex.isQuestionWaiting = settings.showSourceCodex && (!codexQuestions.isEmpty || codexHasChatQuestion)
         input.codex.iconCount = codexSessions
             .filter { codexStates[$0.id]?.isActive == true }.count
         input.codex.shells = codexWingShells
@@ -1316,6 +1411,7 @@ struct ClangNotchContentView: View {
         let geminiShown = settings.showSourceGemini ? Array(geminiStates.values) : []
         input.gemini.isActive = settings.showSourceGemini && geminiActive
         input.gemini.isWorking = geminiHasRealActivity
+        input.gemini.isQuestionWaiting = settings.showSourceGemini && geminiHasChatQuestion
         input.gemini.activeTool = geminiShown.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
             .map { .init(name: $0.displayName) }
         input.gemini.iconCount = max(geminiWorkingIcons, 1)
@@ -1392,7 +1488,7 @@ struct ClangNotchContentView: View {
                 Text("Answer")
                     .font(.system(size: 9, weight: .semibold))
             }
-            .foregroundColor(agent == .codex ? .blue : .orange)
+            .foregroundColor(agent == .codex ? .blue : agent == .gemini ? geminiTone : .orange)
         case .needsOK:
             HStack(spacing: 4) {
                 NeedsOKDot()
@@ -1792,6 +1888,7 @@ struct ClangNotchContentView: View {
         (settings.showSourceClaudeCode ? claudePermissionSessions.count : 0)
             + (settings.showSourceClaudeCode ? claudeAwaitingSessions.count : 0)
             + (settings.showSourceCodex ? codexQuestions.count : 0)
+            + chatQuestions.count
     }
 
     private var waitingSessionIDs: [String] {
@@ -2114,6 +2211,21 @@ struct ClangNotchContentView: View {
                             .id(request.id)
                     }
                 }
+                if let item = chatQuestions.first {
+                    let src = DoneFlash.Source(item.agent)
+                    NotchSection(title: "NEEDS YOU", agent: mobileAgent(for: item.agent), rail: agentAccent(item.agent),
+                                 onDismiss: { chatQuestionCenter.dismiss(id: item.id) }) {
+                        ChatQuestionCardView(
+                            item: item,
+                            projectName: sessionLabel(src, item.sessionId),
+                            accent: agentAccent(item.agent),
+                            openTitle: openTitle(src, item.sessionId),
+                            openIcon: openIcon(src, item.sessionId),
+                            onOpen: { goToChatQuestionSession(item) }
+                        )
+                        .id(item.id)
+                    }
+                }
 
                 if let agent = agentsPage.agent {
                     agentPage(agent)
@@ -2152,6 +2264,11 @@ struct ClangNotchContentView: View {
                               accent: questionNoticeColor, side: wingSide, dismissOpen: $questionDismissOpen,
                               scale: wrapUp ? 1 : questionScale,
                               onDismiss: { dismissQuestionNotice() }, onClear: { clearQuestionNotice() })
+            } else if showChatQuestionNotice, let item = chatQuestionItem {
+                AskPeekHeader(agent: item.agent,
+                              title: L("확인 필요", "Needs reply"),
+                              accent: agentAccent(item.agent), side: wingSide, dismissOpen: $chatQuestionDismissOpen,
+                              onDismiss: { dismissChatQuestionNotice() }, onClear: { clearChatQuestionNotice() })
             } else if showPermissionNotice {
                 Color.clear
             } else if showSpeedNotice {
@@ -2196,6 +2313,8 @@ struct ClangNotchContentView: View {
                 permissionDropdown(item)
             } else if showQuestionNotice {
                 questionContent
+            } else if showChatQuestionNotice, let item = chatQuestionItem {
+                chatQuestionDropdown(item)
             } else if showSpeedNotice {
                 SpeedPeekContent(manager: speedTest)
             } else if let tetherPlaceName {
@@ -3056,6 +3175,7 @@ struct ClangNotchContentView: View {
                     // (by an open() that has since gone away) has nothing else left to close
                     // it, and it would sit there as an expanded rectangle indefinitely.
                     if notchVM.notchState == .open || notchVM.notchState == .peeking {
+                        showChatQuestionNotice = false
                         dismissQuestionNotice()
                         // Moving away closes the tethering dropdown too; left set, it took the
                         // re-drop's turn ahead of a Done that was waiting behind it.
@@ -3321,6 +3441,62 @@ struct ClangNotchContentView: View {
             claudeCodeManager.dismissInputRequest(id: request.id)
         }
         dismissQuestionNotice()
+    }
+
+    private func chatQuestionDropdown(_ item: ChatQuestionCenter.Item) -> some View {
+        let src = DoneFlash.Source(item.agent)
+        return ChatQuestionDropdownView(
+            item: item,
+            projectName: sessionLabel(src, item.sessionId),
+            accent: agentAccent(item.agent),
+            openTitle: openTitle(src, item.sessionId),
+            openIcon: openIcon(src, item.sessionId),
+            onOpen: { goToChatQuestionSession(item) }
+        )
+    }
+
+    private func triggerChatQuestionNotice(_ item: ChatQuestionCenter.Item) {
+        if item.id != chatQuestionItem?.id || !showChatQuestionNotice {
+            chatQuestionDismissOpen = false
+        }
+        chatQuestionItem = item
+        showChatQuestionNotice = true
+        guard !showPermissionNotice && !showQuestionNotice else { return }
+        resetClosedJellyReveal()
+        notchVM.peek(duration: nil,
+                     additionalHeight: peekHeight(for: chatQuestionDropdown(item), width: permissionNotchWidth),
+                     width: permissionNotchWidth)
+    }
+
+    private func dismissChatQuestionNotice() {
+        showChatQuestionNotice = false
+        if notchVM.notchState != .open {
+            restorePeek()
+        }
+    }
+
+    private func clearChatQuestionNotice() {
+        if let item = chatQuestionItem {
+            chatQuestionCenter.dismiss(id: item.id)
+        }
+        chatQuestionItem = nil
+        dismissChatQuestionNotice()
+    }
+
+    private func goToChatQuestionSession(_ item: ChatQuestionCenter.Item) {
+        let src = DoneFlash.Source(item.agent)
+        if acknowledgesOnly(src, item.sessionId) {
+            chatQuestionCenter.dismiss(id: item.id)
+            chatQuestionItem = nil
+            dismissChatQuestionNotice()
+        } else {
+            focusSession(src, item.sessionId)
+            if notchVM.notchState == .open {
+                notchVM.close()
+            } else {
+                dismissChatQuestionNotice()
+            }
+        }
     }
 
     private func handleSpeedNotchState(_ state: NotchState) {
@@ -3682,7 +3858,9 @@ struct ClangNotchContentView: View {
     private var dropdownNotices: DropdownNotices {
         DropdownNotices(permissionWaiting: !permissionCenter.queue.isEmpty, permissionShown: showPermissionNotice,
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
-                        codexQuestion: codexInputRequest != nil, speed: showSpeedNotice,
+                        codexQuestion: codexInputRequest != nil,
+                        chatQuestionShown: showChatQuestionNotice && chatQuestionItem != nil,
+                        speed: showSpeedNotice,
                         tether: tetherPlaceName != nil, done: doneNotice != nil,
                         pendingDone: pendingDoneNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
     }
@@ -3713,6 +3891,8 @@ struct ClangNotchContentView: View {
             if let request = claudeInputRequest { triggerClaudeInputNotice(request) }
         case .codexQuestion:
             if let request = codexInputRequest { triggerCodexInputNotice(request) }
+        case .chatQuestion:
+            if let item = chatQuestionItem { triggerChatQuestionNotice(item) }
         case .speed:
             notchVM.peek(duration: 90)
         case .tether:
@@ -3771,6 +3951,27 @@ struct ClangNotchContentView: View {
     }
 
     private func handleCompletedTurn(_ turn: CompletedTurn, _ source: DoneFlash.Source) {
+        let hasHook: Bool = switch source {
+        case .claude:
+            claudeStates[turn.sessionId]?.pendingInputRequests.isEmpty == false
+                || claudeStates[turn.sessionId]?.stagedWrapUp != nil
+        case .codex:
+            codexStates[turn.sessionId]?.pendingInputRequest != nil
+        case .gemini:
+            false
+        }
+        if let chatItem = chatQuestionCenter.evaluate(turn: turn, agent: source.agent, hasExistingHookQuestion: hasHook) {
+            if !HiddenSessions.contains(turn.sessionId) {
+                NotchSounds.playAttention(for: turn.sessionId)
+                if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {
+                    TrackpadHaptics.tap(strength: settings.notchHapticStrength)
+                }
+                if notchVM.notchState != .open && !isSessionAppFrontmost(source, turn.sessionId) {
+                    triggerChatQuestionNotice(chatItem)
+                }
+            }
+            return
+        }
         guard notchVM.notchState != .open, !HiddenSessions.contains(turn.sessionId) else { return }
         NotchSounds.playDone(for: turn.sessionId)
         if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {
@@ -3958,13 +4159,13 @@ struct ClangNotchContentView: View {
             }
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, doneNotice != nil,
-                  !showPermissionNotice, !showQuestionNotice {
+                  !showPermissionNotice, !showQuestionNotice, !showChatQuestionNotice {
             // Hovering holds the 완료 드롭다운 to read it; a click opens the notch.
             doneNoticeTask?.cancel()
             doneNotice = nil
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, mediaNotice != nil, doneNotice == nil,
-                  !showPermissionNotice, !showQuestionNotice {
+                  !showPermissionNotice, !showQuestionNotice, !showChatQuestionNotice {
             housingWatch?.cancel()
             mediaNoticeTask?.cancel()
             mediaNotice = nil

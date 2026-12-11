@@ -31,6 +31,12 @@ struct AgentsSettingsTab: View {
                               isOn: $settings.showPermissionIndicator)
                     .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex)
                     .settingsRow("permissionIndicator")
+                SettingToggle(L("채팅 질문 감지", "Detect questions in chat"),
+                              L("마지막 답이 질문으로 끝나면 확인 필요 드롭다운과 NEEDS YOU 카드에 표시.",
+                                "Show a Needs reply dropdown and NEEDS YOU card when a reply ends with a question."),
+                              isOn: $settings.detectChatQuestions)
+                    .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex && !settings.showSourceGemini)
+                    .settingsRow("detectChatQuestions")
             } header: {
                 Text(L("세션", "Sessions"))
             }

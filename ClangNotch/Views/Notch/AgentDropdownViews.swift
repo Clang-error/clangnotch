@@ -418,6 +418,114 @@ struct WrapUpDropdownView: View {
     }
 }
 
+/// 확인 필요 드롭다운: shown when a turn ends with a question in plain chat without a formal hook.
+struct ChatQuestionDropdownView: View {
+    let item: ChatQuestionCenter.Item
+    let projectName: SessionLabel
+    let accent: Color
+    let openTitle: String
+    let openIcon: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    if !projectName.isEmpty {
+                        SessionLabelText(label: projectName, size: 15, prominent: true)
+                    }
+                    Text(L("채팅으로 질문", "Asked in chat"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(accent.opacity(0.14), in: Capsule())
+                        .fixedSize()
+                }
+                Text(item.question)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(NotchPalette.ink)
+                    .lineSpacing(2)
+                    .lineLimit(4)
+                if !item.choices.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(item.choices.enumerated()), id: \.offset) { _, choice in
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Circle()
+                                    .fill(accent.opacity(0.7))
+                                    .frame(width: 4, height: 4)
+                                Text(choice)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(NotchPalette.ink.opacity(0.75))
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .popIn()
+
+            PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
+                .newHighlight(cornerRadius: 10, delay: 0.25)
+                .popIn(delay: 0.07)
+        }
+        .padding(.top, 8)
+        .id(item.id)
+    }
+}
+
+/// NEEDS YOU 카드 view for a chat-detected question in the expanded Agents tab.
+struct ChatQuestionCardView: View {
+    let item: ChatQuestionCenter.Item
+    let projectName: SessionLabel
+    let accent: Color
+    let openTitle: String
+    let openIcon: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if !projectName.isEmpty {
+                    SessionLabelText(label: projectName, size: 12, prominent: true)
+                }
+                Text(L("채팅으로 질문", "Asked in chat"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(accent)
+                    .padding(.horizontal, 6)
+                    .frame(height: 16)
+                    .background(accent.opacity(0.14), in: Capsule())
+                    .fixedSize()
+            }
+            Text(item.question)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.92))
+                .lineLimit(3)
+            if !item.choices.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(item.choices.prefix(3).enumerated()), id: \.offset) { _, choice in
+                        Text(choice)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(NotchPalette.ink.opacity(0.7))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Button(action: onOpen) {
+                Label(openTitle, systemImage: openIcon)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(NotchHoverButtonStyle())
+        }
+    }
+}
+
 /// 완료 드롭다운: what a turn ended with, and the way back to its terminal or app.
 struct DoneDropdownView: View {
     let agent: PermissionRequestItem.Agent

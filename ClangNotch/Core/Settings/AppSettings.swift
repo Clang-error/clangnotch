@@ -115,6 +115,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("batterySaverEnabled") public var batterySaverEnabled: Bool = true
 
     @AppStorage("showPermissionIndicator") public var showPermissionIndicator: Bool = true
+    @AppStorage("detectChatQuestions") public var detectChatQuestions: Bool = true
     @AppStorage("showClaudeBackgroundShells") public var showClaudeBackgroundShells: Bool = true
     @AppStorage("showGeminiBackgroundShells") public var showGeminiBackgroundShells: Bool = true
     @AppStorage("showCodexBackgroundShells") public var showCodexBackgroundShells: Bool = true
