@@ -747,14 +747,13 @@ private struct SubagentRows: View {
         }
     }
 
-    /// A line of the tree: └, the mark, the name in bold, what it is doing at the end.
+    /// A line of the tree: the turn-down arrow, the mark, the name in bold, what it is doing at the end.
     private func line(@ViewBuilder icon: () -> some View, @ViewBuilder name: () -> some View,
                       @ViewBuilder detail: () -> some View) -> some View {
         HStack(spacing: 7) {
-            FolderElbow()
-                .stroke(NotchPalette.ink.opacity(0.32), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                .frame(width: 7, height: 6)
-                .offset(y: -2.5)
+            Image(systemName: "arrow.turn.down.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.32))
             icon()
             name()
                 .font(.system(size: 12, weight: .semibold))
@@ -774,17 +773,6 @@ private struct SubagentRows: View {
         guard let tool = subagent.tool else { return Text(L("생각 중", "Thinking")).foregroundColor(NotchPalette.ink.opacity(0.55)) }
         let detail = tool.description ?? tool.argument
         return Text(detail.map { "\(tool.displayName) · \($0)" } ?? tool.displayName).foregroundColor(NotchPalette.ink.opacity(0.55))
-    }
-}
-
-/// The └ that hangs the folder line under the session name.
-private struct FolderElbow: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        return path
     }
 }
 
