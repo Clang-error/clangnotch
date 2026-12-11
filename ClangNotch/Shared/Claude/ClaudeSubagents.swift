@@ -5,19 +5,22 @@ import Foundation
 /// (`description`, `agentType`, and `finished` once it has ended).
 enum ClaudeSubagents {
     /// Oldest first. One silent for `quietLimit` is left out: a subagent that was stopped
-    /// never gets `finished`.
-    static func unfinished(in directory: URL, quietLimit: TimeInterval) -> [ClaudeSubagent] {
+    /// never gets `finished`. The folder is listed as given and each file read through `reach`:
+    /// Windows opens a path past 260 characters only in its long form, which it can't list.
+    static func unfinished(in directory: URL, quietLimit: TimeInterval,
+                           reach: (URL) -> URL = { $0 }) -> [ClaudeSubagent] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey]
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: Array(keys)) else { return [] }
 
         let now = Date()
         var found: [(started: Date, subagent: ClaudeSubagent)] = []
-        for transcript in files where transcript.pathExtension == "jsonl" {
-            let name = transcript.deletingPathExtension().lastPathComponent
+        for listed in files where listed.pathExtension == "jsonl" {
+            let name = listed.deletingPathExtension().lastPathComponent
+            let transcript = reach(listed)
             guard let values = try? transcript.resourceValues(forKeys: keys),
                   let modified = values.contentModificationDate, now.timeIntervalSince(modified) < quietLimit,
-                  let data = try? Data(contentsOf: directory.appendingPathComponent(name + ".meta.json")),
+                  let data = try? Data(contentsOf: reach(directory.appendingPathComponent(name + ".meta.json"))),
                   let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   meta["finished"] as? Bool != true else { continue }
             let awaited = meta["requestShape"] as? String == "foreground" && meta["spawnDepth"] as? Int == 1
