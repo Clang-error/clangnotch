@@ -2,6 +2,11 @@
   <img src="icon.png" width="128" alt="ClangNotch 아이콘">
 </p>
 
+> [!NOTE]
+> **ClangNotch for Windows가 출시되었습니다.** 윈도우 화면 위에서도 동일한 노치로 Claude Code, Codex, Gemini 세션을 확인할 수 있습니다. [clangnotch-windows](https://github.com/Clang-error/clangnotch-windows/releases/latest)에서 경험해보세요!
+>
+> <img src="assets/windows-notch.webp" width="100%" alt="ClangNotch for Windows: Claude, Codex, Gemini 한도와 서브에이전트 두 개가 붙은 Claude 세션이 보이는 펼친 노치">
+
 <h1 align="center">ClangNotch</h1>
 
 <p align="center">

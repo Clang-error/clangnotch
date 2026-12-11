@@ -2,6 +2,11 @@
   <img src="icon.png" width="128" alt="ClangNotch icon">
 </p>
 
+> [!NOTE]
+> **ClangNotch for Windows has been released.** Check your Claude Code, Codex and Gemini sessions in the same notch on a Windows screen. Try it from [clangnotch-windows](https://github.com/Clang-error/clangnotch-windows/releases/latest)!
+>
+> <img src="assets/windows-notch.webp" width="100%" alt="ClangNotch for Windows: the open notch with Claude, Codex and Gemini limits, and a Claude session with two subagents">
+
 <h1 align="center">ClangNotch</h1>
 
 <p align="center">
