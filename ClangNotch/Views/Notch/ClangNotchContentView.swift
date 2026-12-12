@@ -1176,6 +1176,17 @@ struct ClangNotchContentView: View {
                   visibleModes.indices.contains(index) else { return }
             withAnimation(modeSwitchAnimation) { expandedMode = visibleModes[index] }
         }
+        // Not on the 세션 화면, whose panes scroll sideways.
+        .onChange(of: notchVM.notchState == .open && sessionDetail == nil, initial: true) { _, on in
+            NotchTabSwipe.shared.setActive(on)
+        }
+        // Past the last tab comes the first again, and before the first the last.
+        .onReceive(NotificationCenter.default.publisher(for: .notchStepTab)) { note in
+            guard notchVM.notchState == .open, sessionDetail == nil, let step = note.userInfo?["step"] as? Int,
+                  visibleModes.count > 1, let index = visibleModes.firstIndex(of: activeMode) else { return }
+            let next = (index + step + visibleModes.count) % visibleModes.count
+            withAnimation(modeSwitchAnimation) { expandedMode = visibleModes[next] }
+        }
         // Nag again while something keeps waiting: every N minutes, the attention sound for
         // the first waiting session that isn't muted. Next-step boxes don't count; they linger.
         .task(id: "\(waitingSessionIDs)-\(settings.attentionReminderMinutes)") {
@@ -1227,6 +1238,7 @@ struct ClangNotchContentView: View {
         }
         .onDisappear {
             NotchTabShortcuts.shared.setActive(false)
+            NotchTabSwipe.shared.setActive(false)
             startupGlowTask?.cancel()
             speedPeekTask?.cancel()
             speedDismissTask?.cancel()

@@ -29,7 +29,6 @@ struct SessionCardPages<Sessions: View>: View {
     @State private var page: Page?
     @State private var direction = 1
     @State private var copied: UUID?
-    @State private var swipe = SidewaysSwipe()
 
     typealias Page = SessionCardPage
 
@@ -71,10 +70,6 @@ struct SessionCardPages<Sessions: View>: View {
                     removal: .move(edge: direction > 0 ? .leading : .trailing).combined(with: .opacity)))
         }
         .clipped()
-        .onHover { inside in
-            if inside { swipe.start { turn($0) } } else { swipe.stop() }
-        }
-        .onDisappear { swipe.stop() }
     }
 
     /// "작업 중 2, 응답 대기 1", as the header says it.
@@ -110,11 +105,6 @@ struct SessionCardPages<Sessions: View>: View {
             }
         }
         .notchChoiceGroup()
-    }
-
-    private func turn(_ step: Int) {
-        guard pages.count > 1, let index = pages.firstIndex(of: current) else { return }
-        show(pages[(index + step + pages.count) % pages.count], direction: step)
     }
 
     private func show(_ target: Page, direction: Int) {
@@ -439,40 +429,6 @@ enum SessionCardPage: String, CaseIterable, Identifiable {
     static func stored(_ pages: [SessionCardPage]) -> String { pages.map(\.rawValue).joined(separator: ",") }
 }
 
-/// Read from the app's own scroll events, since SwiftUI has no swipe for the trackpad on macOS.
-@MainActor
-final class SidewaysSwipe {
-    private var monitor: Any?
-    private var travel: CGFloat = 0
-    private var turned = false
-
-    /// `onSwipe(1)` for the next page (fingers moving left), `-1` for the one before.
-    func start(onSwipe: @escaping (Int) -> Void) {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self, event.hasPreciseScrollingDeltas else { return event }
-            if event.phase == .began { travel = 0; turned = false }
-            // The coasting after a swipe turns nothing more.
-            guard event.momentumPhase.isEmpty else {
-                return abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? nil : event
-            }
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
-            travel += event.scrollingDeltaX
-            if !turned, abs(travel) > 40 {
-                turned = true
-                onSwipe(travel < 0 ? 1 : -1)
-            }
-            return nil
-        }
-    }
-
-    func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-    }
-}
-
-
 /// 요약's tokens (시안 D + A on Screen Time's bars, 2026-12-04): a bar a day for the last seven
 /// days (오늘, 7일) or a week for the last twelve (전체), each agent stacked flush from the bottom
 /// in its colour with only the top rounded, the average as a line labelled with its value on the
@@ -670,13 +626,9 @@ struct TokenWeekChart: View {
         }
     }
 
-    /// One ink at three strengths: colour in the notch is kept for states.
+    /// The agent's own colour, as on its logo: three strengths of the ink couldn't be told apart.
     private static func color(_ agent: MobileAgent) -> Color {
-        switch agent {
-        case .claude: NotchPalette.ink.opacity(0.9)
-        case .codex: NotchPalette.ink.opacity(0.55)
-        case .gemini: NotchPalette.ink.opacity(0.28)
-        }
+        GlowTone.work(agent, colored: true).glow
     }
 
     /// Days `from`…`to` relative to today (0), labelled by weekday.
