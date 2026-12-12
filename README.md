@@ -29,7 +29,7 @@
 <td width="50%" align="center"><img src="assets/stills/session-steps.webp" alt="A session's steps and the change in a file"><br><sub>Each step of a session, with the changes</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="A Claude question with its choices, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="A Codex question with its choices, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
 <td width="50%" align="center"><img src="assets/stills/security-alert.webp" alt="A command that sends secrets out, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
 </tr>
 </table>

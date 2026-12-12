@@ -29,7 +29,7 @@
 <td width="50%" align="center"><img src="assets/stills/session-steps.webp" alt="세션의 단계와 파일 변경 내용"><br><sub>세션의 단계별 진행과 변경 내용</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="선택지가 있는 Claude 질문에 노치에서 답하기"><br><sub>질문과 권한 요청에 노치에서 답하기</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="선택지가 있는 Codex 질문에 노치에서 답하기"><br><sub>질문과 권한 요청에 노치에서 답하기</sub></td>
 <td width="50%" align="center"><img src="assets/stills/security-alert.webp" alt="비밀 정보를 외부로 보내는 명령을 실행 전 노치에 보류"><br><sub>위험해 보이는 명령은 한 번 더 확인</sub></td>
 </tr>
 </table>
