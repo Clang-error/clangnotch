@@ -85,7 +85,7 @@ struct TutorialView: View {
              title: L("노치 열기, 탭 이동", "Open the notch, switch tabs"),
              caption: (settings.notchOpensOnClick
                         ? L("노치 클릭 시 열림.", "Opens when the notch is clicked.")
-                        : L("노치에 커서 올릴 시 열림.", "Opens when the pointer rests on the notch."))
+                        : L("노치에 커서를 올리면 열림.", "Opens when the pointer rests on the notch."))
                 + L(" 열린 동안 ⌘1~⌘7로 탭 이동. 단, 단축키는 손쉬운 사용 권한 필요.",
                     " ⌘1–⌘7 switch tabs while it's open. The shortcuts need Accessibility.")) {
             EmptyView()
@@ -102,7 +102,7 @@ struct TutorialView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     columnHeading("Claude Code")
                     switchRow(L("사용", "Enabled"), $settings.showSourceClaudeCode)
-                    experimentalHeading
+                    advancedHeading
                     Group {
                         switchRow(L("다음 단계 답하기", "Answer next steps"), $settings.experimentalClaudeNextStepAnswers)
                             .help(L("Claude 다음 단계에 노치에서 답하기", "Answer Claude next steps from the notch"))
@@ -110,8 +110,6 @@ struct TutorialView: View {
                         switchRow(L("새 세션 제안 답하기", "Answer new session offers"), $settings.experimentalClaudeSessionOffers)
                             .help(L("Claude 새 세션 제안에 노치에서 답하기", "Answer Claude new session offers from the notch"))
                             .onChange(of: settings.experimentalClaudeSessionOffers) { SettingEffects.claudeHooksChanged() }
-                        switchRow(L("아이콘 모자", "Icon hats"), $settings.experimentalClaudeIconHats)
-                            .help(L("Claude 아이콘에 모자 씌우기", "Hats on the Claude icon"))
                     }
                     .disabled(!settings.showSourceClaudeCode)
                 }
@@ -119,7 +117,7 @@ struct TutorialView: View {
                     columnHeading("Codex")
                     switchRow(L("사용", "Enabled"), $settings.showSourceCodex)
                         .onChange(of: settings.showSourceCodex) { SettingEffects.codexChanged() }
-                    experimentalHeading
+                    advancedHeading
                     switchRow(L("질문 답하기", "Answer questions"), $settings.experimentalCodexAppAnswers)
                         .onChange(of: settings.experimentalCodexAppAnswers) { SettingEffects.codexAnswersChanged() }
                         .help(L("Codex 질문에 노치에서 답하기", "Answer Codex questions from the notch"))
@@ -137,8 +135,8 @@ struct TutorialView: View {
         Text(title).font(.callout.weight(.semibold))
     }
 
-    private var experimentalHeading: some View {
-        Text(L("실험 기능", "Experimental"))
+    private var advancedHeading: some View {
+        Text(L("고급", "Advanced"))
             .font(.caption)
             .foregroundStyle(.secondary)
             .padding(.top, 2)
@@ -147,9 +145,9 @@ struct TutorialView: View {
     private var questionsPage: some View {
         page(.questions,
              title: L("권한, 질문 드롭다운", "Permission and question dropdowns"),
-             caption: L("Claude 권한 요청, 질문 시 노치에서 바로 답변 가능.",
+             caption: L("Claude가 권한을 요청하거나 질문하면 노치에서 바로 답할 수 있음.",
                         "When Claude asks for permission or asks a question, answer it right in the notch.")) {
-            switchRow(L("권한 대기 표시 (날개의 Needs OK)", "Show permission indicator (Needs OK on the wing)"),
+            switchRow(L("권한 대기 표시 (날개의 Needs OK)", "Show waiting approvals (Needs OK on the wing)"),
                       $settings.showPermissionIndicator)
             switchRow(L("효과음", "Sounds"), $settings.notchSoundsEnabled)
         }
@@ -172,20 +170,20 @@ struct TutorialView: View {
              caption: L("켜 둔 기능마다 노치에 탭 추가.", "Each feature turned on gets a tab in the notch.")) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow {
-                    switchRow(L("클립보드 기록", "Clipboard history"), $settings.enableClipboardHistory)
+                    switchRow(L("클립보드", "Clipboard"), $settings.enableClipboardHistory)
                         .onChange(of: settings.enableClipboardHistory) { SettingEffects.clipboardHistoryChanged() }
-                    switchRow(L("앱별 볼륨 믹서", "Per-app volume mixer"), $settings.enableAudioMixer)
+                    switchRow(L("볼륨", "Volume"), $settings.enableAudioMixer)
                         .onChange(of: settings.enableAudioMixer) { _, on in SettingEffects.audioMixerChanged(on) }
                 }
                 GridRow {
-                    switchRow(L("Sidecar 빠른 연결", "Sidecar quick-connect"), $settings.enableSidecar)
+                    switchRow("Sidecar", $settings.enableSidecar)
                         .onChange(of: settings.enableSidecar) { _, on in SettingEffects.sidecarChanged(on) }
-                    switchRow(L("배터리 잔량", "Battery levels"), $settings.enableBattery)
+                    switchRow(L("배터리", "Battery"), $settings.enableBattery)
                         .onChange(of: settings.enableBattery) { _, on in SettingEffects.batteryChanged(on) }
                 }
                 GridRow {
-                    switchRow(L("인터넷 속도 측정", "Internet speed test"), $settings.enableSpeedTest)
-                    switchRow(L("키보드 잠금", "Keyboard lock"), $settings.enableKeyboardLock)
+                    switchRow(L("네트워크", "Network"), $settings.enableSpeedTest)
+                    switchRow(L("키보드", "Keyboard"), $settings.enableKeyboardLock)
                         .onChange(of: settings.enableKeyboardLock) { _, on in SettingEffects.askForAccessibility(on) }
                 }
             }
@@ -195,28 +193,28 @@ struct TutorialView: View {
     /// Only in 2.1.0's 새로운 점: a risky command an agent ran, and whether its reply said so.
     static var securityTitle: String { L("보안 경고", "Security alerts") }
     static var securityCaption: String {
-        L("에이전트가 비밀 정보를 외부로 보내는 등 위험한 명령을 실행하면 노치에 경고 표시. 답에서 빠뜨리면 보고 누락도 표시.",
+        L("에이전트가 비밀 정보를 외부로 보내는 등 위험한 명령을 실행하면 노치에 경고 표시. 답변에서 빠뜨리면 보고 누락도 표시.",
           "When an agent runs a risky command, like sending secrets out, an alert comes down from the notch. If its reply leaves it out, that shows too.")
     }
 
     /// Only in 2.1.0's 새로운 점: a question asked at the end of a chat reply.
     static var chatQuestionTitle: String { L("채팅 질문 감지", "Questions in chat") }
     static var chatQuestionCaption: String {
-        L("에이전트가 채팅 답 끝에 물어본 질문도 노치에 드롭다운으로 표시.",
+        L("에이전트가 채팅 답변 끝에 한 질문도 노치 드롭다운으로 표시.",
           "A question an agent asks at the end of its chat reply also comes down from the notch.")
     }
 
     /// Only in 2.1.0's 새로운 점: the tabs as they were redrawn.
-    static var redesignTitle: String { L("새로 그린 탭", "Redrawn tabs") }
+    static var redesignTitle: String { L("새로 단장한 탭", "Redrawn tabs") }
     static var redesignCaption: String {
-        L("Agents 탭과 유틸 탭을 유리 카드로 새로 그림. 카드 투명도는 설정 → 모양 → 노치 색에서 조절.",
+        L("Agents 탭과 유틸리티 탭을 유리 카드로 새로 꾸밈. 카드 투명도는 설정 → 모양 → 노치 색에서 조절.",
           "The Agents tab and the utility tabs, redrawn as glass cards. Card clarity is in Settings → Appearance → Notch color.")
     }
 
     /// Also above 2.1.0's 새로운 점: whoever had the 튜토리얼 before never sees this page.
     static var playerTitle: String { L("확장 플레이어", "Expanded player") }
     static var playerCaption: String {
-        L("재생 중일 때 노치 띠의 곡을 누르면 탭 옆으로 펼쳐짐. 왼쪽 아래 버튼으로 접기.",
+        L("재생 중일 때 펼친 노치 위쪽의 곡을 누르면 탭 옆으로 펼쳐짐. 왼쪽 아래 버튼으로 접을 수 있음.",
           "While something plays, click the song at the top of the open notch to bring the player out beside the tabs. The button at its bottom left folds it.")
     }
 
@@ -229,7 +227,7 @@ struct TutorialView: View {
 
     static var songTitle: String { L("노래 찾기", "Find the song") }
     static var songCaption: String {
-        L("머리줄의 Shazam 버튼으로 맥에서 재생 중인 곡 찾기. 옆 패널에서 마이크로 바꾸면 주변 곡도 찾기 가능.",
+        L("상단의 Shazam 버튼으로 맥에서 재생 중인 곡 찾기. 옆 패널에서 마이크로 바꾸면 주변에서 들리는 곡도 찾을 수 있음.",
           "The Shazam button in the header names the song the Mac is playing. Switch the panel to the microphone to name one playing around you.")
     }
 
@@ -290,7 +288,7 @@ struct TutorialView: View {
 
     private func switchRow(_ title: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            // One line: "Sidecar quick-connect" wrapped in a half-width column.
+            // One line: a long title wrapped in a half-width column.
             Text(title)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
