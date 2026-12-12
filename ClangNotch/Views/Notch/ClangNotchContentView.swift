@@ -2431,29 +2431,24 @@ struct ClangNotchContentView: View {
 
     private var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
 
-    /// The agent, then where the question comes from as chips: the SSH host, the session's
-    /// title, its folder.
-    /// The asking session, named as the 완료 드롭다운 names it; the row beside the notch says whose question.
+    /// The asking session in a small grey line, the SSH host after it; the row beside the notch says whose question.
     private var questionHeader: some View {
         HStack(spacing: 6) {
             if let origin = askingSessionOrigin {
-                SessionLabelText(label: origin.label, size: 15 * questionScale, prominent: true)
-                if let host = origin.host { questionChip(host, symbol: "network") }
+                SessionLabelText(label: origin.label, size: 11 * questionScale)
+                if let host = origin.host { questionNote(host, symbol: "network") }
             }
             Spacer(minLength: 0)
         }
     }
 
-    private func questionChip(_ text: String, symbol: String? = nil) -> some View {
+    private func questionNote(_ text: String, symbol: String? = nil) -> some View {
         HStack(spacing: 3) {
             if let symbol { Image(systemName: symbol).font(.system(size: 8.5 * questionScale, weight: .semibold)) }
             Text(text).truncationMode(.middle)
         }
-        .font(.system(size: 10 * questionScale, weight: .semibold))
-        .foregroundColor(NotchPalette.ink.opacity(0.7))
-        .padding(.horizontal, 6 * questionScale)
-        .frame(height: 16 * questionScale)
-        .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+        .font(.system(size: 10.5 * questionScale))
+        .foregroundColor(NotchPalette.ink.opacity(0.5))
     }
 
     private var askingSessionOrigin: (label: SessionLabel, host: String?)? {
@@ -2521,7 +2516,7 @@ struct ClangNotchContentView: View {
     }
 
     private var plainQuestionContent: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             questionHeader
 
             if let request = codexInputRequest {
@@ -2544,7 +2539,7 @@ struct ClangNotchContentView: View {
                 .scrollIndicators(.never)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 8)
     }
 
     private var showsQuestionResizeHandle: Bool {
@@ -2792,12 +2787,12 @@ struct ClangNotchContentView: View {
                 VStack(alignment: .leading, spacing: 4 * scale) {
                     if question.multiSelect || (onSubmit == nil && questions.count > 1) {
                         Text(question.multiSelect ? L("\(question.header) (복수 선택)", "\(question.header) (multiple choice)") : question.header)
-                            .font(.system(size: 10.5 * scale, weight: .semibold))
-                            .foregroundColor(accentColor)
+                            .font(.system(size: 10.5 * scale))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
                     Text(question.question)
-                        .font(.system(size: 12.5 * scale))
-                        .foregroundColor(NotchPalette.ink.opacity(0.8))
+                        .font(.system(size: 13 * scale, weight: .semibold))
+                        .foregroundColor(NotchPalette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1)
@@ -2838,17 +2833,17 @@ struct ClangNotchContentView: View {
                     TextField(L("직접 입력", "Type an answer"),
                               text: Binding(get: { customText[index] ?? "" }, set: { customText[index] = $0 }))
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13 * scale, weight: .medium))
+                        .font(.system(size: 11.5 * scale, weight: .medium))
                         .foregroundColor(NotchPalette.ink)
                         .focused($fieldFocused)
                         .onSubmit { commitCustom(index, multiSelect: multiSelect) }
                         .onExitCommand { stopTyping() }
                     Text(L("↩ 보내기", "↩ Send"))
-                        .font(.system(size: 11 * scale))
-                        .foregroundColor(NotchPalette.ink.opacity(0.35))
+                        .font(.system(size: 10.5 * scale))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 } else {
                     Text(text.isEmpty ? L("직접 입력…", "Type an answer…") : text)
-                        .font(.system(size: 13 * scale, weight: .medium))
+                        .font(.system(size: 11.5 * scale, weight: .medium))
                         .foregroundColor(NotchPalette.ink.opacity(text.isEmpty ? 0.5 : 1))
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -2894,7 +2889,7 @@ struct ClangNotchContentView: View {
                 if onSubmit != nil, step > 0 {
                     Button { step -= 1 } label: {
                         Label(L("이전", "Back"), systemImage: "chevron.left")
-                            .font(.system(size: 12 * scale, weight: .semibold))
+                            .font(.system(size: 11.5 * scale, weight: .semibold))
                             .foregroundColor(NotchPalette.ink.opacity(0.75))
                             .padding(.horizontal, 10)
                             .frame(height: 28 * scale)
@@ -2920,8 +2915,8 @@ struct ClangNotchContentView: View {
                     if onSubmit == nil || !allowsCustom {
                         Text(onSubmit == nil ? L("\(sourceName)에서 답하기", "Answer in \(sourceName)")
                                              : L("다른 답은 \(sourceName)에서", "Other answers in \(sourceName)"))
-                            .font(.system(size: 11.5 * scale))
-                            .foregroundColor(NotchPalette.ink.opacity(0.4))
+                            .font(.system(size: 10.5 * scale))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
                 } else if onSubmit != nil && allowsCustom {
                     EmptyView()
@@ -2929,8 +2924,8 @@ struct ClangNotchContentView: View {
                     Label(onSubmit == nil ? L("\(sourceName)에서 답하기", "Answer in \(sourceName)")
                                           : L("다른 답은 \(sourceName)에서", "Other answers in \(sourceName)"),
                           systemImage: "arrow.up.right.square")
-                        .font(.system(size: 10 * scale, weight: .medium))
-                        .foregroundColor(accentColor.opacity(0.8))
+                        .font(.system(size: 10.5 * scale, weight: .medium))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
                 Spacer(minLength: 0)
                 if onSubmit != nil, questions.indices.contains(step), questions[step].multiSelect {
@@ -2938,7 +2933,7 @@ struct ClangNotchContentView: View {
                     let ready = picks[step]?.isEmpty == false && (!last || canSend)
                     Button { if last { submit() } else { step += 1 } } label: {
                         Text(last ? L("보내기", "Send") : L("다음", "Next"))
-                            .font(.system(size: 12 * scale, weight: .semibold))
+                            .font(.system(size: 11.5 * scale, weight: .semibold))
                             .foregroundColor(ready ? .black : NotchPalette.ink.opacity(0.4))
                             .padding(.horizontal, 14)
                             .frame(height: 28 * scale)
@@ -2985,11 +2980,11 @@ struct ClangNotchContentView: View {
                     .foregroundColor(picked ? accentColor : NotchPalette.ink.opacity(0.4))
                 VStack(alignment: .leading, spacing: 2 * scale) {
                     Text(option.label)
-                        .font(.system(size: 13 * scale, weight: .medium))
+                        .font(.system(size: 11.5 * scale, weight: .medium))
                         .foregroundColor(NotchPalette.ink)
                     if !option.description.isEmpty {
                         Text(option.description)
-                            .font(.system(size: 12 * scale))
+                            .font(.system(size: 10.5 * scale))
                             .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
                 }
@@ -3417,7 +3412,7 @@ struct ClangNotchContentView: View {
                                 onSubmit: sourceName == "Claude" ? claudeQuestionAnswer : codexQuestionAnswer,
                                 goTitle: askingSessionOpenTitle, onGo: {}, allowsCustom: sourceName == "Claude")
         }
-        .padding(.top, 10)
+        .padding(.top, 8)
         .frame(width: openNotchSize.width - expandedNotchInset * 2)
         .fixedSize(horizontal: false, vertical: true)
         let additionalHeight = ceil(NSHostingView(rootView: content).fittingSize.height) + 12

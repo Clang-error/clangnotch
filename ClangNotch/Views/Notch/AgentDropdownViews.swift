@@ -202,12 +202,12 @@ struct PermissionDropdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(item.toolName)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                 Text(item.projectName)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -221,7 +221,7 @@ struct PermissionDropdownView: View {
                     .padding(.vertical, 8)
                     .padding(.horizontal, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NotchPalette.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .notchWell(cornerRadius: 10)
                     .popIn(delay: 0.035)
             }
 
@@ -235,7 +235,7 @@ struct PermissionDropdownView: View {
             }
             .popIn(delay: 0.07)
         }
-        .padding(.top, 6)
+        .padding(.top, 8)
     }
 
     private var allowButton: some View {
@@ -260,7 +260,7 @@ struct PermissionDropdownView: View {
                         Text(reason.label)
                     }
                 }
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(NotchPalette.ink.opacity(canAllow ? 1 : 0.4))
                 .frame(maxWidth: .infinity)
             }
@@ -281,10 +281,10 @@ struct PermissionDropdownView: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(item.riskReasons, id: \.self) { reason in
                 Label(reason, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(Self.warning)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .background(Self.warning.opacity(0.16), in: Capsule())
             }
         }
@@ -332,7 +332,7 @@ struct PermissionDropdownView: View {
             }
             // Kept in place once read, so the dropdown's measured height still fits.
             Text(L("↓ 끝까지 내리면 허용", "↓ Scroll to the end to allow"))
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
                 .opacity(seenEnd || settings.permissionAllowUnread ? 0 : 1)
         } else {
@@ -347,15 +347,15 @@ struct PermissionDropdownView: View {
                     EmptyView()
                 } else if text.isTooLong {
                     Text(L("… 노치 허용 길이 초과, 터미널에서 확인", "… Too long to allow here (security), check in the terminal"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .padding(.top, 2)
                 } else {
                     Button(action: onExpand) {
                         Text(L("… \(text.lines.count > 1 ? "\(text.lines.count)줄" : "\(text.full.count)자") 전체 보기",
                                "… Show all \(text.lines.count > 1 ? "\(text.lines.count) lines" : "\(text.full.count) chars")"))
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(accent)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink.opacity(0.7))
                             .padding(.top, 2)
                             .contentShape(Rectangle())
                     }
@@ -387,13 +387,13 @@ struct WrapUpDropdownView: View {
                 if let recap = request.recap, !recap.isEmpty {
                     if !projectName.isEmpty { SessionLabelText(label: projectName, size: 11) }
                     Text(recap)
-                        .font(.system(size: 12.5))
-                        .foregroundColor(NotchPalette.ink.opacity(0.55))
+                        .font(.system(size: 11.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.7))
                         .lineSpacing(2)
                         .lineLimit(3)
                 }
                 Text(question?.question ?? "")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(3)
             }
@@ -411,7 +411,7 @@ struct WrapUpDropdownView: View {
             }
             .popIn(delay: 0.07)
         }
-        .padding(.top, 6)
+        .padding(.top, 8)
         .id(request.id)
     }
 }
@@ -430,18 +430,15 @@ struct ChatQuestionDropdownView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     if !projectName.isEmpty {
-                        SessionLabelText(label: projectName, size: 15, prominent: true)
+                        SessionLabelText(label: projectName, size: 11)
                     }
                     Text(L("채팅으로 질문", "Asked in chat"))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(accent)
-                        .padding(.horizontal, 7)
-                        .frame(height: 18)
-                        .background(accent.opacity(0.14), in: Capsule())
+                        .font(.system(size: 10.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .fixedSize()
                 }
                 Text(item.question)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineSpacing(2)
                     .lineLimit(4)
@@ -450,11 +447,11 @@ struct ChatQuestionDropdownView: View {
                         ForEach(Array(item.choices.enumerated()), id: \.offset) { _, choice in
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Circle()
-                                    .fill(accent.opacity(0.7))
+                                    .fill(NotchPalette.ink.opacity(0.5))
                                     .frame(width: 4, height: 4)
                                 Text(choice)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(NotchPalette.ink.opacity(0.75))
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(NotchPalette.ink.opacity(0.8))
                                     .lineLimit(2)
                             }
                         }
@@ -542,13 +539,13 @@ struct SecurityAlertPeekHeader: View {
                 .foregroundColor(accent)
             AgentIcon(agent: alert.agent)
             Text(L("보안 경고", "Security alert"))
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(accent)
             if total > 1 {
                 Text("\(position)/\(total)")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
-                    .foregroundColor(accent.opacity(0.75))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
         } right: {
             DismissPill(expanded: $dismissOpen, onCollapse: onDismiss, onClear: onClear, dropsDown: true)
@@ -647,16 +644,16 @@ private struct SecurityEvidenceBox: View {
                 HStack(spacing: 10) {
                     if expanded && showScrollHint {
                         Text(L("↓ 끝까지 내리면 허용", "↓ Scroll to the end to allow"))
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(NotchPalette.ink.opacity(0.55))
+                            .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .medium))
+                            .foregroundColor(NotchPalette.ink.opacity(collapsedLines == 2 ? 0.55 : 0.5))
                     } else if canExpand {
                         Button(action: onToggle) {
                             Text(expanded
                                  ? L("접기", "Collapse")
                                  : L("… \(lines.count > 1 ? "\(lines.count)줄" : "\(text.count)자") 전체 보기",
                                      "… Show all \(lines.count > 1 ? "\(lines.count) lines" : "\(text.count) chars")"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(accent)
+                                .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .semibold))
+                                .foregroundColor(collapsedLines == 2 ? accent : NotchPalette.ink.opacity(0.7))
                         }
                         .buttonStyle(.plain)
                     }
@@ -674,9 +671,9 @@ private struct SecurityEvidenceBox: View {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: 9, weight: .semibold))
                             Text(copied ? L("복사됨", "Copied") : L("복사", "Copy"))
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .medium))
                         }
-                        .foregroundColor(copied ? accent : NotchPalette.ink.opacity(0.55))
+                        .foregroundColor(copied && collapsedLines == 2 ? accent : NotchPalette.ink.opacity(collapsedLines == 2 ? 0.55 : 0.5))
                     }
                     .buttonStyle(.plain)
                 }
@@ -688,8 +685,8 @@ private struct SecurityEvidenceBox: View {
                 if canExpand && !expanded { onToggle() }
             }
         }
-        .background(NotchPalette.ink.opacity(collapsedLines == 2 ? 0.05 : 0.06))
-        .clipShape(RoundedRectangle(cornerRadius: collapsedLines == 2 ? 6 : 8, style: .continuous))
+        .background(collapsedLines == 2 ? NotchPalette.ink.opacity(0.05) : NotchPalette.inkInverse.opacity(0.35))
+        .clipShape(RoundedRectangle(cornerRadius: collapsedLines == 2 ? 6 : 10, style: .continuous))
     }
 }
 
@@ -736,61 +733,39 @@ struct SecurityAlertDropdownView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    if !projectName.isEmpty {
-                        SessionLabelText(label: projectName, size: 15, prominent: true)
-                    }
-                    if alert.isSubagent {
-                        Text("Subagent")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(NotchPalette.ink.opacity(0.85))
-                            .padding(.horizontal, 6)
-                            .frame(height: 18)
-                            .background(NotchPalette.ink.opacity(0.12), in: Capsule())
-                            .fixedSize()
-                    }
-                    if alert.isPreExecution {
-                        Text(L("실행 전 확인", "Pre-run check"))
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(accent)
-                            .padding(.horizontal, 6)
-                            .frame(height: 18)
-                            .background(accent.opacity(0.22), in: Capsule())
-                            .fixedSize()
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if !projectName.isEmpty { SessionLabelText(label: projectName, size: 11) }
+                    if alert.isSubagent { Text("Subagent") }
+                    if alert.isPreExecution { Text(L("실행 전 확인", "Pre-run check")) }
                     Spacer(minLength: 4)
                     Text(alert.severity.rawValue.uppercased())
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundColor(alert.severity == .critical ? accent : NotchPalette.ink.opacity(0.8))
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .background((alert.severity == .critical ? accent : NotchPalette.ink).opacity(0.16), in: Capsule())
-                        .fixedSize()
-                    Text(alert.toolName)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(NotchPalette.ink.opacity(0.72))
-                        .padding(.horizontal, 7)
-                        .frame(height: 18)
-                        .background(NotchPalette.ink.opacity(0.1), in: Capsule())
-                        .fixedSize()
+                        .fontWeight(.semibold)
+                        .foregroundColor(alert.severity == .critical ? accent : NotchPalette.ink.opacity(0.5))
+                    Text(alert.toolName).font(.system(size: 10.5, design: .monospaced))
                 }
+                .font(.system(size: 10.5))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                .lineLimit(1)
+                Text(alert.primarySignal.summary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink)
+                    .lineLimit(2)
 
                 HStack(spacing: 5) {
                     ForEach(Array(sortedSignals.prefix(3)), id: \.rawValue) { signal in
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 10, weight: .semibold))
                             Text(signal.badge)
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1)
                         }
                         .foregroundColor(accent)
                         .padding(.horizontal, 8)
                         .frame(height: 20)
-                        .background(accent.opacity(0.22), in: Capsule())
-                        .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 0.75))
+                        .background(accent.opacity(0.16), in: Capsule())
                         .fixedSize()
                     }
                     Spacer(minLength: 0)
@@ -798,7 +773,7 @@ struct SecurityAlertDropdownView: View {
                         let ignoreLocked = alert.isPreExecution && !canAllow
                         Button { onIgnoreForProject(hasReadToEnd) } label: {
                             Text(L("이 프로젝트에서 무시", "Ignore in project"))
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                                 .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
                         }
                         .buttonStyle(.plain)
@@ -807,10 +782,6 @@ struct SecurityAlertDropdownView: View {
                     }
                 }
 
-                Text(alert.primarySignal.summary)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.9))
-                    .lineLimit(2)
 
                 SecurityEvidenceBox(
                     text: alert.target,
@@ -839,18 +810,10 @@ struct SecurityAlertDropdownView: View {
                 }
             }
             .padding(11)
-            .background(
-                LinearGradient(
-                    colors: [accent.opacity(0.16), accent.opacity(0.04)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: shape
-            )
-            .overlay(shape.stroke(accent.opacity(0.35), lineWidth: 1))
+            .background(NotchPalette.ink.opacity(0.05), in: shape)
             .popIn()
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if alert.isPreExecution, let onBlock, let onAllowOnce {
                     PeekBarButton(title: L("차단", "Block"), icon: "xmark.shield.fill",
                                   style: .tint(accent), glass: true, action: onBlock)
@@ -866,7 +829,7 @@ struct SecurityAlertDropdownView: View {
                                 Image(systemName: "lock.fill")
                                     .font(.system(size: 10, weight: .semibold))
                                 Text(reason.label)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                     .lineLimit(1)
                             }
                             .foregroundColor(NotchPalette.ink.opacity(0.4))
@@ -1133,7 +1096,7 @@ struct DoneDropdownView: View {
 
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 if failure != nil {
                     Image(systemName: "xmark.octagon.fill")
@@ -1144,22 +1107,19 @@ struct DoneDropdownView: View {
                     DoneCheckmarkView(color: accent, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    SessionLabelText(label: projectName, size: 15, prominent: true)
+                    SessionLabelText(label: projectName, size: 13, prominent: true)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(failure.map { failure in
                             failure.count > 1 ? L("\(failure.title) 외 \(failure.count - 1)개", "\(failure.title) and \(failure.count - 1) more")
                                 : failure.title
                         } ?? turn.headline ?? L("작업 완료", "Finished"))
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 11.5))
                             .foregroundColor(NotchPalette.ink.opacity(0.8))
                             .lineLimit(2)
                         if let code = failure?.exitCode {
                             Text(L("종료 코드 \(code)", "Exit code \(code)"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(accent)
-                                .padding(.horizontal, 6)
-                                .frame(height: 16)
-                                .background(accent.opacity(0.15), in: Capsule())
+                                .font(.system(size: 10.5))
+                                .foregroundColor(NotchPalette.ink.opacity(0.5))
                                 .fixedSize()
                         }
                     }
@@ -1171,7 +1131,7 @@ struct DoneDropdownView: View {
                 .newHighlight(delay: 0.25)
                 .popIn(delay: 0.07)
         }
-        .padding(.top, 14)
+        .padding(.top, 10)
         .id(turn.id)
     }
 }
@@ -1209,12 +1169,12 @@ struct SessionLabelText: View {
         let hasTitle = !(label.title ?? "").isEmpty
         HStack(spacing: 6) {
             if let title = label.title, hasTitle {
-                Text(title).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(prominent ? 1 : 0.75))
+                Text(title).fontWeight(.semibold).foregroundColor(NotchPalette.ink.opacity(prominent ? 1 : 0.7))
             }
             if !label.folder.isEmpty {
                 Text(label.folder)
                     .fontWeight(prominent && !hasTitle ? .semibold : .regular)
-                    .foregroundColor(NotchPalette.ink.opacity(prominent ? (hasTitle ? 0.7 : 1) : 0.45))
+                    .foregroundColor(NotchPalette.ink.opacity(prominent ? (hasTitle ? 0.5 : 1) : 0.5))
             }
         }
         .font(.system(size: size))
@@ -1235,10 +1195,10 @@ struct SessionOfferDropdownView: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 if !sessionLabel.isEmpty {
-                    SessionLabelText(label: sessionLabel)
+                    SessionLabelText(label: sessionLabel, size: 11)
                 }
                 Text(title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(3)
             }
@@ -1382,8 +1342,8 @@ struct PeekBarButton: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: action) {
             let label = HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
-                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                if let icon { Image(systemName: icon).font(.system(size: 10.5, weight: .semibold)) }
+                Text(title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
             }
             .foregroundColor(foreground)
             .padding(.horizontal, 14)
