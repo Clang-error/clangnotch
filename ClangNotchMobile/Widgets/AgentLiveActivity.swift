@@ -496,13 +496,6 @@ enum Expanded {
     static let inset: CGFloat = 12
 }
 
-/// The notch's `NotchPalette`: colour means a state, never an agent.
-enum StatePalette {
-    static let waiting = Color(red: 1.0, green: 0.74, blue: 0.24)
-    static let danger = Color(red: 1.0, green: 0.33, blue: 0.3)
-    static let done = Color(red: 0.32, green: 0.84, blue: 0.5)
-}
-
 private extension AgentActivityAttributes.ContentState {
     var doneAgent: AgentGlyph.Agent? {
         switch done {

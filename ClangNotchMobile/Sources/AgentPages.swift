@@ -52,36 +52,38 @@ private struct LimitLine: View {
         let percent = window?.usedPercent ?? 0
         let tier = window?.pace?.tier
         let full = blocked || percent >= 100
-        let color: Color = full ? .red : Pace.color(tier)
+        let color: Color = full ? StatePalette.danger : Pace.color(tier)
         let forecast = full ? nil : window?.pace.flatMap(Pace.forecast)
         let alarm = full || tier == .fast
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 if let agent {
                     AgentMark(agent: agent, size: 17)
-                    Text(agent.name).font(.body.weight(.bold)).padding(.trailing, 2)
+                    Text(agent.name).font(TextStep.title).padding(.trailing, 2)
+                    Text(title).supportText()
+                } else {
+                    Text(title).font(TextStep.title)
                 }
-                Text(title)
-                    .font(agent == nil ? .body.weight(.bold) : .subheadline.weight(.medium))
-                    .foregroundStyle(agent == nil ? Color.primary : Color.secondary)
                 if let reset {
                     HStack(spacing: 3) {
-                        Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: "clock").foregroundStyle(Color.primary.opacity(0.5))
                         ResetTime(date: reset, strong: blocked)
                     }
-                    .font(.footnote)
+                    .font(TextStep.support)
                 }
                 Spacer(minLength: 4)
                 Group {
                     if window == nil {
                         Text("–")
                     } else {
-                        Text("\(Int(percent.rounded()))") + Text("%").font(.subheadline.weight(.bold))
+                        Text("\(Int(percent.rounded()))")
+                            + Text("%").font(.subheadline.weight(.semibold))
+                                .foregroundStyle((alarm ? StatePalette.danger : Color.primary).opacity(0.5))
                     }
                 }
-                .font(.title2.weight(.bold))
+                .font(TextStep.hero)
                 .monospacedDigit()
-                .foregroundStyle(alarm ? Color.red : Color.primary)
+                .foregroundStyle(alarm ? StatePalette.danger : Color.primary)
             }
             .lineLimit(1)
             LimitBar(fraction: percent / 100, color: color, projected: full ? nil : window?.pace?.projected, height: 6)
@@ -89,22 +91,20 @@ private struct LimitLine: View {
                 .padding(.bottom, 6)
             Group {
                 if blocked {
-                    Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(.red)
+                    Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(StatePalette.danger)
                 } else if let tier {
                     Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.color(tier))
                         + Text(forecast.map { ", \($0.text)" } ?? "")
-                            .foregroundStyle(forecast?.warns == true ? Color.red : Color.secondary)
+                            .foregroundStyle(forecast?.warns == true ? StatePalette.danger : Color.primary.opacity(0.8))
                 } else {
                     Text(" ")
                 }
             }
-            .font(.footnote)
+            .font(TextStep.body)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 13)
-        .padding(.bottom, 11)
+        .tilePadding()
     }
 }
 
@@ -121,7 +121,7 @@ struct OverviewLimits: View {
         } content: {
             VStack(spacing: 0) {
                 ForEach(Array(usage.enumerated()), id: \.element.agent) { index, line in
-                    if index > 0 { Hairline().padding(.leading, 16) }
+                    if index > 0 { Hairline().padding(.leading, 14) }
                     row(line)
                 }
             }
@@ -153,24 +153,17 @@ struct AgentLimits: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                AgentMark(agent: usage.agent, size: 17)
-                Text(L("한도", "Limits")).font(.body.weight(.bold))
+                AgentMark(agent: usage.agent, size: 15)
+                Text(L("한도", "Limits")).labelText()
                 if let plan = usage.plan {
-                    let stops = usage.agent.stops.count > 1 ? usage.agent.stops : [usage.agent.color, usage.agent.color]
-                    Text(plan)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(LinearGradient(colors: stops.map { $0.opacity(0.18) }, startPoint: .leading, endPoint: .trailing)))
+                    Text(plan).supportText()
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
+            .padding(.horizontal, 14)
+            .padding(.top, 13)
             ForEach(Array(usage.windows.enumerated()), id: \.offset) { index, window in
-                if index > 0 { Hairline().padding(.leading, 16) }
+                if index > 0 { Hairline().padding(.leading, 14) }
                 let blocked = window.usedPercent >= 100 && usage.limitReached
                 LimitLine(title: Pace.windowTitle(window.minutes), window: window, blocked: blocked, reset: window.resetsAt)
             }
@@ -218,7 +211,6 @@ struct AgentTokens: View {
 /// 일별: a cell a day, a column a week, weekdays down the side, 적음 · 많음 under it. 주별: a bar a
 /// week, as tall as its tokens. As many weeks as fit, the newest on the right.
 struct AgentActivity: View {
-    let agent: MobileAgent
     let days: [String: Int64]
     @Binding var unit: String
 
@@ -230,7 +222,7 @@ struct AgentActivity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L("작업량", "Activity")).font(.body.weight(.bold))
+                Text(L("작업량", "Activity")).labelText()
                 Spacer(minLength: 0)
                 ChoiceChips(options: [("day", L("일별", "Daily")), ("week", L("주별", "Weekly"))], selection: $unit)
             }
@@ -241,7 +233,7 @@ struct AgentActivity: View {
             .frame(height: Self.gridHeight + 14)
             if unit == "day" { legend }
         }
-        .padding(16)
+        .tilePadding()
         .tile()
     }
 
@@ -259,7 +251,7 @@ struct AgentActivity: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         let value = totals[column]
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? Color.primary.opacity(0.09) : agent.color(at: along(column, of: weeks.count)).opacity(0.85))
+                            .fill(value == 0 ? Color.primary.opacity(0.09) : Color.primary.opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
                     }
@@ -280,8 +272,7 @@ struct AgentActivity: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         VStack(spacing: Self.gap) {
                             ForEach(weeks[column], id: \.self) { day in
-                                square(level: Self.level(tokens(day), top: top), future: day > today,
-                                       along: along(column, of: weeks.count))
+                                square(level: Self.level(tokens(day), top: top), future: day > today)
                             }
                         }
                     }
@@ -295,24 +286,18 @@ struct AgentActivity: View {
         HStack(spacing: Self.gap) {
             Spacer(minLength: 0)
             Text(L("적음", "Less")).padding(.trailing, 2)
-            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { square(level: $0, future: false, along: nil) }
+            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { square(level: $0, future: false) }
             Text(L("많음", "More")).padding(.leading, 2)
         }
         .font(.system(size: 9.5))
         .foregroundStyle(.secondary)
     }
 
-    /// `along`: the cell's week, 0 oldest to 1 newest; nil for the legend, which shows only how
-    /// strong (in the text colour when the colour changes along the chart).
-    private func square(level: Double, future: Bool, along: Double?) -> some View {
-        let tint = along.map { agent.color(at: $0) } ?? (agent.stops.count > 1 ? Color.primary : agent.color)
-        return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.09) : tint.opacity(0.2 + 0.8 * level))
+    /// The ink, as the notch's: colour is kept for states.
+    private func square(level: Double, future: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+            .fill(future ? .clear : level == 0 ? Color.primary.opacity(0.09) : Color.primary.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)
-    }
-
-    private func along(_ column: Int, of count: Int) -> Double {
-        count > 1 ? Double(column) / Double(count - 1) : 1
     }
 
     /// Square root: one heavy day doesn't wash the rest out.

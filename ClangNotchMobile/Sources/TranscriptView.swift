@@ -236,33 +236,14 @@ struct TranscriptView: View {
             HStack(spacing: 6) {
                 if let agent = session?.agent ?? finish?.agent { AgentMark(agent: agent, size: 16) }
                 Text(session?.title ?? session?.project ?? finish?.title ?? "")
-                    .font(.subheadline.weight(.bold))
+                    .font(TextStep.title)
                     .lineLimit(1)
             }
             if let session {
-                HStack(spacing: 5) {
-                    if session.title != nil {
-                        Text(session.project).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if let model = session.model {
-                        Text(model)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(session.agent.color)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(session.agent.color.opacity(0.18)))
-                    }
-                    let environment = [session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
-                    if !environment.isEmpty {
-                        Text(environment)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.28), lineWidth: 1))
-                    }
-                }
-                .font(.caption)
-                .fixedSize()
+                let facts = [session.title != nil ? session.project : nil, session.model, session.environment, session.host]
+                Text(facts.compactMap { $0 }.joined(separator: " · "))
+                    .supportText()
+                    .lineLimit(1)
             }
         }
     }
@@ -273,17 +254,17 @@ struct TranscriptView: View {
             let asking = session.state == .asking
             HStack(spacing: 7) {
                 if asking {
-                    Image(systemName: "questionmark.circle").font(.subheadline.weight(.semibold))
+                    Image(systemName: "questionmark.circle")
                 } else {
-                    Circle().fill(session.agent.color).frame(width: 8, height: 8)
+                    Circle().fill(Color.primary.opacity(0.6)).frame(width: 8, height: 8)
                 }
                 Text(asking ? L("답 대기", "Waiting") : L("작업 중", "Working"))
                 if let since = session.since {
                     Text(since, style: .timer).monospacedDigit()
                 }
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(asking ? Color.orange : Color.primary)
+            .font(TextStep.body.weight(.semibold))
+            .foregroundStyle(asking ? StatePalette.waiting : Color.primary)
             .fixedSize()
             .padding(.horizontal, 16)
             .frame(height: 42)
@@ -417,8 +398,8 @@ private struct QuestionTile: View {
                     Image(systemName: "questionmark.circle")
                     Text(item.text)
                 }
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(waiting ? Color.orange : Color.primary)
+                .font(TextStep.title)
+                .foregroundStyle(waiting ? StatePalette.waiting : Color.primary)
                 ForEach(Array((item.options ?? []).enumerated()), id: \.offset) { index, option in
                     HStack(spacing: 8) {
                         Text("\(index + 1)")
@@ -426,9 +407,9 @@ private struct QuestionTile: View {
                             .frame(width: 18, height: 18)
                             .background(Circle().fill(Color.primary.opacity(0.1)))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.label).font(.subheadline.weight(.semibold))
+                            Text(option.label).font(TextStep.body.weight(.semibold))
                             if let detail = option.detail {
-                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                                Text(detail).supportText()
                             }
                         }
                         Spacer(minLength: 0)
@@ -443,7 +424,7 @@ private struct QuestionTile: View {
             .tile(cornerRadius: 18)
             .overlay {
                 if waiting {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.orange.opacity(0.85), lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(StatePalette.waiting.opacity(0.85), lineWidth: 1.5)
                 }
             }
         }
@@ -459,13 +440,13 @@ private struct AnswerableQuestion: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Color.clear.frame(width: 18, height: 1)
-            QuestionPicker(question: question, accent: .orange, sent: $sent, send: send)
+            QuestionPicker(question: question, accent: StatePalette.waiting, sent: $sent, send: send)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tile(cornerRadius: 18)
                 .overlay {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(sent ? 0.3 : 0.85), lineWidth: 1.5)
+                        .strokeBorder(StatePalette.waiting.opacity(sent ? 0.3 : 0.85), lineWidth: 1.5)
                 }
         }
     }

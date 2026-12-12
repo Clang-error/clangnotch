@@ -38,18 +38,18 @@ struct NetworkView: View {
     private func usageTile(_ kind: MobileNetwork.Kind, _ totals: MobileNetwork.Totals, counting: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(L("\(Self.title(kind)) 앱별 사용량", "\(Self.title(kind)) by app")).font(.body.weight(.bold))
+                Text(L("\(Self.title(kind)) 앱별 사용량", "\(Self.title(kind)) by app")).labelText()
                 Spacer(minLength: 6)
                 ChoiceChips(options: MobileNetwork.Period.allCases.map { ($0.rawValue, Self.title($0)) }, selection: periodChoice)
             }
             Text(Self.bytes(totals.bytes))
-                .font(.title.weight(.bold))
+                .font(TextStep.figure)
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .padding(.top, 4)
             if totals.apps.isEmpty {
                 Text(L("쓴 앱 없음", "No app used data"))
-                    .foregroundStyle(.secondary)
+                    .bodyText()
                     .padding(.top, 8)
             } else {
                 StackedBar(apps: totals.apps, rest: totals.restBytes)
@@ -68,12 +68,12 @@ struct NetworkView: View {
             }
             if counting {
                 Label(L("지금 연결됨", "Connected now"), systemImage: kind == .wifi ? "wifi" : "personalhotspot")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(TextStep.body.weight(.semibold))
+                    .foregroundStyle(StatePalette.done)
                     .padding(.top, 12)
             }
         }
-        .padding(16)
+        .tilePadding()
         .tile()
     }
 
@@ -136,14 +136,13 @@ private struct AppCell: View {
         HStack(spacing: 7) {
             RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(shade)).frame(width: 9, height: 9)
             Text(name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(dim ? .secondary : .primary)
+                .font(TextStep.body.weight(.semibold))
+                .foregroundStyle(Color.primary.opacity(dim ? 0.5 : 0.8))
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text(NetworkView.bytes(bytes))
-                .font(.footnote)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .supportText()
                 .layoutPriority(1)
         }
     }

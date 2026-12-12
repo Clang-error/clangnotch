@@ -23,7 +23,7 @@ struct QuestionPicker: View {
                         Image(systemName: "questionmark.circle")
                         Text(part.text)
                     }
-                    .font(.subheadline.weight(.bold))
+                    .font(TextStep.title)
                     .foregroundStyle(accent)
                     ForEach(Array(part.options.enumerated()), id: \.offset) { number, option in
                         optionButton(option, number: number, part: index, multiSelect: part.multiSelect)
@@ -33,7 +33,7 @@ struct QuestionPicker: View {
             if question.parts.contains(where: \.multiSelect), !sent, !readOnly {
                 Button { Task { await submit() } } label: {
                     Text(L("보내기", "Send"))
-                        .font(.subheadline.weight(.bold))
+                        .font(TextStep.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
                         .inkPill(complete && !sending)
@@ -43,8 +43,7 @@ struct QuestionPicker: View {
             }
             if refused {
                 Text(L("보내지 못함.", "Couldn't send."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .bodyText()
             }
         }
     }
@@ -59,9 +58,9 @@ struct QuestionPicker: View {
                         .foregroundStyle(picked ? accent : Color.secondary)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(option.label).font(.subheadline.weight(.semibold))
+                    Text(option.label).font(TextStep.body.weight(.semibold))
                     if let detail = option.detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                        Text(detail).supportText()
                     }
                 }
                 Spacer(minLength: 0)

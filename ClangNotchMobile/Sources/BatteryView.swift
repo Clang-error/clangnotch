@@ -61,28 +61,27 @@ private struct MacTile: View {
                 DeviceSymbol(device: device, size: 20)
                     .frame(width: 42, height: 42)
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.25), lineWidth: 1.5))
-                Text(device.name).font(.title3.weight(.bold)).lineLimit(1)
+                Text(device.name).font(TextStep.title).lineLimit(1)
                 Spacer(minLength: 6)
-                (Text("\(device.percent)") + Text("%").font(.title3.weight(.bold)))
-                    .font(.system(size: 40, weight: .bold))
+                (Text("\(device.percent)") + Text("%").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.5)))
+                    .font(TextStep.hero)
                     .monospacedDigit()
-                    .foregroundStyle(device.isLow ? Color.red : Color.primary)
+                    .foregroundStyle(device.isLow ? StatePalette.danger : Color.primary)
                     .contentTransition(.numericText())
             }
-            LimitBar(fraction: Double(device.percent) / 100, color: device.isLow ? .red : Color.primary.opacity(0.92), height: 8)
+            LimitBar(fraction: Double(device.percent) / 100, color: device.isLow ? StatePalette.danger : Color.primary.opacity(0.92), height: 8)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
             if let detail = device.detail {
                 HStack(spacing: 4) {
-                    if device.charging { Image(systemName: "bolt.fill").font(.caption) }
+                    if device.charging { Image(systemName: "bolt.fill").foregroundStyle(StatePalette.done) }
                     detail
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .bodyText()
                 .lineLimit(1)
             }
         }
-        .padding(16)
+        .tilePadding()
         .tile()
         .animation(.smooth, value: device.percent)
         .opacity(device.seenAt == nil ? 1 : 0.55)
@@ -100,30 +99,29 @@ private struct DeviceTile: View {
                     Circle().stroke(Color.primary.opacity(0.14), lineWidth: 3)
                     Circle()
                         .trim(from: 0, to: CGFloat(min(device.percent, 100)) / 100)
-                        .stroke(device.isLow ? Color.red : Color.primary.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(device.isLow ? StatePalette.danger : Color.primary.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     DeviceSymbol(device: device, size: 15)
                 }
                 .frame(width: 38, height: 38)
                 Spacer(minLength: 2)
-                (Text("\(device.percent)") + Text("%").font(.caption.weight(.bold)))
-                    .font(.title3.weight(.bold))
+                (Text("\(device.percent)") + Text("%").font(.caption.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.5)))
+                    .font(TextStep.figure)
                     .monospacedDigit()
-                    .foregroundStyle(device.isLow ? Color.red : Color.primary)
+                    .foregroundStyle(device.isLow ? StatePalette.danger : Color.primary)
             }
             HStack(spacing: 3) {
-                Text(device.name).font(.subheadline.weight(.bold)).lineLimit(1)
-                if device.charging { Image(systemName: "bolt.fill").font(.caption2.weight(.bold)) }
+                Text(device.name).font(TextStep.title).lineLimit(1)
+                if device.charging { Image(systemName: "bolt.fill").font(TextStep.support.weight(.bold)).foregroundStyle(StatePalette.done) }
             }
             .padding(.top, 10)
             (device.detail ?? Text(" "))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .supportText()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.top, 2)
         }
-        .padding(12)
+        .tilePadding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .tile(cornerRadius: 18)
         .animation(.smooth, value: device.percent)

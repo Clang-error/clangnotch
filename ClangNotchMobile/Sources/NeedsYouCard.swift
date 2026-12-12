@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The notch's NEEDS YOU card: the question a session waits on, its agent's colour washing in
-/// from the top left, answered here while the Mac can take a pick.
+/// The notch's NEEDS YOU card: the question a session waits on, amber washing in from the top
+/// left, answered here while the Mac can take a pick.
 struct NeedsYouCard: View {
     let link: MacLink
     let session: MobileSession
@@ -12,7 +12,7 @@ struct NeedsYouCard: View {
     private static let radius: CGFloat = 20
 
     var body: some View {
-        let color = session.agent.color
+        let color = StatePalette.waiting
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 7) {
                 AgentMark(agent: session.agent, size: 15)
@@ -31,13 +31,10 @@ struct NeedsYouCard: View {
             }
             HStack(spacing: 6) {
                 Text(session.title ?? session.project)
-                    .font(.body.weight(.bold))
+                    .font(TextStep.title)
                     .lineLimit(1)
                 if session.title != nil {
-                    Text(session.project)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    Text(session.project).supportText().lineLimit(1)
                 }
             }
             QuestionPicker(question: question, accent: color, sent: $sent) { picks in
@@ -53,17 +50,16 @@ struct NeedsYouCard: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(color)
+                    .font(TextStep.body.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.08)))
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(14)
+        .tilePadding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             LinearGradient(colors: [color.opacity(0.24), color.opacity(0.05), .clear],

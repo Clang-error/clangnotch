@@ -147,7 +147,7 @@ struct StatusView: View {
         }
         let days = link.activity?.days[agent.rawValue] ?? [:]
         AgentTokens(days: days, reading: link.activity?.reading == true)
-        AgentActivity(agent: agent, days: days, unit: $activityUnit)
+        AgentActivity(days: days, unit: $activityUnit)
     }
 }
 
@@ -162,7 +162,7 @@ struct FetchedLine: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Group {
                 if let error {
-                    Text(error).foregroundStyle(.orange)
+                    Text(error).foregroundStyle(StatePalette.danger)
                 } else if let fetchedAt {
                     let seconds = max(0, Int(context.date.timeIntervalSince(fetchedAt)))
                     Text(L("\(seconds)초 전에 받음", "Updated \(seconds)s ago"))
@@ -197,7 +197,7 @@ private struct SettingsButton: ViewModifier {
 }
 
 /// The notch header's left side: at work an ink pill with the working agents' marks and 작업 중 N,
-/// at rest an outlined 대기 중; each agent's session count; answers waiting, a red pill. Short of
+/// at rest an outlined 대기 중; each agent's session count; answers waiting, an amber pill. Short of
 /// room the pills keep only their numbers, as the notch's compact header.
 private struct AgentsHeader: View {
     let sessions: [MobileSession]
@@ -246,10 +246,10 @@ private struct AgentsHeader: View {
                     Image(systemName: "bubble.left.fill").font(.caption.weight(.semibold))
                     Text(compact ? "\(asking)" : L("응답 대기 \(asking)", "\(asking) waiting"))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.black)
                 .padding(.horizontal, 12)
                 .frame(height: 32)
-                .background(Capsule().fill(Color.red.opacity(0.85)))
+                .background(Capsule().fill(StatePalette.waiting))
             }
         }
         .fixedSize()
@@ -257,7 +257,7 @@ private struct AgentsHeader: View {
     }
 }
 
-/// A session at work: a tile of its own, its outline tracing in the agent's colours, in orange
+/// A session at work: a tile of its own, its outline tracing in the agent's colour, in amber
 /// while it waits for an answer.
 private struct SessionTile: View {
     let session: MobileSession
@@ -265,13 +265,12 @@ private struct SessionTile: View {
 
     var body: some View {
         SessionBlock(session: session)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .tilePadding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .tile(cornerRadius: Self.radius)
             .overlay {
                 GlowOutline(cornerRadius: Self.radius,
-                            colors: session.state == .asking ? [.orange] : session.agent.glowColors,
+                            colors: session.state == .asking ? [StatePalette.waiting] : [session.agent.color],
                             since: session.since)
             }
     }
@@ -288,13 +287,12 @@ private struct SessionBlock: View {
             let shownSubagents = Array(subagents.prefix(2))
             let shownShells = Array(shells.prefix(max(0, 2 - shownSubagents.count)))
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(shownSubagents) { SubagentRow(subagent: $0, color: session.agent.color) }
+                ForEach(shownSubagents) { SubagentRow(subagent: $0) }
                 ForEach(shownShells) { ShellRow(shell: $0) }
                 let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
                 if hidden > 0 {
                     Text("+\(hidden)")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .supportText()
                 }
             }
             .padding(.leading, 24)
@@ -367,8 +365,7 @@ private struct SessionsCard: View {
         let asking = busy.filter { $0.state == .asking }.count
         DesignSection(title: L("세션", "Sessions")) {
             Text(Self.counts(working: busy.count - asking, asking: asking))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .supportText()
                 .lineLimit(1)
             if activity != nil {
                 Spacer(minLength: 0)
@@ -377,7 +374,7 @@ private struct SessionsCard: View {
         } content: {
             if busy.isEmpty {
                 Text(L("일하는 세션 없음", "Nothing running"))
-                    .foregroundStyle(.secondary)
+                    .bodyText()
                     .padding(.horizontal, 4)
             } else {
                 ForEach(busy) { session in
@@ -415,8 +412,8 @@ private struct SessionsCard: View {
     }
 }
 
-/// At work: the title, the model and where it runs, then the folder and the state. At rest one
-/// line: the title, the folder, when it last worked.
+/// At work: the title, the model and where it runs in grey, then the folder and the state. At
+/// rest one line: the title, the folder, when it last worked.
 private struct SessionRow: View {
     let session: MobileSession
 
@@ -425,16 +422,16 @@ private struct SessionRow: View {
             HStack(spacing: 8) {
                 AgentMark(agent: session.agent, size: 15).opacity(0.55)
                 Text(session.title ?? session.project)
-                    .font(.subheadline.weight(.semibold))
+                    .font(TextStep.title)
+                    .foregroundStyle(Color.primary.opacity(0.8))
                     .lineLimit(1)
                 if session.title != nil {
-                    Text(session.project).font(.footnote).foregroundStyle(.tertiary).lineLimit(1)
+                    Text(session.project).supportText().lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if let last = session.lastActivity {
                     Text(last, format: .relative(presentation: .named))
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
+                        .supportText()
                         .layoutPriority(1)
                 }
             }
@@ -443,26 +440,11 @@ private struct SessionRow: View {
                 HStack(spacing: 7) {
                     AgentMark(agent: session.agent, size: 17)
                     Text(session.title ?? session.project)
-                        .font(.body.weight(.bold))
+                        .font(TextStep.title)
                         .lineLimit(1)
-                    if let model = session.model {
-                        Text(model)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(session.agent.color)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(session.agent.color.opacity(0.18)))
-                            .fixedSize()
-                    }
-                    let environment = [session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
-                    if !environment.isEmpty {
-                        Text(environment)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 1)
-                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.28), lineWidth: 1))
-                            .fixedSize()
+                    let facts = [session.model, session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
+                    if !facts.isEmpty {
+                        Text(facts).supportText().lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -473,8 +455,7 @@ private struct SessionRow: View {
                     }
                     state
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .bodyText()
                 .padding(.leading, 24)
             }
         }
@@ -484,15 +465,15 @@ private struct SessionRow: View {
     private var state: some View {
         if session.state == .asking {
             Text(L("답 대기", "Waiting"))
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.orange)
+                .fontWeight(.semibold)
+                .foregroundStyle(StatePalette.waiting)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.orange.opacity(0.18)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(StatePalette.waiting.opacity(0.18)))
                 .fixedSize()
         } else {
             HStack(spacing: 5) {
-                Circle().fill(session.agent.color).frame(width: 7, height: 7)
+                Circle().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 7)
                 Text(L("작업 중", "Working"))
                 if let since = session.since {
                     Text(since, style: .timer).monospacedDigit()
@@ -506,26 +487,22 @@ private struct SessionRow: View {
 /// A background shell or Monitor under its session's row.
 private struct ShellRow: View {
     let shell: MobileShell
-    private static let blue = Color(red: 0.2, green: 0.6, blue: 1.0)
 
     var body: some View {
         SubLine(title: shell.title,
-                detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")).foregroundColor(Self.blue)
-                    + Text(shell.lastEvent.map { "  " + $0 } ?? "").foregroundColor(.secondary),
+                detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")) + Text(shell.lastEvent.map { "  " + $0 } ?? ""),
                 since: shell.since)
     }
 }
 
-/// A subagent under its session's row, as the notch's 서브에이전트 줄: its task, then its type in
-/// the agent's colour and the tool it runs; how long it has run.
+/// A subagent under its session's row, as the notch's 서브에이전트 줄: its task, then its type
+/// and the tool it runs; how long it has run.
 private struct SubagentRow: View {
     let subagent: MobileSubagent
-    let color: Color
 
     var body: some View {
         SubLine(title: subagent.title,
-                detail: Text(subagent.type).foregroundColor(color)
-                    + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))).foregroundColor(.secondary),
+                detail: Text(subagent.type) + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))),
                 since: subagent.since)
     }
 }
@@ -538,16 +515,15 @@ private struct SubLine: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "arrow.turn.down.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            detail.font(.footnote).lineLimit(1)
+                .font(TextStep.support)
+                .foregroundStyle(Color.primary.opacity(0.35))
+            Text(title).font(TextStep.body.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.8)).lineLimit(1)
+            detail.supportText().lineLimit(1)
             Spacer(minLength: 6)
             if let since {
                 Text(since, style: .timer)
-                    .font(.footnote.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .supportText()
                     .layoutPriority(1)
             }
         }
@@ -661,43 +637,14 @@ extension MobileAgent {
         }
     }
 
-    var glowColors: [Color] {
-        switch self {
-        case .claude, .codex: [color]
-        case .gemini: [Color(red: 0.19, green: 0.53, blue: 1.0), Color(red: 0.0, green: 0.73, blue: 0.36),
-                       Color(red: 0.98, green: 0.74, blue: 0.02), Color(red: 0.99, green: 0.25, blue: 0.24)]
-        }
-    }
-
+    /// The light while it works, the notch's `GlowTone.work`: the only place an agent's colour
+    /// goes besides its logo.
     var color: Color {
         switch self {
         case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)
         case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
-        case .gemini: Color(red: 0.0, green: 0.66, blue: 0.36)
+        case .gemini: Color(red: 0.61, green: 0.45, blue: 0.8)
         }
-    }
-
-    /// The plan badge and the 작업량 chart's colours, oldest week to newest: Gemini's are the 2024
-    /// Gemini star's blue, violet and pink, as on the notch (2026-12-04, 시안 B).
-    var stops: [Color] {
-        switch self {
-        case .gemini: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.61, green: 0.45, blue: 0.80),
-                       Color(red: 0.85, green: 0.40, blue: 0.44)]
-        default: [color]
-        }
-    }
-
-    /// `stops` at 0…1 along the chart.
-    func color(at x: Double) -> Color {
-        let stops = stops.map { UIColor($0) }
-        guard stops.count > 1 else { return color }
-        let place = min(max(x, 0), 1) * Double(stops.count - 1)
-        let index = min(Int(place), stops.count - 2)
-        let t = CGFloat(place - Double(index))
-        var a = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), b = a
-        stops[index].getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
-        stops[index + 1].getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)
-        return Color(red: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t)
     }
 }
 
@@ -718,7 +665,7 @@ private struct SummaryPage: View {
             }
         }
         WeekTokens(days: activity.days, all: all)
-            .padding(16)
+            .tilePadding()
             .tile()
     }
 
@@ -760,20 +707,19 @@ private struct HistoryPage: View {
         HStack(spacing: 10) {
             AgentMark(agent: finish.agent, size: 17)
             VStack(alignment: .leading, spacing: 2) {
-                Text(finish.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(finish.title).font(TextStep.title).lineLimit(1)
                 if let headline = finish.headline {
-                    Text(headline).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(headline).bodyText().lineLimit(1)
                 }
             }
             Spacer(minLength: 6)
             Text(finish.finished.formatted(.relative(presentation: .named)))
-                .font(.caption).foregroundStyle(.tertiary).layoutPriority(1)
+                .supportText().layoutPriority(1)
             if chevron {
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(TextStep.support.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.35))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .tilePadding()
         .contentShape(Rectangle())
     }
 }
@@ -810,8 +756,8 @@ struct WeekTokens: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(headline(monthly: history?.monthly == true)).font(.footnote).foregroundStyle(.secondary)
-                    Text(AgentTokens.short(Int64(average))).font(.title.weight(.bold)).monospacedDigit()
+                    Text(headline(monthly: history?.monthly == true)).supportText()
+                    Text(AgentTokens.short(Int64(average))).font(TextStep.figure).monospacedDigit()
                 }
                 Spacer(minLength: 8)
                 if previous > 0 {
@@ -822,8 +768,7 @@ struct WeekTokens: View {
                                "\(percent > 0 ? "+" : percent < 0 ? "−" : "")\(abs(percent))% vs the 7 days before"))
                             .monospacedDigit()
                     }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .supportText()
                 }
             }
             if average > 0 {
@@ -868,7 +813,7 @@ struct WeekTokens: View {
                     ForEach(Self.agents, id: \.self) { agent in
                         HStack(spacing: 4) {
                             RoundedRectangle(cornerRadius: 2).fill(Self.color(agent)).frame(width: 8, height: 8)
-                            Text(agent.name).font(.caption).foregroundStyle(.secondary)
+                            Text(agent.name).supportText()
                         }
                     }
                 }
@@ -908,8 +853,13 @@ struct WeekTokens: View {
         .padding(.horizontal, 1.5)
     }
 
+    /// One ink at three strengths, as the notch's: colour is kept for states.
     private static func color(_ agent: MobileAgent) -> Color {
-        agent == .gemini ? agent.color(at: 0.5) : agent.color
+        switch agent {
+        case .claude: Color.primary.opacity(0.9)
+        case .codex: Color.primary.opacity(0.55)
+        case .gemini: Color.primary.opacity(0.28)
+        }
     }
 
     private static func days(_ days: [String: [String: Int64]], from: Int, to: Int) -> [Day] {

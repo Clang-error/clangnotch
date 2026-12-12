@@ -57,6 +57,33 @@ private struct Tile: ViewModifier {
     }
 }
 
+/// The notch's text steps (`.claude/rules/notch-ui.md`) in its proportions, a step up for the
+/// phone: the same order and the same gaps between them, no sizes in between.
+enum TextStep {
+    /// The number a tile is about: a limit's percent, the Mac's battery.
+    static let hero = Font.title.weight(.semibold)
+    /// Other numbers.
+    static let figure = Font.title3.weight(.semibold)
+    /// A session's, an agent's or a device's name; a question.
+    static let title = Font.subheadline.weight(.semibold)
+    /// What is said about it, at 80%.
+    static let body = Font.footnote
+    /// The rest, at 50%: the model and where it runs, times, labels under numbers.
+    static let support = Font.caption
+    /// A section's or a tile's name, at 50%.
+    static let label = Font.footnote.weight(.semibold)
+    static let toggle = Font.caption.weight(.semibold)
+}
+
+extension View {
+    func bodyText() -> some View { font(TextStep.body).foregroundStyle(Color.primary.opacity(0.8)) }
+    func supportText() -> some View { font(TextStep.support).foregroundStyle(Color.primary.opacity(0.5)) }
+    func labelText() -> some View { font(TextStep.label).foregroundStyle(Color.primary.opacity(0.5)) }
+
+    /// A tile's inner padding, the notch's 12/11 a step up.
+    func tilePadding() -> some View { padding(.horizontal, 14).padding(.vertical, 13) }
+}
+
 struct Hairline: View {
     var body: some View {
         Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -73,7 +100,7 @@ struct DesignSection<Trailing: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(title)
-                    .font(.headline)
+                    .labelText()
                 trailing
             }
             .padding(.horizontal, 4)
@@ -110,7 +137,7 @@ extension View {
 
     /// The picked choice, as the notch's: an ink pill, the text in the background's colour.
     func inkPill(_ picked: Bool) -> some View {
-        foregroundStyle(picked ? Color(.systemBackground) : Color.secondary)
+        foregroundStyle(picked ? Color(.systemBackground) : Color.primary.opacity(0.5))
             .background { if picked { Capsule().fill(Color.primary.opacity(0.92)) } }
             .contentShape(Capsule())
     }
@@ -126,7 +153,7 @@ struct ChoiceChips: View {
             ForEach(options, id: \.id) { option in
                 Button { withAnimation(.smooth(duration: 0.25)) { selection = option.id } } label: {
                     Text(option.title)
-                        .font(.footnote.weight(.semibold))
+                        .font(TextStep.toggle)
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -150,22 +177,20 @@ struct StatTile: View {
         VStack(alignment: .leading, spacing: 2) {
             if labelFirst { caption }
             Text(value)
-                .font(.title2.weight(.bold))
+                .font(TextStep.figure)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if !labelFirst { caption }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .tilePadding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .tile(cornerRadius: 18)
     }
 
     private var caption: some View {
         Text(label)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.secondary)
+            .supportText()
             .lineLimit(1)
     }
 }
@@ -228,12 +253,15 @@ struct AgentMark: View {
             case .claude: Image("ClaudeIcon").resizable()
             case .codex: Image("CodexIcon").renderingMode(.template).resizable().foregroundStyle(.primary)
             case .gemini:
-                GeminiStar().fill(AngularGradient(colors: MobileAgent.gemini.glowColors + [MobileAgent.gemini.glowColors[0]],
-                                                  center: .center))
+                GeminiStar().fill(AngularGradient(colors: Self.geminiColors + [Self.geminiColors[0]], center: .center))
             }
         }
         .frame(width: size, height: size)
     }
+
+    /// The Gemini icon's own colours, clockwise from the right tip: the logo keeps them.
+    private static let geminiColors = [Color(red: 0.19, green: 0.53, blue: 1.0), Color(red: 0.0, green: 0.73, blue: 0.36),
+                                       Color(red: 0.98, green: 0.74, blue: 0.02), Color(red: 0.99, green: 0.25, blue: 0.24)]
 }
 
 private struct GeminiStar: Shape {
@@ -260,18 +288,14 @@ enum Pace {
         }
     }
 
+    /// The notch's: the ink while easy, amber a bit fast, red fast.
     static func color(_ tier: MobileUsage.Pace.Tier?) -> Color {
         switch tier {
-        case .easy, nil: .green
-        case .brisk: amber
-        case .fast: .red
+        case .easy, nil: Color.primary.opacity(0.7)
+        case .brisk: StatePalette.waiting
+        case .fast: StatePalette.danger
         }
     }
-
-    /// Darker on a light screen, where plain yellow can't be read.
-    static let amber = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .systemYellow : UIColor(red: 0.78, green: 0.56, blue: 0, alpha: 1)
-    })
 
     /// The percent at reset, or when the limit comes at this pace.
     static func forecast(_ pace: MobileUsage.Pace) -> (text: String, warns: Bool)? {
@@ -313,8 +337,8 @@ struct ResetTime: View {
             let left = date.timeIntervalSince(context.date)
             if left > 0 {
                 Text(Pace.duration(left)).monospacedDigit()
-                    .foregroundStyle(strong ? Color.primary : Color.secondary)
-                    .fontWeight(strong ? .semibold : .medium)
+                    .foregroundStyle(strong ? Color.primary : Color.primary.opacity(0.5))
+                    .fontWeight(strong ? .semibold : .regular)
             }
         }
     }
