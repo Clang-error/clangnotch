@@ -812,7 +812,7 @@ struct WeekTokens: View {
                 HStack(spacing: 12) {
                     ForEach(Self.agents, id: \.self) { agent in
                         HStack(spacing: 4) {
-                            RoundedRectangle(cornerRadius: 2).fill(Self.color(agent)).frame(width: 8, height: 8)
+                            RoundedRectangle(cornerRadius: 2).fill(agent.color).frame(width: 8, height: 8)
                             Text(agent.name).supportText()
                         }
                     }
@@ -843,7 +843,7 @@ struct WeekTokens: View {
             ForEach(Array(Self.agents.indices.reversed()), id: \.self) { index in
                 if day.parts[index] > 0 {
                     Rectangle()
-                        .fill(Self.color(Self.agents[index]).opacity(faded ? 0.5 : 1))
+                        .fill(Self.agents[index].color.opacity(faded ? 0.5 : 1))
                         .frame(height: Self.height * CGFloat(Double(day.parts[index]) / top))
                 }
             }
@@ -851,15 +851,6 @@ struct WeekTokens: View {
         .frame(maxWidth: all ? 20 : 30)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: all ? 3 : 5, topTrailingRadius: all ? 3 : 5))
         .padding(.horizontal, 1.5)
-    }
-
-    /// One ink at three strengths, as the notch's: colour is kept for states.
-    private static func color(_ agent: MobileAgent) -> Color {
-        switch agent {
-        case .claude: Color.primary.opacity(0.9)
-        case .codex: Color.primary.opacity(0.55)
-        case .gemini: Color.primary.opacity(0.28)
-        }
     }
 
     private static func days(_ days: [String: [String: Int64]], from: Int, to: Int) -> [Day] {
