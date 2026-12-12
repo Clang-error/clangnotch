@@ -132,10 +132,7 @@ struct AppearanceSettingsTab: View {
 
             if glass {
                 Section {
-                    SettingToggle(L("리퀴드 글래스 날개", "Liquid Glass wings"),
-                                  L("닫힌 노치와 날개도 유리로 표시.",
-                                    "Shows the closed notch and its wings as glass too."),
-                                  isOn: look.glassWings)
+                    SettingToggle(L("닫힌 노치와 날개", "Closed notch and wings"), isOn: look.glassWings)
                         .settingsRow("glassWings")
                     if look.wrappedValue.glassWings {
                         Picker(L("날개 글자 색상", "Wing text color"), selection: look.wingInk) {
@@ -146,8 +143,16 @@ struct AppearanceSettingsTab: View {
                         .padding(.leading, 16)
                         .settingsRow("wingInk")
                     }
+                    SettingToggle(L("미디어 드롭다운", "Media dropdown"), isOn: look.glassMediaCard)
+                        .settingsRow("glassMediaCard")
+                    SettingToggle(L("에어팟 드롭다운", "AirPods dropdown"), isOn: look.glassAirPodsCard)
+                        .settingsRow("glassAirPodsCard")
+                    SettingToggle(L("맥 배터리 드롭다운", "Mac battery dropdown"), isOn: look.glassMacCard)
+                        .settingsRow("glassMacCard")
+                    SettingToggle(L("복사 드롭다운", "Copy dropdown"), isOn: look.glassCopyOrb)
+                        .settingsRow("glassCopyOrb")
                 } header: {
-                    Text(L("날개", "Wings"))
+                    Text(L("유리로 표시", "Show as glass"))
                 }
             }
 
@@ -172,7 +177,7 @@ struct AppearanceSettingsTab: View {
                     Section {
                         Picker(selection: band) {
                             Text(L("끔", "Off")).tag(NotchBand.off)
-                            Text(L("열린 노치만", "Open notch only")).tag(NotchBand.open)
+                            Text(L("펼친 노치만", "Open notch only")).tag(NotchBand.open)
                             Text(L("드롭다운만", "Dropdowns only")).tag(NotchBand.dropdowns)
                             if look.wrappedValue.glassWings {
                                 Text(L("날개 빼고 모두", "All but the wings")).tag(NotchBand.exceptWings)
@@ -188,29 +193,13 @@ struct AppearanceSettingsTab: View {
                         }
                         .pickerStyle(.radioGroup)
                         .settingsRow("glassTopBand")
-                        Group {
-                            SettingToggle(L("미디어 드롭다운", "Media dropdown"), isOn: look.glassMediaCard)
-                                .settingsRow("glassMediaCard")
-                            SettingToggle(L("에어팟 드롭다운", "AirPods dropdown"), isOn: look.glassAirPodsCard)
-                                .settingsRow("glassAirPodsCard")
-                            SettingToggle(L("맥 배터리 드롭다운", "Mac battery dropdown"), isOn: look.glassMacCard)
-                                .settingsRow("glassMacCard")
-                            SettingToggle(L("복사 드롭다운", "Copy dropdown"), isOn: look.glassCopyOrb)
-                                .settingsRow("glassCopyOrb")
-                        }
-                        .disabled(!look.wrappedValue.glassWings)
                     } header: {
                         Text(L("유리", "Glass"))
-                    } footer: {
-                        Text(L("드롭다운 네 개는 리퀴드 글래스 날개 사용 시 적용.",
-                               "The four dropdowns follow Liquid Glass wings."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 Section {
                     SettingToggle(L("Claude 아이콘에 모자 씌우기", "Hats on the Claude icon"),
-                                  L("날개와 세션 줄의 Claude 아이콘에 상태별 모자 표시. 서브에이전트 1~2개는 실크해트, 3개 이상은 마법사 모자, 2분 초과 세션은 안전모, 서브에이전트 아이콘은 프로펠러 모자, Done은 왕관.",
+                                  L("날개와 세션 목록의 Claude 아이콘에 상태별 모자 표시. 서브에이전트 1~2개는 실크해트, 3개 이상은 마법사 모자, 2분을 넘긴 세션은 안전모, 서브에이전트 아이콘은 프로펠러 모자, 완료는 왕관.",
                                     "Claude icons in the wings and session rows wear a hat for what the session is doing. A top hat with one or two subagents, a wizard hat with three or more, a hard hat on a session past two minutes, a propeller cap on each subagent's icon, a crown on Done."),
                                   isOn: $settings.experimentalClaudeIconHats)
                         .disabled(!settings.showSourceClaudeCode)
@@ -407,7 +396,7 @@ private struct WallpaperColorSource: View {
             }
             .settingsRow("eyedropper")
         } else if onNotchDisplay, appearance.wallpaperUnreadable {
-            Text(L("자동 전환 배경화면 폴더는 현재 사진 확인 불가로 다크 표시. 직접 지정 권장.",
+            Text(L("자동 전환 배경화면 폴더는 현재 사진을 확인할 수 없어 노치가 어둡게 표시됨. 직접 지정 권장.",
                    "A rotating wallpaper folder doesn't say which picture is showing, so the notch stays dark. Use Custom."))
                 .font(.caption)
                 .foregroundStyle(.secondary)

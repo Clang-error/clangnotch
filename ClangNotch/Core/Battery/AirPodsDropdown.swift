@@ -89,7 +89,7 @@ final class AirPodsDropdown: ObservableObject {
         }
     }
     @Published private(set) var contentVisible = false
-    /// 날개도 유리 for this drop (`DropGlassBackground`), fixed when it comes down.
+    /// Glass for this drop (`DropGlassBackground`), fixed when it comes down.
     @Published private(set) var glass: NotchDropGlass?
     /// The glass card swollen out; animated, the drop between.
     @Published private(set) var glassOpen = false
@@ -122,7 +122,7 @@ final class AirPodsDropdown: ObservableObject {
     private func dropGlass(for card: Card) -> NotchDropGlass? {
         let appearance = NotchAppearance.shared, settings = AppSettings.shared
         let look = appearance.look(settings)
-        guard NotchGlass.wings(look) else { return nil }
+        guard NotchGlass.available, look.liquidGlass else { return nil }
         let on = card.media != nil ? look.glassMediaCard : card.isThisMac ? look.glassMacCard : look.glassAirPodsCard
         let theme = appearance.theme(settings)
         return on ? NotchDropGlass(color: theme.surface ?? .black, clarity: look.glassClarity, scheme: theme.scheme,

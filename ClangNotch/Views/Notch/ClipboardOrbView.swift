@@ -8,7 +8,7 @@ struct ClipboardOrbView: View {
     /// Wings included.
     let surfaceWidth: CGFloat
     let surfaceHeight: CGFloat
-    /// 날개도 유리 with 복사 방울: the drop is glass.
+    /// 복사 드롭다운 as glass: the drop is glass.
     let glass: NotchDropGlass?
     /// Something black to come out of: a camera housing, or the closed notch drawing its surface.
     let fromSurface: Bool

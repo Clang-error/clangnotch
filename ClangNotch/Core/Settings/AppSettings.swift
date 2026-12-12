@@ -278,6 +278,21 @@ public final class AppSettings: ObservableObject {
         notchLiquidGlass = true
     }
 
+    /// The dropdowns' glass switches stopped following 리퀴드 글래스 날개 (2026-12-12): each look keeps
+    /// what it showed, so a switch stays on only where the wings were glass too.
+    func migrateDropGlass() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "dropGlassSplit") else { return }
+        defaults.set(true, forKey: "dropGlassSplit")
+        for (display, var look) in decodedNotchLooks where !look.glassWings {
+            look.glassMediaCard = false
+            look.glassAirPodsCard = false
+            look.glassMacCard = false
+            look.glassCopyOrb = false
+            setNotchLook(look, for: display)
+        }
+    }
+
     /// A time picked under the whole-second key carries over; its default, 180, takes the new one.
     func migrateNowPlayingPausedTime() {
         let defaults = UserDefaults.standard

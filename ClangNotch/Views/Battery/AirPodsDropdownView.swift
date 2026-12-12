@@ -37,7 +37,7 @@ final class AirPodsDropdownContainer: NSView {
     private let keepalive = StageSwitchKeepalive(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
     private var geometry: AirPodsBlobGeometry?
     private var settled = false
-    /// 날개도 유리: SwiftUI draws the card as glass (`DropGlassBackground`) and the shapes stay empty.
+    /// A glass card: SwiftUI draws the card as glass (`DropGlassBackground`) and the shapes stay empty.
     private var glass = false
     private var keepalivePresented = false
     /// The hosting view keeps this height, hung from the top, so the volume row coming or going
@@ -570,7 +570,7 @@ struct LoopingVideo: NSViewRepresentable {
     }
 }
 
-/// 날개도 유리's card: a drop of glass under the notch that swells into the card, and the media
+/// A glass card: a drop of glass under the notch that swells into the card, and the media
 /// card's close orb, which waits inside the card's corner and splits off it. One container, so
 /// the two stay joined by a thread of glass.
 private struct DropGlassBackground: View {

@@ -22,7 +22,7 @@ enum NotchBand: String, Codable, CaseIterable {
     var onOpen: Bool { self == .open || self == .exceptWings || self == .all }
     /// Every dropdown, the notch's own and the cards (미디어, 에어팟, 맥 배터리).
     var onDropdowns: Bool { self == .dropdowns || self == .exceptWings || self == .all }
-    /// The closed notch, glass with 리퀴드 글래스 날개.
+    /// The closed notch, glass with 닫힌 노치와 날개.
     var onWings: Bool { self == .all }
 }
 
@@ -45,12 +45,12 @@ struct NotchLook: Codable, Equatable {
     var glassWings = false
     /// 날개 글자: the closed notch's text and icons on glass, "white" or "black".
     var wingInk = "white"
-    /// With 날개도 유리, the dropdowns that come out of the closed notch: 미디어, 에어팟,
+    /// The dropdowns that come out of the closed notch, glass each on its own: 미디어, 에어팟,
     /// 맥 배터리 and 복사 (the copy orb).
-    var glassMediaCard = true
-    var glassAirPodsCard = true
-    var glassMacCard = true
-    var glassCopyOrb = true
+    var glassMediaCard = false
+    var glassAirPodsCard = false
+    var glassMacCard = false
+    var glassCopyOrb = false
     /// 카드 투명도: the cards drawn inside the open notch (`notchTile`), 0…1.
     var tileClarity = NotchTile.defaultClarity
 
@@ -82,10 +82,10 @@ struct NotchLook: Codable, Equatable {
         glassReadable = try c.decodeIfPresent(Bool.self, forKey: .glassReadable) ?? false
         glassWings = try c.decodeIfPresent(Bool.self, forKey: .glassWings) ?? false
         wingInk = try c.decodeIfPresent(String.self, forKey: .wingInk) ?? "white"
-        glassMediaCard = try c.decodeIfPresent(Bool.self, forKey: .glassMediaCard) ?? true
-        glassAirPodsCard = try c.decodeIfPresent(Bool.self, forKey: .glassAirPodsCard) ?? true
-        glassMacCard = try c.decodeIfPresent(Bool.self, forKey: .glassMacCard) ?? true
-        glassCopyOrb = try c.decodeIfPresent(Bool.self, forKey: .glassCopyOrb) ?? true
+        glassMediaCard = try c.decodeIfPresent(Bool.self, forKey: .glassMediaCard) ?? false
+        glassAirPodsCard = try c.decodeIfPresent(Bool.self, forKey: .glassAirPodsCard) ?? false
+        glassMacCard = try c.decodeIfPresent(Bool.self, forKey: .glassMacCard) ?? false
+        glassCopyOrb = try c.decodeIfPresent(Bool.self, forKey: .glassCopyOrb) ?? false
         tileClarity = try c.decodeIfPresent(Double.self, forKey: .tileClarity) ?? NotchTile.defaultClarity
     }
 
