@@ -3074,8 +3074,8 @@ struct ClangNotchContentView: View {
                             .frame(width: 13, height: 13)
                         }
                         Text(title)
-                            .font(.system(size: rail == nil ? 12 : 11, weight: rail == nil ? .semibold : .bold))
-                            .foregroundStyle(rail.map { AnyShapeStyle($0) } ?? AnyShapeStyle(NotchPalette.ink.opacity(0.84)))
+                            .font(.system(size: 11, weight: rail == nil ? .semibold : .bold))
+                            .foregroundStyle(rail.map { AnyShapeStyle($0) } ?? AnyShapeStyle(NotchPalette.ink.opacity(0.5)))
                             .lineLimit(1)
                         if let onDismiss {
                             Spacer(minLength: 0)

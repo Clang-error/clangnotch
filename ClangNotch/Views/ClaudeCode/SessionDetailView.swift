@@ -24,6 +24,7 @@ struct SessionDetailView: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
+    @ObservedObject private var settings = AppSettings.shared
     let onBack: () -> Void
     var openTitle = L("터미널 열기", "Open terminal")
     let onOpenTerminal: () -> Void
@@ -162,44 +163,42 @@ struct SessionDetailView: View {
                 }
             }
             .frame(width: 14, height: 14)
+            .shadow(color: isActive ? workGlow.opacity(0.8) : .clear, radius: 4)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(cwd.isEmpty ? L("알 수 없음", "Unknown") : URL(fileURLWithPath: cwd).lastPathComponent)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
                 Text(agentName)
-                    .font(.system(size: 10))
+                    .font(.system(size: 10.5))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
             if waitingShells > 0 {
                 Text(L("셸 \(waitingShells)개 기다리는 중", "Waiting on \(waitingShells) shell\(waitingShells == 1 ? "" : "s")"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(NotchPalette.ink.opacity(0.15)))
-            } else if isActive {
-                Text(L("작업 중", "Working"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(accent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(accent.opacity(0.15)))
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
             Spacer(minLength: 0)
             Button(action: onOpenTerminal) {
                 Label(openTitle, systemImage: "arrow.up.forward.app")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(NotchPalette.inkInverse)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(accent))
-                    .contentShape(Capsule())
+                    .notchActionPill(prominent: false)
             }
             .buttonStyle(.plain)
         }
         .popIn()
+    }
+
+    private var workGlow: Color {
+        let agent: MobileAgent = switch target.agent {
+        case .claude: .claude
+        case .codex: .codex
+        case .gemini: .gemini
+        }
+        return GlowTone.work(agent, colored: settings.agentGlowColors).glow
     }
 
     private var agentName: String {
@@ -235,8 +234,8 @@ struct SessionDetailView: View {
 
     private func modelLabel(_ name: String) -> some View {
         Text(name)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundColor(accent)
+            .font(.system(size: 10.5))
+            .foregroundColor(NotchPalette.ink.opacity(0.5))
             .lineLimit(1)
             .fixedSize()
     }
@@ -247,7 +246,7 @@ struct SessionDetailView: View {
         return HStack(spacing: 8) {
             if let modelName { modelLabel(modelName) }
             Text("Context")
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 10.5))
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
             Capsule()
                 .fill(NotchPalette.ink.opacity(0.1))
@@ -258,20 +257,23 @@ struct SessionDetailView: View {
                 }
                 .frame(height: 3)
             Text("\(Self.tokens(used)) / \(Self.tokens(limit))")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundColor(NotchPalette.ink.opacity(0.6))
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
             if nearCompaction {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
                         .accessibilityHidden(true)
                     Text(L("곧 압축 예정", "May compact soon"))
                 }
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundColor(NotchPalette.waiting)
+                .padding(.horizontal, 5)
+                .frame(height: 16)
+                .background(NotchPalette.waiting.opacity(0.14), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                 .fixedSize()
             }
         }
-        .padding(.leading, 32)
+        .padding(.leading, 54)
     }
 
     private static func tokens(_ count: Int) -> String {
@@ -301,8 +303,8 @@ struct SessionDetailView: View {
                     let shells = shellSteps
                     if !shells.isEmpty {
                         Text(L("백그라운드 셸", "Background shells"))
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(NotchPalette.ink.opacity(0.4))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                             .padding(.leading, 8)
                             .padding(.top, 6)
                         ForEach(shells) { step in
@@ -313,10 +315,10 @@ struct SessionDetailView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 13))
-                                .foregroundColor(NotchPalette.ink.opacity(0.35))
+                                .foregroundColor(NotchPalette.done)
                             Text("Done")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(NotchPalette.ink.opacity(0.4))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(NotchPalette.ink.opacity(0.7))
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
@@ -337,7 +339,7 @@ struct SessionDetailView: View {
             }
         }
         .padding(6)
-        .background(NotchPalette.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .notchTile(cornerRadius: 14)
     }
 
     private func stepRow(_ step: SessionStep, picked: Bool) -> some View {
@@ -350,7 +352,6 @@ struct SessionDetailView: View {
                         Image(systemName: "apple.terminal")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
-                            .shadow(color: NotchPalette.ink.opacity(0.9), radius: 3)
                     } else if step.isRunning {
                         ProgressView().controlSize(.mini)
                     } else if step.failed {
@@ -363,13 +364,13 @@ struct SessionDetailView: View {
                 .frame(width: 15, height: 15)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(step.name)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(NotchPalette.ink.opacity(step.isRunning ? 1 : 0.85))
                         .lineLimit(1)
                     if let argument = step.argument, !argument.isEmpty {
                         Text(argument)
-                            .font(.system(size: 10))
-                            .foregroundColor(NotchPalette.ink.opacity(0.45))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -378,8 +379,8 @@ struct SessionDetailView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(picked ? accent.opacity(0.14) : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(picked ? accent.opacity(0.1) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -392,14 +393,14 @@ struct SessionDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 10))
-                        .foregroundColor(accent)
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                     Text(URL(fileURLWithPath: change.file).lastPathComponent)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundColor(NotchPalette.ink)
                     Spacer(minLength: 0)
                     Text(URL(fileURLWithPath: change.file).deletingLastPathComponent().lastPathComponent)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(NotchPalette.ink.opacity(0.35))
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -427,7 +428,7 @@ struct SessionDetailView: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("$ \(step.command ?? step.argument ?? "")")
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundColor(NotchPalette.ink.opacity(0.85))
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
@@ -436,8 +437,8 @@ struct SessionDetailView: View {
                             if !output.isEmpty {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(L("출력", "Output"))
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .foregroundColor(NotchPalette.ink.opacity(0.4))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                                         .padding(.bottom, 2)
                                     ForEach(Array(output.enumerated()), id: \.offset) { _, line in
                                         Text(line)
@@ -461,8 +462,7 @@ struct SessionDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(NotchPalette.ink.opacity(0.06)))
+        .notchWell(cornerRadius: 14)
         .id(shownStep?.id)
         .popIn(delay: 0.07)
     }

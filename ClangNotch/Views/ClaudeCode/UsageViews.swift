@@ -376,10 +376,7 @@ struct PlanBadge: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 9, weight: .semibold))
-            .foregroundColor(NotchPalette.ink.opacity(0.7))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(NotchPalette.ink.opacity(0.1)))
+        Text(text).font(.system(size: 10.5))
+            .foregroundColor(NotchPalette.ink.opacity(0.5))
     }
 }

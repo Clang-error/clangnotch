@@ -660,7 +660,7 @@ struct ResetTime: View {
             let left = UsagePaceRules.duration(max(0, date.timeIntervalSinceNow))
             Text(worded ? L("\(left) 뒤 리셋", "resets in \(left)") : left).monospacedDigit()
                 .fontWeight(strong ? .semibold : .regular)
-                .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.45))
+                .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.5))
         }
     }
 }
@@ -773,8 +773,8 @@ struct AgentLimitsCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(L("한도", "Limits"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.84))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
                 if let plan { PlanBadge(text: plan) }
                 Spacer(minLength: 0)
                 if loading {
@@ -888,13 +888,13 @@ struct AgentLimitsCard: View {
     private func title(_ cell: Cell, _ read: Read) -> some View {
         HStack(spacing: 5) {
             Text(cell.label)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(NotchPalette.ink.opacity(0.74))
+                .font(.system(size: 10.5))
+                .foregroundStyle(NotchPalette.ink.opacity(0.5))
             if let resetsAt = cell.resetsAt {
                 HStack(spacing: 2) {
                     Image(systemName: "clock")
                         .font(.system(size: 9))
-                        .foregroundStyle(NotchPalette.ink.opacity(read.full ? 0.95 : 0.46))
+                        .foregroundStyle(NotchPalette.ink.opacity(read.full ? 0.95 : 0.5))
                         .accessibilityHidden(true)
                     ResetTime(date: resetsAt, strong: read.full, worded: false, refresh: refresh, loading: loading)
                 }
@@ -907,7 +907,7 @@ struct AgentLimitsCard: View {
     private func percent(_ cell: Cell, _ read: Read, size: CGFloat, sign: CGFloat) -> some View {
         let color: Color = read.full || read.warns ? NotchPalette.danger : NotchPalette.ink
         return (Text("\(Int(cell.percent.rounded()))")
-            + Text("%").font(.system(size: sign, weight: .semibold)).foregroundStyle(color.opacity(0.7)))
+            + Text("%").font(.system(size: sign, weight: .semibold)).foregroundStyle(color.opacity(0.5)))
             .font(.system(size: size, weight: .semibold))
             .monospacedDigit()
             .foregroundStyle(color)
@@ -922,12 +922,12 @@ struct AgentLimitsCard: View {
             } else if let pace = read.pace {
                 Text(pace.tier.label).fontWeight(.semibold).foregroundStyle(pace.tier.color)
                     + Text(", \(pace.detail)")
-                        .foregroundStyle(read.warns ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.62))
+                        .foregroundStyle(read.warns ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.7))
             } else {
                 Text(" ")
             }
         }
-        .font(.system(size: 10))
+        .font(.system(size: 11))
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }
@@ -939,7 +939,7 @@ struct AgentLimitsCard: View {
             HStack(alignment: .center, spacing: 4) {
                 title(cell, read).layoutPriority(1)
                 Spacer(minLength: 0)
-                percent(cell, read, size: 16, sign: 11)
+                percent(cell, read, size: cells.count == 3 ? 20 : 24, sign: cells.count == 3 ? 12 : 13)
             }
             LimitBar(fraction: cell.percent / 100, color: read.color, projected: read.projected)
                 .padding(.top, 7)
@@ -1123,7 +1123,7 @@ struct AgentTokensCard: View {
             HStack(spacing: 4) {
                 Text(label)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
                     .lineLimit(1)
                 if first && reading { ProgressView().controlSize(.mini) }
             }
@@ -1173,8 +1173,8 @@ struct AgentActivityCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(L("작업량", "Activity"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.84))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
                 Spacer(minLength: 0)
                 NotchChoice(options: [("day", L("일별", "Daily")), ("week", L("주별", "Weekly"))],
                             selection: unit, pick: pickUnit)
