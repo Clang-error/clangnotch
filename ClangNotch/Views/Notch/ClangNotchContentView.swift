@@ -1412,6 +1412,7 @@ struct ClangNotchContentView: View {
         input.claude.shells = claudeWingShells
         input.claude.turnStart = claudeState.turnStartTime
             ?? claudeStates.values.compactMap(\.turnStartTime).max()
+            ?? claudeStates.values.flatMap(\.subagents).compactMap(\.startTime).min()
 
         let codexActiveTool: CodexToolExecution? = settings.showSourceCodex
             ? (codexState.activeTools.first
