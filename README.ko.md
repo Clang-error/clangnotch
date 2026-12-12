@@ -141,7 +141,11 @@
 
 ## 설치
 
-[Releases](../../releases/latest)에서 `ClangNotch.dmg`를 받아 응용 프로그램 폴더로 끌어다 놓습니다. 업데이트는 알아서 받아 두고, **재시작해서 업데이트**(설정 → 정보)를 누르면 설치합니다.
+```bash
+brew install --cask clang-error/tap/clangnotch
+```
+
+또는 [Releases](../../releases/latest)에서 `ClangNotch.dmg`를 받아 응용 프로그램 폴더로 끌어다 놓습니다. 업데이트는 알아서 받아 두고, **재시작해서 업데이트**(설정 → 정보)를 누르면 설치합니다.
 
 macOS 14.2 이상이 필요합니다. 노치가 없는 맥에서는 화면 위쪽에 같은 모양으로 뜹니다. 윈도우는 [ClangNotch for Windows](https://github.com/Clang-error/clangnotch-windows/releases/latest)를 보세요.
 
