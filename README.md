@@ -147,7 +147,7 @@ Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code ove
 brew install --cask clang-error/tap/clangnotch
 ```
 
-Or download `ClangNotch.dmg` from [Releases](../../releases/latest) and drag it into your Applications folder. It updates itself: new versions download in the background and install when you click **Restart to Update** (Settings → About).
+Or download `ClangNotch.dmg` from [Releases](../../releases/latest) and drag it into your Applications folder. It updates itself: new versions download in the background and install when you click **Restart to Update** (Settings → About). With Homebrew, `brew upgrade --cask clangnotch` works too.
 
 Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same shape at the top of the screen. On Windows, see [ClangNotch for Windows](https://github.com/Clang-error/clangnotch-windows/releases/latest).
 
