@@ -21,7 +21,7 @@ struct AgentLiveActivity: Widget {
                     Text(context.attributes.macName)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                        .padding(.leading, 8)
+                        .padding(.leading, Expanded.inset)
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -30,30 +30,30 @@ struct AgentLiveActivity: Widget {
                         MacBatteryLabel(state: state)
                     }
                     .font(.subheadline)
-                    .padding(.trailing, 8)
+                    .padding(.trailing, Expanded.inset)
                     .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The island's corners round off its edges: kept clear of them.
                     Details(state: state, tight: true)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Expanded.inset)
                         .padding(.bottom, 6)
                 }
             } compactLeading: {
                 // A question hides the Done, as on the notch's wings.
                 if state.asking == 0, let done = state.doneAgent {
-                    AgentGlyph(agent: done, size: 16)
-                        .padding(.leading, 2)
+                    AgentGlyph(agent: done, size: Compact.glyph)
                 } else {
                     WorkingGlyphs(state: state)
                 }
             } compactTrailing: {
                 // 2026-12-05, 시안 A (idle from C): a bare count didn't say what it counted, and
-                // a question only turned it orange.
+                // a question only turned it orange. No padding of their own on either side: the
+                // island's margin is the one inset for every state.
                 if state.asking > 0 {
                     WaitingPill(count: state.asking)
                 } else if state.doneAgent != nil {
-                    DoneCheck(largest: 18)
+                    DoneCheck(largest: Compact.glyph)
                 } else if state.working > 0, let since = state.sinceDate {
                     Text(since, style: .timer)
                         .font(.system(size: 14, weight: .semibold))
@@ -63,23 +63,26 @@ struct AgentLiveActivity: Widget {
                         .frame(width: 52, alignment: .trailing)
                 } else if state.working > 0 {
                     Text("\(state.working)")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .monospacedDigit()
                 } else {
                     UsageBars(lines: UsageLines.shown(state))
                 }
             } minimal: {
-                if state.asking > 0 {
-                    Image(systemName: "bubble.left.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.orange)
-                } else if state.doneAgent != nil {
-                    DoneCheck(largest: 18)
-                } else if let agent = WorkingGlyphs.agents(state).first {
-                    AgentGlyph(agent: agent, size: 16)
-                } else {
-                    Logo(size: 18)
+                Group {
+                    if state.asking > 0 {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(StatePalette.waiting)
+                    } else if state.doneAgent != nil {
+                        DoneCheck(largest: Compact.glyph)
+                    } else if let agent = WorkingGlyphs.agents(state).first {
+                        AgentGlyph(agent: agent, size: Compact.glyph)
+                    } else {
+                        RestMark()
+                    }
                 }
+                .frame(width: Compact.glyph, height: Compact.glyph)
             }
         }
     }
@@ -259,13 +262,13 @@ private struct UsageLine: View {
         }
     }
 
-    /// The notch's 사용량 추정 colours; with none, red once spent and grey before.
+    /// The notch's: ink while easy, amber a bit fast, red fast or spent.
     static func color(_ tier: Int?, percent: Int) -> Color {
+        if percent >= 100 { return StatePalette.danger }
         switch tier {
-        case 0: return .green
-        case 1: return .yellow
-        case 2: return .red
-        default: return percent >= 100 ? .red : .secondary
+        case 1: return StatePalette.waiting
+        case 2: return StatePalette.danger
+        default: return Color.primary.opacity(0.7)
         }
     }
 }
@@ -321,17 +324,17 @@ private struct UsageBars: View {
                         }
                     }
                     .frame(width: 4, height: Self.height)
-                    AgentGlyph(agent: line.agent, size: 8, lit: false)
+                    AgentGlyph(agent: line.agent, size: 7, lit: false)
                 }
             }
         }
-        .padding(.trailing, 2)
     }
 
-    private static let height: CGFloat = 14
+    /// With the icon under it, as tall as the other states' content.
+    private static let height: CGFloat = Compact.height - 9
 }
 
-/// A question waiting: an orange pill with the count, in place of the timer.
+/// A question waiting: an amber pill with the count, in place of the timer.
 private struct WaitingPill: View {
     let count: Int
 
@@ -345,14 +348,14 @@ private struct WaitingPill: View {
         }
         .foregroundStyle(.black)
         .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.orange))
+        .frame(height: Compact.height)
+        .background(Capsule().fill(StatePalette.waiting))
     }
 }
 
-/// The notch's Done check (`DoneCheckmarkView`), drawn whole: an island can't play its stroke.
+/// The notch's green Done check (`DoneCheckmarkView`), drawn whole: an island can't play its stroke.
 private struct DoneCheck: View {
-    static let blue = Color(red: 0.04, green: 0.52, blue: 1.0)
+    static let color = StatePalette.done
     let largest: CGFloat
 
     var body: some View {
@@ -362,9 +365,9 @@ private struct DoneCheck: View {
             ZStack {
                 Circle()
                     .inset(by: 0.8 * unit)
-                    .stroke(Self.blue, lineWidth: 1.6 * unit)
+                    .stroke(Self.color, lineWidth: 1.6 * unit)
                 Checkmark()
-                    .stroke(Self.blue, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
+                    .stroke(Self.color, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
                     .padding(3.8 * unit)
             }
             .frame(width: side, height: side)
@@ -391,10 +394,10 @@ private struct AskingTag: View {
     var body: some View {
         Text(L("답 대기 \(count)", "\(count) waiting"))
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(.orange)
+            .foregroundStyle(StatePalette.waiting)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(.orange.opacity(0.18), in: Capsule())
+            .background(StatePalette.waiting.opacity(0.18), in: Capsule())
     }
 }
 
@@ -412,13 +415,13 @@ private struct MacBatteryLabel: View {
                 if plugged {
                     Image(systemName: "bolt.fill")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(StatePalette.done)
                         .padding(.trailing, -2)
                 }
                 Text("\(percent)%")
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                    .foregroundStyle(!plugged && percent <= 20 ? Color.red : Color.primary)
+                    .foregroundStyle(!plugged && percent <= 20 ? StatePalette.danger : Color.primary)
             }
             .fixedSize()
         }
@@ -442,6 +445,8 @@ private struct Elapsed: View {
 private struct WorkingGlyphs: View {
     let state: AgentActivityAttributes.ContentState
 
+    private static let ring: CGFloat = 2
+
     static func agents(_ state: AgentActivityAttributes.ContentState) -> [AgentGlyph.Agent] {
         [AgentGlyph.Agent.claude, .codex, .gemini]
             .filter { state.count($0) > 0 }
@@ -451,31 +456,51 @@ private struct WorkingGlyphs: View {
     var body: some View {
         let agents = Self.agents(state)
         if agents.isEmpty {
-            Logo(size: 18)
+            RestMark()
         } else {
             // Overlapping, as the notch's wing stack: three side by side ran to the island's edge.
+            // The black ring parts them; the first one's ring lies outside the inset.
             HStack(spacing: -5) {
                 ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
-                    AgentGlyph(agent: agent, size: 16)
-                        .padding(2)
+                    AgentGlyph(agent: agent, size: Compact.glyph)
+                        .padding(Self.ring)
                         .background(Circle().fill(Color.black))
                         .zIndex(Double(agents.count - index))
                 }
             }
-            .padding(.leading, 2)
+            .padding(.leading, -Self.ring)
         }
     }
 }
 
-private struct Logo: View {
-    let size: CGFloat
-
+/// The compact island at rest with no limit shown: the app icon's lit notch, the icon's dark
+/// square cut away so the mark sits in the middle and at the inset, not at the top.
+private struct RestMark: View {
     var body: some View {
         Image("Logo")
             .resizable()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
+            .frame(width: Compact.glyph * 1.5, height: Compact.glyph * 1.5)
+            .frame(width: Compact.glyph * 1.05, height: Compact.glyph * 0.6, alignment: .top)
+            .clipped()
     }
+}
+
+/// Every compact state's content: one height, centred.
+enum Compact {
+    static let height: CGFloat = 18
+    static let glyph: CGFloat = 16
+}
+
+/// The expanded island's one inset, its top corners and its bottom alike.
+enum Expanded {
+    static let inset: CGFloat = 12
+}
+
+/// The notch's `NotchPalette`: colour means a state, never an agent.
+enum StatePalette {
+    static let waiting = Color(red: 1.0, green: 0.74, blue: 0.24)
+    static let danger = Color(red: 1.0, green: 0.33, blue: 0.3)
+    static let done = Color(red: 0.32, green: 0.84, blue: 0.5)
 }
 
 private extension AgentActivityAttributes.ContentState {

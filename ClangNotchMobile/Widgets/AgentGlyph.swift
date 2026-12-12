@@ -21,10 +21,6 @@ struct AgentGlyph: View {
     var body: some View {
         if !lit {
             mark.frame(width: size, height: size)
-        } else if agent == .gemini {
-            mark
-                .frame(width: size, height: size)
-                .background(mark.frame(width: size, height: size).blur(radius: size * 0.22).opacity(0.9))
         } else {
             mark
                 .frame(width: size, height: size)
@@ -52,11 +48,13 @@ struct AgentGlyph: View {
         switch agent {
         case .claude: Self.claudeOrange
         case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
-        case .gemini: Self.geminiBlue  // not used: its glow is the star blurred
+        case .gemini: Self.geminiPurple
         }
     }
 
     static let claudeOrange = Color(red: 0.85, green: 0.47, blue: 0.34)
+    /// The working light's one Gemini colour, as the notch's (`GlowTone.work`).
+    static let geminiPurple = Color(red: 0.61, green: 0.45, blue: 0.8)
     static let geminiBlue = Color(red: 0.19, green: 0.53, blue: 1.0)
     static let geminiGreen = Color(red: 0.0, green: 0.73, blue: 0.36)
     static let geminiYellow = Color(red: 0.98, green: 0.74, blue: 0.02)
