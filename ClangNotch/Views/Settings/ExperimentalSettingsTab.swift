@@ -14,7 +14,7 @@ struct ExperimentalSettingsTab: View {
                               isOn: $settings.experimentalExternalIsland)
                     .onChange(of: settings.experimentalExternalIsland) { _, _ in NotchDetector.displayChoiceChanged() }
                     .settingsRow("externalIsland")
-                SettingToggle(L("대기 시에도 표시", "Show while idle"),
+                SettingToggle(L("대기 중에도 표시", "Show while idle"),
                               isOn: $settings.experimentalExternalIslandIdle)
                     .padding(.leading, 16)
                     .disabled(!settings.experimentalExternalIsland)
@@ -25,7 +25,7 @@ struct ExperimentalSettingsTab: View {
 
             Section {
                 SettingToggle(L("입력 효과음", "Typing sounds"),
-                              L("키보드나 마우스 버튼 입력 시 소리 팩 폴더의 효과음 재생.",
+                              L("키보드나 마우스 버튼을 누를 때마다 소리 팩 폴더의 효과음 재생.",
                                 "A sound from your sound pack folder for every key and mouse button pressed."),
                               isOn: $settings.experimentalTypingSounds)
                     .onChange(of: settings.experimentalTypingSounds) { _, _ in typingSounds.syncWithSettings() }
@@ -65,7 +65,7 @@ struct ExperimentalSettingsTab: View {
             } header: {
                 Text(L("소리", "Sound"))
             } footer: {
-                Text(L("기본 효과음 없음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣은 뒤 기능을 껐다 켜서 불러오기. 파일이 없는 입력은 무음. 입력한 키는 효과음 선택에만 사용하며 저장하지 않음.",
+                Text(L("앱에 기본 효과음은 포함되지 않음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣은 뒤 기능을 껐다 켜면 불러옴. 파일이 없는 입력은 무음. 입력한 키는 효과음 선택에만 쓰며 저장하지 않음.",
                        "No sounds come with the app. Put letter.wav, punctuation.wav, space.wav, special.wav and mouse.wav in the sound pack folder, then turn the switch off and on to read them. A kind without its file is silent. The key pressed only picks the sound and is not kept."))
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -166,7 +166,7 @@ struct HotspotSettingsView: View {
         Section {
             HotspotSSIDList(settings: settings)
                 .settingsRow("hotspotSSID")
-            Text(L("목록의 Wi-Fi(아이폰 개인용 핫스팟) 연결 시 테더링으로 인식. 테더링 앱별 사용량, 테더링 장소 알림, SKT 공유 데이터에 사용.",
+            Text(L("목록에 있는 Wi-Fi(아이폰 개인용 핫스팟)에 연결하면 테더링으로 인식. 테더링 앱별 사용량, 테더링 장소 알림, SKT 공유 데이터에 사용.",
                    "On any Wi-Fi listed here (an iPhone's Personal Hotspot), the Mac counts as tethering. Used by data by app, the tethering place alerts and SKT shared data."))
                 .font(.caption).foregroundColor(.secondary)
         } header: {

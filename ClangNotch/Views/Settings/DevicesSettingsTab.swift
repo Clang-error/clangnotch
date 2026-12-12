@@ -36,7 +36,7 @@ struct DevicesSettingsTab: View {
 
             Section {
                 SettingToggle(L("테더링 앱별 사용량", "Data by app while tethering"),
-                              L("테더링 중 앱별 데이터 사용량을 Network 탭에 표시. 아이폰 핫스팟 목록의 Wi-Fi 연결 시 측정. 위치 권한 필요.",
+                              L("테더링 중 앱별 데이터 사용량을 Network 탭에 표시. 아이폰 핫스팟 목록에 있는 Wi-Fi에 연결하면 측정. 위치 권한 필요.",
                                 "Shows how much data each app used while tethering, in the Network tab. Measured on a Wi-Fi in the iPhone hotspot list. Needs Location access."),
                               isOn: $settings.experimentalTetherAppUsage)
                     .onChange(of: settings.experimentalTetherAppUsage) { _, _ in TetherAppUsage.shared.syncWithSettings() }

@@ -20,7 +20,7 @@ struct NotchTabOrderView: View {
     var body: some View {
         if !keyboardLock.hasAccessibilityPermission && settings.enableKeyboardLock {
             AccessibilityMissingRow(permission: keyboardLock,
-                                    what: L("손쉬운 사용 권한 없음. 아래 키보드 잠금 사용 불가.",
+                                    what: L("손쉬운 사용 권한 없음. 아래 키보드 잠금을 사용할 수 없음.",
                                             "Without Accessibility, Keyboard lock below does nothing."))
         }
         List {

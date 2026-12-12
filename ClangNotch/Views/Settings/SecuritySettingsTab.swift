@@ -10,7 +10,7 @@ struct SecuritySettingsTab: View {
             PermissionsSection()
             Section {
                 SettingToggle(L("실행 명령 보안 감시", "Audit executed commands"),
-                              L("위험 명령, 설정 변조, 보고 누락 감시 및 보안 경고 드롭다운 표시.",
+                              L("위험 명령, 설정 변조, 보고 누락을 감시하고 보안 경고 드롭다운으로 표시.",
                                 "Audit dangerous commands, config tampering, and omitted changes in a security alert dropdown."),
                               isOn: Binding(
                                   get: { settings.enableSecurityAudit },
@@ -18,8 +18,8 @@ struct SecuritySettingsTab: View {
                               ))
                     .settingsRow("securityAudit")
                 SettingToggle(L("위험 명령 실행 전 확인", "Confirm dangerous actions before execution"),
-                              L("Claude, Codex에서 심각도 높음(CRITICAL), 검사 한도 초과, 임시 스크립트 실행을 사전 확인.",
-                                "Hold or prompt for CRITICAL, oversized, or staged script calls in Claude and Codex before execution."),
+                              L("권한 건너뛰기 세션과 Codex의 위험 명령을 실행 전에 노치에서 보류. Claude 일반 세션은 승인 요청에 위험 표시.",
+                                "Holds risky commands from skip-permissions sessions and Codex in the notch before they run. In regular Claude sessions, permission requests show the risk."),
                               isOn: Binding(
                                   get: { settings.enablePreToolSecurityGuard },
                                   set: { val in auditCenter.withUISettingChange { settings.enablePreToolSecurityGuard = val } }
@@ -27,7 +27,7 @@ struct SecuritySettingsTab: View {
                     .disabled(!settings.enableSecurityAudit)
                     .settingsRow("preToolSecurityGuard")
                 SettingToggle(L("위험 표시가 있는 명령도 노치에서 허용", "Allow danger-flagged commands in the notch"),
-                              L("다운로드 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시 시에도 노치에서 허용 가능.",
+                              L("내려받은 스크립트 실행, 관리자 권한(sudo), 비밀 정보 접근 등 위험 표시가 있어도 노치에서 허용할 수 있음.",
                                 "Allow from the notch even when it flags a downloaded script, administrator rights (sudo), or secrets."),
                               isOn: Binding(
                                   get: { settings.permissionAllowFlagged },
@@ -45,7 +45,7 @@ struct SecuritySettingsTab: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     if auditLog.entries.isEmpty {
-                        Text(L("기록된 보안 경고가 없습니다.", "No security alerts have been recorded yet."))
+                        Text(L("기록된 보안 경고 없음.", "No security alerts have been recorded yet."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -77,7 +77,7 @@ struct SecuritySettingsTab: View {
             } header: {
                 Text(L("최근 보안 기록", "Recent security log"))
             } footer: {
-                Text(L("로컬 파일에만 저장되며 외부로 전송되지 않습니다.",
+                Text(L("로컬 파일에만 저장되며 외부로 전송되지 않음.",
                        "Stored only in a local file and never sent off this computer."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -85,7 +85,7 @@ struct SecuritySettingsTab: View {
             AdvancedSections(.security) {
                 Section {
                     SettingToggle(L("긴 명령도 펼치지 않고 허용", "Allow long commands without opening them"),
-                                  L("3줄 또는 180자 초과 명령을 전체 보기 확인 없이 허용 가능.",
+                                  L("3줄 또는 180자를 넘는 명령도 끝까지 확인하지 않고 허용할 수 있음.",
                                     "Allow a command longer than 3 lines or 180 characters without reading it to the end."),
                                   isOn: Binding(
                                       get: { settings.permissionAllowUnread },
@@ -98,14 +98,14 @@ struct SecuritySettingsTab: View {
                 if settings.enablePreToolSecurityGuard && settings.enableSecurityAudit {
                     Section {
                         SettingToggle(L("권한 건너뛰기 세션에서도 확인", "Confirm even in skip-permissions sessions"),
-                                      L("권한 자동 승인(bypassPermissions) 세션에서도 실행 전 확인 대상 호출을 보류.",
+                                      L("권한 건너뛰기(bypassPermissions) 세션에서도 실행 전 확인 대상 명령을 보류.",
                                         "Hold pre-run confirmation calls even in sessions that skip permission prompts."),
                                       isOn: Binding(
                                           get: { settings.preToolGuardInBypassMode },
                                           set: { val in auditCenter.withUISettingChange { settings.preToolGuardInBypassMode = val } }
                                       ))
                             .settingsRow("preToolGuardBypass")
-                        Picker(L("응답 없이 시간 초과 시", "If nobody answers in time"),
+                        Picker(L("시간 안에 응답이 없으면", "If nobody answers in time"),
                                selection: Binding(
                                    get: { settings.preToolGuardTimeoutAllows },
                                    set: { val in auditCenter.withUISettingChange { settings.preToolGuardTimeoutAllows = val } }
@@ -129,7 +129,7 @@ struct SecuritySettingsTab: View {
                                   prompt: Text(L("쉼표로 구분 (예: api.company.com)", "Comma separated (e.g. api.company.com)")))
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
-                        Text(L("비밀 정보 접근 후에도 GET 조회를 허용할 개발 호스트 목록.",
+                        Text(L("비밀 정보 접근 후에도 GET 요청 경고에서 제외할 신뢰 호스트 목록.",
                                "Trusted hosts exempt from GET alerts after secret access in a session."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -171,7 +171,7 @@ struct SecuritySettingsTab: View {
                 } header: {
                     Text(L("에이전트별 지원 범위", "Support by agent"))
                 } footer: {
-                    Text(L("실행 전 확인은 새 세션이나 다시 연 스레드부터 적용되며, Codex는 최초 1회 신뢰 확인이 필요합니다. 공용 데몬(Codex, Antigravity 앱)과 원격 세션은 안전을 위해 세션 중단을 비활성화합니다.",
+                    Text(L("실행 전 확인은 새로 열거나 다시 불러온 스레드부터 적용되며, Codex는 최초 1회 훅 신뢰 확인 필요. 공용 데몬(Codex, Antigravity 앱)과 원격 세션은 안전을 위해 세션 중단 비활성화.",
                            "Pre-run confirmation applies to newly opened or reloaded threads, and Codex requires a one-time hook trust prompt. Session stop is disabled for shared daemons (Codex, Antigravity app) and remote sessions for safety."))
                         .font(.caption)
                         .foregroundStyle(.secondary)

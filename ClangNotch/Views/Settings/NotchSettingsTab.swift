@@ -7,7 +7,7 @@ struct NotchSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                SettingToggle(L("클릭 시에만 열기", "Open only on click"),
+                SettingToggle(L("클릭할 때만 열기", "Open only on click"),
                               isOn: $settings.notchOpensOnClick)
                     .settingsRow("notchOpensOnClick")
                 SettingToggle(L("전체 화면에서도 표시", "Show in full screen"),
@@ -44,7 +44,7 @@ struct NotchSettingsTab: View {
                 Text(L("복사 드롭다운", "Copy dropdown"))
             } footer: {
                 if !settings.enableClipboardHistory {
-                    Text(L("노치 → 탭의 클립보드 사용 시 적용.", "Needs the Clipboard tab in Notch → Tabs."))
+                    Text(L("노치 → 탭에서 클립보드를 켜야 적용됨.", "Needs the Clipboard tab in Notch → Tabs."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -72,9 +72,9 @@ struct NotchSettingsTab: View {
                     }
                     SettingToggle(L("노치에 가려진 메뉴 막대 아이콘 표시", "Show menu bar icons the notch covers"),
                                   settings.notchOpensOnClick
-                                    ? L("노치에 가린 메뉴 막대를 커서로 조작 가능. 노치 열기는 가운데 클릭.",
+                                    ? L("노치에 가려진 메뉴 막대를 커서로 조작할 수 있음. 노치를 열려면 가운데 클릭.",
                                         "Where the notch covers what you want, the cursor works the menu bar behind it. Click the notch's middle to open it.")
-                                    : L("노치에 가린 메뉴 막대를 커서로 조작 가능. 노치 열기는 가운데에 커서 올리기.",
+                                    : L("노치에 가려진 메뉴 막대를 커서로 조작할 수 있음. 노치를 열려면 가운데에 커서 올리기.",
                                         "Where the notch covers what you want, the cursor works the menu bar behind it. Rest the cursor on the notch's middle to open it."),
                                   isOn: $settings.wingStepAside)
                         .settingsRow("wingStepAside")
@@ -102,7 +102,7 @@ struct NotchSettingsTab: View {
                 } header: {
                     Text(L("드롭다운 머무는 시간", "How long dropdowns stay"))
                 } footer: {
-                    Text(L("다 내려온 후부터 측정. 속도는 측정이 끝난 후부터. 에어팟, 맥 드롭다운은 알림과 소리 → 고급에서 설정.",
+                    Text(L("완전히 내려온 뒤부터 계산하며, 속도 측정 드롭다운은 측정이 끝난 뒤부터 계산. 에어팟, 맥 드롭다운은 알림과 소리 → 고급에서 설정.",
                            "Counted from when it is all the way down; the speed test's from when the test ends. AirPods and Mac dropdowns: Alerts and Sounds → Advanced."))
                         .font(.caption)
                         .foregroundStyle(.secondary)

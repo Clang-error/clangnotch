@@ -20,7 +20,7 @@ enum NotchAllowPolicy {
             switch self {
             case .flagged: L("터미널에서 확인", "Check it in the terminal")
             case .tooLong: L("긴 명령은 노치에서 허용 불가", "Too long to allow from the notch (security)")
-            case .unread: L("전체 보기 확인 후 허용", "Show all of it before allowing")
+            case .unread: L("전체 내용 확인 후 허용", "Show all of it before allowing")
             }
         }
     }

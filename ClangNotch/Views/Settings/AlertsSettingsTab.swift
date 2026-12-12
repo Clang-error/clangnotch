@@ -66,7 +66,7 @@ struct AlertsSettingsTab: View {
                               isOn: $settings.enableAirPodsDropdown)
                     .settingsRow("airPodsDropdown")
                 SettingToggle(L("에어팟, 헤드셋 배터리 부족 시 드롭다운 표시", "Show a dropdown when AirPods or a headset run low"),
-                              L("에어팟, 에어팟 맥스, 헤드셋 20%, 10% 도달 시 1회 표시. 30% 이상 충전 전까지 재표시 안 함.",
+                              L("에어팟, 에어팟 맥스, 헤드셋 배터리가 20%, 10%일 때 한 번씩 표시. 30% 이상 충전되기 전에는 다시 표시하지 않음.",
                                 "Once at 20% and once at 10% for AirPods, AirPods Max and headsets. Not again until charged back to 30%."),
                               isOn: $settings.airPodsLowBatteryDropdown)
                     .settingsRow("airPodsLowBattery")
@@ -80,7 +80,7 @@ struct AlertsSettingsTab: View {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("맥 배터리 부족 시 드롭다운 표시", "Dropdown when this Mac runs low"))
-                        Text(L("잔량 20%, 10%에 맥 모델 이미지와 함께 각각 한 번 표시. 단, 충전 중에는 표시 안 함.",
+                        Text(L("잔량 20%, 10%일 때 맥 모델 이미지와 함께 한 번씩 표시. 충전 중에는 표시하지 않음.",
                                "Drawn as this Mac's model, once at 20% and once at 10%. Not while charging."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -123,7 +123,7 @@ struct AlertsSettingsTab: View {
                         .padding(.leading, 16)
                         .disabled(!airPodsDropdownsOn || !settings.airPodsDropdownAutoHide)
                         .settingsRow("foldAirPods")
-                    SecondsRow(L("에어팟 맥스, 헤드셋, 뚜껑 닫힌 채 낀 에어팟 드롭다운 머무는 시간",
+                    SecondsRow(L("에어팟 맥스, 헤드셋, 덮개가 닫힌 채 착용한 에어팟 드롭다운 머무는 시간",
                                  "How long the dropdown stays for AirPods Max, headsets and buds worn with the lid shut"),
                                seconds: $settings.foldSecondsHeadphones)
                         .disabled(!airPodsDropdownsOn)
@@ -146,7 +146,7 @@ struct AlertsSettingsTab: View {
                     Text(L("배터리", "Battery"))
                 } footer: {
                     if settings.enableBattery {
-                        Text(L("에어팟 드롭다운은 커서를 올릴 시 일시 정지. 에어팟 맥스, 헤드셋, 뚜껑 닫힌 채 낀 에어팟은 자동 접기와 상관없이 접힘.",
+                        Text(L("에어팟 드롭다운은 커서를 올려 두면 접히지 않고 대기. 에어팟 맥스, 헤드셋, 덮개가 닫힌 채 착용한 에어팟은 자동 접기 설정과 상관없이 접힘.",
                                "The AirPods dropdown waits while the cursor is on it. AirPods Max, headsets and buds worn with the lid shut fold whatever auto-fold says."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -167,7 +167,7 @@ struct AlertsSettingsTab: View {
     private var airPodsDropdownsOn: Bool { settings.enableAirPodsDropdown || settings.airPodsLowBatteryDropdown }
 
     private var batteryTabFooter: some View {
-        Text(L("노치 → 탭의 배터리 사용 시 적용.", "Needs the Battery tab in Notch → Tabs."))
+        Text(L("노치 → 탭에서 배터리를 켜야 적용됨.", "Needs the Battery tab in Notch → Tabs."))
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -183,7 +183,7 @@ private struct SoundSlotRow: View {
 
     /// The menu's last item, which asks for a file instead of being a choice.
     private static let choose = "\u{1}choose"
-    /// Redraws the menu after the file panel, which a cancel leaves showing "내 파일…".
+    /// Redraws the menu after the file panel, which a cancel leaves showing "파일 선택…".
     @State private var redraw = 0
 
     var body: some View {
@@ -212,7 +212,7 @@ private struct SoundSlotRow: View {
                         Text(L("내 파일: \(NotchSounds.displayName(slot))", "My file: \(NotchSounds.displayName(slot))")).tag(file)
                     }
                     Divider()
-                    Text(L("내 파일…", "Choose File…")).tag(Self.choose)
+                    Text(L("파일 선택…", "Choose File…")).tag(Self.choose)
                 }
                 .labelsHidden()
                 .fixedSize()

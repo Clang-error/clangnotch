@@ -83,7 +83,7 @@ struct PermissionRow: View {
                 case .notAsked:
                     Button(L("허용…", "Allow…")) { permissions.request(kind) }
                 case .denied, .requested:
-                    Text(state == .denied ? L("거절됨", "Denied") : L("요청함", "Asked"))
+                    Text(state == .denied ? L("거부됨", "Denied") : L("요청함", "Asked"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     Button(L("시스템 설정 열기…", "Open System Settings…")) { permissions.openSystemSettings(kind) }
@@ -95,7 +95,7 @@ struct PermissionRow: View {
                 case .notAsked:
                     Button(L("허용", "Allow")) { permissions.request(kind) }
                 case .denied, .requested:
-                    Text(state == .denied ? L("거절됨", "Denied") : L("요청함", "Asked"))
+                    Text(state == .denied ? L("거부됨", "Denied") : L("요청함", "Asked"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

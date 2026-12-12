@@ -13,7 +13,7 @@ struct AccessibilityMissingRow: View {
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(what)
-                Text(L("이미 켜져 있을 시 목록에서 ClangNotch를 −로 제거 후 다시 추가.",
+                Text(L("이미 켜져 있으면 목록에서 ClangNotch를 −로 제거한 뒤 다시 추가.",
                        "If ClangNotch is already on there, remove it with − and add it again."))
                     .font(.caption)
                     .foregroundStyle(.secondary)

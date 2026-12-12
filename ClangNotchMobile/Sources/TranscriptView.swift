@@ -31,7 +31,7 @@ struct TranscriptView: View {
             if loaded {
                 conversation
             } else if failed {
-                Text(L("대화를 받지 못함.", "Couldn't get the conversation."))
+                Text(L("대화를 불러오지 못함.", "Couldn't get the conversation."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

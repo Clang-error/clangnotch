@@ -42,7 +42,7 @@ final class SongFinder: ObservableObject {
 
         var title: String {
             switch self {
-            case .call: L("통화 중이라 듣지 않음", "Not listening during a call")
+            case .call: L("통화 중에는 듣지 않음", "Not listening during a call")
             case .noSound: L("소리가 들어오지 않음", "No sound coming in")
             case .offline: L("Shazam 연결 실패", "Couldn't reach Shazam")
             }

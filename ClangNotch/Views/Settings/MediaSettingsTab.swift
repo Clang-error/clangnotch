@@ -48,11 +48,11 @@ struct MediaSettingsTab: View {
                 if !keyboardLock.hasAccessibilityPermission
                     && (settings.centerSystemBanners || settings.enableSoftwareVolume) {
                     AccessibilityMissingRow(permission: keyboardLock,
-                                            what: L("손쉬운 사용 권한 없음. 아래 볼륨, 밝기 조절창 바꾸기와 볼륨 미지원 모니터 소리 조절 사용 불가.",
+                                            what: L("손쉬운 사용 권한 없음. 아래 볼륨, 밝기 조절창과 볼륨 미지원 모니터 소리 조절을 사용할 수 없음.",
                                                     "Without Accessibility, the volume and brightness HUD and monitor volume below do nothing."))
                 }
                 SettingToggle(L("볼륨, 밝기 표시 바꾸기", "Replace volume and brightness HUD"),
-                              L("macOS 조절창 대신 메뉴 막대 아래에 조절창 표시. 단, 에어팟, 에어팟 맥스의 크라운이나 제스처로 볼륨 조절 시 macOS 조절창도 표시.",
+                              L("macOS 조절창 대신 메뉴 막대 아래에 조절창 표시. 에어팟이나 에어팟 맥스의 크라운, 제스처로 볼륨을 조절하면 macOS 조절창도 함께 표시.",
                                 "A HUD under the menu bar in place of macOS's display. Volume changed on AirPods or AirPods Max (crown, gestures) shows macOS's display too."), note: needsAccessibility,
                               isOn: $settings.centerSystemBanners)
                     .onChange(of: settings.centerSystemBanners) { _, on in SettingEffects.systemBannersChanged(on) }
@@ -84,7 +84,7 @@ struct MediaSettingsTab: View {
             AdvancedSections(.media) {
                 Section {
                     SettingToggle(L("에이전트 작업 중에도 작은 음파 표시", "Small bars while the agents work"),
-                                  L("에이전트 작업이나 테더링 시 날개 오른쪽 끝에 작은 음파 표시.",
+                                  L("에이전트 작업 중이거나 테더링할 때 날개 오른쪽 끝에 작은 음파 표시.",
                                     "While the agents work or you tether, small bars show at the right wing's edge."),
                                   isOn: $settings.nowPlayingMiniWhileWorking)
                         .settingsRow("nowPlayingMini")
@@ -94,7 +94,7 @@ struct MediaSettingsTab: View {
                     }
                     .pickerStyle(.segmented)
                     .settingsRow("nowPlayingHide")
-                    SecondsRow(title: L("멈춘 곡이 열린 노치에 남는 시간", "How long a paused track stays in the open notch"),
+                    SecondsRow(title: L("멈춘 곡이 펼친 노치에 남는 시간", "How long a paused track stays in the open notch"),
                                seconds: $settings.nowPlayingBandPausedTime, range: 0.5...600, step: 0.5)
                         .onChange(of: settings.nowPlayingBandPausedTime) { NowPlayingMonitor.shared.pausedLimitChanged() }
                         .settingsRow("nowPlayingPaused")
@@ -106,7 +106,7 @@ struct MediaSettingsTab: View {
                 Section {
                     Group {
                         SettingToggle(L("밝기 조절 키를 다른 앱에 넘기기", "Leave the brightness keys to other apps"),
-                                      L("MonitorControl, Lunar, BetterDisplay로 외부 모니터 밝기 조절 가능. 단, 외부 모니터 연결 시에만 적용.",
+                                      L("MonitorControl, Lunar, BetterDisplay로 외부 모니터 밝기를 조절할 때 사용. 외부 모니터가 연결되어 있을 때만 적용.",
                                         "For MonitorControl, Lunar or BetterDisplay setting external displays too. Only while an external display is connected."),
                                       isOn: $settings.passBrightnessKeys)
                             .settingsRow("passBrightnessKeys")

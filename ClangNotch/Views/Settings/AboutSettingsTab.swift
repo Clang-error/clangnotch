@@ -85,7 +85,7 @@ struct AboutSettingsTab: View {
                 if updates.availableVersion == nil && updates.readyVersion == nil {
                     HStack {
                         Text(updates.isChecking ? L("확인 중…", "Checking…")
-                             : updates.checkFailed ? L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
+                             : updates.checkFailed ? L("확인하지 못함. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
                              : updates.upToDate ? L("최신 버전 사용 중", "You're up to date")
                              : L("새 버전 확인", "Check for a new version"))
                         Spacer()
@@ -116,7 +116,7 @@ struct AboutSettingsTab: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("정식 버전", "Release"))
                             Text(findingStable ? L("확인 중…", "Checking…")
-                                 : stableMessage ?? L("최신 정식 버전으로 복귀.", "Back to the latest release."))
+                                 : stableMessage ?? L("최신 정식 버전으로 돌아감.", "Back to the latest release."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -132,7 +132,7 @@ struct AboutSettingsTab: View {
                                     updates.clearOfferInstall()
                                     offer = found
                                 case .none, .failed:
-                                    stableMessage = L("확인 실패. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
+                                    stableMessage = L("확인하지 못함. 인터넷 연결 확인 필요.", "Couldn't check. Check your connection.")
                                 }
                             }
                         }
@@ -180,9 +180,9 @@ private struct OfferSheet: View {
                 Text(back ? L("정식 \(offer.version)으로 되돌리기", "Back to \(offer.version)") : "ClangNotch \(offer.version)")
                     .font(.title3.weight(.semibold))
                 Text(back
-                     ? L("베타 \(UpdateChecker.currentVersion)에서 정식 \(offer.version)으로 복귀. 베타 전용 기능 제거.",
+                     ? L("베타 \(UpdateChecker.currentVersion)에서 정식 \(offer.version)으로 돌아감. 베타에만 있던 기능은 제거됨.",
                          "From beta \(UpdateChecker.currentVersion) back to \(offer.version). What only the beta had is removed.")
-                     : L("시험판으로 일부 기능에 문제 발생 가능.",
+                     : L("시험판이라 일부 기능에 문제가 생길 수 있음.",
                          "A test version, so something may break."))
                     .font(.callout)
                     .foregroundStyle(.secondary)

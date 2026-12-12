@@ -194,7 +194,7 @@ private struct WhatsNewView: View {
                     ReleaseNotesText(notes: notes)
                     if !earlier.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("이전 릴리스", "Earlier releases"))
+                            Text(L("이전 버전", "Earlier releases"))
                                 .font(.headline)
                             ForEach(earlier) { EarlierReleaseRow(release: $0) }
                         }
