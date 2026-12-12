@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <strong>Your coding agents, live in your Mac's notch.</strong><br>
-  See what Claude Code, Codex and Gemini are doing, and answer them without leaving what you're working on.
+  <strong>Who wants to watch their agents work from the notch? 🗣️</strong><br>
+  Answer Claude Code, Codex and Gemini from the notch, stop risky commands before they run, and follow along on your iPhone's Dynamic Island.
 </p>
 
 <p align="center">
