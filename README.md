@@ -2,11 +2,6 @@
   <img src="icon.png" width="128" alt="ClangNotch icon">
 </p>
 
-> [!NOTE]
-> **ClangNotch for Windows has been released.** Check your Claude Code, Codex and Gemini sessions in the same notch on a Windows screen. Try it from [clangnotch-windows](https://github.com/Clang-error/clangnotch-windows/releases/latest)!
->
-> <img src="assets/windows-notch.webp" width="100%" alt="ClangNotch for Windows: the open notch with Claude, Codex and Gemini limits, and a Claude session with two subagents">
-
 <h1 align="center">ClangNotch</h1>
 
 <p align="center">
@@ -14,66 +9,86 @@
 </p>
 
 <p align="center">
-  Your coding agents, live in your Mac's notch.
+  <strong>Your coding agents, live in your Mac's notch.</strong><br>
+  See what Claude Code, Codex and Gemini are doing, and answer them without leaving what you're working on.
 </p>
 
 <p align="center">
-  <img src="assets/demo-gemini.webp" width="100%" alt="Claude Code and Gemini working at once: the open notch with both limits and today's tokens, the agents in the wings, then done">
+  <a href="../../releases/latest"><strong>Download ClangNotch.dmg</strong></a> · macOS 14.2+ · Free and open source (MIT) · Notarized by Apple
 </p>
 
----
+<p align="center">
+  <img src="assets/hero.webp" width="100%" alt="Claude Code, Codex and Gemini at work in the wings, a Codex question answered from the notch, the open notch with every agent's limits and a session's steps, then Done">
+</p>
 
-ClangNotch sits in the notch and shows what your coding agents are doing: which tool is running, whether a reply has finished, and whether one is waiting on you. It reads the session files Claude Code and Codex already write, and Gemini reports through a hook ClangNotch adds for it, so there's nothing to set up.
+## Agents
 
+<table>
+<tr>
+<td width="50%" align="center"><img src="assets/stills/agents-all.webp" alt="The Agents tab: limits for each agent and the sessions at work"><br><sub>Limits and sessions for every agent</sub></td>
+<td width="50%" align="center"><img src="assets/stills/session-steps.webp" alt="A session's steps and the change in a file"><br><sub>Each step of a session, with the changes</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="A Claude question with its choices, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
+<td width="50%" align="center"><img src="assets/stills/security-alert.webp" alt="A command that sends secrets out, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
+</tr>
+</table>
 
-## Install
+- Works with Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app). It reads the session files they already write, so there's nothing to set up
+- The closed notch shows the tool that's running, and a dropdown comes down when a reply is done or an agent is waiting on you
+- 5-hour and weekly limits, tokens by day, and sessions on SSH hosts
+- On your iPhone too, with ClangNotch Mobile (beta)
 
-Download `ClangNotch.dmg` from [Releases](../../releases) and drag it into your Applications folder.
+## More in the notch
 
-The app is notarized by Apple, so it opens without a warning. From then on it downloads new versions itself and installs one when you click **Restart to Update** (Settings → About). Settings → About also offers the newest beta (**Get Beta**), and a copy that is a beta gets newer betas the same way.
+Tabs you can turn off one by one in Settings.
 
-Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same shape at the top of the screen.
+<table>
+<tr>
+<td width="33%" align="center"><img src="assets/stills/tool-clipboard.webp" alt="Clipboard history"><br><sub>Clipboard history</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-volume.webp" alt="Volume for each app"><br><sub>Volume for each app</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-battery.webp" alt="Battery for the Mac, iPhone, iPad and headphones"><br><sub>Every battery</sub></td>
+</tr>
+<tr>
+<td width="33%" align="center"><img src="assets/stills/tool-speed.webp" alt="Speed test and data used by each app"><br><sub>Speed test and data by app</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-sidecar.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-keyboard.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
+</tr>
+</table>
 
-## Features
+<table>
+<tr>
+<td width="50%" align="center"><img src="assets/stills/dd-media.webp" alt="The player dropdown under the notch"><br><sub>Now playing, with the output picker</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-airpods.webp" alt="The AirPods dropdown with each bud's battery and the case"><br><sub>AirPods and headsets as they connect</sub></td>
+</tr>
+</table>
+
+<details>
+<summary><strong>All features</strong></summary>
 
 **Agents**
 
 - Live status for Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app), read from `~/.claude/projects`, `~/.codex/sessions` and `~/.gemini`
 - The closed notch shows the tool that's running, then Done with a checkmark when a turn ends
 - When a turn ends, the first line of the reply and how long it took drop down, with Open terminal / Open app to jump to the terminal tab or app the session runs in
-- Answer permission requests and `AskUserQuestion` questions from the notch. Codex questions show in the notch and are answered in Codex
+- Answer permission requests, `AskUserQuestion` questions and questions at the end of an agent's reply from the notch (Gemini included). Codex questions show in the notch and are answered in Codex
+- Risky commands from Claude Code and Codex wait for a second look in the notch before they run, even with permissions skipped. Commands that already ran are checked too, and a reply that leaves one out is flagged
 - A session waiting on you is announced again every 3, 5 or 10 minutes. The done and waiting sounds stay quiet while the screen is locked
 - Sessions grouped by folder. Click one for its session view with each step and the file changes, and jump from there to its terminal or app
 - Quiet sessions stay listed for a time you set (five minutes by default). Pin a session from its right-click menu and it stays
 - Subagents Claude starts show under their session, and as one more Claude icon each in the closed notch. Codex sessions go by their thread names from the Codex app
 - A context bar at the top of the session view, with a note when the session is about to compact
 
-<p align="center">
-  <img src="assets/demo-both.webp" width="80%" alt="A session's steps and diffs, then a Claude question and a Codex question answered from the notch">
-</p>
-
 - 5-hour and weekly limits for Claude, Codex and Gemini, with where each is heading by its reset
 - The Agents tab: every agent's limits and sessions on one page, and a page for each agent with its limits, tokens (last day, 30 days, all time) and daily activity
 - Tokens by day for every agent on the Sessions card, with the average. Point at a day for its count
 
-<p align="center">
-  <img src="assets/demo-agents.webp" width="80%" alt="The Agents tab: all limits, then the Claude and Gemini pages, then pointing at days on the token chart">
-</p>
-
 - Claude Code sessions running on an SSH host: hooks over a reverse tunnel on Linux and macOS, the transcripts read on Windows
 - Codex sessions running on an SSH host: Linux, macOS or Windows (reads the host's session logs, installs nothing there)
-
-<p align="center">
-  <img src="assets/demo-ssh.webp" width="80%" alt="A Claude Code session on an SSH host next to a local one: its question answered from the notch, then done">
-</p>
 
 **Tools**
 
 Each one is a tab in the open notch, and each can be turned off in Settings.
-
-<p align="center">
-  <img src="assets/demo-tools.webp" width="80%" alt="A copy drops Copied out of the notch, then the Clipboard, per-app volume, batteries, speed test, Sidecar and display arrangement, and key test tabs">
-</p>
 
 - Clipboard history: text, images and files (a file is kept by its location, images until the app quits). Items you reuse can be pinned. A copy in another app drops a small "Copied" out of the notch
 - Per-app volume
@@ -93,27 +108,11 @@ Once enabled, the volume and brightness keys show ClangNotch's own slider instea
 - The volume keys also turn down outputs macOS can't, such as HDMI and DisplayPort monitor speakers. Apps whose screen share would pick up the sound can be left out
 - If MonitorControl, Lunar or BetterDisplay sets your external display's brightness, the brightness keys can be passed through to it
 
-<p align="center">
-  <img src="assets/demo-osd.webp" width="60%" alt="Volume and brightness sliders under the notch">
-</p>
-
 When music or a video plays, the closed notch shows its artwork on the left and bars that move with the sound on the right. A player dropdown comes down when a track starts, with a scrubber, previous, play and next, and the output picker. Pin it and it stays, wherever you drag it.
-
-<p align="center">
-  <img src="assets/demo-media.webp" width="80%" alt="The media dropdown coming down from the notch, artwork and sound bars in the closed notch, then the dropdown pinned and dragged">
-</p>
 
 Connect AirPods or a Bluetooth headset and a dropdown comes down from the notch with its battery. AirPods show the moment the case opens, and it folds when the lid shuts. With one bud out of the case each bud gets its own battery, and with one bud in, only the bud you're wearing shows. AirPods Max show when you put them on and fold when you take them off.
 
-<p align="center">
-  <img src="assets/demo-airpods.webp" width="60%" alt="AirPods Pro: the case opens, one bud comes out, the lid shuts and the dropdown folds; then the AirPods Max dropdown">
-</p>
-
 When your Mac runs low, the same dropdown comes down at 20% and again at 10%, drawn as your Mac's model.
-
-<p align="center">
-  <img src="assets/demo-macbattery.webp" width="60%" alt="A MacBook Pro low battery dropdown coming down from the notch at 20%, then at 10%">
-</p>
 
 **Notch and settings**
 
@@ -126,11 +125,9 @@ When your Mac runs low, the same dropdown comes down at 20% and again at 10%, dr
 - Menu bar icon (session count, keyboard lock, settings)
 - Settings search, and Check Now in Settings → About
 
-<p align="center">
-  <img src="assets/demo-wings.webp" width="60%" alt="Pointing at a closed wing: it fades to show the menu bar icons under it, and a tab under the notch says where to point to open">
-</p>
-
 The app's interface follows your system language: Korean on a Korean system, English on any other. To pick one yourself, use **Settings → General → Display language**.
+
+</details>
 
 ## ClangNotch Mobile (beta)
 
@@ -144,23 +141,25 @@ Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code ove
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)
 
-## Performance
+## Install
 
-ClangNotch is made to stay in the notch all day without being noticed.
+Download `ClangNotch.dmg` from [Releases](../../releases/latest) and drag it into your Applications folder. It updates itself: new versions download in the background and install when you click **Restart to Update** (Settings → About).
+
+Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same shape at the top of the screen. On Windows, see [ClangNotch for Windows](https://github.com/Clang-error/clangnotch-windows/releases/latest).
+
+## Performance
 
 | | CPU, one core | CPU, whole chip | Memory |
 |---|---|---|---|
-| Nothing running | about 0.9% | about 0.06% | about 35 MB |
-| An agent working, notch closed | about 2% | about 0.13% | about 40 MB |
+| Nothing running | about 1.1% | about 0.07% | about 45 MB |
+| An agent working, notch closed | about 2.4% | about 0.16% | about 45 MB |
 
 Measured on an M5 Pro, on battery, release build, a one-minute `top` average. While the notch is open its animations cost more; closing it brings it back down.
 
-- Everything that moves (the glow, the wing's tool line, the status dot) is a Core Animation layer: the system draws it at the display's rate and the app does no work per frame
-- Session files are watched with file system events and read only when they change
-- No third-party libraries, only system frameworks; a 7.8 MB download
-- On battery, battery saver mode caps the glow at 30 fps
+Moving parts are Core Animation layers, session files are read only when they change, and the app uses system frameworks only (a 14.7 MB download).
 
-## Permissions
+<details>
+<summary><strong>Permissions and hooks</strong></summary>
 
 | Permission | Used for |
 |---|---|
@@ -172,6 +171,8 @@ Measured on an M5 Pro, on battery, release build, a one-minute `top` average. Wh
 | Automation (Terminal) | Going to a session's tab, only if the session runs in Terminal |
 
 Approving from the notch adds hooks to `~/.claude/settings.json` and `~/.codex/hooks.json`, and backs up the original files first. The hooks post to a socket in `~/Library/Application Support/ClangNotch`, a folder only your account can open. Codex only runs a new hook after you trust it once in `/hooks`. For Gemini, ClangNotch adds one entry to `~/.gemini/config/hooks.json` and takes it out when you turn Gemini off.
+
+</details>
 
 ## Build
 
