@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>노치에서 에이전트 일하는 거 구경하실 분? 🗣️</strong><br>
+  <strong>노치에서 에이전트 일하는 거 구경하실 분? 🗣️🗣️</strong><br>
   노치에서 Claude Code, Codex, Gemini에게 바로 답하고, 위험한 명령은 실행 전에 막고, 아이폰 다이내믹 아일랜드에서도 진행 상황을 지켜볼 수 있습니다.
 </p>
 

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Who wants to watch their agents work from the notch? 🗣️</strong><br>
+  <strong>Who wants to watch their agents work from the notch? 🗣️🗣️</strong><br>
   Answer Claude Code, Codex and Gemini from the notch, stop risky commands before they run, and follow along on your iPhone's Dynamic Island.
 </p>
 
