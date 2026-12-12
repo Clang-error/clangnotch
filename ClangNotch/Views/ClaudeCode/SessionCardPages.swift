@@ -94,9 +94,9 @@ struct SessionCardPages<Sessions: View>: View {
                     show(item, direction: to >= from ? 1 : -1)
                 } label: {
                     Text(item.title)
-                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
-                        .padding(.horizontal, 7)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
+                        .padding(.horizontal, 8)
                         .frame(height: 18)
                         .background {
                             if on {
@@ -159,7 +159,7 @@ struct SessionCardPages<Sessions: View>: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.label)
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                .foregroundStyle(NotchPalette.ink.opacity(0.5))
                             Text(row.value)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(NotchPalette.ink)
@@ -214,10 +214,10 @@ struct SessionCardPages<Sessions: View>: View {
                     withAnimation(.smooth(duration: 0.25)) { savedSpan = span.rawValue }
                 } label: {
                     Text(span.title)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.45))
-                        .padding(.horizontal, 10)
-                        .frame(height: 20)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
                         .background {
                             if on {
                                 Capsule()
@@ -236,13 +236,13 @@ struct SessionCardPages<Sessions: View>: View {
     private func stat(_ value: Text, _ name: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             value
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(name)
                 .font(.system(size: 10.5))
-                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                .foregroundStyle(NotchPalette.ink.opacity(0.5))
                 .lineLimit(1)
         }
         .padding(.horizontal, 11)
@@ -529,10 +529,10 @@ struct TokenWeekChart: View {
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pointed.map { L("\($0.title) 토큰", "Tokens, \($0.title)") } ?? headline(monthly: history?.monthly == true))
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchPalette.ink.opacity(0.45))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
                     Text(SessionCardPages<EmptyView>.count(Int(pointed.map { Double($0.total) } ?? figure(bars, average: average))))
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: 17, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(NotchPalette.ink)
                 }

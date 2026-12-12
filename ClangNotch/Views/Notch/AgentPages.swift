@@ -108,10 +108,10 @@ struct NotchChoice: View {
                 let picked = option.id == selection
                 Button { pick(option.id) } label: {
                     Text(option.title)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(picked ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
-                        .padding(.horizontal, 9)
-                        .frame(height: 17)
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
                         .background { if picked { Capsule().fill(NotchChoiceStyle.picked) } }
                         .contentShape(Capsule())
                 }
@@ -238,8 +238,8 @@ struct OverviewLimitsCard: View {
                     agentName(agent).padding(.trailing, 4)
                 }
                 Text(period)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.74))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
                 if stale {
                     LimitsStalePill()
                 } else if let reset {
@@ -258,11 +258,11 @@ struct OverviewLimitsCard: View {
                         Text("–")
                     } else {
                         Text("\(Int(percent.rounded()))")
-                            + Text("%").font(.system(size: agent == nil ? 11 : 12, weight: .semibold))
-                                .foregroundStyle((blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink).opacity(0.7))
+                            + Text("%").font(.system(size: agent == nil ? 11 : 13, weight: .semibold))
+                                .foregroundStyle((blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink).opacity(agent == nil ? 0.7 : 0.5))
                     }
                 }
-                .font(.system(size: agent == nil ? 14 : 18, weight: .semibold))
+                .font(.system(size: agent == nil ? 14 : 24, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink)
                 .opacity(dim)
@@ -281,12 +281,12 @@ struct OverviewLimitsCard: View {
                 } else if let tier {
                     Text(Self.label(tier)).fontWeight(.semibold).foregroundStyle(Self.color(tier))
                         + Text(forecast.map { ", \($0.text)" } ?? "")
-                            .foregroundStyle(forecast?.warns == true ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.62))
+                            .foregroundStyle(forecast?.warns == true ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.7))
                 } else {
                     Text(" ")
                 }
             }
-            .font(.system(size: 10.5))
+            .font(.system(size: 11))
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .opacity(dim)

@@ -2021,7 +2021,7 @@ struct ClangNotchContentView: View {
                 .help(L("응답 대기", "Waiting for your response"))
             }
         }
-        .font(.system(size: 13, weight: .semibold))
+        .font(.system(size: 12, weight: .semibold))
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()

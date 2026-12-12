@@ -483,16 +483,13 @@ private struct UnifiedWorkspaceSessionRow: View {
                             .foregroundColor(NotchPalette.ink)
                             .lineLimit(1)
                         if let session = group.claude.first {
-                            SourceBadge(label: manager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Claude",
-                                        active: claudeActive)
+                            SourceBadge(label: manager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Claude")
                         }
                         if let session = group.codex.first {
-                            SourceBadge(label: codexManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Codex",
-                                        active: codexActive)
+                            SourceBadge(label: codexManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Codex")
                         }
                         if let session = group.gemini.first {
-                            SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini",
-                                        active: geminiActive)
+                            SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini")
                         }
                         HStack(spacing: 3) {
                             Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
@@ -501,10 +498,8 @@ private struct UnifiedWorkspaceSessionRow: View {
                             Text(destinationLabel)
                         }
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchPalette.ink.opacity(0.72))
-                        .padding(.horizontal, 5)
+                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
                         .frame(height: 16)
-                        .background(NotchPalette.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         .fixedSize()
                         if subagentCount > 0 {
                             HStack(spacing: 2) {
@@ -512,11 +507,9 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     .accessibilityHidden(true)
                                 Text("\(subagentCount)")
                             }
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(NotchPalette.ink.opacity(0.75))
-                            .padding(.horizontal, 5)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                             .frame(height: 16)
-                            .background(NotchPalette.ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                             .fixedSize()
                             .help(L("서브에이전트 \(subagentCount)개 실행 중",
                                     subagentCount == 1 ? "Running 1 subagent" : "Running \(subagentCount) subagents"))
@@ -552,7 +545,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     .layoutPriority(1)
                                 if let note = subtitle.note {
                                     Text(note)
-                                        .font(.system(size: 10, weight: .semibold))
+                                        .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(NotchPalette.waiting)
                                         .padding(.horizontal, 5)
                                         .frame(height: 15)
@@ -806,15 +799,12 @@ private struct SubagentRows: View {
 
 private struct SourceBadge: View {
     let label: String
-    let active: Bool
 
     var body: some View {
         Text(label)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(NotchPalette.ink.opacity(active ? 0.85 : 0.6))
-            .padding(.horizontal, 5)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(NotchPalette.ink.opacity(0.5))
             .frame(height: 16)
-            .background(NotchPalette.ink.opacity(active ? 0.12 : 0.08), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             .fixedSize()
     }
 }

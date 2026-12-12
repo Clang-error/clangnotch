@@ -94,13 +94,13 @@ struct NotchTileHeader<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(NotchPalette.ink.opacity(0.84))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink.opacity(0.5))
             if let detail {
                 Text(detail)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.4))
             }
             Spacer(minLength: 0)
             trailing
