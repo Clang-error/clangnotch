@@ -273,36 +273,64 @@ final class MobileLink: ObservableObject {
     /// The question a session waits on, where the notch could answer it too: a Claude question
     /// whose hook the notch holds, a Codex one the notch's 실험 기능 can send.
     private func pendingQuestion(_ id: String) -> (question: MobileQuestion, send: ([String: Any]) -> Void)? {
-        let settings = AppSettings.shared
         let (agent, rest) = Self.split(id)
-        func question(_ request: String, _ list: [AgentInputQuestion]) -> MobileQuestion {
-            MobileQuestion(id: request, parts: list.map { part in
-                MobileQuestion.Part(text: part.question, options: part.options.map {
-                    MobileTranscriptItem.Option(label: $0.label, detail: $0.description.isEmpty ? nil : $0.description)
-                }, multiSelect: part.multiSelect)
-            })
-        }
         switch agent {
-        case "claude" where settings.showSourceClaudeCode:
-            let center = PermissionRequestCenter.shared
-            guard let request = ClaudeCodeManager.shared.sessionStates[rest]?.pendingInputRequests.first(where: { !$0.isWrapUp }),
-                  center.answerableQuestionSessions.contains(rest) else { return nil }
-            return (question(request.id, request.questions), { center.answerQuestion(sessionId: rest, answers: $0) })
-        case "codex" where settings.showSourceCodex && settings.experimentalCodexAppAnswers:
+        case "claude":
+            guard let question = Self.claudeQuestion(rest), question.readOnly != true else { return nil }
+            return (question, { PermissionRequestCenter.shared.answerQuestion(sessionId: rest, answers: $0) })
+        case "codex":
             let codex = CodexManager.shared
-            guard let request = codex.sessionStates[rest]?.pendingInputRequest,
-                  codex.canAnswerFromNotch(request, sessionId: rest) else { return nil }
-            return (question(request.id, request.questions), { codex.answerInputRequest(request, sessionId: rest, answers: $0) })
+            guard let question = Self.codexQuestion(rest), question.readOnly != true,
+                  let request = codex.sessionStates[rest]?.pendingInputRequest else { return nil }
+            return (question, { codex.answerInputRequest(request, sessionId: rest, answers: $0) })
         default:
             return nil
         }
     }
 
-    /// The file of a session `status()` lists, by its `MobileSession.id`: a path never comes from
-    /// the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
+    /// The question a Claude session waits on, as the notch's NEEDS YOU card shows it (a next-step
+    /// box is no question); read only while the notch holds no hook for it.
+    private static func claudeQuestion(_ session: String) -> MobileQuestion? {
+        guard AppSettings.shared.showSourceClaudeCode,
+              let request = ClaudeCodeManager.shared.sessionStates[session]?.pendingInputRequests.first(where: { !$0.isWrapUp })
+        else { return nil }
+        return question(request.id, request.questions,
+                        readOnly: !PermissionRequestCenter.shared.answerableQuestionSessions.contains(session))
+    }
+
+    /// Codex's, read only unless 실험 기능 answers it from the notch.
+    private static func codexQuestion(_ session: String) -> MobileQuestion? {
+        let settings = AppSettings.shared
+        let codex = CodexManager.shared
+        guard settings.showSourceCodex, let request = codex.sessionStates[session]?.pendingInputRequest else { return nil }
+        let answerable = settings.experimentalCodexAppAnswers && codex.canAnswerFromNotch(request, sessionId: session)
+        return question(request.id, request.questions, readOnly: !answerable)
+    }
+
+    private static func question(_ request: String, _ list: [AgentInputQuestion], readOnly: Bool) -> MobileQuestion {
+        MobileQuestion(id: request, parts: list.map { part in
+            MobileQuestion.Part(text: part.question, options: part.options.map {
+                MobileTranscriptItem.Option(label: $0.label, detail: $0.description.isEmpty ? nil : $0.description)
+            }, multiSelect: part.multiSelect)
+        }, readOnly: readOnly ? true : nil)
+    }
+
+    /// The file of a session `status()` lists or 기록 holds, by its `MobileSession.id`: a path never
+    /// comes from the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
     private func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
         let settings = AppSettings.shared
         let (agent, rest) = Self.split(id)
+        if let listed = listedTranscript(agent, rest, settings) { return listed }
+        guard let path = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript else { return nil }
+        let file = URL(fileURLWithPath: path)
+        switch agent {
+        case "claude" where settings.showSourceClaudeCode: return .claude(file)
+        case "codex" where settings.showSourceCodex: return .codex(file)
+        default: return nil
+        }
+    }
+
+    private func listedTranscript(_ agent: Substring, _ rest: String, _ settings: AppSettings) -> MobileTranscriptReader.Source? {
         switch agent {
         case "claude" where settings.showSourceClaudeCode:
             let claude = ClaudeCodeManager.shared
@@ -347,7 +375,8 @@ final class MobileLink: ObservableObject {
                     },
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
-                        : claude.appDestination(for: session)?.label))
+                        : claude.appDestination(for: session)?.label,
+                    question: Self.claudeQuestion(session.id)))
             }
         }
         if settings.showSourceCodex {
@@ -363,7 +392,8 @@ final class MobileLink: ObservableObject {
                     host: nil,
                     shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
-                    environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label))
+                    environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label,
+                    question: Self.codexQuestion(session.id)))
             }
         }
         if settings.showSourceGemini {
@@ -396,7 +426,9 @@ final class MobileLink: ObservableObject {
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
-                                battery: settings.enableBattery, transcripts: true),
+                                battery: settings.enableBattery, transcripts: true,
+                                cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
+                                sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue)),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
@@ -453,7 +485,8 @@ final class MobileLink: ObservableObject {
         let today = log.totals(.today)
         let finished = log.finishes.prefix(4).map { entry in
             MobileFinish(session: entry.sessionKey, agent: entry.agent == .claude ? .claude : .codex, title: entry.title,
-                         headline: entry.headline, finished: entry.finished)
+                         headline: entry.headline, finished: entry.finished,
+                         opens: transcriptSource(entry.sessionKey) != nil)
         }
         return MobileActivity(days: days, reading: store.isReading, finished: Array(finished),
                               today: MobileToday(sessions: today.sessions, seconds: today.seconds))

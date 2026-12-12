@@ -4107,11 +4107,13 @@ struct ClangNotchContentView: View {
                                            conversationId: session.flatMap { claudeCodeManager.conversationId(for: $0) },
                                            title: title ?? folder, folder: folder,
                                            model: claudeStates[turn.sessionId]?.model,
-                                           inApp: destination == .claude)
+                                           inApp: destination == .claude,
+                                           transcript: session.flatMap { $0.remoteHost == nil ? claudeCodeManager.transcript(of: $0) : nil })
         case .codex:
             AgentActivityLog.shared.record(turn, agent: .codex, conversationId: nil, title: title ?? folder, folder: folder,
                                            model: codexStates[turn.sessionId]?.model,
-                                           inApp: destination == .codex)
+                                           inApp: destination == .codex,
+                                           transcript: codexManager.availableSessions.first { $0.id == turn.sessionId }?.jsonlFile)
         case .gemini:
             break
         }

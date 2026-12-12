@@ -79,6 +79,8 @@ final class AgentActivityLog: ObservableObject {
         /// The closing answer's first line.
         var headline: String?
         var finished: Date
+        /// The conversation file, which the phone's 기록 opens; nil over SSH and in older entries.
+        var transcript: String?
 
         var sessionKey: String { "\(agent.rawValue):\(sessionId)" }
     }
@@ -151,7 +153,7 @@ final class AgentActivityLog: ObservableObject {
     }
 
     func record(_ turn: CompletedTurn, agent: Agent, conversationId: String?, title: String,
-                folder: String, model: String?, inApp: Bool) {
+                folder: String, model: String?, inApp: Bool, transcript: URL?) {
         var today = self.today
         let key = "\(agent.rawValue):\(turn.sessionId)"
         if !today.sessions.contains(key) { today.sessions.append(key) }
@@ -162,7 +164,8 @@ final class AgentActivityLog: ObservableObject {
         foldOldDays()
 
         let entry = Finish(agent: agent, sessionId: turn.sessionId, conversationId: conversationId, title: title,
-                           folder: folder, model: model, inApp: inApp, headline: turn.headline, finished: Date())
+                           folder: folder, model: model, inApp: inApp, headline: turn.headline, finished: Date(),
+                           transcript: transcript?.path)
         finishes = Array(([entry] + finishes).prefix(Self.keptFinishes))
         save()
     }

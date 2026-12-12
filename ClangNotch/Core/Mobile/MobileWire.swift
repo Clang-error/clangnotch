@@ -79,6 +79,10 @@ struct MobileFeatures: Codable, Equatable {
     var battery: Bool
     /// The Mac answers `POST /transcript`; nil from an older Mac.
     var transcripts: Bool?
+    /// The Agents tab's cards (`AgentsCard` raw values) and the 세션 카드's pages
+    /// (`SessionCardPage`), in the Mac's order; nil from an older Mac.
+    var cardOrder: [String]?
+    var sessionPages: [String]?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -179,6 +183,8 @@ struct MobileSession: Codable, Equatable, Identifiable {
     var model: String?
     /// "Terminal", "Claude app", "Codex app", "VS Code", "Antigravity", "SSH".
     var environment: String?
+    /// The question it waits on, as the notch's NEEDS YOU card shows it; nil from an older Mac.
+    var question: MobileQuestion?
 }
 
 /// A subagent a Claude session runs, as its 서브에이전트 줄.
@@ -268,6 +274,8 @@ struct MobileQuestion: Codable, Equatable {
     /// The agent's request id.
     var id: String
     var parts: [Part]
+    /// The Mac can't take a pick for it now (the notch hidden, or Codex answers off): shown only.
+    var readOnly: Bool?
 
     /// The notch's answer: each part's text to its label, or to its labels when it takes several.
     /// nil unless every part has a pick of its own options.
@@ -342,6 +350,8 @@ struct MobileFinish: Codable, Equatable, Identifiable {
     var title: String
     var headline: String?
     var finished: Date
+    /// The Mac has its conversation for `POST /transcript`; nil from an older Mac.
+    var opens: Bool?
     var id: String { "\(session)@\(finished.timeIntervalSince1970)" }
 }
 

@@ -24,6 +24,8 @@ struct TranscriptView: View {
     @State private var question: MobileQuestion?
 
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
+    /// Opened from 기록 after it left the list.
+    private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }
 
     var body: some View {
         Group {
@@ -190,9 +192,9 @@ struct TranscriptView: View {
                 PromptBubble(text: item.text)
             case .question:
                 let waiting = last && session?.state == .asking
-                QuestionTile(item: item, agent: session?.agent ?? .claude, waiting: waiting)
+                QuestionTile(item: item, agent: session?.agent ?? finish?.agent ?? .claude, waiting: waiting)
             default:
-                AnswerLine(text: item.text, agent: session?.agent ?? .claude, marked: !Self.isAnswer(previous))
+                AnswerLine(text: item.text, agent: session?.agent ?? finish?.agent ?? .claude, marked: !Self.isAnswer(previous))
             }
         case .tools(let tools):
             let id = row.id
@@ -232,8 +234,8 @@ struct TranscriptView: View {
     private var title: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                if let session { AgentMark(agent: session.agent, size: 16) }
-                Text(session?.title ?? session?.project ?? "")
+                if let agent = session?.agent ?? finish?.agent { AgentMark(agent: agent, size: 16) }
+                Text(session?.title ?? session?.project ?? finish?.title ?? "")
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
             }
@@ -448,113 +450,24 @@ private struct QuestionTile: View {
     }
 }
 
-/// The question the session waits on, answered by a pick: a part that takes one sends on its
-/// tap once every part has one, a part that takes several waits for 보내기.
+/// The question the session waits on, under the conversation.
 private struct AnswerableQuestion: View {
     let question: MobileQuestion
     let send: ([[String]]) async -> Bool
-    @State private var picks: [Int: [String]] = [:]
-    @State private var sending = false
     @State private var sent = false
-    @State private var refused = false
-
-    private var complete: Bool { question.parts.indices.allSatisfy { !(picks[$0] ?? []).isEmpty } }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Color.clear.frame(width: 18, height: 1)
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(question.parts.enumerated()), id: \.offset) { index, part in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "questionmark.circle")
-                            Text(part.text)
-                        }
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.orange)
-                        ForEach(Array(part.options.enumerated()), id: \.offset) { number, option in
-                            optionButton(option, number: number, part: index, multiSelect: part.multiSelect)
-                        }
-                    }
+            QuestionPicker(question: question, accent: .orange, sent: $sent, send: send)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .tile(cornerRadius: 18)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(sent ? 0.3 : 0.85), lineWidth: 1.5)
                 }
-                if question.parts.contains(where: \.multiSelect), !sent {
-                    Button { Task { await submit() } } label: {
-                        Text(L("보내기", "Send"))
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .inkPill(complete && !sending)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!complete || sending)
-                }
-                if refused {
-                    Text(L("보내지 못함.", "Couldn't send."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tile(cornerRadius: 18)
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(sent ? 0.3 : 0.85), lineWidth: 1.5)
-            }
         }
-    }
-
-    private func optionButton(_ option: MobileTranscriptItem.Option, number: Int, part: Int, multiSelect: Bool) -> some View {
-        let picked = picks[part]?.contains(option.label) == true
-        return Button { pick(option.label, part: part, multiSelect: multiSelect) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: picked ? (multiSelect ? "checkmark.square.fill" : "checkmark.circle.fill")
-                                         : (multiSelect ? "square" : "circle"))
-                    .foregroundStyle(picked ? Color.orange : Color.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(option.label).font(.subheadline.weight(.semibold))
-                    if let detail = option.detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(picked ? Color.orange.opacity(0.16) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(picked ? Color.orange.opacity(0.7) : Color.primary.opacity(0.14), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(sending || sent)
-        .opacity(sent && !picked ? 0.5 : 1)
-    }
-
-    private func pick(_ label: String, part: Int, multiSelect: Bool) {
-        refused = false
-        if multiSelect {
-            var labels = picks[part] ?? []
-            if let index = labels.firstIndex(of: label) { labels.remove(at: index) } else { labels.append(label) }
-            picks[part] = labels
-            return
-        }
-        picks[part] = [label]
-        guard complete, !question.parts.contains(where: \.multiSelect) else { return }
-        Task {
-            // The pick shows before it goes, as on the notch.
-            try? await Task.sleep(for: .milliseconds(350))
-            await submit()
-        }
-    }
-
-    private func submit() async {
-        guard complete, !sending, !sent else { return }
-        sending = true
-        let ok = await send(question.parts.indices.map { picks[$0] ?? [] })
-        sending = false
-        sent = ok
-        refused = !ok
     }
 }
 

@@ -134,10 +134,7 @@ final class MacLink {
             MobileTranscriptItem(id: id, kind: .tool, text: name, detail: detail, at: at(minutes))
         }
         if session == "1" {
-            let options: [MobileTranscriptItem.Option] = [
-                .init(label: L("설정 맨 위", "Top of Settings"), detail: L("가장 먼저 보임", "Seen first")),
-                .init(label: L("화면 섹션 안", "In the Display section")), .init(label: L("헤더 메뉴", "Header menu")),
-            ]
+            let options = demoOptions
             return MobileTranscript(items: [
                 .init(id: "p1", kind: .prompt, text: L("설정에 다크 모드 토글 넣어줘.", "Add a dark mode toggle to Settings."), at: at(14)),
                 tool("t1", "Grep", "colorScheme", 14.2), tool("t2", "Read", "SettingsView.tsx", 14.3), tool("t3", "Edit", "theme.ts", 15),
@@ -145,9 +142,7 @@ final class MacLink {
                                                          "`theme.ts` holds the theme now, with `prefers-color-scheme` as the default."), at: at(16)),
                 .init(id: "q1", kind: .question, text: L("토글은 어디에 둘까요?", "Where should the toggle go?"),
                       options: options, at: at(16.5)),
-            ], before: nil, question: MobileQuestion(id: "q1", parts: [
-                .init(text: L("토글은 어디에 둘까요?", "Where should the toggle go?"), options: options, multiSelect: false),
-            ]))
+            ], before: nil, question: demoQuestion)
         }
         if before == nil {
             return MobileTranscript(items: [
@@ -221,6 +216,17 @@ final class MacLink {
         ], before: nil)
     }
 
+    private static var demoOptions: [MobileTranscriptItem.Option] {
+        [.init(label: L("설정 맨 위", "Top of Settings"), detail: L("가장 먼저 보임", "Seen first")),
+         .init(label: L("화면 섹션 안", "In the Display section")), .init(label: L("헤더 메뉴", "Header menu"))]
+    }
+
+    private static var demoQuestion: MobileQuestion {
+        MobileQuestion(id: "q1", parts: [
+            .init(text: L("토글은 어디에 둘까요?", "Where should the toggle go?"), options: demoOptions, multiSelect: false),
+        ])
+    }
+
     private static func demoActivity() -> MobileActivity {
         var days: [String: [String: Int64]] = [:]
         for (agent, scale) in [("claude", Int64(300_000_000)), ("codex", 40_000_000), ("gemini", 8_000_000)] {
@@ -237,10 +243,13 @@ final class MacLink {
         return MobileActivity(days: days, reading: false, finished: [
             MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
                          headline: L("라우터 테스트 14개 모두 통과했어요", "All 14 router tests pass"),
-                         finished: now.addingTimeInterval(-180)),
+                         finished: now.addingTimeInterval(-180), opens: true),
             MobileFinish(session: "codex:8", agent: .codex, title: "atlas-cli",
                          headline: L("4xx는 재시도하지 않게 했어요", "4xx errors are no longer retried"),
-                         finished: now.addingTimeInterval(-1260)),
+                         finished: now.addingTimeInterval(-1260), opens: true),
+            MobileFinish(session: "claude:6", agent: .claude, title: L("온보딩 화면", "Onboarding screens"),
+                         headline: L("첫 화면 애니메이션을 줄였어요", "Toned down the first screen's animation"),
+                         finished: now.addingTimeInterval(-7400), opens: true),
         ], today: MobileToday(sessions: 9, seconds: 18_720))
     }
 
@@ -251,7 +260,7 @@ final class MacLink {
             // The Mac demo's made-up projects (DemoDriver), so no real project or host is in a screenshot.
             MobileSession(id: "1", agent: .claude, project: "lumen-web", title: L("다크 모드 토글", "Dark mode toggle"), state: .asking,
                           since: now.addingTimeInterval(-420), lastActivity: now, host: nil,
-                          model: "Opus 5.5", environment: "Terminal"),
+                          model: "Opus 5.5", environment: "Terminal", question: Self.demoQuestion),
             MobileSession(id: "2", agent: .claude, project: "orbit-api", title: L("인보이스에 지역 세금", "Regional tax on invoices"),
                           state: .working, since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
                             MobileShell(id: "b1", title: "pnpm test billing", isMonitor: false, since: now.addingTimeInterval(-95)),
