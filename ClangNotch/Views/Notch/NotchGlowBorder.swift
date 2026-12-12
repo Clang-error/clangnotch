@@ -188,13 +188,11 @@ struct ClosedNotchToolTransitionWipe: View {
     }
 }
 
-/// 날개 알약: the tool name over a thin running line in the agent's colour.
+/// 날개 알약: the tool name over a thin running line in the working light's colour.
 struct ClosedToolTransitionLabel: View {
     let label: String
     let foregroundOpacity: Double
     let glowColor: Color
-    /// The running line's colours, when not `glowColor` alone.
-    var trackColors: [Color]? = nil
     var isPaused = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -210,7 +208,7 @@ struct ClosedToolTransitionLabel: View {
             .truncationMode(.tail)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(ClosedToolTrack(colors: trackColors ?? [glowColor], isPaused: isPaused))
+            .background(ClosedToolTrack(colors: [glowColor], isPaused: isPaused))
             .contentTransition(.opacity)
             .animation(.easeInOut(duration: 0.18), value: label)
             .overlay {

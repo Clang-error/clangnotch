@@ -163,18 +163,8 @@ struct ClangNotchContentView: View {
     }
 
     private let errorGlowColor = Color(red: 0.9, green: 0.2, blue: 0.2)
-    private let errorBrightColor = Color(red: 1.0, green: 0.3, blue: 0.3)
-    private let claudeGlowColor = Color(red: 0.9, green: 0.4, blue: 0.1)
-    private let claudeBrightColor = Color(red: 1.0, green: 0.55, blue: 0.2)
-    // Raised to Claude-level luminance: the darker blue left the sweeping border
-    // looking grainy and sluggish against the black notch.
-    private let codexGlowColor = Color(red: 0.2, green: 0.5, blue: 1.0)
-    private let codexBrightColor = Color(red: 0.5, green: 0.75, blue: 1.0)
-    private let geminiTone = GlowTone.gemini[0].bright
-    private let geminiTrackColors = GlowTone.gemini.map(\.bright)
-    // The closed wing's GPT icon glow keeps the original Codex blue.
-    private let codexIndicatorColor = Color(red: 0.1, green: 0.3, blue: 0.7)
-    private let doneBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
+    private let errorBrightColor = NotchPalette.danger
+    private func workTone(_ agent: MobileAgent) -> GlowTone { GlowTone.work(agent, colored: settings.agentGlowColors) }
 
     private struct DoneFlash: Equatable {
         enum Source {
@@ -209,7 +199,7 @@ struct ClangNotchContentView: View {
         let at = Date()
     }
 
-    private static let shellFailureRed = Color(red: 1.0, green: 0.33, blue: 0.3)
+    private static let shellFailureRed = NotchPalette.danger
 
     private var isExpanded: Bool {
         notchVM.notchState == .open || notchVM.notchState == .peeking
@@ -399,13 +389,14 @@ struct ClangNotchContentView: View {
         claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
     }
 
-    /// In the wings' order: Codex (left), Gemini's four, Claude (right).
+    /// In the wings' order: Codex (left), Gemini, Claude (right); one white light without agent colours.
     private var activityTones: [GlowTone] {
         var tones: [GlowTone] = []
-        if codexHasRealActivity { tones.append(GlowTone(glow: codexGlowColor, bright: codexBrightColor)) }
-        if geminiHasRealActivity { tones += GlowTone.gemini }
-        if claudeHasRealActivity { tones.append(GlowTone(glow: claudeGlowColor, bright: claudeBrightColor)) }
-        return tones.isEmpty ? [GlowTone(glow: currentGlowColor, bright: currentBrightColor)] : tones
+        if codexHasRealActivity { tones.append(workTone(.codex)) }
+        if geminiHasRealActivity { tones.append(workTone(.gemini)) }
+        if claudeHasRealActivity { tones.append(workTone(.claude)) }
+        if !settings.agentGlowColors && !tones.isEmpty { return [.neutral] }
+        return tones.isEmpty ? [currentTone] : tones
     }
 
     private var geminiSharesWings: Bool {
@@ -631,8 +622,7 @@ struct ClangNotchContentView: View {
         }
     }
 
-    private let chipAccent = NotchPalette.accent
-    private let lockedTint = Color(red: 1.0, green: 0.78, blue: 0.3)
+    private let lockedTint = NotchPalette.waiting
 
     private var cursorHoverPublisher: AnyPublisher<Bool, Never> {
         let enter = NotificationCenter.default.publisher(for: .notchCursorEntered).map { _ in true }
@@ -640,63 +630,24 @@ struct ClangNotchContentView: View {
         return enter.merge(with: exit).eraseToAnyPublisher()
     }
 
-    private var currentGlowColor: Color {
-        if showPermissionNotice && notchVM.notchState == .peeking {
-            return permissionCenter.queue.first?.agent == .codex ? codexGlowColor : claudeGlowColor
+    /// A dropdown that waits on an answer lights the notch in the waiting colour, a security alert in red.
+    private var currentTone: GlowTone {
+        if notchVM.notchState == .peeking {
+            if showPermissionNotice { return .waiting }
+            if showSecurityAlertNotice { return GlowTone(glow: errorGlowColor, bright: errorBrightColor) }
+            if showQuestionNotice { return .waiting }
+            if showChatQuestionNotice && chatQuestionItem != nil { return .waiting }
         }
-        if showSecurityAlertNotice && notchVM.notchState == .peeking {
-            return errorGlowColor
-        }
-        if showQuestionNotice && notchVM.notchState == .peeking {
-            return codexInputRequest == nil ? claudeGlowColor : codexGlowColor
-        }
-        if showChatQuestionNotice && notchVM.notchState == .peeking, let item = chatQuestionItem {
-            return agentAccent(item.agent)
-        }
-        if claudeHasRealActivity {
-            return claudeGlowColor
-        } else if codexHasRealActivity {
-            return codexGlowColor
-        } else if geminiHasRealActivity {
-            return GlowTone.gemini[0].glow
-        } else if settings.showSourceCodex && codexActive && !claudeActive {
-            return codexGlowColor
-        } else if settings.showSourceGemini && geminiActive && !claudeActive {
-            return GlowTone.gemini[0].glow
-        }
-        return claudeGlowColor
+        if claudeHasRealActivity { return workTone(.claude) }
+        if codexHasRealActivity { return workTone(.codex) }
+        if geminiHasRealActivity { return workTone(.gemini) }
+        if settings.showSourceCodex && codexActive && !claudeActive { return workTone(.codex) }
+        if settings.showSourceGemini && geminiActive && !claudeActive { return workTone(.gemini) }
+        return workTone(.claude)
     }
 
-    private var currentBrightColor: Color {
-        if showPermissionNotice && notchVM.notchState == .peeking {
-            return permissionCenter.queue.first?.agent == .codex ? codexBrightColor : claudeBrightColor
-        }
-        if showSecurityAlertNotice && notchVM.notchState == .peeking {
-            return errorBrightColor
-        }
-        if showQuestionNotice && notchVM.notchState == .peeking {
-            return codexInputRequest == nil ? claudeBrightColor : codexBrightColor
-        }
-        if showChatQuestionNotice && notchVM.notchState == .peeking, let item = chatQuestionItem {
-            switch item.agent {
-            case .claude: return claudeBrightColor
-            case .codex: return codexBrightColor
-            case .gemini: return GlowTone.gemini[0].bright
-            }
-        }
-        if claudeHasRealActivity {
-            return claudeBrightColor
-        } else if codexHasRealActivity {
-            return codexBrightColor
-        } else if geminiHasRealActivity {
-            return GlowTone.gemini[0].bright
-        } else if settings.showSourceCodex && codexActive && !claudeActive {
-            return codexBrightColor
-        } else if settings.showSourceGemini && geminiActive && !claudeActive {
-            return GlowTone.gemini[0].bright
-        }
-        return claudeBrightColor
-    }
+    private var currentGlowColor: Color { currentTone.glow }
+    private var currentBrightColor: Color { currentTone.bright }
 
     private var notchSurfaceSize: CGSize {
         CGSize(width: notchVM.notchSize.width,
@@ -1525,9 +1476,9 @@ struct ClangNotchContentView: View {
 
     private func wingColor(_ agent: ClosedWingAgent) -> Color {
         switch agent {
-        case .claude: return claudeGlowColor
-        case .codex: return codexIndicatorColor
-        case .gemini: return geminiTone
+        case .claude: return workTone(.claude).glow
+        case .codex: return workTone(.codex).glow
+        case .gemini: return workTone(.gemini).glow
         }
     }
 
@@ -1565,21 +1516,21 @@ struct ClangNotchContentView: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.75))
                 .lineLimit(1)
                 .fixedSize()
-        case .answer(let agent):
-            // The header's 답 대기 bubble, in the asking agent's colour (2026-12-06, wing draft B).
+        case .answer:
+            // The header's 답 대기 bubble, in the waiting colour.
             HStack(spacing: 4) {
                 Image(systemName: "bubble.left.fill")
                     .font(.system(size: 9, weight: .semibold))
                 Text("Answer")
                     .font(.system(size: 9, weight: .semibold))
             }
-            .foregroundColor(agent == .codex ? .blue : agent == .gemini ? geminiTone : .orange)
+            .foregroundColor(NotchPalette.waiting)
         case .needsOK:
             HStack(spacing: 4) {
                 NeedsOKDot()
                 Text("Needs OK")
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(.orange)
+                    .foregroundColor(NotchPalette.waiting)
             }
         case .locked:
             HStack(spacing: 4) {
@@ -1613,11 +1564,11 @@ struct ClangNotchContentView: View {
         case .doneText:
             Text("Done")
                 .font(.system(size: 10, weight: .medium))
-                .foregroundColor(doneBlue)
+                .foregroundColor(NotchPalette.done)
                 .lineLimit(1)
                 .fixedSize()
         case .check:
-            DoneCheckmarkView(color: doneBlue)
+            DoneCheckmarkView(color: NotchPalette.done)
                 .id(doneFlash?.id)
         case .icons(let agent, let count, let leading):
             if agent == .claude {
@@ -1632,15 +1583,14 @@ struct ClangNotchContentView: View {
             }
         case .dot(let active):
             Circle()
-                .fill(claudeGlowColor)
+                .fill(GlowTone.neutral.glow)
                 .frame(width: part.width, height: part.width)
-                .shadow(color: claudeGlowColor.opacity(active ? 0.6 : 0.3), radius: active ? 3 : 1)
+                .shadow(color: GlowTone.neutral.glow.opacity(active ? 0.6 : 0.3), radius: active ? 3 : 1)
         case .label(let text, let strong, let tone, let paused):
             ClosedToolTransitionLabel(
                 label: text,
                 foregroundOpacity: strong ? 0.85 : 0.7,
                 glowColor: wingColor(tone),
-                trackColors: tone == .gemini ? geminiTrackColors : nil,
                 isPaused: paused
             )
         case .shells(let count, let place, let agent):
@@ -2025,7 +1975,7 @@ struct ClangNotchContentView: View {
     /// The header's left side (2026-12-06, draft C, like the dock's picked tab): at rest an
     /// outlined capsule with a grey dot and 대기 중; at work a capsule filled with the ink, the
     /// working agents' icons and 작업 중 N; then each agent's icon and session count, bare; answers
-    /// and approvals waiting, a red capsule.
+    /// and approvals waiting, an amber capsule.
     private func agentOverview(compact: Bool) -> some View {
         HStack(spacing: 8) {
             let agents = overviewWorkingAgents
@@ -2063,10 +2013,10 @@ struct ClangNotchContentView: View {
                         .font(.system(size: 11, weight: .semibold))
                     Text(compact ? "\(attentionCount)" : overviewAskingText)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.black)
                 .padding(.horizontal, 10)
                 .frame(height: HeaderChipMetrics.height)
-                .background(Capsule().fill(Color.red.opacity(0.85)))
+                .background(Capsule().fill(NotchPalette.waiting.opacity(0.85)))
                 .modifier(Breathing(active: true))
                 .help(L("응답 대기", "Waiting for your response"))
             }
@@ -2108,8 +2058,7 @@ struct ClangNotchContentView: View {
     }
 
     private var overviewGlow: GlowSweepText {
-        let claude = GlowTone(glow: claudeGlowColor, bright: claudeBrightColor)
-        return GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [claude])
+        GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [workTone(.claude)])
     }
 
     /// The page picked, or 전체 once its agent is turned off.
@@ -2202,7 +2151,7 @@ struct ClangNotchContentView: View {
                         Button(L("사용량 설정 열기", "Open usage settings")) { openSettings() }
                             .buttonStyle(.plain)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(chipAccent)
+                            .foregroundStyle(NotchPalette.ink)
                     }
                 }
             }
@@ -2257,8 +2206,8 @@ struct ClangNotchContentView: View {
                 }
                 if settings.showSourceCodex, let request = codexQuestions.first {
                     let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
-                    NotchSection(title: "NEEDS YOU", agent: .codex, rail: codexGlowColor, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
-                        QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: .blue,
+                    NotchSection(title: "NEEDS YOU", agent: .codex, rail: NotchPalette.waiting, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
+                        QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
                                             onSubmit: codexQuestionAnswer(for: request),
                                             openTitle: sessionId.map { openTitle(.codex, $0) },
                                             onOpen: sessionId.map { id in {
@@ -2272,7 +2221,7 @@ struct ClangNotchContentView: View {
                     }
                 }
                 if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudePermissionSessions.isEmpty {
-                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: claudeGlowColor, onDismiss: {
+                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: {
                         if let session = claudePermissionSessions.first {
                             claudeCodeManager.dismissPermission(sessionId: session.id)
                         }
@@ -2291,7 +2240,7 @@ struct ClangNotchContentView: View {
                             Label(permissionSession.map { openTitle(.claude, $0.id) } ?? L("에디터에서 권한 확인", "Review permission in your editor"),
                                   systemImage: permissionSession.map { acknowledgesOnly(.claude, $0.id) } == true ? "checkmark" : "arrow.up.forward.app")
                                 .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(NotchPalette.waiting)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 6)
@@ -2301,8 +2250,8 @@ struct ClangNotchContentView: View {
                 }
                 if settings.showSourceClaudeCode, let request = claudeQuestions.first {
                     let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
-                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: claudeGlowColor, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
-                        QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
+                    NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
+                        QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
                                             onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
                                                 : claudeQuestionAnswer(for: request),
                                             openTitle: sessionId.map { openTitle(.claude, $0) },
@@ -2320,12 +2269,12 @@ struct ClangNotchContentView: View {
                 }
                 if let item = chatQuestions.first {
                     let src = DoneFlash.Source(item.agent)
-                    NotchSection(title: "NEEDS YOU", agent: mobileAgent(for: item.agent), rail: agentAccent(item.agent),
+                    NotchSection(title: "NEEDS YOU", agent: mobileAgent(for: item.agent), rail: NotchPalette.waiting,
                                  onDismiss: { chatQuestionCenter.dismiss(id: item.id) }) {
                         ChatQuestionCardView(
                             item: item,
                             projectName: sessionLabel(src, item.sessionId),
-                            accent: agentAccent(item.agent),
+                            accent: NotchPalette.waiting,
                             openTitle: openTitle(src, item.sessionId),
                             openIcon: openIcon(src, item.sessionId),
                             onOpen: { goToChatQuestionSession(item) }
@@ -2359,7 +2308,7 @@ struct ClangNotchContentView: View {
         Group {
             if showPermissionNotice, let item = permissionCenter.queue.first ?? shownPermission {
                 PermissionPeekHeader(item: item, position: 1, total: permissionCenter.queue.count,
-                                     accent: agentAccent(item.agent), side: wingSide) {
+                                     accent: NotchPalette.waiting, side: wingSide) {
                     permissionCenter.decide(item.id, .terminal)
                 }
             } else if showSecurityAlertNotice, let alert = securityAlertItem {
@@ -2373,13 +2322,13 @@ struct ClangNotchContentView: View {
                               title: wrapUp ? L("다음 단계", "Next step")
                                   : count > 1 ? L("질문 \(min(questionStep, count - 1) + 1)/\(count)", "Question \(min(questionStep, count - 1) + 1)/\(count)")
                                   : L("질문", "Question"),
-                              accent: questionNoticeColor, side: wingSide, dismissOpen: $questionDismissOpen,
+                              accent: NotchPalette.waiting, side: wingSide, dismissOpen: $questionDismissOpen,
                               scale: wrapUp ? 1 : questionScale,
                               onDismiss: { dismissQuestionNotice() }, onClear: { clearQuestionNotice() })
             } else if showChatQuestionNotice, let item = chatQuestionItem {
                 AskPeekHeader(agent: item.agent,
                               title: L("확인 필요", "Needs reply"),
-                              accent: agentAccent(item.agent), side: wingSide, dismissOpen: $chatQuestionDismissOpen,
+                              accent: NotchPalette.waiting, side: wingSide, dismissOpen: $chatQuestionDismissOpen,
                               onDismiss: { dismissChatQuestionNotice() }, onClear: { clearChatQuestionNotice() })
             } else if showPermissionNotice {
                 Color.clear
@@ -2390,7 +2339,7 @@ struct ClangNotchContentView: View {
             } else if let doneNotice {
                 DonePeekHeader(agent: doneNotice.source.agent,
                                elapsed: doneNotice.turn.elapsed,
-                               accent: doneNotice.failure == nil ? doneBlue : Self.shellFailureRed, side: wingSide,
+                               accent: doneNotice.failure == nil ? NotchPalette.done : Self.shellFailureRed, side: wingSide,
                                label: doneNotice.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
                     dismissDoneNotice()
                 }
@@ -2478,9 +2427,6 @@ struct ClangNotchContentView: View {
         return { answers in manager.answerInputRequest(request, sessionId: sessionId, answers: answers) }
     }
 
-    private var questionNoticeColor: Color {
-        codexInputRequest == nil ? .orange : codexGlowColor
-    }
 
     private var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
 
@@ -2552,7 +2498,7 @@ struct ClangNotchContentView: View {
         return WrapUpDropdownView(
             request: request,
             projectName: sessionId.map { sessionLabel(.claude, $0) } ?? SessionLabel(folder: ""),
-            accent: agentAccent(.claude),
+            accent: NotchPalette.waiting,
             openTitle: askingSessionOpenTitle,
             onOpen: { goToAskingSession() },
             dismissOpen: $questionDismissOpen,
@@ -2579,7 +2525,7 @@ struct ClangNotchContentView: View {
 
             if let request = codexInputRequest {
                 ScrollView(.vertical) {
-                    QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: .blue,
+                    QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
                                         onSubmit: codexQuestionAnswer, goTitle: askingSessionOpenTitle,
                                         goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 })
@@ -2588,7 +2534,7 @@ struct ClangNotchContentView: View {
                 .scrollIndicators(.never)
             } else if let request = claudeInputRequest {
                 ScrollView(.vertical) {
-                    QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: .orange,
+                    QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
                                         onSubmit: claudeQuestionAnswer, goTitle: askingSessionOpenTitle,
                                         goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 }, allowsCustom: true)
@@ -2610,7 +2556,7 @@ struct ClangNotchContentView: View {
         let content = VStack(spacing: 6) {
             questionHeader
             QuestionOptionsView(questions: codexInputRequest?.questions ?? claudeInputRequest?.questions ?? [],
-                                sourceName: codexInputRequest == nil ? "Claude" : "Codex", accentColor: questionNoticeColor,
+                                sourceName: codexInputRequest == nil ? "Claude" : "Codex", accentColor: NotchPalette.waiting,
                                 onSubmit: { _ in }, goTitle: askingSessionOpenTitle, onGo: {}, scale: 1.4,
                                 allowsCustom: codexInputRequest == nil)
         }
@@ -2645,18 +2591,17 @@ struct ClangNotchContentView: View {
                         .tracking(0.8)
                         .foregroundColor(NotchPalette.ink.opacity(0.4))
                     if showPlan, let plan = rateLimits.planType, !plan.isEmpty {
-                        PlanBadge(text: plan.prefix(1).uppercased() + plan.dropFirst(),
-                                  tint: Color(red: 0.2, green: 0.5, blue: 1.0))
+                        PlanBadge(text: plan.prefix(1).uppercased() + plan.dropFirst())
                     }
                     if rateLimits.limitReached {
                         // A window can sit well under 100% while a different one
                         // is what's actually blocking, so say so outright.
                         Text(L("한도 도달", "Limit reached"))
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.red)
+                            .foregroundColor(NotchPalette.danger)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.red.opacity(0.18), in: Capsule())
+                            .background(NotchPalette.danger.opacity(0.18), in: Capsule())
                     }
                     Spacer()
                     if codexManager.isRefreshingRateLimits {
@@ -2721,15 +2666,15 @@ struct ClangNotchContentView: View {
                         .tracking(0.8)
                         .foregroundColor(NotchPalette.ink.opacity(0.4))
                     if showPlan, let plan = usage.plan {
-                        PlanBadge(text: plan, tint: GlowTone.gemini[0].glow, stops: MobileAgent.gemini.badgeStops)
+                        PlanBadge(text: plan)
                     }
                     if [usage.fiveHour, usage.weekly].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
                         Text(L("한도 도달", "Limit reached"))
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.red)
+                            .foregroundColor(NotchPalette.danger)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.red.opacity(0.18), in: Capsule())
+                            .background(NotchPalette.danger.opacity(0.18), in: Capsule())
                     }
                     Spacer()
                     if geminiManager.isRefreshingUsage {
@@ -3154,7 +3099,7 @@ struct ClangNotchContentView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                // Whose question it is: the agent's colour washing in from the corner.
+                // Something waits on the user: the waiting colour washing in from the corner.
                 if let rail {
                     LinearGradient(colors: [rail.opacity(0.24), rail.opacity(0.05), .clear],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -3443,7 +3388,7 @@ struct ClangNotchContentView: View {
         codexInputRequest = request
         claudeInputRequest = nil
 
-        showInputNotice(questions: request.questions, sourceName: "Codex", accentColor: .blue)
+        showInputNotice(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting)
     }
 
     private func triggerClaudeInputNotice(_ request: ClaudeInputRequest) {
@@ -3460,7 +3405,7 @@ struct ClangNotchContentView: View {
                          width: permissionNotchWidth)
             return
         }
-        showInputNotice(questions: request.questions, sourceName: "Claude", accentColor: .orange)
+        showInputNotice(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting)
     }
 
     private func showInputNotice(questions: [AgentInputQuestion], sourceName: String, accentColor: Color) {
@@ -3563,7 +3508,7 @@ struct ClangNotchContentView: View {
         return ChatQuestionDropdownView(
             item: item,
             projectName: sessionLabel(src, item.sessionId),
-            accent: agentAccent(item.agent),
+            accent: NotchPalette.waiting,
             openTitle: openTitle(src, item.sessionId),
             openIcon: openIcon(src, item.sessionId),
             onOpen: { goToChatQuestionSession(item) }
@@ -3819,19 +3764,11 @@ struct ClangNotchContentView: View {
 
     // MARK: - 권한 드롭다운 / 완료 드롭다운
 
-    private func agentAccent(_ agent: PermissionRequestItem.Agent) -> Color {
-        switch agent {
-        case .claude: claudeGlowColor
-        case .codex: codexGlowColor
-        case .gemini: GlowTone.gemini[0].glow
-        }
-    }
-
     @ViewBuilder
     private func permissionDropdown(_ item: PermissionRequestItem, expanded: Bool? = nil) -> some View {
         if let title = item.offerTitle {
             SessionOfferDropdownView(title: title, sessionLabel: item.sessionId.map { sessionLabel(.claude, $0) } ?? SessionLabel(folder: item.projectName),
-                                     accent: agentAccent(.claude)) { decision in
+                                     accent: NotchPalette.waiting) { decision in
                 permissionCenter.decide(item.id, decision)
                 // 앱에서 고르기 brings the app forward, where its card shows now.
                 if decision == .terminal, let sessionId = item.sessionId { focusSession(.claude, sessionId) }
@@ -3844,7 +3781,7 @@ struct ClangNotchContentView: View {
 
     private func plainPermissionDropdown(_ item: PermissionRequestItem, expanded: Bool?) -> some View {
         PermissionDropdownView(
-            item: item, position: 1, total: permissionCenter.queue.count, accent: agentAccent(item.agent),
+            item: item, position: 1, total: permissionCenter.queue.count, accent: NotchPalette.waiting,
             inTerminal: item.sessionId.flatMap { sessionDestination(DoneFlash.Source(item.agent), $0) }?.isTerminal ?? true,
             expanded: expanded ?? (expandedPermission == item.id),
             onExpand: {
@@ -4035,7 +3972,7 @@ struct ClangNotchContentView: View {
         DoneDropdownView(
             agent: notice.source.agent,
             projectName: notice.projectName, turn: notice.turn,
-            accent: notice.failure == nil ? doneBlue : Self.shellFailureRed,
+            accent: notice.failure == nil ? NotchPalette.done : Self.shellFailureRed,
             openTitle: openTitle(notice.source, notice.turn.sessionId),
             openIcon: openIcon(notice.source, notice.turn.sessionId), failure: notice.failure
         ) {

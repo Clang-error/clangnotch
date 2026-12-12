@@ -76,31 +76,18 @@ struct GlowTone: Equatable {
     /// Runs on into the next blending tone at an even pace, with no hold and no easing.
     var blends = false
 
-    /// Blue, green, yellow and red in hue order, with steps between each pair found in HSB:
-    /// straight across in RGB, blue to red went through grey and yellow to green through olive,
-    /// and four colours held and eased in turn flickered. Blue first, out of Codex's blue, and
-    /// red last, into Claude's orange.
-    static let gemini: [GlowTone] = {
-        let anchors = [(0.19, 0.53, 1.0), (0.0, 0.73, 0.36), (0.98, 0.74, 0.02), (0.99, 0.25, 0.24)]
-            .map { NSColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
-        let steps = 4
-        var colours: [NSColor] = []
-        for (from, to) in zip(anchors, anchors.dropFirst()) {
-            var (h1, s1, b1, h2, s2, b2, alpha) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-            from.getHue(&h1, saturation: &s1, brightness: &b1, alpha: &alpha)
-            to.getHue(&h2, saturation: &s2, brightness: &b2, alpha: &alpha)
-            for step in 0..<steps {
-                let t = CGFloat(step) / CGFloat(steps)
-                colours.append(NSColor(colorSpace: .sRGB, hue: h1 + (h2 - h1) * t, saturation: s1 + (s2 - s1) * t,
-                                       brightness: b1 + (b2 - b1) * t, alpha: 1))
-            }
+    static let neutral = GlowTone(glow: Color(white: 0.72), bright: .white)
+    static let waiting = GlowTone(glow: NotchPalette.waiting, bright: NotchPalette.waiting)
+
+    /// A working agent's light: white, or its own colour with 글로우에 에이전트 색.
+    static func work(_ agent: MobileAgent, colored: Bool) -> GlowTone {
+        guard colored else { return .neutral }
+        switch agent {
+        case .claude: return GlowTone(glow: Color(red: 0.9, green: 0.4, blue: 0.1), bright: Color(red: 1.0, green: 0.55, blue: 0.2))
+        case .codex: return GlowTone(glow: Color(red: 0.2, green: 0.5, blue: 1.0), bright: Color(red: 0.5, green: 0.75, blue: 1.0))
+        case .gemini: return GlowTone(glow: Color(red: 0.61, green: 0.45, blue: 0.8), bright: Color(red: 0.78, green: 0.67, blue: 0.92))
         }
-        colours.append(anchors[anchors.count - 1])
-        return colours.map {
-            GlowTone(glow: Color(nsColor: $0), bright: Color(nsColor: $0.blended(withFraction: 0.4, of: .white) ?? $0),
-                     weight: 1 / Double(colours.count), blends: true)
-        }
-    }()
+    }
 
     /// Where each tone's hold starts and ends over one sweep, as pairs: shares by weight laid
     /// over `visible` (the part of the sweep the band is on the notch), with a fade between

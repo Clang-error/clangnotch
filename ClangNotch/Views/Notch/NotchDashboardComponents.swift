@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum NotchPalette {
-    static let accent = Color(red: 0.57, green: 0.88, blue: 0.77)
     static let background = Color(red: 0.045, green: 0.055, blue: 0.065)
     /// Text and line colour inside the notch; follows the `colorScheme` the notch sets.
     static let ink = dynamic(dark: .white, light: .black)
     static let inkInverse = dynamic(dark: .black, light: .white)
-    /// Background shells: the 셸 줄 and the 세션 화면's shell steps.
-    static let shellBlue = Color(red: 0.35, green: 0.7, blue: 1.0)
+    /// Colour in the notch means a state, never an agent: waiting on the user, danger, done.
+    static let waiting = Color(red: 1.0, green: 0.74, blue: 0.24)
+    static let danger = Color(red: 1.0, green: 0.33, blue: 0.3)
+    static let done = Color(red: 0.32, green: 0.84, blue: 0.5)
 
     private static func dynamic(dark: NSColor, light: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -269,7 +270,7 @@ struct NotchNavigationButton: View {
                     .frame(height: 15)
                     .overlay(alignment: .topTrailing) {
                         if needsAttention {
-                            Circle().fill(.red).frame(width: 5, height: 5).offset(x: 5, y: -1)
+                            Circle().fill(NotchPalette.waiting).frame(width: 5, height: 5).offset(x: 5, y: -1)
                         }
                     }
                 Group {

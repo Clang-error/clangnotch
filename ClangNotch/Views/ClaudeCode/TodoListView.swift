@@ -55,8 +55,8 @@ private struct TodoRow: View {
     private var tint: Color {
         switch todo.status {
         case .pending: NotchPalette.ink.opacity(0.4)
-        case .inProgress: .orange
-        case .completed: .green
+        case .inProgress: NotchPalette.ink
+        case .completed: NotchPalette.done
         }
     }
 }

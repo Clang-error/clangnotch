@@ -369,7 +369,7 @@ private struct UnifiedWorkspaceSessionRow: View {
         return nil
     }
 
-    /// `note`: the context close to compaction, drawn as its own orange chip after the text.
+    /// `note`: the context close to compaction, drawn as its own chip after the text.
     private var subtitle: (text: String, warns: Bool, note: String?)? {
         if let note = compactionNote {
             if let preview { return (preview, false, note.text) }
@@ -397,9 +397,10 @@ private struct UnifiedWorkspaceSessionRow: View {
     }
 
     private var activeOutline: [Color]? {
-        if claudeActive { return [Color(red: 0.9, green: 0.4, blue: 0.1)] }
-        if codexActive { return [Color(red: 0.2, green: 0.5, blue: 1.0)] }
-        if geminiActive { return GlowTone.gemini.map(\.glow) }
+        let colored = settings.agentGlowColors
+        if claudeActive { return [GlowTone.work(.claude, colored: colored).glow] }
+        if codexActive { return [GlowTone.work(.codex, colored: colored).glow] }
+        if geminiActive { return [GlowTone.work(.gemini, colored: colored).glow] }
         return nil
     }
 
@@ -455,7 +456,7 @@ private struct UnifiedWorkspaceSessionRow: View {
             HStack(spacing: 10) {
                 HStack(spacing: 2) {
                     if !group.claude.isEmpty {
-                        sourceIcon("ClaudeIcon", glow: .orange, active: claudeActive)
+                        sourceIcon("ClaudeIcon", glow: GlowTone.work(.claude, colored: settings.agentGlowColors).glow, active: claudeActive)
                             .overlay {
                                 if let claudeHat {
                                     ClaudeIconHatView(hat: claudeHat, iconSize: Self.iconSize)
@@ -470,8 +471,8 @@ private struct UnifiedWorkspaceSessionRow: View {
                                 if !Task.isCancelled { hatClock &+= 1 }
                             }
                     }
-                    if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: .blue, active: codexActive) }
-                    if !group.gemini.isEmpty { geminiIcon }
+                    if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: GlowTone.work(.codex, colored: settings.agentGlowColors).glow, active: codexActive) }
+                    if !group.gemini.isEmpty { sourceIcon("GeminiIcon", glow: GlowTone.work(.gemini, colored: settings.agentGlowColors).glow, active: geminiActive) }
                 }
                 .frame(minWidth: Self.iconSize, alignment: .leading)
 
@@ -483,15 +484,15 @@ private struct UnifiedWorkspaceSessionRow: View {
                             .lineLimit(1)
                         if let session = group.claude.first {
                             SourceBadge(label: manager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Claude",
-                                        color: .orange, active: claudeActive)
+                                        active: claudeActive)
                         }
                         if let session = group.codex.first {
                             SourceBadge(label: codexManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Codex",
-                                        color: .blue, active: codexActive)
+                                        active: codexActive)
                         }
                         if let session = group.gemini.first {
                             SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini",
-                                        colors: GlowTone.gemini.map(\.glow), active: geminiActive)
+                                        active: geminiActive)
                         }
                         HStack(spacing: 3) {
                             Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
@@ -512,10 +513,10 @@ private struct UnifiedWorkspaceSessionRow: View {
                                 Text("\(subagentCount)")
                             }
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.orange)
+                            .foregroundColor(NotchPalette.ink.opacity(0.75))
                             .padding(.horizontal, 5)
                             .frame(height: 16)
-                            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                            .background(NotchPalette.ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                             .fixedSize()
                             .help(L("서브에이전트 \(subagentCount)개 실행 중",
                                     subagentCount == 1 ? "Running 1 subagent" : "Running \(subagentCount) subagents"))
@@ -546,16 +547,16 @@ private struct UnifiedWorkspaceSessionRow: View {
                                         .shadow(color: dot, radius: 2.5)
                                 }
                                 Text(subtitle.text)
-                                    .foregroundStyle(subtitle.warns ? Color.orange
+                                    .foregroundStyle(subtitle.warns ? NotchPalette.waiting
                                                      : NotchPalette.ink.opacity(activeOutline == nil ? 0.58 : 0.86))
                                     .layoutPriority(1)
                                 if let note = subtitle.note {
                                     Text(note)
                                         .font(.system(size: 10, weight: .semibold))
-                                        .foregroundColor(.orange)
+                                        .foregroundColor(NotchPalette.waiting)
                                         .padding(.horizontal, 5)
                                         .frame(height: 15)
-                                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                                        .background(NotchPalette.waiting.opacity(0.14), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                                         .fixedSize()
                                 }
                             }
@@ -591,7 +592,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                 if let activeOutline {
                     TracingGlowOutline(cornerRadius: 10, colors: activeOutline, since: workStart)
                 } else if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(NotchPalette.ink.opacity(0.3), lineWidth: 1)
                 }
             }
             .contentShape(Rectangle())
@@ -671,14 +672,6 @@ private struct UnifiedWorkspaceSessionRow: View {
 
     private static let iconSize: CGFloat = 16
 
-    /// Its glow is the icon itself blurred, as the phone's widget draws it, so it holds all four colours.
-    private var geminiIcon: some View {
-        let icon = Image("GeminiIcon").resizable().frame(width: Self.iconSize, height: Self.iconSize)
-        return icon
-            .opacity(geminiActive ? 1 : 0.55)
-            .background { if geminiActive { icon.blur(radius: 4).opacity(0.9) } }
-    }
-
     private func sourceIcon(_ name: String, glow: Color, active: Bool) -> some View {
         Image(name)
             .resizable()
@@ -715,7 +708,7 @@ private struct SubagentRows: View {
                                 .resizable()
                                 .foregroundColor(NotchPalette.ink)
                                 .frame(width: 11, height: 11)
-                                .shadow(color: Color.orange.opacity(0.8), radius: 3)
+                                .shadow(color: GlowTone.work(.claude, colored: settings.agentGlowColors).glow.opacity(0.8), radius: 3)
                                 .overlay {
                                     if settings.experimentalClaudeIconHats {
                                         ClaudeIconHatView(hat: .propeller, iconSize: 11)
@@ -740,17 +733,17 @@ private struct SubagentRows: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(NotchPalette.ink)
                                 .frame(width: 11, height: 11)
-                                .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
+                                .shadow(color: NotchPalette.ink.opacity(0.6), radius: 3)
                         } name: {
                             HStack(spacing: 5) {
                                 Text(shell.title)
                                 if shell.isMonitor {
                                     Text("Monitor")
                                         .font(.system(size: 10, weight: .semibold))
-                                        .foregroundColor(NotchPalette.shellBlue)
+                                        .foregroundColor(NotchPalette.ink.opacity(0.75))
                                         .padding(.horizontal, 4)
                                         .frame(height: 15)
-                                        .background(NotchPalette.shellBlue.opacity(0.18),
+                                        .background(NotchPalette.ink.opacity(0.1),
                                                     in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                                         .fixedSize()
                                 }
@@ -813,33 +806,16 @@ private struct SubagentRows: View {
 
 private struct SourceBadge: View {
     let label: String
-    /// Never empty; several (Gemini) lie side by side, left to right.
-    let colors: [Color]
     let active: Bool
-
-    init(label: String, colors: [Color], active: Bool) {
-        self.label = label
-        self.colors = colors
-        self.active = active
-    }
-
-    init(label: String, color: Color, active: Bool) {
-        self.init(label: label, colors: [color], active: active)
-    }
 
     var body: some View {
         Text(label)
             .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(fill(active ? 1 : 0.8))
+            .foregroundStyle(NotchPalette.ink.opacity(active ? 0.85 : 0.6))
             .padding(.horizontal, 5)
             .frame(height: 16)
-            .background(fill(active ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+            .background(NotchPalette.ink.opacity(active ? 0.12 : 0.08), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             .fixedSize()
-    }
-
-    private func fill(_ opacity: Double) -> LinearGradient {
-        LinearGradient(colors: (colors.count > 1 ? colors : colors + colors).map { $0.opacity(opacity) },
-                       startPoint: .leading, endPoint: .trailing)
     }
 }
 

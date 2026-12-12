@@ -16,10 +16,8 @@ final class MenuBarController: NSObject {
     /// The still glyph on the button, so a session list refresh doesn't redraw it.
     private var staticIconKey: String?
 
-    private static let claudeColors = [NSColor(srgbRed: 1.0, green: 0.62, blue: 0.18, alpha: 1), NSColor(srgbRed: 1.0, green: 0.31, blue: 0.48, alpha: 1)]
-    private static let codexColors = [NSColor(srgbRed: 0.18, green: 0.49, blue: 1.0, alpha: 1), NSColor(srgbRed: 0.15, green: 0.83, blue: 0.90, alpha: 1)]
-    private static let bothColors: [NSColor] = [.systemOrange, .systemBlue]
-    private static let geminiColors = GlowTone.gemini.map { NSColor($0.glow) }
+    private static let workingColors = [NSColor(white: 1, alpha: 1), NSColor(white: 0.55, alpha: 1)]
+    private static let waitingColor = NSColor(NotchPalette.waiting)
     private static let idleGray = NSColor(white: 0.75, alpha: 1)
     private static let frameCount = 10
     private static let frameInterval: TimeInterval = 0.2
@@ -30,6 +28,7 @@ final class MenuBarController: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateMenuBarVisibility()
+                self?.updateIconForCurrentState()
             }
 
         TetherPlaceMonitor.shared.$activePlaceName
@@ -111,22 +110,20 @@ final class MenuBarController: NSObject {
                 staticIconKey = "idle"
             }
         case .working(let claude, let codex, let gemini, _):
-            let key: String
-            let colors: [NSColor]
-            if gemini && (claude || codex) {
-                key = "gemini+\(claude)+\(codex)"
-                colors = (codex ? [.systemBlue] : []) + Self.geminiColors + (claude ? [.systemOrange] : [])
-            } else if gemini { key = "gemini"; colors = Self.geminiColors }
-            else if claude && codex { key = "both"; colors = Self.bothColors }
-            else if claude { key = "claude"; colors = Self.claudeColors }
-            else { key = "codex"; colors = Self.codexColors }
+            let agents = (codex ? [MobileAgent.codex] : []) + (gemini ? [.gemini] : []) + (claude ? [.claude] : [])
+            let colored = AppSettings.shared.agentGlowColors && !agents.isEmpty
+            let key = colored ? agents.map(\.rawValue).joined(separator: "+") : "working"
+            let colors = colored ? agents.flatMap { agent -> [NSColor] in
+                let tone = GlowTone.work(agent, colored: true)
+                return [NSColor(tone.glow), NSColor(tone.bright)]
+            } : Self.workingColors
             staticIconKey = nil
             startAnimation(key: key, colors: colors)
         case .needsPermission, .awaitingAnswer:
             stopAnimation()
-            if staticIconKey != "red" {
-                button.image = Self.notchGlyph(colors: [.systemRed])
-                staticIconKey = "red"
+            if staticIconKey != "waiting" {
+                button.image = Self.notchGlyph(colors: [Self.waitingColor])
+                staticIconKey = "waiting"
             }
         }
     }

@@ -41,42 +41,6 @@ extension MobileAgent {
         case .gemini: "Gemini"
         }
     }
-
-    var notchTint: Color {
-        switch self {
-        case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)
-        case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
-        case .gemini: Color(red: 0.26, green: 0.52, blue: 0.96)
-        }
-    }
-
-    /// The 작업량 card's colours, fewest tokens to most. Gemini takes the 2024 Gemini star's blue,
-    /// violet and pink (2026-12-04, 시안 B): its blue alone was Codex's.
-    var notchStops: [Color] {
-        switch self {
-        case .gemini: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.61, green: 0.45, blue: 0.80),
-                       Color(red: 0.85, green: 0.40, blue: 0.44)]
-        default: [notchTint]
-        }
-    }
-
-    /// The plan badge's colours: Gemini's four, as its model badge on the 세션 줄.
-    var badgeStops: [Color] {
-        self == .gemini ? GlowTone.gemini.map(\.glow) : notchStops
-    }
-
-    /// `notchStops` at 0…1.
-    func notchTint(at x: Double) -> Color {
-        let stops = notchStops.map { NSColor($0).usingColorSpace(.sRGB) ?? .gray }
-        guard stops.count > 1 else { return notchTint }
-        let place = min(max(x, 0), 1) * Double(stops.count - 1)
-        let index = min(Int(place), stops.count - 2)
-        let t = CGFloat(place - Double(index))
-        let a = stops[index], b = stops[index + 1]
-        return Color(red: a.redComponent + (b.redComponent - a.redComponent) * t,
-                     green: a.greenComponent + (b.greenComponent - a.greenComponent) * t,
-                     blue: a.blueComponent + (b.blueComponent - a.blueComponent) * t)
-    }
 }
 
 struct AgentMark: View {
@@ -266,7 +230,7 @@ struct OverviewLimitsCard: View {
         let dim = stale ? LimitsStalePill.dim : 1
         let percent = shown?.usedPercent ?? 0
         let tier = shown?.pace?.tier
-        let color: Color = blocked || percent >= 100 ? .red : Self.color(tier)
+        let color: Color = blocked || percent >= 100 ? NotchPalette.danger : Self.color(tier)
         let forecast = blocked ? nil : shown?.pace.flatMap(Self.forecast)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 6) {
@@ -295,12 +259,12 @@ struct OverviewLimitsCard: View {
                     } else {
                         Text("\(Int(percent.rounded()))")
                             + Text("%").font(.system(size: agent == nil ? 11 : 12, weight: .semibold))
-                                .foregroundStyle((blocked || tier == .fast ? Color.red : NotchPalette.ink).opacity(0.7))
+                                .foregroundStyle((blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink).opacity(0.7))
                     }
                 }
                 .font(.system(size: agent == nil ? 14 : 18, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(blocked || tier == .fast ? Color.red : NotchPalette.ink)
+                .foregroundStyle(blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink)
                 .opacity(dim)
             }
             .lineLimit(1)
@@ -313,11 +277,11 @@ struct OverviewLimitsCard: View {
                 if blocked {
                     Text(L("한도 도달", "Limit reached"))
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color.red.opacity(0.9))
+                        .foregroundStyle(NotchPalette.danger.opacity(0.9))
                 } else if let tier {
                     Text(Self.label(tier)).fontWeight(.semibold).foregroundStyle(Self.color(tier))
                         + Text(forecast.map { ", \($0.text)" } ?? "")
-                            .foregroundStyle(forecast?.warns == true ? Color.red.opacity(0.8) : NotchPalette.ink.opacity(0.62))
+                            .foregroundStyle(forecast?.warns == true ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.62))
                 } else {
                     Text(" ")
                 }
@@ -409,9 +373,9 @@ struct OverviewLimitsCard: View {
 
     static func color(_ tier: MobileUsage.Pace.Tier?) -> Color {
         switch tier {
-        case .easy, nil: .green
-        case .brisk: .yellow
-        case .fast: .red
+        case .easy, nil: NotchPalette.ink.opacity(0.7)
+        case .brisk: NotchPalette.waiting
+        case .fast: NotchPalette.danger
         }
     }
 }
@@ -437,7 +401,7 @@ struct OverviewLimitGauge {
     }
 
     var color: Color {
-        blocked || limit.usedPercent >= 100 ? .red : OverviewLimitsCard.color(limit.pace?.tier)
+        blocked || limit.usedPercent >= 100 ? NotchPalette.danger : OverviewLimitsCard.color(limit.pace?.tier)
     }
 
     /// The 5시간 window's mark beside its figures, the week's for the other.
@@ -480,7 +444,7 @@ private struct LimitRingTile: View {
                             Text(gauge.percent)
                                 .font(.system(size: 16, weight: .semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(gauge.warns ? Color.red : NotchPalette.ink)
+                                .foregroundStyle(gauge.warns ? NotchPalette.danger : NotchPalette.ink)
                             HStack(spacing: 3) {
                                 Image(systemName: gauge.symbol).font(.system(size: 8)).accessibilityHidden(true)
                                 Text(gauge.label)
@@ -507,10 +471,10 @@ private struct LimitRingTile: View {
                                 .accessibilityHidden(true)
                             Text(gauge.label).foregroundStyle(NotchPalette.ink.opacity(0.45))
                             if gauge.blocked {
-                                Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(Color.red.opacity(0.9))
+                                Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(NotchPalette.danger.opacity(0.9))
                             } else if let forecast = gauge.forecast {
                                 Text(forecast.text)
-                                    .foregroundStyle(forecast.warns ? Color.red.opacity(0.8) : NotchPalette.ink.opacity(0.7))
+                                    .foregroundStyle(forecast.warns ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.7))
                             }
                         }
                     }
@@ -574,12 +538,12 @@ struct LimitsStalePill: View {
     var body: some View {
         Label(L("갱신 실패", "Update failed"), systemImage: "exclamationmark.triangle.fill")
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.orange)
+            .foregroundStyle(NotchPalette.waiting)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.16), in: Capsule())
+            .background(NotchPalette.waiting.opacity(0.16), in: Capsule())
     }
 }
 
@@ -811,7 +775,7 @@ struct AgentLimitsCard: View {
                 Text(L("한도", "Limits"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(NotchPalette.ink.opacity(0.84))
-                if let plan { PlanBadge(text: plan, tint: agent.notchTint, stops: agent.badgeStops) }
+                if let plan { PlanBadge(text: plan) }
                 Spacer(minLength: 0)
                 if loading {
                     Text(L("새로고침 중", "Refreshing"))
@@ -913,7 +877,8 @@ struct AgentLimitsCard: View {
         let pace = settings.usagePaceEnabled ? UsagePace.forecast(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length) : nil
         let warns: Bool
         if case .limitIn = pace { warns = true } else { warns = false }
-        return Read(full: full, pace: pace, warns: warns, color: full ? .red : pace?.tier.color ?? .green,
+        let color = UsagePace.color(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length, paced: settings.usagePaceEnabled)
+        return Read(full: full, pace: pace, warns: warns, color: color,
                     fraction: min(1, max(0, cell.percent / 100)),
                     projected: full || pace == nil ? nil
                         : UsagePace.projectedFraction(series: cell.series, percent: cell.percent, resetsAt: cell.resetsAt, window: cell.length))
@@ -940,7 +905,7 @@ struct AgentLimitsCard: View {
     }
 
     private func percent(_ cell: Cell, _ read: Read, size: CGFloat, sign: CGFloat) -> some View {
-        let color: Color = read.full || read.warns ? .red : NotchPalette.ink
+        let color: Color = read.full || read.warns ? NotchPalette.danger : NotchPalette.ink
         return (Text("\(Int(cell.percent.rounded()))")
             + Text("%").font(.system(size: sign, weight: .semibold)).foregroundStyle(color.opacity(0.7)))
             .font(.system(size: size, weight: .semibold))
@@ -953,11 +918,11 @@ struct AgentLimitsCard: View {
     private func caption(_ read: Read) -> some View {
         Group {
             if read.full && reached {
-                Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(Color.red.opacity(0.9))
+                Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(NotchPalette.danger.opacity(0.9))
             } else if let pace = read.pace {
                 Text(pace.tier.label).fontWeight(.semibold).foregroundStyle(pace.tier.color)
                     + Text(", \(pace.detail)")
-                        .foregroundStyle(read.warns ? Color.red.opacity(0.8) : NotchPalette.ink.opacity(0.62))
+                        .foregroundStyle(read.warns ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.62))
             } else {
                 Text(" ")
             }
@@ -1126,7 +1091,7 @@ struct AgentLedgerCards: View {
         let days = store.days[agent] ?? [:]
         VStack(spacing: 8) {
             AgentTokensCard(days: days, reading: store.isReading)
-            AgentActivityCard(agent: agent, days: days, unit: settings.agentsActivityUnit) {
+            AgentActivityCard(days: days, unit: settings.agentsActivityUnit) {
                 settings.agentsActivityUnit = $0
             }
         }
@@ -1191,11 +1156,10 @@ struct AgentTokensCard: View {
 
 // MARK: - 작업량
 
-/// Tokens by day as the agent's colour, deeper the more was used. 일별: a cell a day, a column a
+/// Tokens by day in the ink, deeper the more was used. 일별: a cell a day, a column a
 /// week, weekdays down the side. 주별: a bar a week, as tall as its tokens. As many weeks as fit,
 /// the newest on the right; hovering a cell or bar names its day or week and tokens.
 struct AgentActivityCard: View {
-    let agent: MobileAgent
     let days: [String: Int64]
     let unit: String
     let pickUnit: (String) -> Void
@@ -1241,7 +1205,7 @@ struct AgentActivityCard: View {
                     ForEach(weeks.indices, id: \.self) { column in
                         let value = weekTotals[column]
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : agent.notchTint(at: Double(value) / Double(top)).opacity(0.85))
+                            .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : NotchPalette.ink.opacity(0.85))
                             .frame(width: Self.cell,
                                    height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
                             .help(L("\(Self.date(weeks[column][0])) 주, \(AgentTokensCard.short(value)) 토큰",
@@ -1302,9 +1266,9 @@ struct AgentActivityCard: View {
         .foregroundStyle(NotchPalette.ink.opacity(0.4))
     }
 
-    /// The colour runs with the tokens, as the legend shows.
+    /// The ink deepens with the tokens, as the legend shows.
     private func square(level: Double, future: Bool) -> some View {
-        let tint = agent.notchTint(at: level)
+        let tint = NotchPalette.ink
         return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
             .fill(future ? .clear : level == 0 ? NotchPalette.ink.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
             .frame(width: Self.cell, height: Self.cell)

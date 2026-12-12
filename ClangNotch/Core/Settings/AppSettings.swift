@@ -10,6 +10,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("showSourceClaudeCode") public var showSourceClaudeCode: Bool = true
     /// The hooks in `~/.gemini/config/hooks.json` stay only while this is on.
     @AppStorage("showSourceGemini") public var showSourceGemini: Bool = true
+    @AppStorage("agentGlowColors") public var agentGlowColors: Bool = true
     @AppStorage("showGeminiUsage") public var showGeminiUsage: Bool = true
 
     @AppStorage("enableClipboardHistory") public var enableClipboardHistory: Bool = true

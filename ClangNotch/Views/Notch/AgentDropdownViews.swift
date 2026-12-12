@@ -198,8 +198,7 @@ struct PermissionDropdownView: View {
         )
     }
     private var canAllow: Bool { allowDecision.isAllowed }
-    static let warning = Color(red: 1, green: 0.42, blue: 0.36)
-    static let allowBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
+    static let warning = NotchPalette.danger
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -243,10 +242,10 @@ struct PermissionDropdownView: View {
         Button { if canAllow, Date().timeIntervalSince(shownAt) >= Self.clickGuard { onDecide(.allow, hasReadToEnd) } } label: {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(canAllow ? Self.allowBlue.opacity(0.35) : NotchPalette.ink.opacity(0.07))
+                    .fill(NotchPalette.ink.opacity(canAllow ? 0.12 : 0.07))
                 if canAllow {
                     GeometryReader { geometry in
-                        Rectangle().fill(Self.allowBlue).frame(width: geometry.size.width * timeLeft)
+                        Rectangle().fill(NotchPalette.ink.opacity(0.26)).frame(width: geometry.size.width * timeLeft)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -262,7 +261,7 @@ struct PermissionDropdownView: View {
                     }
                 }
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(canAllow ? .white : NotchPalette.ink.opacity(0.4))
+                .foregroundColor(NotchPalette.ink.opacity(canAllow ? 1 : 0.4))
                 .frame(maxWidth: .infinity)
             }
             .frame(height: 32)

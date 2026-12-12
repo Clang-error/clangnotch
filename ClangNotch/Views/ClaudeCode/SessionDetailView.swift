@@ -29,13 +29,7 @@ struct SessionDetailView: View {
     let onOpenTerminal: () -> Void
     @State private var pickedStepID: String?
 
-    private var accent: Color {
-        switch target.agent {
-        case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
-        case .gemini: GlowTone.gemini[0].glow
-        case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)
-        }
-    }
+    private let accent = NotchPalette.ink
 
     private var cwd: String {
         switch target.agent {
@@ -181,10 +175,10 @@ struct SessionDetailView: View {
             if waitingShells > 0 {
                 Text(L("셸 \(waitingShells)개 기다리는 중", "Waiting on \(waitingShells) shell\(waitingShells == 1 ? "" : "s")"))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(NotchPalette.shellBlue)
+                    .foregroundColor(NotchPalette.ink)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(NotchPalette.shellBlue.opacity(0.15)))
+                    .background(Capsule().fill(NotchPalette.ink.opacity(0.15)))
             } else if isActive {
                 Text(L("작업 중", "Working"))
                     .font(.system(size: 10, weight: .semibold))
@@ -197,7 +191,7 @@ struct SessionDetailView: View {
             Button(action: onOpenTerminal) {
                 Label(openTitle, systemImage: "arrow.up.forward.app")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.black)
+                    .foregroundColor(NotchPalette.inkInverse)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(accent))
@@ -249,7 +243,7 @@ struct SessionDetailView: View {
 
     private func contextRow(used: Int, limit: Int, nearCompaction: Bool) -> some View {
         let progress = limit > 0 ? min(1, Double(used) / Double(limit)) : 0
-        let color: Color = progress > 0.9 ? .red : progress > 0.7 ? .orange : progress > 0.5 ? .yellow : .green
+        let color: Color = progress > 0.9 ? NotchPalette.danger : progress > 0.7 ? NotchPalette.waiting : NotchPalette.ink.opacity(0.6)
         return HStack(spacing: 8) {
             if let modelName { modelLabel(modelName) }
             Text("Context")
@@ -273,7 +267,7 @@ struct SessionDetailView: View {
                     Text(L("곧 압축 예정", "May compact soon"))
                 }
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.orange)
+                .foregroundColor(NotchPalette.waiting)
                 .fixedSize()
             }
         }
@@ -356,13 +350,13 @@ struct SessionDetailView: View {
                         Image(systemName: "apple.terminal")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
-                            .shadow(color: NotchPalette.shellBlue.opacity(0.9), radius: 3)
+                            .shadow(color: NotchPalette.ink.opacity(0.9), radius: 3)
                     } else if step.isRunning {
                         ProgressView().controlSize(.mini)
                     } else if step.failed {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.red.opacity(0.85))
+                        Image(systemName: "xmark.circle.fill").foregroundColor(NotchPalette.danger)
                     } else {
-                        Image(systemName: "checkmark.circle.fill").foregroundColor(.green.opacity(0.85))
+                        Image(systemName: "checkmark.circle.fill").foregroundColor(NotchPalette.done)
                     }
                 }
                 .font(.system(size: 13))
@@ -385,7 +379,7 @@ struct SessionDetailView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(picked ? (step.shell != nil ? NotchPalette.shellBlue : accent).opacity(0.14) : Color.clear))
+                .fill(picked ? accent.opacity(0.14) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -421,7 +415,7 @@ struct SessionDetailView: View {
                 HStack(spacing: 6) {
                     Text(step.name)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundColor(step.shell != nil ? NotchPalette.shellBlue : accent)
+                        .foregroundColor(accent)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if let shell = step.shell {

@@ -33,6 +33,15 @@ enum UsagePace {
         forecast(series: series, percent: percent, resetsAt: resetsAt, window: window).map { ($0.tier, $0.detail) }
     }
 
+    /// A usage bar's colour, the limits card's rule: full is danger, otherwise the pace.
+    static func color(series: String, percent: Double, resetsAt: Date?, window: TimeInterval, paced: Bool) -> Color {
+        if percent >= 100 { return NotchPalette.danger }
+        guard paced, let tier = summary(series: series, percent: percent, resetsAt: resetsAt, window: window)?.tier else {
+            return NotchPalette.ink.opacity(0.7)
+        }
+        return tier.color
+    }
+
     static func forecast(series: String, percent: Double, resetsAt: Date?, window: TimeInterval) -> Forecast? {
         history.pace(series: series, percent: percent, resetsAt: resetsAt, window: window)?.forecast
     }
@@ -41,9 +50,9 @@ enum UsagePace {
 extension UsagePaceRules.Tier {
     var color: Color {
         switch self {
-        case .easy: return .green
-        case .brisk: return .yellow
-        case .fast: return .red
+        case .easy: return NotchPalette.ink.opacity(0.7)
+        case .brisk: return NotchPalette.waiting
+        case .fast: return NotchPalette.danger
         }
     }
 }

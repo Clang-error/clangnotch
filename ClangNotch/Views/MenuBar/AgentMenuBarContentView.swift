@@ -34,21 +34,19 @@ enum MenuBarActivity: Equatable {
         return "wand.and.stars"
     }
 
-    var tints: [Color] {
+    func tints(colored: Bool) -> [Color] {
         switch self {
         case .idle: return [.secondary]
         case .working(let claude, let codex, let gemini, _):
-            let geminiTints: [Color] = [.blue, .green, .yellow, .red]
-            if [claude, codex, gemini].filter({ $0 }).count > 1 {
-                return (codex ? [.blue] : []) + (gemini ? geminiTints : []) + (claude ? [.orange] : [])
-            }
-            return claude ? [.orange, .pink] : codex ? [.blue, .cyan] : geminiTints
-        case .needsPermission, .awaitingAnswer: return [.red]
+            let tones = (codex ? [MobileAgent.codex] : []) + (gemini ? [.gemini] : []) + (claude ? [.claude] : [])
+            guard colored, !tones.isEmpty else { return [.primary] }
+            return tones.map { GlowTone.work($0, colored: true).glow }
+        case .needsPermission, .awaitingAnswer: return [NotchPalette.waiting]
         }
     }
 
-    var gradient: LinearGradient {
-        LinearGradient(colors: tints, startPoint: .leading, endPoint: .trailing)
+    func gradient(colored: Bool) -> LinearGradient {
+        LinearGradient(colors: tints(colored: colored), startPoint: .leading, endPoint: .trailing)
     }
 }
 
@@ -68,10 +66,10 @@ struct AgentMenuBarContentView: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(activity.gradient.opacity(0.15))
+                            .fill(activity.gradient(colored: settings.agentGlowColors).opacity(0.15))
                         Image(systemName: activity.symbolName)
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(activity.gradient)
+                            .foregroundStyle(activity.gradient(colored: settings.agentGlowColors))
                     }
                     .frame(width: 28, height: 28)
 
@@ -80,7 +78,7 @@ struct AgentMenuBarContentView: View {
                             .font(.system(size: 13, weight: .semibold))
                         Text(activity.label)
                             .font(.system(size: 10))
-                            .foregroundStyle(activity.gradient)
+                            .foregroundStyle(activity.gradient(colored: settings.agentGlowColors))
                             .lineLimit(1)
                     }
 

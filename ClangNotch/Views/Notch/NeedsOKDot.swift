@@ -9,7 +9,7 @@ struct NeedsOKDot: View {
 
     var body: some View {
         Circle()
-            .fill(Color.orange)
+            .fill(NotchPalette.waiting)
             .frame(width: 8, height: 8)
             .scaleEffect(bright ? 1.2 : 0.9)
             .opacity(bright ? 1 : 0.6)

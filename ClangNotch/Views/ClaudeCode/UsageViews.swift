@@ -38,7 +38,7 @@ struct UsagePaceLine: View {
     var body: some View {
         if let pace = UsagePace.summary(series: series, percent: percent, resetsAt: resetsAt, window: window) {
             (Text(pace.tier.label).foregroundColor(pace.tier.color)
-                + Text(", \(pace.detail)").foregroundColor(pace.tier == .fast ? .orange : NotchPalette.ink.opacity(0.4)))
+                + Text(", \(pace.detail)").foregroundColor(pace.tier == .fast ? NotchPalette.danger : NotchPalette.ink.opacity(0.4)))
                 .font(.system(size: 10, weight: pace.tier == .fast ? .semibold : .regular))
         }
     }
@@ -102,9 +102,7 @@ struct UsageWindowRow: View {
     }
 
     private var levelColor: Color {
-        if usedPercent >= 80 { return .red }
-        if usedPercent >= 50 { return .orange }
-        return .green
+        UsagePace.color(series: series, percent: usedPercent, resetsAt: resetsAt, window: TimeInterval(minutes * 60), paced: paceEnabled)
     }
 }
 
@@ -132,7 +130,7 @@ struct UsageBarRow: View {
 
                 Text(data.formattedPercentage)
                     .font(.caption.monospacedDigit())
-                    .foregroundColor(colorForLevel(data.usageLevel))
+                    .foregroundColor(levelColor)
                     .contentTransition(.numericText(value: data.percentage))
                     .animation(.smooth, value: data.percentage)
 
@@ -143,7 +141,7 @@ struct UsageBarRow: View {
                 }
             }
 
-            UsageBar(percent: data.percentage, color: colorForLevel(data.usageLevel),
+            UsageBar(percent: data.percentage, color: levelColor,
                      projectedFraction: paceEnabled
                         ? UsagePace.projectedFraction(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window) : nil)
             if paceEnabled {
@@ -152,12 +150,8 @@ struct UsageBarRow: View {
         }
     }
 
-    private func colorForLevel(_ level: UsageLevel) -> Color {
-        switch level {
-        case .low: return .green
-        case .medium: return .orange
-        case .high: return .red
-        }
+    private var levelColor: Color {
+        UsagePace.color(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window, paced: paceEnabled)
     }
 }
 
@@ -186,15 +180,15 @@ struct ClaudeUsageNotchSection: View {
                     .tracking(0.8)
                     .foregroundColor(NotchPalette.ink.opacity(0.4))
                 if showPlan, let plan = usageManager.planLabel {
-                    PlanBadge(text: plan, tint: Color(red: 0.9, green: 0.4, blue: 0.1))
+                    PlanBadge(text: plan)
                 }
                 // A window can sit well under 100% while a different one is what's actually
                 // blocking, so say so outright, and whether it is the account or one model.
                 if usageManager.usageData.accountLimitReached {
-                    limitBadge(L("한도 도달", "Limit reached"), tint: .red)
+                    limitBadge(L("한도 도달", "Limit reached"), tint: NotchPalette.danger)
                 } else if !usageManager.usageData.spentModels.isEmpty {
                     let models = usageManager.usageData.spentModels.joined(separator: ", ")
-                    limitBadge(L("\(models) 한도 도달", "\(models) limit reached"), tint: .orange)
+                    limitBadge(L("\(models) 한도 도달", "\(models) limit reached"), tint: NotchPalette.waiting)
                 }
                 Spacer(minLength: 0)
                 nextPollCountdown
@@ -235,7 +229,7 @@ struct ClaudeUsageNotchSection: View {
                     Text(L("로그인 필요", "Sign-in needed"))
                 }
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.orange)
+                .foregroundColor(NotchPalette.waiting)
             }
             .buttonStyle(.plain)
         } else if usageManager.isLoading {
@@ -333,7 +327,7 @@ struct ClaudeUsageNotchSection: View {
     }
 
     private var statusTint: Color {
-        usageManager.lastError != nil ? .orange : .secondary
+        usageManager.lastError != nil ? NotchPalette.waiting : .secondary
     }
 }
 
@@ -380,27 +374,12 @@ struct ClaudeUsageRefreshRows: View {
 
 struct PlanBadge: View {
     let text: String
-    let tint: Color
-    /// More than one: the text and its capsule run through them (Gemini's).
-    var stops: [Color] = []
 
     var body: some View {
-        let label = Text(text).font(.system(size: 9, weight: .semibold))
-        Group {
-            if stops.count > 1 {
-                label
-                    .foregroundStyle(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(LinearGradient(colors: stops.map { $0.opacity(0.2) },
-                                                              startPoint: .leading, endPoint: .trailing)))
-            } else {
-                label
-                    .foregroundColor(tint)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(tint.opacity(0.18)))
-            }
-        }
+        Text(text).font(.system(size: 9, weight: .semibold))
+            .foregroundColor(NotchPalette.ink.opacity(0.7))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(NotchPalette.ink.opacity(0.1)))
     }
 }

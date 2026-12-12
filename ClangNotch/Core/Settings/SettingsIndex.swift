@@ -169,6 +169,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("sessionCardHistory", .agentsCards, W("세션 카드 기록", "Sessions card history"), ["통계", "초기화", "reset"]),
             SettingsItem("terminalApp", .agentsCards, W("터미널 앱", "Terminal app"), ["터미널", "terminal"]),
             SettingsItem("shellWait", .agents, advanced: true, W("셸 기다리는 시간", "Wait on shells"), ["셸", "shell"]),
+            SettingsItem("agentGlowColors", .agents, advanced: true, W("글로우에 에이전트 색", "Agent colors in the glow"), ["색", "주황", "파랑", "color", "orange", "blue"]),
 
             // Claude Code, Codex, Gemini
             SettingsItem("claude.todo", .claude, W("할 일 카드 표시", "Show todo list (Current Tasks card)")),

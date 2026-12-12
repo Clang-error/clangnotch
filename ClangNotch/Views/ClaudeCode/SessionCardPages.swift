@@ -315,7 +315,7 @@ struct SessionCardPages<Sessions: View>: View {
             Spacer(minLength: 6)
             Text(copied == entry.id ? L("복사됨", "Copied") : Self.ago(entry.finished))
                 .font(.system(size: 11.5))
-                .foregroundStyle(copied == entry.id ? Color.green : NotchPalette.ink.opacity(0.45))
+                .foregroundStyle(copied == entry.id ? NotchPalette.done : NotchPalette.ink.opacity(0.45))
                 .fixedSize()
         }
         .lineLimit(1)
@@ -371,7 +371,7 @@ struct SessionCardPages<Sessions: View>: View {
                     launch(Image("ClaudeIcon").resizable(), "Claude", "com.anthropic.claudefordesktop")
                 }
                 if let terminal = KnownTerminals.preferred {
-                    launch(Image(systemName: "apple.terminal").resizable().foregroundColor(NotchPalette.accent),
+                    launch(Image(systemName: "apple.terminal").resizable().foregroundColor(NotchPalette.ink),
                            L("터미널", "Terminal"), terminal)
                 }
                 if settings.showSourceCodex, Self.installed("com.openai.codex") {
@@ -670,9 +670,13 @@ struct TokenWeekChart: View {
         }
     }
 
-    /// Gemini's middle colour: its blue is Codex's.
+    /// One ink at three strengths: colour in the notch is kept for states.
     private static func color(_ agent: MobileAgent) -> Color {
-        agent == .gemini ? agent.notchTint(at: 0.5) : agent.notchTint
+        switch agent {
+        case .claude: NotchPalette.ink.opacity(0.9)
+        case .codex: NotchPalette.ink.opacity(0.55)
+        case .gemini: NotchPalette.ink.opacity(0.28)
+        }
     }
 
     /// Days `from`…`to` relative to today (0), labelled by weekday.

@@ -138,8 +138,8 @@ struct ClosedAgentIconStack: View {
     }
 }
 
-/// 셸 표시: the terminal, and from two shells on their number in a badge of the agent's colour
-/// on its top-right corner. The badge hangs past the icon by `overhang`, which the width counts.
+/// 셸 표시: the terminal, and from two shells on their number in a badge of the working light's
+/// colour on its top-right corner. The badge hangs past the icon by `overhang`, which the width counts.
 struct ClosedShellCount: View {
     let count: Int
     var small = false
