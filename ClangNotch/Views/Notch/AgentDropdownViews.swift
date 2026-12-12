@@ -1092,6 +1092,8 @@ struct DoneDropdownView: View {
     var openIcon = "terminal"
     /// 셸 실패 드롭다운: a failed background shell rides this dropdown.
     var failure: ShellFailure? = nil
+    /// 확인: folds the dropdown without opening anything; nil when opening only acknowledges.
+    var onDismiss: (() -> Void)? = nil
     let onOpen: () -> Void
 
 
@@ -1127,9 +1129,16 @@ struct DoneDropdownView: View {
                 Spacer(minLength: 0)
             }
             .popIn()
-            PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                .newHighlight(delay: 0.25)
-                .popIn(delay: 0.07)
+            HStack(spacing: 8) {
+                PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
+                    .newHighlight(delay: 0.25)
+                if let onDismiss {
+                    PeekBarButton(title: L("확인", "OK"), style: .ghost, action: onDismiss)
+                        .frame(minWidth: 96)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .popIn(delay: 0.07)
         }
         .padding(.top, 10)
         .id(turn.id)

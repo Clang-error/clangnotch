@@ -17,6 +17,14 @@ enum DemoMode {
         return Scene(rawValue: args[index + 1]) ?? .both
     }
 
+    /// `--demo-at <seconds>`: the first loop starts that far into the script, so one dropdown
+    /// comes down right after launch (`~/bin/notch-drop`).
+    static let startAt: TimeInterval = {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "--demo-at"), index + 1 < args.count else { return 0 }
+        return TimeInterval(args[index + 1]) ?? 0
+    }()
+
     /// `--demo-art <file>`: that picture as the media scene's album cover.
     static let artwork: NSImage? = {
         let args = CommandLine.arguments
@@ -243,7 +251,7 @@ final class DemoDriver {
         if DemoMode.scene == .prerun { Task { await holdRiskyCommand() } }
         var loop = 0
         while !Task.isCancelled {
-            let began = Date()
+            let began = Date().addingTimeInterval(loop == 0 ? -DemoMode.startAt : 0)
             var completed: Set<String> = []
             answered = []
             answeredNextSteps = []

@@ -3982,7 +3982,8 @@ struct ClangNotchContentView: View {
             projectName: notice.projectName, turn: notice.turn,
             accent: notice.failure == nil ? NotchPalette.done : Self.shellFailureRed,
             openTitle: openTitle(notice.source, notice.turn.sessionId),
-            openIcon: openIcon(notice.source, notice.turn.sessionId), failure: notice.failure
+            openIcon: openIcon(notice.source, notice.turn.sessionId), failure: notice.failure,
+            onDismiss: acknowledgesOnly(notice.source, notice.turn.sessionId) ? nil : { dismissDoneNotice() }
         ) {
             // Fold first, then switch apps: doing both at once cut the fold off mid-way.
             dismissDoneNotice()
