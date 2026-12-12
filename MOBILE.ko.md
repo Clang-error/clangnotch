@@ -25,9 +25,9 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 에이전트마다 따로 페이지가 있어서 한도와 리셋 때까지의 예상 사용량, 세션, 토큰(최근 1일, 30일, 누적), 일별·주별 작업량을 봅니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-1-overview.webp" width="30%" alt="전체: 세 에이전트의 한도와 세션">
-  <img src="assets/mobile/ko-2-claude.webp" width="30%" alt="Claude 페이지: 한도, 세션, 토큰">
-  <img src="assets/mobile/ko-3-gemini.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
+  <img src="assets/mobile/ko-1-overview-1213.webp" width="30%" alt="전체: 세 에이전트의 한도와 세션">
+  <img src="assets/mobile/ko-2-claude-1213.webp" width="30%" alt="Claude 페이지: 한도, 세션, 토큰">
+  <img src="assets/mobile/ko-3-gemini-1213.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
 </p>
 
 마지막으로 읽은 정보를 아이폰에 남겨 두기 때문에, 앱을 열면 바로 보이고 맥이 답하는 대로 새로 바뀝니다.
@@ -39,8 +39,8 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 노치에서 답할 수 있는 질문을 기다리는 세션이면 아이폰에서 선택지를 골라 답합니다. Codex 질문은 맥의 설정 → Codex에서 **Codex 질문에 노치에서 답하기**를 켜야 합니다. 권한 요청은 맥에서 답합니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-7-conversation.webp" width="30%" alt="세션 대화: 프롬프트, 답, 접힌 도구">
-  <img src="assets/mobile/ko-8-answer.webp" width="30%" alt="선택지를 고르는 답 대기 질문">
+  <img src="assets/mobile/ko-7-conversation-1213.webp" width="30%" alt="세션 대화: 프롬프트, 답, 접힌 도구">
+  <img src="assets/mobile/ko-8-answer-1213.webp" width="30%" alt="선택지를 고르는 답 대기 질문">
 </p>
 
 ## 네트워크와 배터리
@@ -48,8 +48,8 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 **네트워크**는 맥의 앱마다 Wi-Fi와 테더링에서 쓴 데이터를 오늘, 7일, 30일로 보여 줍니다(ClangNotch에서 앱별 사용량을 켰을 때). **배터리**는 맥과 ClangNotch가 보는 기기(에어팟, 아이패드, 키보드)를 보여 줍니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-4-network.webp" width="30%" alt="네트워크: Wi-Fi 앱별 사용량">
-  <img src="assets/mobile/ko-5-battery.webp" width="30%" alt="배터리: 맥과 다른 기기">
+  <img src="assets/mobile/ko-4-network-1213.webp" width="30%" alt="네트워크: Wi-Fi 앱별 사용량">
+  <img src="assets/mobile/ko-5-battery-1213.webp" width="30%" alt="배터리: 맥과 다른 기기">
 </p>
 
 ## 다이내믹 아일랜드와 잠금화면
@@ -57,7 +57,7 @@ ClangNotch의 아이폰 앱입니다. 맥에서 도는 Claude Code, Codex, Gemin
 쉬는 동안에는 에이전트마다 한도를, 작업 중에는 누가 얼마나 일하는지를, 답을 기다리는 질문이 있으면 그 개수를 다이내믹 아일랜드에 보여 줍니다. 잠금화면에는 같은 내용과 맥 배터리가 뜹니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-6-island.webp" width="90%" alt="쉬는 중, 작업 중, 답 대기의 다이내믹 아일랜드와 작업 중, 쉬는 중의 잠금화면">
+  <img src="assets/mobile/ko-6-island-1213.webp" width="90%" alt="쉬는 중, 작업 중, 답 대기의 다이내믹 아일랜드와 작업 중, 쉬는 중의 잠금화면">
 </p>
 
 세션이 끝나면 다이내믹 아일랜드에 끝난 에이전트와 체크가 뜹니다. 앱을 닫아 둬도 다이내믹 아일랜드, 잠금화면, 한도 초기화 알림이 따라옵니다. 이 알림은 아무것도 저장하지 않는 중계 서버를 거치고, 기기를 추가할 때 맥이 허용할지 묻습니다.

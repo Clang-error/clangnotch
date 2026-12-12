@@ -25,12 +25,12 @@
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/agents-all.webp" alt="The Agents tab: limits for each agent and the sessions at work"><br><sub>Limits and sessions for every agent</sub></td>
-<td width="50%" align="center"><img src="assets/stills/session-steps.webp" alt="A session's steps and the change in a file"><br><sub>Each step of a session, with the changes</sub></td>
+<td width="50%" align="center"><img src="assets/stills/agents-all-1213.webp" alt="The Agents tab: limits for each agent and the sessions at work"><br><sub>Limits and sessions for every agent</sub></td>
+<td width="50%" align="center"><img src="assets/stills/session-steps-1213.webp" alt="A session's steps and the change in a file"><br><sub>Each step of a session, with the changes</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question.webp" alt="A Codex question with its choices, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
-<td width="50%" align="center"><img src="assets/stills/security-alert.webp" alt="A command that sends secrets out, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question-1213.webp" alt="A Codex question with its choices, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
+<td width="50%" align="center"><img src="assets/stills/security-alert-1213.webp" alt="A command that sends secrets out, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
 </tr>
 </table>
 
@@ -45,14 +45,14 @@ Tabs you can turn off one by one in Settings.
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-clipboard.webp" alt="Clipboard history"><br><sub>Clipboard history</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-volume.webp" alt="Volume for each app"><br><sub>Volume for each app</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-battery.webp" alt="Battery for the Mac, iPhone, iPad and headphones"><br><sub>Every battery</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-clipboard-1213.webp" alt="Clipboard history"><br><sub>Clipboard history</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-volume-1213.webp" alt="Volume for each app"><br><sub>Volume for each app</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-battery-1213.webp" alt="Battery for the Mac, iPhone, iPad and headphones"><br><sub>Every battery</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-speed.webp" alt="Speed test and data used by each app"><br><sub>Speed test and data by app</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-sidecar.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-keyboard.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="Speed test and data used by each app"><br><sub>Speed test and data by app</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-sidecar-1213.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-keyboard-1213.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
 </tr>
 </table>
 
@@ -134,9 +134,9 @@ The app's interface follows your system language: Korean on a Korean system, Eng
 Your Mac's sessions, limits and tokens on your iPhone, paired with a QR code over Tailscale. Open a session to read its conversation and answer its question. Needs ClangNotch 2.0.2 or later on the Mac (2.1.0 for conversations).
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview.webp" width="30%" alt="The iPhone app's All page: three agents' limits and their sessions">
-  <img src="assets/mobile/en-3-gemini.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
-  <img src="assets/mobile/en-7-conversation.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
+  <img src="assets/mobile/en-1-overview-1213.webp" width="30%" alt="The iPhone app's All page: three agents' limits and their sessions">
+  <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+  <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
 </p>
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)
