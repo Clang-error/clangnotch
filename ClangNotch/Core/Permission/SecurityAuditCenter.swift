@@ -435,14 +435,12 @@ final class SecurityAuditCenter: ObservableObject {
         let permissionMode = json["permission_mode"] as? String ?? ""
         let isBypassOrDontAsk = (permissionMode == "bypassPermissions" || permissionMode == "dontAsk")
 
-        // Claude sessions that can show their own confirmation prompt route once through the
-        // 권한 드롭다운 (`ask`) instead of holding a second security dropdown.
+        // Claude sessions that can ask on their own keep their own rules: if Claude asks, the
+        // 권한 드롭다운 shows the risk; if its rules let the call through, the audit of what ran
+        // reports it. Forcing `ask` stopped calls the user had allowed.
         if agent == .claude && !isBypassOrDontAsk {
             applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            let askId = "pre-ask#\(agent)#\(sessionId)#\(UUID().uuidString)"
-            recordAuditLog(id: askId, agent: agent, sessionId: sessionId, finding: finding,
-                           isSubagent: false, projectName: projectName, outcome: "ask", at: now)
-            reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: \(finding.primarySignal.summary)"))
+            reply.send(nil)
             return
         }
 
