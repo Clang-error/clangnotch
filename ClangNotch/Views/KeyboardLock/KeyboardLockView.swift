@@ -71,35 +71,32 @@ struct KeyboardLockView: View {
             Image(systemName: icon)
                 .font(.system(size: compact ? 15 : 18, weight: .medium))
                 .foregroundColor(NotchPalette.ink)
-                .frame(width: compact ? 32 : 42, height: compact ? 32 : 42)
-                .background(NotchPalette.ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(NotchPalette.ink.opacity(0.15), lineWidth: 0.5))
+                .frame(width: 22, height: compact ? 32 : 38)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(NotchPalette.ink.opacity(0.45))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
             }
             Spacer(minLength: 8)
             action()
         }
-        .padding(.horizontal, compact ? 14 : 18)
-        .padding(.vertical, compact ? 9 : 14)
+        .padding(.horizontal, 12)
+        .padding(.vertical, compact ? 9 : 11)
         .notchTile()
     }
 
     private func actionLabel(_ title: String, icon: String?) -> some View {
         HStack(spacing: 5) {
             if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
-            Text(title).font(.system(size: 12.5, weight: .semibold))
+            Text(title).font(.system(size: 11.5, weight: .semibold))
         }
-        .padding(.horizontal, compact ? 14 : 18)
-        .frame(height: compact ? 28 : 34)
+        .padding(.horizontal, 14)
+        .frame(height: 28)
         .notchActionPill()
     }
 
@@ -107,16 +104,15 @@ struct KeyboardLockView: View {
     private var keyTestCard: some View {
         VStack(alignment: .leading, spacing: compact ? 8 : 11) {
             HStack(spacing: 7) {
-                Image(systemName: "keyboard")
-                    .font(.system(size: 12, weight: .medium))
                 Text(L("키 테스트", "Key Test"))
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                 Spacer(minLength: 0)
                 Button {
                     tester.toggle()
                 } label: {
                     Text(tester.isTesting ? L("끝내기", "Stop") : L("테스트 시작", "Start Test"))
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 11)
                         .frame(height: 26)
                         .notchActionPill(prominent: false)
@@ -133,9 +129,9 @@ struct KeyboardLockView: View {
                 .padding(.vertical, compact ? 9 : 13)
                 .notchWell(cornerRadius: 13)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, compact ? 10 : 13)
-        .padding(.bottom, compact ? 11 : 14)
+        .padding(.horizontal, 12)
+        .padding(.top, compact ? 10 : 11)
+        .padding(.bottom, compact ? 11 : 12)
         .notchTile()
         .onDisappear { tester.stop() }
     }

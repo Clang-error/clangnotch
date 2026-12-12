@@ -7,7 +7,7 @@ enum NotchMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var expandedSize: CGSize { openNotchSize }
+    var expandedSize: CGSize { self == .clipboard ? sessionDetailNotchSize : openNotchSize }
 
     var label: String {
         switch self {

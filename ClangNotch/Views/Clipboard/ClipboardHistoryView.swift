@@ -37,7 +37,7 @@ struct ClipboardHistoryView: View {
             } else {
                 HStack(spacing: 10) {
                     list
-                        .frame(width: 282)
+                        .frame(width: 340)
                     if let picked {
                         ClipboardPreview(item: picked, copied: copiedID == picked.id, manager: manager)
                     }
@@ -76,14 +76,11 @@ struct ClipboardHistoryView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Text(L("클립보드", "Clipboard"))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(NotchPalette.ink)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
             Text(L("\(manager.items.count)개", "\(manager.items.count)"))
-                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                .foregroundColor(NotchPalette.ink.opacity(0.64))
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 1)
-                .background(NotchPalette.ink.opacity(0.11), in: Capsule())
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundColor(NotchPalette.ink.opacity(0.4))
             Spacer(minLength: 0)
             if manager.items.contains(where: { !$0.isPinned }) {
                 Button {
@@ -91,7 +88,7 @@ struct ClipboardHistoryView: View {
                 } label: {
                     Text(manager.items.contains(where: \.isPinned) ? L("고정 빼고 지우기", "Clear unpinned") : L("모두 지우기", "Clear all"))
                         .font(.system(size: 10.5))
-                        .foregroundColor(NotchPalette.ink.opacity(0.64))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .contentShape(Rectangle())
@@ -100,8 +97,8 @@ struct ClipboardHistoryView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 9)
+        .padding(.top, 11)
+        .padding(.bottom, 8)
     }
 
     private func showCopied(_ id: UUID) {
@@ -135,8 +132,8 @@ private struct ClipboardRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(item.isPinned ? L("고정됨", "Pinned") : clipboardTime(item.copiedAt))
-                        .font(.system(size: 10))
-                        .foregroundColor(NotchPalette.ink.opacity(0.44))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -175,7 +172,7 @@ private struct ClipboardRow: View {
     private func miniButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundColor(NotchPalette.ink.opacity(0.88))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -208,17 +205,13 @@ private struct ClipboardPreview: View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             HStack {
                 Text(L("미리보기", "Preview"))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink.opacity(0.44))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                 Spacer(minLength: 0)
                 if copied {
                     Label(L("복사됨", "Copied"), systemImage: "checkmark")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.green)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Color.green.opacity(0.16), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.green.opacity(0.34), lineWidth: 0.5))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(NotchPalette.done)
                         .transition(.opacity)
                 }
             }
@@ -228,22 +221,22 @@ private struct ClipboardPreview: View {
                 .notchWell()
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.text)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(item.isPinned ? L("고정됨 · \(kindName)", "Pinned · \(kindName)")
                                    : "\(clipboardTime(item.copiedAt)) · \(kindName)")
-                    .font(.system(size: 11))
-                    .foregroundColor(NotchPalette.ink.opacity(0.44))
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
             HStack(spacing: 7) {
                 action(item.isPinned ? L("고정 해제", "Unpin") : L("고정", "Pin")) { manager.togglePin(item) }
                 action(L("지우기", "Delete")) { manager.remove(item) }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .notchTile()
         .animation(.smooth(duration: 0.2), value: copied)
@@ -296,7 +289,7 @@ private struct ClipboardPreview: View {
             if urls.count > 1 {
                 Text(L("파일 \(urls.count)개", "\(urls.count) files"))
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.6))
+                    .foregroundColor(NotchPalette.ink.opacity(0.7))
             }
         }
     }
@@ -304,13 +297,10 @@ private struct ClipboardPreview: View {
     private func action(_ title: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.9))
+                .font(.system(size: 11, weight: .semibold))
                 .frame(maxWidth: .infinity)
-                .frame(height: 29)
-                .background(NotchPalette.ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(NotchPalette.ink.opacity(0.12), lineWidth: 0.5))
-                .contentShape(Rectangle())
+                .frame(height: 26)
+                .notchActionPill(prominent: false)
         }
         .buttonStyle(NotchPressButtonStyle())
     }

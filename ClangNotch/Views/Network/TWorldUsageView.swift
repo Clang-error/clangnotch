@@ -12,7 +12,8 @@ struct TWorldUsageView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Label(L("SKT 공유 데이터", "SKT shared data"), systemImage: "personalhotspot")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                 Spacer()
                 if session.requiresLogin {
                     Button(L("로그인", "Sign in")) { session.showLogin() }
@@ -34,8 +35,8 @@ struct TWorldUsageView: View {
                         .foregroundColor(remainingColor(balance.remainingFraction))
                     Spacer(minLength: 4)
                     Text("/ \(balance.totalGB, specifier: "%.2f") GB")
-                        .font(.system(size: 10))
-                        .foregroundColor(NotchPalette.ink.opacity(0.7))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
                 // Drawn by hand: macOS ProgressView ignores .tint and paints the system accent.
                 GeometryReader { geo in
@@ -58,15 +59,15 @@ struct TWorldUsageView: View {
                         Text(next, style: .time)
                     }
                 }
-                .font(.system(size: 10))
-                .foregroundColor(NotchPalette.ink.opacity(0.65))
+                .font(.system(size: 10.5))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
             } else if session.isRefreshing {
                 Text(L("잔량 확인 중…", "Checking balance…")).font(.system(size: 10))
             }
             if let error = session.errorMessage {
                 Text((session.balance == nil ? "" : L("이전 조회값 · ", "Last reading · ")) + error)
-                    .font(.system(size: 10))
-                    .foregroundColor(.orange)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -84,8 +85,7 @@ struct TWorldUsageView: View {
 
     /// The shared pool's size changes month to month, so warn by share left, not by GB.
     private func remainingColor(_ fraction: Double) -> Color {
-        if fraction <= 0.2 { return .red }
-        if fraction <= 0.4 { return .yellow }
+        if fraction <= 0.2 { return NotchPalette.danger }
         return NotchPalette.ink.opacity(0.85)
     }
 
@@ -227,7 +227,7 @@ private struct TWorldSection: ViewModifier {
 
     func body(content: Content) -> some View {
         if tiled {
-            content.padding(.horizontal, 16).padding(.vertical, 13).notchTile()
+            content.padding(.horizontal, 12).padding(.vertical, 11).notchTile()
         } else {
             content.padding(.vertical, 12).notchCard()
         }

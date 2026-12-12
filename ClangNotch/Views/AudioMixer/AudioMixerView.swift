@@ -4,14 +4,14 @@ struct AudioMixerView: View {
     @ObservedObject var manager: AudioMixerManager
     @Environment(\.notchTabCompact) private var compact
 
-    private let warning = Color(red: 1.0, green: 0.84, blue: 0.04)
+    private let warning = NotchPalette.danger
 
     var body: some View {
         VStack(spacing: 10) {
             if manager.apps.isEmpty {
                 Text(L("재생 중인 앱 없음", "No apps playing audio"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.55))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 channels
@@ -54,7 +54,7 @@ struct AudioMixerView: View {
     private func micWarning(_ app: String) -> some View {
         HStack(spacing: 10) {
             Label(L("\(app) 마이크 사용 중", "\(app) is using the mic"), systemImage: "mic")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(NotchPalette.ink.opacity(0.88))
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -62,8 +62,8 @@ struct AudioMixerView: View {
                 callDropChip
             } else {
                 Text(L("조절 제한됨", "Adjustment limited"))
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.55))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .lineLimit(1)
             }
             Text(L("그래도 조절", "Adjust anyway"))
@@ -78,7 +78,7 @@ struct AudioMixerView: View {
             .controlSize(.mini)
             .labelsHidden()
         }
-        .padding(.horizontal, 15)
+        .padding(.horizontal, 12)
         .frame(height: compact ? 40 : 48)
         .notchTile()
     }
@@ -88,9 +88,9 @@ struct AudioMixerView: View {
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundColor(warning)
             .lineLimit(1)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(warning.opacity(0.13), in: Capsule())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(warning.opacity(0.16), in: Capsule())
             .overlay(Capsule().strokeBorder(warning.opacity(0.32), lineWidth: 0.5))
     }
 }
@@ -123,24 +123,24 @@ private struct AppFader: View {
         HStack(spacing: 12) {
             icon
             Text(app.name)
-                .font(.system(size: compact ? 12 : 13, weight: .semibold))
-                .foregroundColor(NotchPalette.ink)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.86))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(width: compact ? 96 : 112, alignment: .leading)
             track
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text("\(Int((shown * 100).rounded()))")
-                    .font(.system(size: compact ? 15 : 17, weight: .bold))
+                    .font(.system(size: 17, weight: .semibold))
                 Text("%")
-                    .font(.system(size: compact ? 10 : 11, weight: .medium))
-                    .foregroundColor(NotchPalette.ink.opacity(0.68))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
             .monospacedDigit()
             .foregroundColor(NotchPalette.ink)
             .frame(width: 48, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, compact ? 8 : 10)
         .onChange(of: app.gain) { _, newValue in
             if abs(newValue - gain) > 0.001 { gain = newValue }
@@ -165,7 +165,7 @@ private struct AppFader: View {
     private static func iconSize(compact: Bool) -> CGFloat { compact ? 22 : 26 }
 
     /// Where the name starts: the row's padding, the icon and the gap after it.
-    static func nameInset(compact: Bool) -> CGFloat { 14 + iconSize(compact: compact) + 12 }
+    static func nameInset(compact: Bool) -> CGFloat { 12 + iconSize(compact: compact) + 12 }
 
     @ViewBuilder
     private var icon: some View {

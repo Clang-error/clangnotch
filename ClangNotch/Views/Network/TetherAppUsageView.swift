@@ -23,12 +23,12 @@ struct TetherAppUsageView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(network == .wifi ? L("Wi-Fi 앱별 사용량", "Wi-Fi data by app") : L("앱별 사용량", "Data by app"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                 Text(Self.bytes(total))
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
-                    .foregroundColor(NotchPalette.ink.opacity(0.64))
+                    .foregroundColor(NotchPalette.ink.opacity(0.4))
                 Spacer(minLength: 4)
                 periodBar(period)
             }
@@ -36,7 +36,7 @@ struct TetherAppUsageView: View {
             if usage.unavailable {
                 Text(L("이 macOS에서 조회 불가", "Can't be read on this macOS."))
                     .font(.system(size: 10.5))
-                    .foregroundColor(.orange)
+                    .foregroundColor(NotchPalette.danger)
                     .padding(.top, 6)
             }
             if total > 0 {
@@ -71,8 +71,8 @@ struct TetherAppUsageView: View {
                                     .font(.system(size: 9, weight: .semibold))
                                 Spacer(minLength: 0)
                             }
-                            .font(.system(size: 12))
-                            .foregroundColor(NotchPalette.ink.opacity(0.64))
+                            .font(.system(size: 11))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                             .frame(height: 22)
                             .contentShape(Rectangle())
                         }
@@ -83,9 +83,9 @@ struct TetherAppUsageView: View {
         }
         .animation(.smooth(duration: 0.25), value: savedPeriod)
         .onChange(of: savedPeriod) { _, _ in extra = 0 }
-        .padding(.horizontal, 16)
-        .padding(.top, 13)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
+        .padding(.bottom, 9)
         .notchTile()
     }
 
@@ -121,14 +121,14 @@ struct TetherAppUsageView: View {
                         .font(.system(size: 9, weight: .semibold))
                 }
             }
-            .foregroundColor(NotchPalette.ink.opacity(dim ? 0.64 : 0.92))
+            .foregroundColor(NotchPalette.ink.opacity(dim ? 0.5 : 0.86))
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(Self.bytes(bytes))
                 .monospacedDigit()
-                .foregroundColor(NotchPalette.ink.opacity(0.64))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
                 .fixedSize()
         }
-        .font(.system(size: 12))
+        .font(.system(size: 11))
         .frame(height: 22)
     }
 
@@ -140,10 +140,10 @@ struct TetherAppUsageView: View {
                     withAnimation(.smooth(duration: 0.25)) { savedPeriod = period.rawValue }
                 } label: {
                     Text(period.title)
-                        .font(.system(size: 11.5, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.72))
-                        .padding(.horizontal, 10)
-                        .frame(height: 20)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
                         .background {
                             if on {
                                 Capsule()

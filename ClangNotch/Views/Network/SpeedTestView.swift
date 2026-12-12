@@ -7,7 +7,7 @@ struct SpeedTestView: View {
     @Environment(\.notchTabCompact) private var compact
     @Namespace private var networkSpot
 
-    private let failed = Color(red: 0.95, green: 0.35, blue: 0.35)
+    private let failed = NotchPalette.danger
 
     private var dialValue: Double? {
         switch manager.phase {
@@ -124,10 +124,10 @@ struct SpeedTestView: View {
             }
         }
         .padding(.leading, 10)
-        .padding(.trailing, 18)
-        .padding(.vertical, 10)
+        .padding(.trailing, 16)
+        .padding(.vertical, 11)
         .frame(height: compact ? 150 : 198)
-        .notchTile(cornerRadius: 20)
+        .notchTile(cornerRadius: 16)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: waiting)
     }
 
@@ -140,7 +140,7 @@ struct SpeedTestView: View {
     }
 
     /// Five steps around an open ring, one per verdict; lit up to the reading. While measuring the
-    /// steps follow the live figure in the ink; the result's own colour comes once it's done.
+    /// steps follow the live figure in the ink; a slow result turns red once it's done.
     private var gauge: some View {
         let size: CGFloat = compact ? 138 : 178
         let value = dialValue
@@ -157,10 +157,10 @@ struct SpeedTestView: View {
     private func gaugeReading(value: Double?, tone: Color) -> some View {
         VStack(spacing: 0) {
             Label(gaugeTitle, systemImage: manager.phase == .upload ? "arrow.up" : "arrow.down")
-                .font(.system(size: compact ? 10.5 : 11.5, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.6))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
             Text(value.map(SpeedFormat.mbps) ?? "–")
-                .font(.system(size: compact ? 34 : 46, weight: .semibold))
+                .font(.system(size: compact ? 34 : 40, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .lineLimit(1)
@@ -168,11 +168,11 @@ struct SpeedTestView: View {
                 .foregroundColor(NotchPalette.ink.opacity(value == nil ? 0.3 : 1))
                 .padding(.top, compact ? 4 : 8)
             Text("Mbps")
-                .font(.system(size: compact ? 11 : 12.5, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.64))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
                 .padding(.top, 2)
             Text(verdict?.headline ?? " ")
-                .font(.system(size: compact ? 12 : 13.5, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(tone)
                 .padding(.top, compact ? 6 : 14)
         }
@@ -182,7 +182,7 @@ struct SpeedTestView: View {
 
     private func serverLine(_ server: String) -> some View {
         Text(L("Cloudflare \(server) 서버", "Cloudflare \(server) server"))
-            .font(.system(size: compact ? 11 : 12, weight: .medium))
+            .font(.system(size: 10.5))
             .foregroundColor(NotchPalette.ink.opacity(0.5))
             .lineLimit(1)
             .transition(.opacity)
@@ -195,11 +195,11 @@ struct SpeedTestView: View {
                 Image(systemName: "wifi")
                     .font(.system(size: large ? 15 : 11, weight: .semibold))
                 Text(network.name)
-                    .font(.system(size: large ? (compact ? 16 : 19) : 13, weight: large ? .semibold : .medium))
+                    .font(.system(size: large ? (compact ? 16 : 17) : 11, weight: large ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(large ? 0.6 : 0.8)
             }
-            .foregroundColor(NotchPalette.ink.opacity(large ? 0.92 : 0.64))
+            .foregroundColor(NotchPalette.ink.opacity(large ? 0.92 : 0.5))
             .matchedGeometryEffect(id: "network", in: networkSpot)
             if network.ssidBlocked {
                 // macOS only reveals the SSID with Location Services.
@@ -219,20 +219,20 @@ struct SpeedTestView: View {
     private func metric(_ title: String, icon: String, value: String?, unit: String, active: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(title, systemImage: icon)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(active ? 1 : 0.6))
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(active ? 1 : 0.5))
                 .lineLimit(1)
             HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(value ?? "–")
-                    .font(.system(size: compact ? 20 : 24, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(.smooth(duration: 0.25), value: value)
                     .foregroundColor(NotchPalette.ink.opacity(value == nil ? 0.3 : 1))
                 if value != nil {
                     Text(unit)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(NotchPalette.ink.opacity(0.6))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
             }
             .lineLimit(1)
@@ -246,13 +246,13 @@ struct SpeedTestView: View {
     private var footnote: some View {
         if manager.isRunning || manager.phase == .failed {
             Text(statusText)
-                .font(.system(size: 12))
+                .font(.system(size: 10.5))
                 .foregroundColor(manager.phase == .failed ? failed : NotchPalette.ink.opacity(0.6))
                 .lineLimit(2)
         } else if let finishedAt = manager.finishedAt {
             Text(L("\(Self.ago(finishedAt)) 측정", "Measured \(Self.ago(finishedAt))"))
-                .font(.system(size: 12))
-                .foregroundColor(NotchPalette.ink.opacity(0.44))
+                .font(.system(size: 10.5))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
                 .lineLimit(1)
         }
     }
@@ -270,28 +270,26 @@ struct SpeedTestView: View {
     private func uses(_ verdict: SpeedVerdict) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("가능한 용도", "Good for"))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.78))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
                 .padding(.leading, 4)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(verdict.capabilities) { capability in
                     HStack(spacing: 6) {
                         Image(systemName: capability.ok ? "checkmark" : "xmark")
                             .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(capability.ok ? .green : NotchPalette.ink.opacity(0.3))
+                            .foregroundColor(NotchPalette.ink.opacity(capability.ok ? 0.86 : 0.3))
                             .frame(width: 11)
                         Text(capability.name)
-                            .font(.system(size: 12))
-                            .foregroundColor(NotchPalette.ink.opacity(capability.ok ? 0.92 : 0.45))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(NotchPalette.ink.opacity(capability.ok ? 0.86 : 0.4))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                         Spacer(minLength: 0)
                     }
                     .padding(.leading, 8)
                     .padding(.trailing, 6)
-                    .frame(height: 26)
-                    .background(NotchPalette.ink.opacity(0.07), in: Capsule())
-                    .overlay(Capsule().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 0.5))
+                    .frame(height: 20)
                 }
             }
         }
@@ -303,7 +301,7 @@ struct SpeedTestView: View {
             if running { manager.cancel() } else { manager.start() }
         } label: {
             Text(running ? L("취소", "Cancel") : L("측정", "Test"))
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .padding(.horizontal, 24)
                 .frame(height: 32)
                 .notchActionPill(prominent: !running)
@@ -482,19 +480,19 @@ struct SpeedVerdict {
         switch download {
         case 100...:
             headline = L("매우 빠름", "Excellent")
-            tone = .green
+            tone = NotchPalette.ink
         case 50..<100:
             headline = L("빠름", "Great")
-            tone = .green
+            tone = NotchPalette.ink
         case 25..<50:
             headline = L("양호", "Good")
-            tone = Color(red: 0.6, green: 0.85, blue: 0.4)
+            tone = NotchPalette.ink
         case 10..<25:
             headline = L("보통", "Fair")
-            tone = Color(red: 1.0, green: 0.78, blue: 0.3)
+            tone = NotchPalette.ink
         default:
             headline = L("느림", "Slow")
-            tone = Color(red: 0.95, green: 0.35, blue: 0.35)
+            tone = NotchPalette.danger
         }
 
         capabilities = [

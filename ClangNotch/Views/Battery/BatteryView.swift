@@ -62,14 +62,14 @@ struct BatteryView: View {
 
     private func lowBatteryBadgeRow(_ device: BatteryDevice) -> some View {
         let snoozed = manager.snoozedIDs.contains(device.id)
-        let critical = Color(red: 0.95, green: 0.35, blue: 0.35)
+        let critical = BatteryTone.critical
         return HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 12))
                 .foregroundColor(critical)
             VStack(alignment: .leading, spacing: 1) {
                 Text(L("닫힌 노치에 \(device.name) \(device.displayLevel)% 표시", "Showing \(device.name) \(device.displayLevel)% in the closed notch"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
                 if snoozed {
@@ -175,12 +175,13 @@ struct BatteryView: View {
 }
 
 private enum BatteryTone {
-    static let critical = Color(red: 0.95, green: 0.35, blue: 0.35)
+    static let critical = NotchPalette.danger
+    static let charge = NotchPalette.done
 
     /// Colour only for a state: low red, charging green, the rest the ink.
     static func of(_ device: BatteryDevice) -> Color {
         if device.percent <= 20 { return critical }
-        if device.charging { return .green }
+        if device.charging { return charge }
         return NotchPalette.ink
     }
 
@@ -219,30 +220,28 @@ private struct MacBatteryHero: View {
                 Image(systemName: device.symbol)
                     .font(.system(size: compact ? 14 : 16, weight: .medium))
                     .foregroundColor(NotchPalette.ink)
-                    .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
-                    .background(NotchPalette.ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(NotchPalette.ink.opacity(0.14), lineWidth: 0.5))
+                    .frame(width: 18, height: compact ? 32 : 38)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 7) {
                         Text(device.name)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
                             .lineLimit(1)
-                        if device.charging { BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: .green) }
+                        if device.charging { BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: BatteryTone.charge) }
                     }
                     if let remaining {
                         Text(remaining)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(NotchPalette.ink.opacity(0.68))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
                 }
                 Spacer(minLength: 6)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(device.percent)")
-                        .font(.system(size: compact ? 24 : 30, weight: .bold))
+                        .font(.system(size: 24, weight: .semibold))
                         .contentTransition(.numericText(value: Double(device.percent)))
                     Text("%")
-                        .font(.system(size: compact ? 13 : 16, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(NotchPalette.ink.opacity(0.68))
                 }
                 .monospacedDigit()
@@ -255,13 +254,13 @@ private struct MacBatteryHero: View {
                         .frame(width: max(8, geometry.size.width * CGFloat(min(device.percent, 100)) / 100))
                 }
             }
-            .frame(height: 8)
+            .frame(height: 6)
             MacEnergyRow(manager: manager)
         }
         .animation(.smooth, value: device.percent)
-        .padding(.horizontal, 16)
-        .padding(.top, compact ? 10 : 14)
-        .padding(.bottom, compact ? 10 : 12)
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
+        .padding(.bottom, 11)
         .notchTile()
         .onAppear { manager.watchMacPower(true) }
         .onDisappear { manager.watchMacPower(false) }
@@ -282,11 +281,8 @@ private struct BatteryTag: View {
     var body: some View {
         Label(title, systemImage: symbol)
             .labelStyle(BatteryTagLabelStyle())
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 10.5, weight: .semibold))
             .foregroundColor(tint ?? NotchPalette.ink.opacity(0.68))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1.5)
-            .background((tint ?? NotchPalette.ink).opacity(tint == nil ? 0.1 : 0.16), in: Capsule())
             .lineLimit(1)
             .fixedSize()
     }
@@ -315,10 +311,10 @@ private struct BatteryTile: View {
                 Spacer(minLength: 4)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(device.percent)")
-                        .font(.system(size: compact ? 18 : 21, weight: .bold))
+                        .font(.system(size: 17, weight: .semibold))
                         .contentTransition(.numericText(value: Double(device.percent)))
                     Text("%")
-                        .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .opacity(0.72)
                 }
                 .monospacedDigit()
@@ -326,15 +322,15 @@ private struct BatteryTile: View {
             }
             Spacer(minLength: compact ? 3 : 6)
             Text(device.name)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
             sub
                 .padding(.top, 3)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, compact ? 9 : 12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: compact ? 82 : 96)
         .opacity(device.live ? 1 : 0.68)
@@ -365,7 +361,7 @@ private struct BatteryTile: View {
     private var sub: some View {
         HStack(spacing: 5) {
             if device.charging {
-                BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: .green)
+                BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: BatteryTone.charge)
             } else if !device.parts.isEmpty {
                 Text(device.parts.map { "\($0.displayLabel) \($0.percent)" }.joined(separator: " · "))
                     .font(.system(size: 10.5).monospacedDigit())
@@ -375,11 +371,8 @@ private struct BatteryTile: View {
             }
             if let closedRank {
                 Text(L("\(closedRank + 1)순위", "#\(closedRank + 1)"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink.opacity(0.82))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
                     .fixedSize()
             }
             if !device.live {

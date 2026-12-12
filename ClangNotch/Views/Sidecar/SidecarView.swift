@@ -11,7 +11,7 @@ struct SidecarView: View {
                 if let error = manager.errorMessage {
                     Text(error)
                         .font(.system(size: 11))
-                        .foregroundColor(.orange)
+                        .foregroundColor(NotchPalette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12)
                 }
@@ -63,10 +63,10 @@ struct SidecarView: View {
                 .font(.system(size: 30, weight: .light))
                 .foregroundColor(NotchPalette.ink.opacity(0.25))
             Text(L("연결 가능한 아이패드 없음", "No available iPad"))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(NotchPalette.ink.opacity(0.7))
             Text(L("같은 Apple 계정, 같은 Wi-Fi", "Same Apple Account and Wi-Fi"))
-                .font(.system(size: 10))
+                .font(.system(size: 10.5))
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
         }
         .frame(maxWidth: .infinity)
@@ -83,7 +83,7 @@ private struct SidecarCard: View {
     var row = false
     @Environment(\.notchTabCompact) private var compact
 
-    private let pending = Color(red: 1.0, green: 0.78, blue: 0.3)
+    private let pending = NotchPalette.ink.opacity(0.5)
 
     private var busy: Bool { manager.busyDeviceID == device.id }
     private var connecting: Bool { busy && manager.busyTarget == true }
@@ -115,7 +115,7 @@ private struct SidecarCard: View {
         }
         .animation(.smooth(duration: 0.25), value: connected)
         .animation(.smooth(duration: 0.25), value: busy)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: compact ? 56 : 66)
         .notchTile()
@@ -125,15 +125,13 @@ private struct SidecarCard: View {
         Image(systemName: "ipad.landscape")
             .font(.system(size: compact ? 13 : 15, weight: .medium))
             .foregroundColor(NotchPalette.ink.opacity(connected ? 1 : 0.75))
-            .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
-            .background(NotchPalette.inkInverse.opacity(0.35), in: Circle())
-            .overlay(Circle().strokeBorder(NotchPalette.ink.opacity(0.1), lineWidth: 0.5))
+            .frame(width: 20, height: compact ? 32 : 38)
     }
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(device.name)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
                 .lineLimit(1)
             HStack(spacing: 5) {
@@ -141,12 +139,12 @@ private struct SidecarCard: View {
                     ProgressView().controlSize(.mini).tint(pending)
                 } else {
                     Circle()
-                        .fill(connected ? Color.green : NotchPalette.ink.opacity(0.4))
-                        .frame(width: 7, height: 7)
+                        .fill(connected ? NotchPalette.done : NotchPalette.ink.opacity(0.4))
+                        .frame(width: 6, height: 6)
                 }
                 Text(statusText)
-                    .font(.system(size: 12))
-                    .foregroundColor(busy ? pending : NotchPalette.ink.opacity(0.6))
+                    .font(.system(size: 10.5))
+                    .foregroundColor(busy ? pending : NotchPalette.ink.opacity(0.5))
             }
         }
         .layoutPriority(1)
@@ -210,13 +208,13 @@ private struct SidecarCard: View {
                 Image(systemName: symbol)
                     .font(.system(size: 11, weight: .semibold))
                 Text(name)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundColor(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.85))
-            .padding(.leading, 9)
-            .padding(.trailing, 11)
-            .frame(height: 28)
+            .foregroundColor(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
+            .padding(.leading, 8)
+            .padding(.trailing, 9)
+            .frame(height: 22)
             .background(Capsule().fill(on ? NotchChoiceStyle.picked : NotchPalette.ink.opacity(0.1)))
             .fixedSize()
             .contentShape(Capsule())
@@ -232,7 +230,7 @@ private struct SidecarCard: View {
             manager.toggle(device)
         } label: {
             Text(title)
-                .font(.system(size: prominent ? 13 : 11.5, weight: .semibold))
+                .font(.system(size: prominent ? 13 : 11, weight: .semibold))
                 .padding(.horizontal, prominent && fills ? 0 : prominent ? 18 : 10)
                 .frame(maxWidth: prominent && fills ? .infinity : nil)
                 .frame(height: prominent ? 32 : 26)

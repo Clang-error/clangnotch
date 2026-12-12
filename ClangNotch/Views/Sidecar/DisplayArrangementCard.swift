@@ -49,14 +49,14 @@ struct DisplayArrangementCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(L("배치도", "Arrangement"))
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(NotchPalette.ink.opacity(0.55))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(NotchPalette.ink.opacity(0.5))
             GeometryReader { geometry in
                 map(in: geometry.size)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .frame(height: compact ? 172 : 274)
