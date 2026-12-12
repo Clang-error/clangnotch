@@ -524,14 +524,18 @@ private struct UnifiedWorkspaceSessionRow: View {
                     if sessionTitle != nil || subtitle != nil {
                         HStack(spacing: 5) {
                             if sessionTitle != nil {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "folder")
-                                        .font(.system(size: 9.5))
-                                        .accessibilityHidden(true)
-                                    Text(displayName)
+                                // Laid out before the prompt, so a long prompt can't squeeze it to one letter;
+                                // the cap leaves the prompt room when the folder's name is long.
+                                WidthCap(cap: subtitle == nil ? .infinity : 180) {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "folder")
+                                            .font(.system(size: 9.5))
+                                            .accessibilityHidden(true)
+                                        Text(displayName)
+                                    }
                                 }
                                 .foregroundStyle(NotchPalette.ink.opacity(0.58))
-                                .layoutPriority(subtitle == nil ? 1 : 0)
+                                .layoutPriority(2)
                                 .padding(.trailing, subtitle == nil ? 0 : 3)
                             }
                             if let subtitle {
@@ -836,5 +840,26 @@ private struct SourceBadge: View {
     private func fill(_ opacity: Double) -> LinearGradient {
         LinearGradient(colors: (colors.count > 1 ? colors : colors + colors).map { $0.opacity(opacity) },
                        startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+/// Its content at its own width up to `cap`, never wider: unlike `frame(maxWidth:)`, a short
+/// content doesn't stretch to the cap.
+private struct WidthCap: Layout {
+    let cap: CGFloat
+
+    private func proposal(_ proposal: ProposedViewSize, _ view: LayoutSubview) -> ProposedViewSize {
+        let ideal = view.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)).width
+        return ProposedViewSize(width: min(ideal, cap, proposal.width ?? .infinity), height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        return view.sizeThatFits(self.proposal(proposal, view))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let view = subviews.first else { return }
+        view.place(at: bounds.origin, proposal: self.proposal(proposal, view))
     }
 }

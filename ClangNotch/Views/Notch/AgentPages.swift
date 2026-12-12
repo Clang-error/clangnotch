@@ -1047,7 +1047,7 @@ enum LimitsSource {
             switch line.agent {
             case .claude: settings.enableClaudeUsage && !(DemoMode.isActive && DemoMode.scene == .codex)
             case .codex: settings.showCodexUsage && !(DemoMode.isActive && [.claude, .ssh, .gemini].contains(DemoMode.scene))
-            case .gemini: settings.showGeminiUsage && (!DemoMode.isActive || DemoMode.scene == .gemini)
+            case .gemini: settings.showGeminiUsage && (!DemoMode.isActive || [.gemini, .hero].contains(DemoMode.scene))
             }
         }
     }

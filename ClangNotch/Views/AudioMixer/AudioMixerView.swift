@@ -41,6 +41,7 @@ struct AudioMixerView: View {
             .notchTile()
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
     }
 
     private func fader(_ app: AudioApp) -> AppFader {

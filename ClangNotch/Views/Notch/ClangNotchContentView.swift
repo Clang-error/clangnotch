@@ -1168,7 +1168,7 @@ struct ClangNotchContentView: View {
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .overlay(alignment: .top) {
             ClipboardOrbView(surfaceWidth: notchVM.notchSize.width, surfaceHeight: notchVM.closedNotchSize.height,
-                             glass: NotchGlass.wings(appearance.look(settings)) && appearance.look(settings).glassCopyOrb
+                             glass: NotchGlass.available && appearance.look(settings).liquidGlass && appearance.look(settings).glassCopyOrb
                                 ? NotchDropGlass(color: theme.surface ?? .black, clarity: appearance.look(settings).glassClarity,
                                                  scheme: theme.scheme, material: NotchGlass.material(appearance.look(settings))) : nil,
                              fromSurface: (NotchDetector.notchScreen?.safeAreaInsets.top ?? 0) > 0 || baseNotchActive || islandStands,
@@ -1879,8 +1879,8 @@ struct ClangNotchContentView: View {
     /// The tab dock hangs below the notch (`dockDetached`), so the content has the notch to itself.
     private var expandedContent: some View {
         selectedModeContent
-            .remembersScroll(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
-                             active: sidePanelShown)
+            .environment(\.notchScrollMemory, NotchScrollMemory(key: activeMode == .ai ? "ai.\(agentsPage.rawValue)" : activeMode.rawValue,
+                                                                 active: sidePanelShown))
             .id(activeMode)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .transition(modeContentTransition)
@@ -2345,6 +2345,7 @@ struct ClangNotchContentView: View {
             .padding(.bottom, 8)
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
     }
 
     @ViewBuilder
@@ -4625,15 +4626,34 @@ private struct ScreenSpotReader: NSViewRepresentable {
     }
 }
 
-private extension View {
+struct NotchScrollMemory {
+    var key: String
+    var active: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var notchScrollMemory: NotchScrollMemory?
+}
+
+extension View {
+    /// On a tab's own scroll view, not around the tab: a tab holding more than one scroll view
+    /// (a question's options, a text field) left SwiftUI to guess which one to follow.
     /// 확장 플레이어's tabs (and each agents page) come back where they were scrolled; the plain
     /// open notch starts at the top as before. Not on macOS 14, which has no scroll position API.
+    func notchTabScroll() -> some View {
+        modifier(NotchTabScroll())
+    }
+}
+
+private struct NotchTabScroll: ViewModifier {
+    @Environment(\.notchScrollMemory) private var memory
+
     @ViewBuilder
-    func remembersScroll(key: String, active: Bool) -> some View {
-        if #available(macOS 15, *) {
-            modifier(RemembersScroll(key: key, active: active))
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *), let memory {
+            content.modifier(RemembersScroll(key: memory.key, active: memory.active))
         } else {
-            self
+            content
         }
     }
 }

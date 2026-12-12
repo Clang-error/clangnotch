@@ -68,6 +68,7 @@ struct ClipboardHistoryView: View {
                 .animation(.spring(response: 0.3, dampingFraction: 0.85), value: manager.items)
             }
             .scrollIndicators(.never)
+            .notchTabScroll()
         }
         .notchTile()
     }

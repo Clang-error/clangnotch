@@ -41,6 +41,7 @@ struct SidecarView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             manager.start()

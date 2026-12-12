@@ -35,6 +35,7 @@ struct SpeedTestView: View {
             content
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: network.name) { manager.findServer() }
         .task {
@@ -203,7 +204,7 @@ struct SpeedTestView: View {
             if network.ssidBlocked {
                 // macOS only reveals the SSID with Location Services.
                 Button { network.requestAccess() } label: {
-                    Text(L("네트워크 이름 표시에 위치 권한 필요", "Allow Location Services to see the network name"))
+                    Text(L("네트워크 이름을 보려면 위치 권한 필요", "Allow Location Services to see the network name"))
                         .font(.system(size: 10.5))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .lineLimit(2)

@@ -20,6 +20,7 @@ struct KeyboardLockView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { manager.refreshPermissionStatus() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
@@ -49,7 +50,7 @@ struct KeyboardLockView: View {
         VStack(spacing: compact ? 8 : 10) {
             headerTile(icon: manager.isLocked ? "lock.fill" : "lock.open",
                        title: manager.isLocked ? L("키보드 잠김", "Keyboard Locked") : L("키보드 잠금", "Keyboard Lock"),
-                       detail: manager.isLocked ? L("메뉴 막대 아이콘으로도 해제", "Or unlock from the menu bar icon") : nil) {
+                       detail: manager.isLocked ? L("메뉴 막대 아이콘으로도 해제 가능", "Or unlock from the menu bar icon") : nil) {
                 Button {
                     // The lock takes the keys ahead of a running test; end the test first.
                     tester.stop()

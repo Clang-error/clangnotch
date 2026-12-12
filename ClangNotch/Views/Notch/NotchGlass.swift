@@ -1,8 +1,9 @@
+import AppKit
 import SwiftUI
 
 /// 리퀴드 글래스 (`AppSettings.notchLiquidGlass`): the open notch's surface turns to glass
 /// (`NotchGlassSurface`), and so do the cards and choices on it (slabs). The closed notch only
-/// with 날개도 유리 (`wings`), which also takes the drops that come out of it.
+/// with 닫힌 노치와 날개 (`wings`); the drops that come out of it each with their own switch.
 enum NotchGlass {
     static var available: Bool {
         if #available(macOS 26, *) { return true }
@@ -64,7 +65,7 @@ extension EnvironmentValues {
     }
 }
 
-/// A drop out of the closed notch with 날개도 유리 (the cards, the copy orb): glass with the notch
+/// A glass drop out of the closed notch (the cards, the copy orb): glass with the notch
 /// colour laid in as thick as the surface's middle at `clarity`.
 struct NotchDropGlass: Equatable {
     let color: Color
@@ -197,6 +198,27 @@ private struct RaisedTop<S: Shape>: Shape {
     }
 }
 
+/// The surface's glass as an AppKit view: SwiftUI's `glassEffect` in the notch's window held
+/// window-sized graphics buffers while the wings or a dropdown showed, several times the app's memory.
+@available(macOS 26, *)
+private struct SurfaceGlass: NSViewRepresentable {
+    let material: NotchGlassMaterial
+    let tint: Color
+    @Environment(\.colorScheme) private var scheme
+
+    func makeNSView(context: Context) -> NSGlassEffectView {
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = 0
+        return glass
+    }
+
+    func updateNSView(_ glass: NSGlassEffectView, context: Context) {
+        glass.style = material == .frosted ? .regular : .clear
+        glass.tintColor = material == .dark ? NSColor.black.withAlphaComponent(0.5) : NSColor(tint)
+        glass.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+    }
+}
+
 struct NotchGlassSurface<S: Shape>: View, Animatable {
     let color: Color
     let shape: S
@@ -223,8 +245,8 @@ struct NotchGlassSurface<S: Shape>: View, Animatable {
         let bottom = (0.3 + 0.5 * denser) * (1 - clearer)
         ZStack {
             if #available(macOS 26, *) {
-                Color.clear.glassEffect(material.glass(tint: color.opacity(0.35 * (1 - clearer))),
-                                        in: RaisedTop(base: shape, lift: raisedTop))
+                SurfaceGlass(material: material, tint: color.opacity(0.35 * (1 - clearer)))
+                    .clipShape(RaisedTop(base: shape, lift: raisedTop))
                     .padding(.top, -raisedTop)
             }
             LinearGradient(stops: NotchGlass.bandStops(color, top: top, middle: middle, bottom: bottom, clearer: clearer),

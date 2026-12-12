@@ -37,6 +37,7 @@ struct BatteryView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
+        .notchTabScroll()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { manager.start() }
         .onDisappear { manager.stop() }
@@ -477,7 +478,7 @@ private struct MacEnergyRow: View {
                 Button { manager.installEnergyHelper() } label: {
                     Text(manager.energyHelper == .needsApproval
                          ? L("시스템 설정 → 로그인 항목에서 ClangNotch 허용", "Allow ClangNotch in System Settings → Login Items")
-                         : L("에너지 모드 변경에 헬퍼 필요", "Install the helper to change the energy mode"))
+                         : L("에너지 모드를 바꾸려면 헬퍼 설치 필요", "Install the helper to change the energy mode"))
                         .font(.system(size: 11, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
