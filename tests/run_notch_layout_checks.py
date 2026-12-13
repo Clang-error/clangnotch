@@ -60,7 +60,7 @@ if "struct PeekBarButton: View {" in dropdowns:
 if "struct SessionLabelText: View {" in dropdowns:
     label_start = dropdowns.index("struct SessionLabelText: View {")
     questions = dropdowns[label_start:dropdowns.index("\n}\n", label_start) + 3] + "\n" + questions
-for signature in ["private var questionNoticeColor:",
+for signature in [
                   "private var questionContent:", "private var plainQuestionContent:",
                   "private struct QuestionOptionsView:"]:
     questions += (block(signature).replace("{ goToAskingSession() }", "{ self.goToAskingSession() }")
@@ -71,9 +71,8 @@ if "private var questionHeader:" in view:
                   .replace("dismissQuestionNotice()", "self.dismissQuestionNotice()")
                   .replace("clearQuestionNotice()", "self.clearQuestionNotice()")
                   .replace("$questionDismissOpen", ".constant(self.questionDismissOpen)")) + "\n"
-    questions += block("private func questionChip(").replace("private func", "func", 1) + "\n"
 for signature in ["private func triggerCodexInputNotice(", "private func triggerClaudeInputNotice(",
-                  "private func showInputNotice(",
+                  "private func showInputNotice(", "private func questionNote(",
                   "private func dismissQuestionNotice("]:
     questions += block(signature).replace("private func", "func", 1) + "\n"
 questions += "}\n"
@@ -142,6 +141,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Views/Notch/NotchShape.swift"),
         str(root / "ClangNotch/Views/Notch/NotchGlass.swift"),
         str(root / "ClangNotch/Views/Notch/DoneCheckmarkView.swift"),
+        str(root / "ClangNotch/Core/Mobile/MobileWire.swift"),
         str(root / "ClangNotch/Views/Notch/NotchMotion.swift"),
         str(root / "ClangNotch/Views/Notch/ClosedAgentIconStack.swift"),
         str(root / "ClangNotch/Views/Notch/ClaudeIconHat.swift"),

@@ -45,6 +45,9 @@ func L(_ korean: String, _ english: String) -> String { korean }
 struct Selection { let id: String }
 final class AgentActivityLog { static let shared = AgentActivityLog(); func addTokens(_ count: Int, model: String?) {}; func addChange(_ change: ToolChange?) {} }
 final class AppSettings { static let shared = AppSettings(); var showClaudeBackgroundShells = true; var experimentalClaudeNextStepAnswers = false }
+enum AuditAgent { case claude, codex, gemini }
+final class SecurityAuditCenter { static let shared = SecurityAuditCenter(); func inspectMissedCall(agent: AuditAgent, sessionId: String, callId: String, toolName: String, command: String, projectName: String?, at date: Date) {} }
+enum TranscriptAudit { static func extractCommand(fromCodexInput raw: String) -> String? { nil } }
 final class ClaudeFixture {
 ''' + common + '''
     var state = ClaudeCodeState()

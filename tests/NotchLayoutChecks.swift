@@ -14,7 +14,7 @@ struct NotchLayoutChecks {
     static func main() async throws {
         _ = NSApplication.shared
         let expected: [NotchMode: CGFloat] = [
-            .ai: 600, .clipboard: 600,
+            .ai: 600, .clipboard: 720,
             .volume: 600, .battery: 600, .speed: 600,
             .sidecar: 600, .keyboardLock: 600
         ]
