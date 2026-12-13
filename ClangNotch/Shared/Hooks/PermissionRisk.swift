@@ -84,7 +84,7 @@ enum PermissionRisk: CaseIterable, Equatable {
              #"(?i)\b(remove-item|ri|rm|del|erase|rmdir|rd)\b(?=[^;\n|]*\s(-r|/s\b))[^;\n|]*\s['"]?(~|\$home|\$env:userprofile|[a-z]:)['"]?[\\/]?\*?['"]?(\s|$|;)"#,
              #"(?i)\b(format-volume|clear-disk|initialize-disk)\b|(^|[\s;&|])format(\.com)?\s+[a-z]:"#]
         case .loginConfig:
-            [#"(>>?|\btee\b(\s+-a)?|\bcp\b[^\n]*|\bmv\b[^\n]*|\bsed\s+-i[^\n]*)\s*\S*("# + Self.loginFiles + ")",
+            [#"(>>?|\btee\b(\s+-a)?|\b(cp|mv|sed\s+-i)\b"# + Self.oneCommand + #")\s*\S*("# + Self.loginFiles + ")",
              #"(?i)\b(add-content|ac|set-content|out-file|copy-item|copy|move-item|move|new-item|ni)\b[^\n]*("# + Self.loginFiles + ")",
              #"(?i)\b(reg(\.exe)?\s+add|new-itemproperty|set-itemproperty|sp)\b[^\n]*\\currentversion\\run(once)?\b"#,
              #"(?i)\bschtasks(\.exe)?\b[^\n]*/sc\s+on(logon|start)\b|\bnew-scheduledtasktrigger\b[^\n]*-at(logon|startup)\b"#]
@@ -93,7 +93,33 @@ enum PermissionRisk: CaseIterable, Equatable {
         }
     }
 
+    static let shellTools: Set<String> = [
+        "Bash", "run_command", "exec_command", "shell_command", "shell", "exec",
+    ]
+
+    /// A shell command is judged as written and as the shell reads it (`ShellSyntax`).
+    /// The rest of one command: up to a `;`, `&` or `|` that isn't inside quotes.
+    private static let oneCommand = #"(?:[^\n;&|'"]|'[^'\n]*'|"[^"\n]*")*"#
+
     static func found(in text: String, toolName: String) -> [PermissionRisk] {
+        var risks = written(in: text, toolName: toolName)
+        guard risks != [.tooLongToCheck], shellTools.contains(toolName), let syntax = ShellSyntax.read(text) else { return risks }
+        if syntax.spelledOut != text { risks += written(in: syntax.spelledOut, toolName: toolName) }
+        risks += fed(syntax)
+        return allCases.filter(risks.contains)
+    }
+
+    static func fed(_ syntax: ShellSyntax) -> [PermissionRisk] {
+        syntax.fedCode.map { $0 == .download ? .runsDownload : .runsEncoded }
+    }
+
+    static func touchesSecrets(_ text: String) -> Bool {
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return (compiledByRisk[.secrets] ?? []).contains { $0.firstMatch(in: text, range: range) != nil }
+    }
+
+    /// The patterns alone, on the text as given.
+    static func written(in text: String, toolName: String) -> [PermissionRisk] {
         guard text.utf8.count <= PermissionText.maxCharacters else { return [.tooLongToCheck] }
         let range = NSRange(location: 0, length: (text as NSString).length)
         func matches(_ regex: NSRegularExpression) -> Bool {

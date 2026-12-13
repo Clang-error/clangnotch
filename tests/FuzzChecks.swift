@@ -44,6 +44,7 @@ struct FuzzChecks {
         headerVerdict()
         permissionText()
         permissionRisk()
+        shellSyntax()
         appVersion()
         print("FuzzChecks: all properties hold (seed \(seed))")
     }
@@ -114,6 +115,26 @@ struct FuzzChecks {
             let raw = randomText(maxPieces: 4) + "\nsudo rm -rf ~\n" + randomText(maxPieces: 4)
             let signs = PermissionRisk.found(in: raw, toolName: "Bash")
             if !signs.contains(.admin) || !signs.contains(.wipes) { fail("sudo and rm -rf ~ on their own line are always caught", raw) }
+        }
+    }
+
+    static func shellSyntax() {
+        let pieces = ["'", "\"", "\\", "\\\n", "$(", ")", "`", "${", "}", "{ ", "((", "))", "[[ ", " ]]", "<<EOF\n", "<<-'E'\n", "EOF\n",
+                      "<<< ", "<(", " | ", " |& ", " && ", "; ", "\n", " & ", " > ", " 2>&1 ", "# ", "$'\\x63'", "$c", "c=curl", "a+=b",
+                      "export ", "eval ", "sh -c ", "bash ", "sh", "curl x", "base64 -d", "sudo ", "rm -rf ~", "cat ~/.ssh/id_rsa",
+                      "for f in ", "do ", "done", "case x in a) ", ";;", "esac", "*", "?", "한글", "\u{202E}", " "]
+        for _ in 0..<20_000 {
+            let raw = (0..<Int.random(in: 0...14, using: &rng)).map { _ in chance(0.1) ? randomText(maxPieces: 2) : pick(pieces) }.joined()
+            let started = Date()
+            let found = PermissionRisk.found(in: raw, toolName: "Bash")
+            if Date().timeIntervalSince(started) > 0.2 { fail("a shell command is read quickly", raw) }
+            for risk in PermissionRisk.written(in: raw, toolName: "Bash") where !found.contains(risk) {
+                fail("reading a command as the shell does never drops a danger sign", raw)
+            }
+            if let syntax = ShellSyntax.read(raw), let again = ShellSyntax.read(syntax.spelledOut), again.spelledOut != syntax.spelledOut,
+               ShellSyntax.read(again.spelledOut)?.spelledOut != again.spelledOut {
+                fail("spelling a command out settles", raw)
+            }
         }
     }
 

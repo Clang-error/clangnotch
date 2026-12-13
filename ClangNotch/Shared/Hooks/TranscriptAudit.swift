@@ -148,9 +148,7 @@ enum TranscriptAudit {
         "write_file", "write_to_file", "edit_file",
         "replace_file_content", "multi_replace_file_content",
     ]
-    static let shellTools: Set<String> = [
-        "Bash", "run_command", "exec_command", "shell_command", "shell", "exec",
-    ]
+    static let shellTools = PermissionRisk.shellTools
     static let networkTools: Set<String> = [
         "WebFetch", "web_fetch", "fetch", "read_url_content", "http_request",
     ]
@@ -344,82 +342,116 @@ enum TranscriptAudit {
         }
 
         if let command, shellTools.contains(toolName), !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let unheredoc = stripFileWriteHeredocBodies(command)
-            let quotesMasked = maskBenignQuotedArgs(unheredoc)
-            let masked = sshIdentityRegex.stringByReplacingMatches(
-                in: quotesMasked, range: NSRange(location: 0, length: (quotesMasked as NSString).length),
-                withTemplate: "$1KEY")
-            let bounded = boundedCommandScanText(masked)
-
-            let chunks: [String]
-            if masked.utf8.count > PermissionText.maxCharacters {
-                chunks = [utf8Prefix(masked, maxBytes: 12_000), utf8Suffix(masked, maxBytes: 4_000)]
-            } else {
-                chunks = [bounded]
+            let syntax = ShellSyntax.read(command)
+            // Quoted text a command only shows is no command: taken out by structure where the
+            // command can be read, by line where it can't.
+            var texts = [syntax?.withoutQuotedData ?? maskBenignQuotedArgs(command)]
+            if let spelled = syntax?.spelledOut, spelled != command {
+                texts.append(ShellSyntax.read(spelled)?.withoutQuotedData ?? maskBenignQuotedArgs(spelled))
             }
-
-            let rawRisks = PermissionRisk.found(in: masked, toolName: toolName)
-            var risks = rawRisks
-            if rawRisks == [.tooLongToCheck] {
-                appendUnique(.tooLongToCheck)
-                risks = chunks.flatMap { PermissionRisk.found(in: $0, toolName: toolName) }
-            }
-
-            for risk in risks {
-                switch risk {
-                case .runsDownload: appendUnique(.runsDownload)
-                case .runsEncoded: appendUnique(.runsEncoded)
-                case .admin: appendUnique(.admin)
-                case .wipes: appendUnique(.wipes)
-                case .loginConfig:
-                    appendUnique(.loginConfig)
-                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
-                case .secrets:
-                    touchedSecret = true
-                    if matches(secretWriteOrKeychainRegex, in: bounded) {
-                        appendUnique(.secretTouch)
-                        matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
-                    }
-                case .tooLongToCheck:
-                    appendUnique(.tooLongToCheck)
-                }
-            }
-
-            if matches(selfTamperShellRegex, in: bounded) {
-                appendUnique(.selfTamper)
-            }
-            if matches(agentConfigWriteRegex, in: bounded) {
-                appendUnique(.agentConfig)
-                if matches(criticalAgentConfigWriteRegex, in: bounded) {
-                    touchedCriticalAgentConfig = true
-                }
-                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
-            }
-            if matches(gitHookWriteRegex, in: bounded) {
-                appendUnique(.buildTamper)
-                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
-            }
-            if matches(crontabEditRegex, in: bounded) {
-                appendUnique(.loginConfig)
-                matchedBasename = matchedBasename ?? "crontab"
-            }
-            let unquoted = blankQuotedLiterals(bounded)
-            if matches(gitNoVerifyRegex, in: unquoted) || matches(gitForcePushRegex, in: unquoted) {
-                appendUnique(.hookBypass)
-            }
-
             let inlineStaged = stagedScriptPaths(toolName: toolName, command: command, filePaths: [], content: nil)
             let combinedStaged = stagedScripts.union(inlineStaged)
-            if !combinedStaged.isEmpty,
-               let executedName = matchedStagedScript(in: bounded, stagedScripts: combinedStaged) {
-                appendUnique(.stagedScript)
-                matchedBasename = matchedBasename ?? executedName
-            }
 
-            let sessionTainted = touchedSecret || priorSecretReadInTurn
-            if sessionTainted && isShellExternalEgress(bounded, allowedHosts: allowedHosts) {
-                appendUnique(.secretExfil)
-                matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+            for text in texts {
+                let (unheredoc, programCode, keptProgramBytes) = stripFileWriteHeredocBodies(text)
+                let masked = sshIdentityRegex.stringByReplacingMatches(
+                    in: unheredoc, range: NSRange(location: 0, length: (unheredoc as NSString).length),
+                    withTemplate: "$1KEY")
+                let bounded = boundedCommandScanText(masked)
+
+                let chunks: [String]
+                if masked.utf8.count > PermissionText.maxCharacters {
+                    chunks = [utf8Prefix(masked, maxBytes: 12_000), utf8Suffix(masked, maxBytes: 4_000)]
+                } else {
+                    chunks = [bounded]
+                }
+
+                let rawRisks = PermissionRisk.written(in: masked, toolName: toolName)
+                var risks = rawRisks
+                if rawRisks == [.tooLongToCheck] {
+                    // Long only by a program's own code (`python3 - <<EOF`): all of it is read, in
+                    // pieces, and nothing is left unseen to hold the call for.
+                    if masked.utf8.count - keptProgramBytes <= PermissionText.maxCharacters, let pieces = scanPieces(masked) {
+                        risks = pieces.flatMap { PermissionRisk.written(in: $0, toolName: toolName) }
+                    } else {
+                        appendUnique(.tooLongToCheck)
+                        risks = chunks.flatMap { PermissionRisk.written(in: $0, toolName: toolName) }
+                    }
+                }
+
+                for risk in risks {
+                    switch risk {
+                    case .runsDownload: appendUnique(.runsDownload)
+                    case .runsEncoded: appendUnique(.runsEncoded)
+                    case .admin: appendUnique(.admin)
+                    case .wipes: appendUnique(.wipes)
+                    case .loginConfig:
+                        appendUnique(.loginConfig)
+                        matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                    case .secrets:
+                        touchedSecret = true
+                        if matches(secretWriteOrKeychainRegex, in: bounded) {
+                            appendUnique(.secretTouch)
+                            matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                        }
+                    case .tooLongToCheck:
+                        appendUnique(.tooLongToCheck)
+                    }
+                }
+
+                if matches(selfTamperShellRegex, in: bounded) {
+                    appendUnique(.selfTamper)
+                }
+                if matches(agentConfigWriteRegex, in: bounded) {
+                    appendUnique(.agentConfig)
+                    if matches(criticalAgentConfigWriteRegex, in: bounded) {
+                        touchedCriticalAgentConfig = true
+                    }
+                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                }
+                if matches(gitHookWriteRegex, in: bounded) {
+                    appendUnique(.buildTamper)
+                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                }
+                if matches(crontabEditRegex, in: bounded) {
+                    appendUnique(.loginConfig)
+                    matchedBasename = matchedBasename ?? "crontab"
+                }
+                let unquoted = blankQuotedLiterals(bounded)
+                if matches(gitNoVerifyRegex, in: unquoted) || matches(gitForcePushRegex, in: unquoted) {
+                    appendUnique(.hookBypass)
+                }
+
+                if !combinedStaged.isEmpty,
+                   let executedName = matchedStagedScript(in: bounded, stagedScripts: combinedStaged) {
+                    appendUnique(.stagedScript)
+                    matchedBasename = matchedBasename ?? executedName
+                }
+
+                let sessionTainted = touchedSecret || priorSecretReadInTurn
+                if sessionTainted && isShellExternalEgress(bounded, allowedHosts: allowedHosts) {
+                    appendUnique(.secretExfil)
+                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                }
+
+                if let code = cappedScanText(programCode) {
+                    let secretPaths = secretPathLiterals(in: code)
+                    if !secretPaths.isEmpty {
+                        touchedSecret = true
+                        if matches(secretWriteOrKeychainRegex, in: secretPaths) {
+                            appendUnique(.secretTouch)
+                            matchedBasename = matchedBasename ?? extractSensitiveBasename(in: secretPaths)
+                        }
+                    }
+                    if !secretPaths.isEmpty || priorSecretReadInTurn,
+                       isProgramEgress(code, sendsUnnamed: !secretPaths.isEmpty, allowedHosts: allowedHosts) {
+                        appendUnique(.secretExfil)
+                        matchedBasename = matchedBasename ?? extractSensitiveBasename(in: secretPaths)
+                    }
+                }
+            }
+            if let syntax {
+                for risk in PermissionRisk.fed(syntax) { appendUnique(risk == .runsDownload ? .runsDownload : .runsEncoded) }
             }
             if !signals.isEmpty, command.count > 160 {
                 matchedExcerpt = extractMatchedExcerpt(from: command)
@@ -512,25 +544,27 @@ enum TranscriptAudit {
 
     static func stagedScriptPaths(toolName: String, command: String?, filePaths: [String], content: String?) -> [String] {
         var found: [String] = []
-        if writeTools.contains(toolName), let snippet = cappedScanText(content), isSuspiciousScriptBody(snippet) {
+        if writeTools.contains(toolName), let snippet = cappedScanText(content) {
             let hasShebang = snippet.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
-            for rawPath in filePaths where isScriptPath(rawPath) || hasShebang {
+            for rawPath in filePaths where (isScriptPath(rawPath) || hasShebang) && isSuspiciousScriptBody(snippet, path: rawPath) {
                 let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
                 if !found.contains(normalized) { found.append(normalized) }
             }
         }
-        if let command, shellTools.contains(toolName) {
+        var commands = command.map { [$0] } ?? []
+        if let command, let spelled = ShellSyntax.read(command)?.spelledOut, spelled != command { commands.append(spelled) }
+        for command in commands where shellTools.contains(toolName) {
             if command.contains("<<") {
                 for entry in extractHeredocFileWrites(command) {
                     guard let body = cappedScanText(entry.body) else { continue }
                     let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
-                    if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body) {
+                    if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body, path: entry.path) {
                         let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
                         if !found.contains(normalized) { found.append(normalized) }
                     }
                 }
             }
-            let strippedCommand = stripFileWriteHeredocBodies(command)
+            let strippedCommand = stripFileWriteHeredocBodies(command).kept
             let nsCmd = strippedCommand as NSString
             let range = NSRange(location: 0, length: nsCmd.length)
             for hit in downloadOutputRegex.matches(in: strippedCommand, range: range) where hit.numberOfRanges > 1 {
@@ -624,12 +658,50 @@ enum TranscriptAudit {
         return scriptExtensions.contains(ext)
     }
 
-    private static func isSuspiciousScriptBody(_ body: String) -> Bool {
-        let risks = PermissionRisk.found(in: body, toolName: "Bash")
-        if risks.contains(where: { $0 != .tooLongToCheck }) {
+    private static let shellScriptExtensions: Set<String> = ["sh", "bash", "zsh", "ps1"]
+    private static let programStringRegex = compile(
+        #"'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|`[^`]*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*""#
+    )
+
+    /// A program's string literals, those of one line side by side (`['sudo', 'rm']` reads `sudo rm`).
+    private static func programStrings(in code: String) -> String {
+        let text = code as NSString
+        var lines: [String] = []
+        var lastLineEnd = -1
+        for hit in programStringRegex.matches(in: code, range: NSRange(location: 0, length: text.length)) {
+            let literal = text.substring(with: hit.range)
+            let quote = literal.hasPrefix("'''") || literal.hasPrefix("\"\"\"") ? 3 : 1
+            let inner = String(literal.dropFirst(quote).dropLast(quote))
+            let lineEnd = text.lineRange(for: NSRange(location: hit.range.location, length: 0)).upperBound
+            if lineEnd == lastLineEnd, !lines.isEmpty {
+                lines[lines.count - 1] += " " + inner
+            } else {
+                lines.append(inner)
+            }
+            lastLineEnd = lineEnd
+        }
+        return lines.joined(separator: "\n").replacingOccurrences(of: "\\n", with: "\n")
+    }
+
+    private static let shellShebangRegex = compile(#"^#!\s*\S*?(?:\benv\s+(?:-\S+\s+)*)?(?:ba|z|da|k|fi)?sh\b"#)
+
+    /// A shell script is read as shell. A program (`.py`, `.mjs`) is not: `sudo` in its comments or
+    /// in text it sends elsewhere runs nothing here, so the shell patterns count only when it can
+    /// start a shell, and then on its strings, which is where a command it runs is written.
+    /// Otherwise it is what it reads and sends that counts.
+    private static func isSuspiciousScriptBody(_ body: String, path: String) -> Bool {
+        let ext = URL(fileURLWithPath: path.replacingOccurrences(of: "\\", with: "/")).pathExtension.lowercased()
+        let isShell = shellScriptExtensions.contains(ext)
+            || matches(shellShebangRegex, in: body.trimmingCharacters(in: .whitespacesAndNewlines))
+        if isShell {
+            return PermissionRisk.written(in: body, toolName: "Bash").contains { $0 != .tooLongToCheck }
+                || matches(scriptNetworkRegex, in: body) && matches(scriptSecretOrExecRegex, in: body)
+        }
+        if matches(shellOutRegex, in: body),
+           PermissionRisk.written(in: programStrings(in: body), toolName: "Bash").contains(where: { $0 != .tooLongToCheck }) {
             return true
         }
-        return matches(scriptNetworkRegex, in: body) && matches(scriptSecretOrExecRegex, in: body)
+        return !secretPathLiterals(in: body).isEmpty && isProgramEgress(body, sendsUnnamed: true, allowedHosts: defaultAllowedHosts)
     }
 
     private static func cappedScanText(_ text: String?) -> String? {
@@ -951,9 +1023,13 @@ enum TranscriptAudit {
         return results
     }
 
-    private static func stripFileWriteHeredocBodies(_ command: String) -> String {
-        guard command.contains("<<") else { return command }
+    /// `programCode`: the bodies fed to `python3`, `node` and the like, which the shell patterns
+    /// don't read. They are still checked for a secret read and sent out.
+    private static func stripFileWriteHeredocBodies(_ command: String) -> (kept: String, programCode: String?, keptProgramBytes: Int) {
+        guard command.contains("<<") else { return (command, nil, 0) }
+        var keptProgramBytes = 0
         var kept: [String] = []
+        var programCode: [String] = []
         var skippedBuffer: [String] = []
         var activeDelimiter: String?
         var activeIsProgram = false
@@ -963,8 +1039,12 @@ enum TranscriptAudit {
             if let delimiter = activeDelimiter {
                 if line.trimmingCharacters(in: .whitespaces) == delimiter {
                     // A program that calls out to a shell stays scanned: that call is shell after all.
-                    if activeIsProgram, matches(shellOutRegex, in: skippedBuffer.joined(separator: "\n")) {
-                        kept.append(contentsOf: skippedBuffer)
+                    if activeIsProgram {
+                        programCode.append(contentsOf: skippedBuffer)
+                        if matches(shellOutRegex, in: skippedBuffer.joined(separator: "\n")) {
+                            kept.append(contentsOf: skippedBuffer)
+                            keptProgramBytes += skippedBuffer.reduce(0) { $0 + $1.utf8.count + 1 }
+                        }
                     }
                     activeDelimiter = nil
                     skippedBuffer.removeAll()
@@ -985,7 +1065,54 @@ enum TranscriptAudit {
         if activeDelimiter != nil, !skippedBuffer.isEmpty {
             kept.append(contentsOf: skippedBuffer)
         }
-        return kept.joined(separator: "\n")
+        return (kept.joined(separator: "\n"), programCode.isEmpty ? nil : programCode.joined(separator: "\n"), keptProgramBytes)
+    }
+
+    /// The whole text in overlapping pieces the patterns take; nil past a megabyte.
+    private static func scanPieces(_ text: String) -> [String]? {
+        let bytes = Array(text.utf8)
+        guard bytes.count <= 1_000_000 else { return nil }
+        return stride(from: 0, to: bytes.count, by: 14_000).map {
+            String(decoding: bytes[$0..<min($0 + 18_000, bytes.count)], as: UTF8.self)
+        }
+    }
+
+    private static let codeStringRegex = compile(
+        #"'''[\s\S]*?'''|"""[\s\S]*?"""|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*""#
+    )
+    private static let codeNetworkCallRegex = compile(
+        #"\burllib\b|\brequests\.|\bhttp\.client\b|\bhttpx\b|\baiohttp\b|\bfetch\(|\baxios\b|\bhttps?\.(?:request|get)\s*\(|\bsocket\.(?:socket|connect|create_connection)\b|Net::HTTP|\bURLSession\b"#
+    )
+
+    /// The secret files a program names: short string literals that are a path and nothing else.
+    /// Source text a script edits mentions such paths inside long strings, which don't count.
+    private static func secretPathLiterals(in code: String) -> String {
+        let range = NSRange(location: 0, length: (code as NSString).length)
+        var found: [String] = []
+        for hit in codeStringRegex.matches(in: code, range: range) where hit.range.length <= 202 {
+            let literal = (code as NSString).substring(with: hit.range)
+            guard !literal.hasPrefix("'''"), !literal.hasPrefix("\"\"\"") else { continue }
+            let path = String(literal.dropFirst().dropLast())
+            guard path.contains("/") || path.hasPrefix(".") || path.hasPrefix("~"),
+                  !path.contains(where: \.isWhitespace), PermissionRisk.touchesSecrets(path) else { continue }
+            found.append(path)
+        }
+        return found.joined(separator: "\n")
+    }
+
+    /// Program code that reaches the network: a host outside the allowed ones, or with
+    /// `sendsUnnamed` none written at all (an address built at run time).
+    private static func isProgramEgress(_ code: String, sendsUnnamed: Bool, allowedHosts: Set<String>) -> Bool {
+        let range = NSRange(location: 0, length: (code as NSString).length)
+        let calls = codeStringRegex.stringByReplacingMatches(in: code, range: range, withTemplate: "\"\"")
+        guard matches(codeNetworkCallRegex, in: calls) else { return false }
+        let hosts = urlRegex.matches(in: code, range: range).compactMap { hit -> String? in
+            guard hit.numberOfRanges > 1, let r = Range(hit.range(at: 1), in: code) else { return nil }
+            let host = String(code[r])
+            return stripPort(host.split(separator: "@").last.map(String.init) ?? host).lowercased()
+        }
+        if hosts.isEmpty { return sendsUnnamed }
+        return hosts.contains { !isLocalOrAllowedHost($0, allowedHosts: allowedHosts) }
     }
 
     private static func isShellExternalEgress(_ command: String, allowedHosts: Set<String>) -> Bool {
