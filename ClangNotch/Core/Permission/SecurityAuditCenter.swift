@@ -134,6 +134,8 @@ final class SecurityAuditCenter: ObservableObject {
 
     private var recentCalls: [RecentCall] = []
     private var fileWatch: SensitiveFileWatch?
+    private var processWatch: AgentProcessWatch?
+    private var processCalls: [String: (call: RecentCall, at: Date)] = [:]
     private var fileAlerts: Set<String> = []
     private var guardHookAlertedAt: [String: Date] = [:]
     private var guardHookPlace: [String: Int] = [:]
@@ -248,6 +250,57 @@ final class SecurityAuditCenter: ObservableObject {
             fileWatch = SensitiveFileWatch { [weak self] changes in self?.sensitiveFilesChanged(changes) }
         } else if !wanted {
             fileWatch = nil
+        }
+        let shadow = wanted && UserDefaults.standard.bool(forKey: Self.processShadowKey)
+        if shadow, processWatch == nil {
+            processWatch = AgentProcessWatch(onFinding: { [weak self] finding in self?.processFound(finding) },
+                                             onBlind: { isCodex in
+                Self.appendShadow(["at": ISO8601DateFormatter().string(from: Date()), "noProcessFor": isCodex ? "codex" : "claude"])
+            })
+        } else if !shadow {
+            processWatch = nil
+            processCalls.removeAll()
+        }
+    }
+
+    // MARK: - Programs a tool call started
+
+    /// While the rules for programs are being settled on real sessions, what they would raise
+    /// goes to a file beside the audit log and nowhere else, as the program's name only (its
+    /// arguments can hold a token): `defaults write
+    /// com.clangerror.ClangNotch processAuditShadow -bool true` turns it on.
+    static let processShadowKey = "processAuditShadow"
+    private static let processShadowFile = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("ClangNotch/process-shadow.jsonl")
+
+    private func processFound(_ finding: AgentProcessWatch.Finding) {
+        guard let source = processCalls[finding.callID]?.call,
+              !isIgnored(project: source.projectName, signals: finding.signals) else { return }
+        let line: [String: Any] = [
+            "at": ISO8601DateFormatter().string(from: Date()),
+            "agent": "\(source.agent)",
+            "project": source.projectName ?? "",
+            "signals": finding.signals.map(\.rawValue),
+            "program": finding.program,
+            "sameCommand": finding.sameCommand,
+            "call": String(source.call.text.prefix(200)),
+            "callSignals": source.call.signals.map(\.rawValue),
+        ]
+        Self.appendShadow(line)
+    }
+
+    private static func appendShadow(_ line: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+        let file = processShadowFile
+        DispatchQueue.global(qos: .utility).async {
+            if !FileManager.default.fileExists(atPath: file.path) {
+                FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
+            guard let handle = try? FileHandle(forWritingTo: file) else { return }
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data + Data("\n".utf8))
         }
     }
 
@@ -383,6 +436,13 @@ final class SecurityAuditCenter: ObservableObject {
             call: SensitiveFiles.Call(id: dedupKey, text: rawText, at: now, signals: result.finding?.signals ?? [],
                                       isShell: command != nil && TranscriptAudit.shellTools.contains(toolName)),
             agent: agent, sessionId: sessionId, toolName: toolName, isSubagent: isSubagent, projectName: projectName))
+        if let processWatch, agent != .gemini, let command, let last = recentCalls.last, last.call.isShell {
+            processCalls = processCalls.filter { now.timeIntervalSince($0.value.at) < 900 }
+            processCalls[dedupKey] = (last, now)
+            processWatch.note(AgentProcessWatch.Call(id: dedupKey, command: command, signals: last.call.signals,
+                                                     sessionTouchedSecret: isTainted || result.touchedSecret,
+                                                     allowedHosts: effectiveAllowedHosts(), isCodex: agent == .codex))
+        }
 
         approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
         if !normalizedText.isEmpty,
