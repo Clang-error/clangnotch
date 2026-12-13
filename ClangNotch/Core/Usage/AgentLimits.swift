@@ -8,8 +8,8 @@ enum AgentLimits {
         let settings = AppSettings.shared
         var usage: [MobileUsage] = []
 
-        func window(_ agent: MobileAgent, minutes: Int, used: Double, resetsAt: Date?) -> MobileUsage.Window {
-            let series = "\(agent.rawValue).\(minutes)"
+        func window(_ agent: MobileAgent, minutes: Int, used: Double, resetsAt: Date?, series: String? = nil) -> MobileUsage.Window {
+            let series = series ?? "\(agent.rawValue).\(minutes)"
             var window = MobileUsage.Window(minutes: minutes, usedPercent: used, resetsAt: resetsAt)
             let length = TimeInterval(minutes * 60)
             if settings.usagePaceEnabled, let forecast = UsagePace.forecast(series: series, percent: used, resetsAt: resetsAt, window: length) {
@@ -39,9 +39,17 @@ enum AgentLimits {
             let windows = [(300, data.fiveHour), (10_080, data.sevenDay)].compactMap { minutes, limit in
                 limit.map { window(.claude, minutes: minutes, used: $0.percentage, resetsAt: $0.resetsAt) }
             }
+            // The notch's 한도 card's per-model weekly caps: Fable's only on a Max plan.
+            let models = [("Opus", data.opus), ("Sonnet", data.sonnet), ("Fable", claude.isMaxPlan ? data.fable : nil)]
+                .compactMap { name, limit in
+                    limit.map {
+                        MobileUsage.ModelWindow(name: name, window: window(.claude, minutes: 10_080, used: $0.percentage,
+                                                                           resetsAt: $0.resetsAt, series: "claude.\(name)"))
+                    }
+                }
             if !windows.isEmpty {
                 usage.append(MobileUsage(agent: .claude, plan: claude.planLabel, windows: windows,
-                                         limitReached: data.accountLimitReached))
+                                         limitReached: data.accountLimitReached, models: models.isEmpty ? nil : models))
             }
         }
 

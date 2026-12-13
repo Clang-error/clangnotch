@@ -167,6 +167,11 @@ struct AgentLimits: View {
                 let blocked = window.usedPercent >= 100 && usage.limitReached
                 LimitLine(title: Pace.windowTitle(window.minutes), window: window, blocked: blocked, reset: window.resetsAt)
             }
+            ForEach(usage.models ?? [], id: \.name) { model in
+                Hairline().padding(.leading, 14)
+                LimitLine(title: model.name, window: model.window, blocked: false,
+                          reset: model.window.resetsAt)
+            }
         }
         .tile()
     }

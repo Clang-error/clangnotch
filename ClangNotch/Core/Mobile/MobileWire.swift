@@ -236,11 +236,19 @@ struct MobileUsage: Codable, Equatable {
         var projected: Double?
     }
 
+    /// A model's own weekly cap beside the account's windows (Claude's Opus, Sonnet, Fable), named as the notch names it.
+    struct ModelWindow: Codable, Equatable {
+        var name: String
+        var window: Window
+    }
+
     var agent: MobileAgent
     var plan: String?
     /// Shortest window first.
     var windows: [Window]
     var limitReached: Bool
+    /// nil from an older Mac.
+    var models: [ModelWindow]?
 }
 
 /// `POST /transcript`: a page of a session's conversation, the newest without `before`.
