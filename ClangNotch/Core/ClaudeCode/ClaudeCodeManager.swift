@@ -589,7 +589,7 @@ final class ClaudeCodeManager: ObservableObject {
         objectWillChange.send()
     }
 
-    func syncExperimentalHooks() {
+    func syncExperimentalHooks(guardPlace: Int? = nil) {
         guard !DemoMode.isActive else { return }
         let settings = AppSettings.shared
         let file = claudeDir.appendingPathComponent("settings.json")
@@ -610,7 +610,8 @@ final class ClaudeCodeManager: ObservableObject {
                 in: file,
                 socket: HookSocket.path,
                 maxTime: 65,
-                enabled: settings.showSourceClaudeCode && settings.enableSecurityAudit && settings.enablePreToolSecurityGuard
+                enabled: settings.showSourceClaudeCode && settings.enableSecurityAudit && settings.enablePreToolSecurityGuard,
+                place: guardPlace
             )
         } catch {
             debugLog("[ClaudeCode] Could not update the security guard hook: \(error.localizedDescription)")

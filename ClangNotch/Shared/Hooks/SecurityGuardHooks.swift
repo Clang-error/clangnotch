@@ -13,7 +13,7 @@ enum SecurityGuardHooks {
     }
 
     static func sync(in file: URL, socket: String, maxTime: Int, enabled: Bool,
-                     matcher: String? = defaultMatcher) throws {
+                     matcher: String? = defaultMatcher, place: Int? = nil) throws {
         let handler: [String: Any] = [
             "type": "command",
             "command": command(socket: socket, maxTime: maxTime),
@@ -25,7 +25,7 @@ enum SecurityGuardHooks {
         }
         try HookSettingsFile.sync(file, event: "PreToolUse", marker: marker,
                                   backupSuffix: "clangnotch-secguard-bak",
-                                  group: enabled ? group : nil)
+                                  group: enabled ? group : nil, place: place)
     }
 
     /// Used only for held Claude Code calls (`bypassPermissions`/`dontAsk`) when allowed from the

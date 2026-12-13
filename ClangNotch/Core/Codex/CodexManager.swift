@@ -513,7 +513,7 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Session Scanning
 
-    func syncSecurityGuardHook() {
+    func syncSecurityGuardHook(place: Int? = nil) {
         guard !DemoMode.isActive else { return }
         let s = AppSettings.shared
         do {
@@ -522,7 +522,8 @@ final class CodexManager: ObservableObject {
                 socket: HookSocket.path,
                 maxTime: 35,
                 enabled: s.showSourceCodex && s.enableSecurityAudit && s.enablePreToolSecurityGuard,
-                matcher: nil
+                matcher: nil,
+                place: place
             )
         } catch {
             debugLog("[Codex] Could not update security guard hook: \(error.localizedDescription)")

@@ -123,6 +123,21 @@ final class SecurityAuditCenter: ObservableObject {
     private var guardTerminalHandoffs: [GuardFollowUp] = []
     private var preExecutionReplies: [String: HeldPreExecution] = [:]
 
+    private struct RecentCall {
+        let call: SensitiveFiles.Call
+        let agent: PermissionRequestItem.Agent
+        let sessionId: String
+        let toolName: String
+        let isSubagent: Bool
+        let projectName: String?
+    }
+
+    private var recentCalls: [RecentCall] = []
+    private var fileWatch: SensitiveFileWatch?
+    private var fileAlerts: Set<String> = []
+    private var guardHookAlertedAt: [String: Date] = [:]
+    private var guardHookPlace: [String: Int] = [:]
+
     private var uiChangingAuditSetting = false
     private var lastSnapshot: SettingsSnapshot
     private var defaultsObserver: AnyCancellable?
@@ -138,8 +153,10 @@ final class SecurityAuditCenter: ObservableObject {
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.checkExternalAuditToggleTamper()
+                    self?.syncFileWatch()
                 }
             }
+        syncFileWatch()
     }
 
     static func sessionKey(agent: PermissionRequestItem.Agent, sessionId: String) -> String {
@@ -180,18 +197,23 @@ final class SecurityAuditCenter: ObservableObject {
         }
         guard !changed.isEmpty else { return }
 
+        reportSelfTamper(detail: "Modified outside ClangNotch settings: \(changed.joined(separator: ", "))",
+                         toolName: "UserDefaults", basename: changed.first)
+    }
+
+    private func reportSelfTamper(detail: String, toolName: String, basename: String?,
+                                  agent: PermissionRequestItem.Agent = .claude) {
         let now = Date()
         let id = "self-tamper#\(Int(now.timeIntervalSince1970 * 1000))"
-        let detail = "Modified outside ClangNotch settings: \(changed.joined(separator: ", "))"
         let alert = Alert(
             id: id,
-            agent: .claude,
+            agent: agent,
             sessionId: "clangnotch-self",
             signals: [.selfTamper],
             severity: .critical,
-            toolName: "UserDefaults",
+            toolName: toolName,
             target: detail,
-            targetBasename: changed.first,
+            targetBasename: basename,
             matchedExcerpt: nil,
             isSubagent: false,
             isPreExecution: false,
@@ -206,13 +228,77 @@ final class SecurityAuditCenter: ObservableObject {
             agent: "system",
             sessionId: "clangnotch-self",
             projectName: "ClangNotch",
-            toolName: "UserDefaults",
+            toolName: toolName,
             signals: [AuditSignal.selfTamper.rawValue],
             target: detail,
             isSubagent: false,
             unreported: false,
             outcome: "observed"
         ))
+    }
+
+    // MARK: - Changes to watched files
+
+    private func syncFileWatch() {
+        let wanted = AppSettings.shared.enableSecurityAudit && !DemoMode.isActive
+        if wanted, fileWatch == nil {
+            for path in [SensitiveFiles.claudeSettings, SensitiveFiles.codexHooks] {
+                guardHookPlace[path] = SensitiveFiles.guardHookPlace(in: FileManager.default.contents(atPath: NSHomeDirectory() + "/" + path))
+            }
+            fileWatch = SensitiveFileWatch { [weak self] changes in self?.sensitiveFilesChanged(changes) }
+        } else if !wanted {
+            fileWatch = nil
+        }
+    }
+
+    private func sensitiveFilesChanged(_ changes: [SensitiveFileWatch.Change]) {
+        guard AppSettings.shared.enableSecurityAudit else { return }
+        let now = Date()
+        recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window }
+        for change in changes {
+            checkGuardHook(change, now: now)
+            guard !change.file.hooksOnly || change.hooksChanged,
+                  let call = SensitiveFiles.call(behind: change.file, among: recentCalls.map(\.call), now: now),
+                  let source = recentCalls.first(where: { $0.call.id == call.id }),
+                  fileAlerts.insert("\(call.id)#\(change.file.path)").inserted else { continue }
+            let basename = change.entry ?? (change.file.path as NSString).lastPathComponent
+            let visible = PermissionText.visible(call.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            let finding = AuditFinding(signals: [change.file.signal], toolName: source.toolName,
+                                       target: visible.count > 4_000 ? String(visible.prefix(3_999)) + "…" : visible,
+                                       targetBasename: basename)
+            guard !isIgnored(project: source.projectName, signals: finding.signals) else { continue }
+            emitAlert(id: "file#\(call.id)#\(change.file.path)", agent: source.agent, sessionId: source.sessionId,
+                      finding: finding, isSubagent: source.isSubagent, isPreExecution: false,
+                      projectName: source.projectName, at: now)
+        }
+        if fileAlerts.count > 200 { fileAlerts.removeAll() }
+    }
+
+    /// The pre-run check's hook, there a moment ago, taken out of an agent's settings while the
+    /// check is on: reported, and put back once where it was (Codex trusts a hook by its place). A second removal within ten minutes is left alone, so two writers of
+    /// the file never take turns.
+    private func checkGuardHook(_ change: SensitiveFileWatch.Change, now: Date) {
+        let s = AppSettings.shared
+        let path = change.file.path
+        let agentOn: Bool
+        switch path {
+        case SensitiveFiles.claudeSettings: agentOn = s.showSourceClaudeCode
+        case SensitiveFiles.codexHooks: agentOn = s.showSourceCodex
+        default: return
+        }
+        let place = guardHookPlace[path]
+        guardHookPlace[path] = SensitiveFiles.guardHookPlace(in: change.data)
+        guard let place, guardHookPlace[path] == nil, agentOn, s.enablePreToolSecurityGuard else { return }
+        if let last = guardHookAlertedAt[path], now.timeIntervalSince(last) < 600 { return }
+        guardHookAlertedAt[path] = now
+        reportSelfTamper(detail: "Security guard hook removed from ~/\(path)", toolName: "FileWatch",
+                         basename: (path as NSString).lastPathComponent,
+                         agent: path == SensitiveFiles.codexHooks ? .codex : .claude)
+        if path == SensitiveFiles.claudeSettings {
+            ClaudeCodeManager.shared.syncExperimentalHooks(guardPlace: place)
+        } else {
+            CodexManager.shared.syncSecurityGuardHook(place: place)
+        }
     }
 
     func recordUserApproval(agent: PermissionRequestItem.Agent, sessionId: String?, text: String) {
@@ -292,6 +378,11 @@ final class SecurityAuditCenter: ObservableObject {
             content: content
         )
         applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+        recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window }
+        recentCalls.append(RecentCall(
+            call: SensitiveFiles.Call(id: dedupKey, text: rawText, at: now, signals: result.finding?.signals ?? [],
+                                      isShell: command != nil && TranscriptAudit.shellTools.contains(toolName)),
+            agent: agent, sessionId: sessionId, toolName: toolName, isSubagent: isSubagent, projectName: projectName))
 
         approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
         if !normalizedText.isEmpty,
@@ -837,6 +928,11 @@ final class SecurityAuditCenter: ObservableObject {
             detectedAt: now
         )
         insert(alert)
+        if isPreExecution {
+            recentCalls.append(RecentCall(
+                call: SensitiveFiles.Call(id: id, text: finding.target, at: now, signals: finding.signals, isShell: false),
+                agent: agent, sessionId: sessionId, toolName: finding.toolName, isSubagent: isSubagent, projectName: projectName))
+        }
         let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
         if !isPreExecution && !finding.signals.contains(.unreported) {
             turnAlertIDs[sessionKey, default: []].append(id)

@@ -24,8 +24,10 @@ enum NextStepHooks {
 
 enum HookSettingsFile {
     /// Takes out `event`'s handlers ending in `marker` (and a group that leaves empty), then
-    /// adds `group` if there is one. The first change keeps a copy of the file beside it.
-    static func sync(_ file: URL, event: String, marker: String, backupSuffix: String, group: [String: Any]?) throws {
+    /// adds `group` if there is one, at `place` when ours was taken out by someone else and its
+    /// place is known. The first change keeps a copy of the file beside it.
+    static func sync(_ file: URL, event: String, marker: String, backupSuffix: String, group: [String: Any]?,
+                     place: Int? = nil) throws {
         let existing = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
         var settings: [String: Any] = [:]
         if let existing {
@@ -54,7 +56,7 @@ enum HookSettingsFile {
                 groups.append(existing)
             }
         }
-        if let group { groups.insert(group, at: ownPlace ?? groups.count) }
+        if let group { groups.insert(group, at: ownPlace ?? min(place ?? groups.count, groups.count)) }
         guard !NSArray(array: groups).isEqual(to: before) else { return }
         hooks[event] = groups.isEmpty ? nil : groups
         settings["hooks"] = hooks.isEmpty ? nil : hooks
