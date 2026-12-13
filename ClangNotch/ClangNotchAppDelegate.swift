@@ -45,6 +45,12 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
 
         Task { @MainActor in
             HookReceiver.shared.start()
+            // The notch drops for a warning that arrives while it is watching: one added before
+            // its views first appear would sit there unseen.
+            if let ending = ExitWatch.start() {
+                try? await Task.sleep(for: .seconds(3))
+                SecurityAuditCenter.shared.reportEnding(ending)
+            }
         }
 
         Task { @MainActor in
@@ -87,6 +93,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            ExitWatch.quitting()
             RemoteClaudeManager.shared.stopAll()
             RemoteCodexManager.shared.stopAll()
             HookReceiver.shared.stop()

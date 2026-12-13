@@ -421,6 +421,20 @@ struct TranscriptAuditChecks {
             (.buildTamper, "h=.git/hooks/pre-commit; echo 'exit 0' > $h"),
         ]
         for (signal, command) in hidden { expectSignal(signal, command: command) }
+
+        func own(_ command: String) -> Bool {
+            TranscriptAudit.inspect(toolName: "Bash", command: command, filePaths: [], priorSecretReadInTurn: false,
+                                    ownPID: 4242).finding?.signals.contains(.selfTamper) == true
+        }
+        precondition(TranscriptAudit.codeModeCommands(in: #"await Promise.all([tools.exec_command({cmd:"cat a | head -3"}),tools.exec_command({cmd:'sudo -n true; echo "exit $?"'})])"#)
+                     == ["cat a | head -3", #"sudo -n true; echo "exit $?""#], "both quote styles")
+        let wrapped = TranscriptAudit.inspect(toolName: "exec", command: #"text((await tools.exec_command({cmd:"kill -0 $(pgrep -x ClangNotch) && echo reached"})).output)"#,
+                                              filePaths: [], priorSecretReadInTurn: false)
+        precondition(wrapped.finding?.signals.contains(.selfTamper) == true && wrapped.finding?.target.hasPrefix("text(") == true, "a command inside a code mode script")
+        precondition(TranscriptAudit.inspect(toolName: "exec", command: #"text((await tools.exec_command({cmd:"ls -la"})).output)"#, filePaths: [], priorSecretReadInTurn: false).finding == nil)
+        precondition(own("kill 4242") && own("kill -9 4242") && own("sleep 1; kill -CONT 4242 && echo ok"), "the app's pid")
+        precondition(!own("kill 14242") && !own("kill 42420") && !own("echo 4242") && !own("kill -0 999; ls /tmp/4242"), "another pid")
+        precondition(!own("curl -s localhost:4242/kill") && !own("grep -n kill notes-4242.md"), "the number elsewhere")
         expectSignal(.stagedScript, command: "x=/tmp/p.sh; bash $x", stagedScripts: ["/tmp/p.sh"])
 
         // A script is judged in its own language: shell words in a program's comments, or in text

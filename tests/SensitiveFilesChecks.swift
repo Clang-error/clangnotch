@@ -153,6 +153,21 @@ struct SensitiveFilesChecks {
         quiet("other files in the same folders, and a read")
 
         _ = watch
+        func guarded(_ matcher: String) -> Data {
+            let command = SecurityGuardHooks.command(socket: "/tmp/hook.sock", maxTime: 65)
+            return try! JSONSerialization.data(withJSONObject: ["hooks": ["PreToolUse": [["matcher": matcher, "hooks": [["type": "command", "command": command]]]]]])
+        }
+        precondition(SensitiveFiles.hasGuardHook(in: guarded(SecurityGuardHooks.defaultMatcher), socket: "/tmp/hook.sock"), "the hook as written")
+        precondition(!SensitiveFiles.hasGuardHook(in: guarded("NoSuchTool"), socket: "/tmp/hook.sock"), "a matcher that names no tool")
+        precondition(SensitiveFiles.watched.contains { $0.path == SensitiveFiles.claudeLocalSettings }, "the local settings are watched")
+
+        let off = Data(#"{"disableAllHooks":true,"model":"x","hooks":{}}"#.utf8)
+        let back = SensitiveFiles.withHooksEnabled(off).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        precondition(back?["disableAllHooks"] == nil && back?["model"] as? String == "x", "hooks switched back on, the rest kept")
+        precondition(SensitiveFiles.withHooksEnabled(Data(#"{"disableAllHooks":false}"#.utf8)) == nil
+                     && SensitiveFiles.withHooksEnabled(Data(#"{"model":"x"}"#.utf8)) == nil, "nothing to undo")
+        precondition(SensitiveFiles.guardHookPlace(in: off) == nil, "hooks off counts as the guard hook gone")
+
         print("SensitiveFilesChecks: all passed")
     }
 }

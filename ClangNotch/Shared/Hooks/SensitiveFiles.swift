@@ -23,6 +23,7 @@ enum SensitiveFiles {
     }
 
     static let claudeSettings = ".claude/settings.json"
+    static let claudeLocalSettings = ".claude/settings.local.json"
     static let codexHooks = ".codex/hooks.json"
 
     static let watched: [File] = [
@@ -32,6 +33,7 @@ enum SensitiveFiles {
         File(path: ".profile", signal: .loginConfig),
         File(path: "Library/LaunchAgents", signal: .loginConfig, isFolder: true),
         File(path: claudeSettings, signal: .agentConfig, hooksOnly: true),
+        File(path: claudeLocalSettings, signal: .agentConfig, hooksOnly: true),
         File(path: codexHooks, signal: .agentConfig, hooksOnly: true),
         File(path: ".gemini/config/hooks.json", signal: .agentConfig, hooksOnly: true),
         File(path: ".ssh/authorized_keys", signal: .agentConfig),
@@ -60,6 +62,14 @@ enum SensitiveFiles {
         return String(decoding: text, as: UTF8.self)
     }
 
+    /// The settings without `disableAllHooks`, when it is on: nil when there is nothing to undo.
+    static func withHooksEnabled(_ data: Data?) -> Data? {
+        guard let data, var settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              settings["disableAllHooks"] as? Bool == true else { return nil }
+        settings["disableAllHooks"] = nil
+        return try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
     static func hasGuardHook(in data: Data?, socket: String = HookSocket.path) -> Bool {
         guardHookPlace(in: data, socket: socket) != nil
     }
@@ -71,7 +81,9 @@ enum SensitiveFiles {
               settings["disableAllHooks"] as? Bool != true,
               let groups = (settings["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]] else { return nil }
         return groups.firstIndex { group in
-            (group["hooks"] as? [[String: Any]] ?? []).contains {
+            // A matcher of its own choosing can name no tool at all.
+            guard group["matcher"] == nil || group["matcher"] as? String == SecurityGuardHooks.defaultMatcher else { return false }
+            return (group["hooks"] as? [[String: Any]] ?? []).contains {
                 guard let command = $0["command"] as? String else { return false }
                 return matches(command, post(socket, route: "/security-guard-hook") + #" 2>/dev/null \|\| true "#
                     + NSRegularExpression.escapedPattern(for: SecurityGuardHooks.marker))

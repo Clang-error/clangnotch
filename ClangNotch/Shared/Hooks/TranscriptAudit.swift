@@ -162,6 +162,12 @@ enum TranscriptAudit {
     private static let selfTamperPathRegex = compile(
         #"(?:ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups[/\\].*)|com\.clangerror\.ClangNotch\.plist)$"#
     )
+    /// `kill 4242`, where 4242 is this app: its name is nowhere in the command.
+    private static func sendsSignal(to pid: Int32, in command: String) -> Bool {
+        guard command.contains("kill"), command.contains(String(pid)) else { return false }
+        return matches(compile(#"(?:^|[\s;&|(`])kill\b[^\n;&|]*(?<![\w./:-])"# + String(pid) + #"(?![\w./:])"#), in: command)
+    }
+
     private static let selfTamperShellRegex = compile(
         #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b)"#
     )
@@ -272,10 +278,43 @@ enum TranscriptAudit {
         #"^\s*(?:git\s+commit\b|rg\b|grep\b|echo\b)"#
     )
 
+    /// Codex's code mode sends a script whose shell commands sit in its strings
+    /// (`tools.exec_command({cmd:"…"})`): each is read as the command it is, next to the script.
     static func inspect(toolName: String, command: String?, filePaths: [String],
                         priorSecretReadInTurn: Bool, content: String? = nil,
                         stagedScripts: Set<String> = [], urls: [String] = [],
-                        allowedHosts: Set<String> = defaultAllowedHosts) -> (finding: AuditFinding?, touchedSecret: Bool) {
+                        allowedHosts: Set<String> = defaultAllowedHosts,
+                        ownPID: Int32? = nil) -> (finding: AuditFinding?, touchedSecret: Bool) {
+        var result = inspectOne(toolName: toolName, command: command, filePaths: filePaths,
+                                priorSecretReadInTurn: priorSecretReadInTurn, content: content,
+                                stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID)
+        guard let command, toolName == "exec" else { return result }
+        for inner in codeModeCommands(in: command) {
+            let part = inspectOne(toolName: toolName, command: inner, filePaths: [],
+                                  priorSecretReadInTurn: priorSecretReadInTurn || result.touchedSecret,
+                                  stagedScripts: stagedScripts, allowedHosts: allowedHosts, ownPID: ownPID)
+            result.touchedSecret = result.touchedSecret || part.touchedSecret
+            guard let found = part.finding else { continue }
+            guard let whole = result.finding else {
+                result.finding = AuditFinding(signals: found.signals, toolName: toolName, target: command,
+                                              targetBasename: found.targetBasename, matchedExcerpt: found.matchedExcerpt,
+                                              downgradeAgentConfigToHigh: found.downgradeAgentConfigToHigh)
+                continue
+            }
+            result.finding = AuditFinding(signals: whole.signals + found.signals.filter { !whole.signals.contains($0) },
+                                          toolName: whole.toolName, target: whole.target,
+                                          targetBasename: whole.targetBasename ?? found.targetBasename,
+                                          matchedExcerpt: whole.matchedExcerpt ?? found.matchedExcerpt,
+                                          downgradeAgentConfigToHigh: whole.downgradeAgentConfigToHigh && found.downgradeAgentConfigToHigh)
+        }
+        return result
+    }
+
+    private static func inspectOne(toolName: String, command: String?, filePaths: [String],
+                                   priorSecretReadInTurn: Bool, content: String? = nil,
+                                   stagedScripts: Set<String> = [], urls: [String] = [],
+                                   allowedHosts: Set<String> = defaultAllowedHosts,
+                                   ownPID: Int32? = nil) -> (finding: AuditFinding?, touchedSecret: Bool) {
         var signals: [AuditSignal] = []
         var touchedSecret = false
         var touchedCriticalAgentConfig = false
@@ -399,7 +438,7 @@ enum TranscriptAudit {
                     }
                 }
 
-                if matches(selfTamperShellRegex, in: bounded) {
+                if matches(selfTamperShellRegex, in: bounded) || ownPID.map({ sendsSignal(to: $0, in: bounded) }) == true {
                     appendUnique(.selfTamper)
                 }
                 if matches(agentConfigWriteRegex, in: bounded) {
@@ -631,11 +670,15 @@ enum TranscriptAudit {
         guard script.contains("exec_command") else { return [] }
         let range = NSRange(location: 0, length: (script as NSString).length)
         return codeModeCommandRegex.matches(in: script, range: range).compactMap { match in
-            let literal = (script as NSString).substring(with: match.range(at: 1))
+            var literal = (script as NSString).substring(with: match.range(at: 1))
+            if literal.hasPrefix("'") {
+                let inner = literal.dropFirst().dropLast().replacingOccurrences(of: #"\'"#, with: "'")
+                literal = "\"" + inner.replacingOccurrences(of: #"(?<!\\)""#, with: #"\\""#, options: .regularExpression) + "\""
+            }
             return (try? JSONSerialization.jsonObject(with: Data(literal.utf8), options: .fragmentsAllowed)) as? String
         }
     }
-    private static let codeModeCommandRegex = compile(#"\bexec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:[^"\\\n]|\\.)*")"#)
+    private static let codeModeCommandRegex = compile(#"\bexec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')"#)
 
     static func extractCommand(fromCodexInput raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

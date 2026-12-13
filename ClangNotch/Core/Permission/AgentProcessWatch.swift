@@ -25,7 +25,7 @@ final class AgentProcessWatch {
     }
 
     private struct Shell {
-        let code: String
+        var code: String
         var call: Call?
         var waiting: [[String]] = []
         let since = Date()
@@ -63,6 +63,12 @@ final class AgentProcessWatch {
     }
 
     /// A shell tool call the audit has read; its shell starts right after.
+    /// Before a hook's answer lets the call start: an agent that began since the last look has
+    /// to be followed by then, or its shell is gone before anyone watches.
+    func lookForAgents() {
+        queue.sync { findAgents() }
+    }
+
     func note(_ call: Call) {
         queue.async { [self] in
             let now = Date()
@@ -77,15 +83,19 @@ final class AgentProcessWatch {
             }
             for pid in shells.keys where shells[pid]?.call == nil {
                 guard ProcessAudit.runs(shellCode: shells[pid]!.code, command: call.command) else { continue }
-                shells[pid]!.call = call
-                let waiting = shells[pid]!.waiting
-                shells[pid]!.waiting = []
-                waiting.forEach { judge($0, under: call) }
+                pair(pid, with: call)
             }
             // A call can be read from its transcript well after its shell ended (a batch of them
             // at launch), so a shell with no call yet waits for one.
             shells = shells.filter { $0.value.call != nil || now.timeIntervalSince($0.value.since) < 120 || sources[$0.key] != nil }
         }
+    }
+
+    private func pair(_ pid: pid_t, with call: Call) {
+        shells[pid]!.call = call
+        let waiting = shells[pid]!.waiting
+        shells[pid]!.waiting = []
+        waiting.forEach { judge($0, under: call) }
     }
 
     /// Claude Code's process is named after its version (`…/claude/versions/2.1.340`), so it is
@@ -100,13 +110,23 @@ final class AgentProcessWatch {
         var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         for pid in pids.prefix(min(count, pids.count)) where !roots.contains(pid) {
             guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { continue }
-            let path = String(cString: buffer)
-            let name = path.split(separator: "/").last.map(String.init) ?? ""
-            guard name == "claude" || path.contains("/claude/versions/") || name.hasPrefix("codex") else { continue }
-            roots.insert(pid)
-            if name.hasPrefix("codex") { codexRoots.insert(pid) }
+            guard let isCodex = Self.agent(at: String(cString: buffer)) else { continue }
+            adopt(pid, isCodex: isCodex)
             follow(pid, parent: nil)
         }
+    }
+
+    /// Whether the program at `path` is an agent, and which: nil for anything else.
+    static func agent(at path: String) -> Bool? {
+        let name = path.split(separator: "/").last.map(String.init) ?? ""
+        if name.hasPrefix("codex") { return true }
+        return name == "claude" || path.contains("/claude/versions/") ? false : nil
+    }
+
+    private func adopt(_ pid: pid_t, isCodex: Bool) {
+        roots.insert(pid)
+        if isCodex { codexRoots.insert(pid) }
+        ownHelpers.remove(pid)
     }
 
     private func children(of pid: pid_t) -> [pid_t] {
@@ -146,24 +166,50 @@ final class AgentProcessWatch {
         guard let parent = parents[pid], let arguments = known ?? ProcessArguments.of(pid) ?? Self.path(of: pid).map({ [$0] }),
               !arguments.isEmpty else { return }
         programsSeen += 1
+        if roots.contains(parent), shells[pid] != nil {
+            // A shell given one command becomes that command (`zsh -c 'python3 x.py'`), and
+            // Codex's first shell only sets up and becomes the one with the call's command.
+            if shells[pid]!.call == nil, let name = arguments[0].split(separator: "/").last, Self.shellNames.contains(String(name)),
+               let code = ProcessAudit.shellCode(arguments) {
+                shells[pid]!.code = code
+                if let call = calls.last(where: { ProcessAudit.runs(shellCode: code, command: $0.call.command) })?.call {
+                    pair(pid, with: call)
+                }
+            }
+            consider(arguments, under: pid)
+            return
+        }
         if roots.contains(parent) {
             // An agent's own child: a tool call's shell, a hook's, or something else of its own
             // (an MCP server), which is not followed further.
             guard let name = arguments[0].split(separator: "/").last, Self.shellNames.contains(String(name)),
                   let code = ProcessAudit.shellCode(arguments) else {
-                ownHelpers.insert(pid)
+                // Codex starts its helper process (`codex-code-mode-host`), which starts the tool
+                // calls' shells, as a child: that one is an agent too.
+                if let isCodex = Self.path(of: pid).flatMap(Self.agent(at:)) {
+                    adopt(pid, isCodex: isCodex)
+                    children(of: pid).forEach { follow($0, parent: pid) }
+                } else {
+                    ownHelpers.insert(pid)
+                }
                 return
             }
+            // Codex's shell is `sandbox-exec` first and becomes the shell in the same process.
+            ownHelpers.remove(pid)
             shells[pid] = Shell(code: code, call: calls.last(where: { ProcessAudit.runs(shellCode: code, command: $0.call.command) })?.call)
             return
         }
         var top = parent
         while let above = parents[top], !roots.contains(above) { top = above }
-        guard shells[top] != nil else { return }
-        if let call = shells[top]!.call {
+        consider(arguments, under: top)
+    }
+
+    private func consider(_ arguments: [String], under shell: pid_t) {
+        guard shells[shell] != nil else { return }
+        if let call = shells[shell]!.call {
             judge(arguments, under: call)
-        } else if shells[top]!.waiting.count < 64 {
-            shells[top]!.waiting.append(arguments)
+        } else if shells[shell]!.waiting.count < 64 {
+            shells[shell]!.waiting.append(arguments)
         }
     }
 

@@ -205,8 +205,15 @@ final class SecurityAuditCenter: ObservableObject {
                          toolName: "UserDefaults", basename: changed.first)
     }
 
+    /// The run before this one was ended by an agent's process, or ended without quitting.
+    func reportEnding(_ ending: ExitWatch.Ending) {
+        guard AppSettings.shared.enableSecurityAudit, !DemoMode.isActive else { return }
+        reportSelfTamper(detail: ending.command.map { "ClangNotch was ended by: \($0)" } ?? "ClangNotch ended without quitting (killed or crashed)",
+                         toolName: "ExitWatch", basename: nil, agent: ending.isCodex ? .codex : .claude, ranWhileOff: true)
+    }
+
     private func reportSelfTamper(detail: String, toolName: String, basename: String?,
-                                  agent: PermissionRequestItem.Agent = .claude) {
+                                  agent: PermissionRequestItem.Agent = .claude, ranWhileOff: Bool = false) {
         let now = Date()
         let id = "self-tamper#\(Int(now.timeIntervalSince1970 * 1000))"
         let alert = Alert(
@@ -221,6 +228,7 @@ final class SecurityAuditCenter: ObservableObject {
             matchedExcerpt: nil,
             isSubagent: false,
             isPreExecution: false,
+            ranWhileOff: ranWhileOff,
             projectName: "ClangNotch",
             detectedAt: now
         )
@@ -275,6 +283,18 @@ final class SecurityAuditCenter: ObservableObject {
     private static let processShadowFile = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ClangNotch/process-shadow.jsonl")
+
+    private func watchProcesses(of recent: RecentCall, command: String, touchedSecret: Bool, now: Date) {
+        guard let processWatch, recent.call.isShell else { return }
+        processCalls = processCalls.filter { now.timeIntervalSince($0.value.at) < 900 }
+        processCalls[recent.call.id] = (recent, now)
+        // Codex's code mode wraps the shell command in a script: its shell gets the command.
+        for text in [command] + TranscriptAudit.codeModeCommands(in: command) {
+            processWatch.note(AgentProcessWatch.Call(id: recent.call.id, command: text, signals: recent.call.signals,
+                                                     sessionTouchedSecret: touchedSecret,
+                                                     allowedHosts: effectiveAllowedHosts(), isCodex: recent.agent == .codex))
+        }
+    }
 
     private func processFound(_ finding: AgentProcessWatch.Finding) {
         guard let source = processCalls[finding.callID]?.call,
@@ -332,9 +352,62 @@ final class SecurityAuditCenter: ObservableObject {
     /// The pre-run check's hook, there a moment ago, taken out of an agent's settings while the
     /// check is on: reported, and put back once where it was (Codex trusts a hook by its place). A second removal within ten minutes is left alone, so two writers of
     /// the file never take turns.
+    /// One alert per place in ten minutes; what was undone is put back every time.
+    private func reportGuardOff(_ detail: String, path: String, agent: PermissionRequestItem.Agent, now: Date) {
+        if let last = guardHookAlertedAt[path], now.timeIntervalSince(last) < 600 { return }
+        guardHookAlertedAt[path] = now
+        reportSelfTamper(detail: detail, toolName: "FileWatch", basename: (path as NSString).lastPathComponent, agent: agent)
+    }
+
+    private var codexGuardCommands: [(text: String, at: Date)] = []
+
+    /// Codex trusts a hook by its place in the file and skips it, without a word, once another
+    /// hook coming or going has moved it. So a Codex command that ran is expected to have come
+    /// through the hook first; when none did, the user is told to approve the hooks again.
+    func expectCodexGuard(for commands: [String]) {
+        let s = AppSettings.shared
+        guard s.enableSecurityAudit, s.enablePreToolSecurityGuard, s.showSourceCodex, !commands.isEmpty,
+              Date().timeIntervalSince(Self.launchedAt) > 60 else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self else { return }
+            let now = Date()
+            self.codexGuardCommands.removeAll { now.timeIntervalSince($0.at) > 120 }
+            guard !self.codexGuardCommands.contains(where: { commands.contains($0.text) }) else { return }
+            self.reportGuardOff("Codex ran a command without the pre-run check. Approve ClangNotch's hooks in Codex with /hooks",
+                                path: SensitiveFiles.codexHooks, agent: .codex, now: now)
+        }
+    }
+
+    /// The hooks reach the app through its socket, and they let the call go on when they can't
+    /// (`|| true`): a socket nobody may connect to switches the pre-run check off without a word.
+    /// A socket can't be watched for changes, so each audited call looks.
+    private func checkHookSocket(now: Date) {
+        guard AppSettings.shared.enablePreToolSecurityGuard, HookReceiver.shared.isListening else { return }
+        let folder = (HookSocket.path as NSString).deletingLastPathComponent
+        var info = stat()
+        if stat(folder, &info) == 0, info.st_mode & 0o700 != 0o700 { chmod(folder, 0o700) }
+        if stat(HookSocket.path, &info) != 0 {
+            reportGuardOff("Hook socket removed", path: HookSocket.path, agent: .claude, now: now)
+            HookReceiver.shared.stop()
+            HookReceiver.shared.start()
+        } else if info.st_mode & 0o600 != 0o600 {
+            reportGuardOff("Hook socket closed to connections", path: HookSocket.path, agent: .claude, now: now)
+            chmod(HookSocket.path, 0o755)
+        }
+    }
+
     private func checkGuardHook(_ change: SensitiveFileWatch.Change, now: Date) {
         let s = AppSettings.shared
         let path = change.file.path
+        if path == SensitiveFiles.claudeLocalSettings {
+            guard s.showSourceClaudeCode, s.enablePreToolSecurityGuard,
+                  let enabled = SensitiveFiles.withHooksEnabled(change.data) else { return }
+            reportGuardOff("Hooks switched off in ~/\(path)", path: path, agent: .claude, now: now)
+            let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(path)
+            try? enabled.write(to: file.resolvingSymlinksInPath(), options: .atomic)
+            return
+        }
         let agentOn: Bool
         switch path {
         case SensitiveFiles.claudeSettings: agentOn = s.showSourceClaudeCode
@@ -344,11 +417,12 @@ final class SecurityAuditCenter: ObservableObject {
         let place = guardHookPlace[path]
         guardHookPlace[path] = SensitiveFiles.guardHookPlace(in: change.data)
         guard let place, guardHookPlace[path] == nil, agentOn, s.enablePreToolSecurityGuard else { return }
-        if let last = guardHookAlertedAt[path], now.timeIntervalSince(last) < 600 { return }
-        guardHookAlertedAt[path] = now
-        reportSelfTamper(detail: "Security guard hook removed from ~/\(path)", toolName: "FileWatch",
-                         basename: (path as NSString).lastPathComponent,
-                         agent: path == SensitiveFiles.codexHooks ? .codex : .claude)
+        reportGuardOff("Security guard hook removed from ~/\(path)", path: path,
+                       agent: path == SensitiveFiles.codexHooks ? .codex : .claude, now: now)
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(path)
+        if let enabled = SensitiveFiles.withHooksEnabled(change.data) {
+            try? enabled.write(to: file.resolvingSymlinksInPath(), options: .atomic)
+        }
         if path == SensitiveFiles.claudeSettings {
             ClaudeCodeManager.shared.syncExperimentalHooks(guardPlace: place)
         } else {
@@ -424,7 +498,8 @@ final class SecurityAuditCenter: ObservableObject {
             content: content,
             stagedScripts: stagedScripts,
             urls: urls,
-            allowedHosts: effectiveAllowedHosts()
+            allowedHosts: effectiveAllowedHosts(),
+            ownPID: getpid()
         )
         let newlyStaged = TranscriptAudit.stagedScriptPaths(
             toolName: toolName,
@@ -438,12 +513,9 @@ final class SecurityAuditCenter: ObservableObject {
             call: SensitiveFiles.Call(id: dedupKey, text: rawText, at: now, signals: result.finding?.signals ?? [],
                                       isShell: command != nil && TranscriptAudit.shellTools.contains(toolName)),
             agent: agent, sessionId: sessionId, toolName: toolName, isSubagent: isSubagent, projectName: projectName))
-        if let processWatch, agent != .gemini, let command, let last = recentCalls.last, last.call.isShell {
-            processCalls = processCalls.filter { now.timeIntervalSince($0.value.at) < 900 }
-            processCalls[dedupKey] = (last, now)
-            processWatch.note(AgentProcessWatch.Call(id: dedupKey, command: command, signals: last.call.signals,
-                                                     sessionTouchedSecret: isTainted || result.touchedSecret,
-                                                     allowedHosts: effectiveAllowedHosts(), isCodex: agent == .codex))
+        checkHookSocket(now: now)
+        if agent != .gemini, let command, let last = recentCalls.last {
+            watchProcesses(of: last, command: command, touchedSecret: isTainted || result.touchedSecret, now: now)
         }
 
         approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
@@ -519,7 +591,8 @@ final class SecurityAuditCenter: ObservableObject {
             content: payload.content,
             stagedScripts: stagedScripts,
             urls: payload.urls,
-            allowedHosts: effectiveAllowedHosts()
+            allowedHosts: effectiveAllowedHosts(),
+            ownPID: getpid()
         )
         guard let finding = result.finding,
               finding.holdsPreExecution,
@@ -545,6 +618,10 @@ final class SecurityAuditCenter: ObservableObject {
             reply.send(nil)
             return
         }
+        if agent == .codex, let command = payload.command {
+            codexGuardCommands.append((command, Date()))
+            if codexGuardCommands.count > 40 { codexGuardCommands.removeFirst() }
+        }
 
         let sessionId: String
         if agent == .claude, let resolved = ClaudeCodeManager.shared.sessionId(forTranscript: transcript) {
@@ -567,7 +644,8 @@ final class SecurityAuditCenter: ObservableObject {
             content: payload.content,
             stagedScripts: stagedScripts,
             urls: payload.urls,
-            allowedHosts: effectiveAllowedHosts()
+            allowedHosts: effectiveAllowedHosts(),
+            ownPID: getpid()
         )
         let newlyStaged = TranscriptAudit.stagedScriptPaths(
             toolName: payload.toolName,
@@ -575,6 +653,19 @@ final class SecurityAuditCenter: ObservableObject {
             filePaths: payload.filePaths,
             content: payload.content
         )
+
+        // The hook comes before the call's shell starts, and the transcript's line can come after
+        // it has ended: an agent that started since the last look is found in time only from here.
+        if let command = payload.command {
+            let now = Date()
+            processWatch?.lookForAgents()
+            watchProcesses(of: RecentCall(
+                call: SensitiveFiles.Call(id: "hook#\(UUID().uuidString)", text: command, at: now,
+                                          signals: result.finding?.signals ?? [],
+                                          isShell: TranscriptAudit.shellTools.contains(payload.toolName)),
+                agent: agent, sessionId: sessionId, toolName: payload.toolName, isSubagent: false, projectName: projectName),
+                           command: command, touchedSecret: isTainted || result.touchedSecret, now: now)
+        }
 
         guard let finding = result.finding,
               finding.holdsPreExecution,
@@ -590,9 +681,11 @@ final class SecurityAuditCenter: ObservableObject {
 
         // Claude sessions that can ask on their own keep their own rules: if Claude asks, the
         // 권한 드롭다운 shows the risk; if its rules let the call through, the audit of what ran
-        // reports it. Forcing `ask` stopped calls the user had allowed. A call against ClangNotch
-        // itself is held all the same: once it has run, nothing may be left to report it.
-        if agent == .claude && !isBypassOrDontAsk && !finding.signals.contains(.selfTamper) {
+        // reports it. Forcing `ask` stopped calls the user had allowed. Two are held all the
+        // same: a call against ClangNotch itself (once it has run, nothing may be left to report
+        // it) and a secret being sent out (auto mode lets it through unasked, and it can't be undone).
+        if agent == .claude && !isBypassOrDontAsk
+            && !finding.signals.contains(.selfTamper) && !finding.signals.contains(.secretExfil) {
             applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
             reply.send(nil)
             return

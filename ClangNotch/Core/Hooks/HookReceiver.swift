@@ -27,6 +27,8 @@ final class HookReceiver {
 
     /// The copy this one replaces (`SingleInstance`) may take a moment to quit and let go of the
     /// socket, so it is tried again every 2 s for a minute.
+    var isListening: Bool { server.isListening }
+
     func start() {
         retry?.cancel()
         retry = Task { @MainActor [server, remoteServer] in

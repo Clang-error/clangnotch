@@ -1005,6 +1005,11 @@ final class CodexManager: ObservableObject {
             urls: urls,
             projectName: projectName
         )
+        if !isRemote(sessionId), let command {
+            SecurityAuditCenter.shared.expectCodexGuard(
+                for: name == "exec" ? TranscriptAudit.codeModeCommands(in: command)
+                    : TranscriptAudit.shellTools.contains(name) ? [command] : [])
+        }
     }
 
     private func apply(_ record: CodexRecord, sessionId: String) {
@@ -1012,8 +1017,14 @@ final class CodexManager: ObservableObject {
               let effects = read(record, into: &sessionState, sessionId: sessionId) else { return }
         handle(effects, sessionId: sessionId)
         sessionStates[sessionId] = sessionState
-        if isLoadingHistoryBySession[sessionId] != true {
+        // A session found seconds after it began has its first calls in the history already.
+        if isLoadingHistoryBySession[sessionId] != true || record.at.map({ Date().timeIntervalSince($0) < 30 }) == true {
             auditCodexRecord(record, sessionId: sessionId)
+        } else if case .item(.call(let id, let name, let input)) = record.kind, let id, let name, let at = record.at,
+                  let command = TranscriptAudit.extractCommand(fromCodexInput: input) {
+            SecurityAuditCenter.shared.inspectMissedCall(
+                agent: .codex, sessionId: sessionId, callId: id, toolName: name, command: command,
+                projectName: availableSessions.first(where: { $0.id == sessionId })?.displayName, at: at)
         }
         if selectedSession?.id == sessionId { state = sessionState }
     }
