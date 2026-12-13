@@ -79,7 +79,7 @@ struct GlowTone: Equatable {
     static let neutral = GlowTone(glow: Color(white: 0.72), bright: .white)
     static let waiting = GlowTone(glow: NotchPalette.waiting, bright: NotchPalette.waiting)
 
-    /// A working agent's light: white, or its own colour with 글로우에 에이전트 색.
+    /// A working agent's light: white, or its own colour with 글로우에 에이전트 색 사용.
     static func work(_ agent: MobileAgent, colored: Bool) -> GlowTone {
         guard colored else { return .neutral }
         switch agent {

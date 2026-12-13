@@ -81,9 +81,9 @@ struct AgentsSettingsTab: View {
                     Text(L("세션", "Sessions"))
                 }
                 Section {
-                    SettingToggle(L("글로우에 에이전트 색", "Agent colors in the glow"),
-                                  L("일할 때 빛을 에이전트 색으로 표시.",
-                                    "The light while an agent works takes the agent's color."),
+                    SettingToggle(L("글로우에 에이전트 색 사용", "Agent colors in the glow"),
+                                  L("에이전트가 작업할 때 글로우를 에이전트 색으로 표시.",
+                                    "The glow while an agent works takes the agent's color."),
                                   isOn: $settings.agentGlowColors)
                         .settingsRow("agentGlowColors")
                 } header: {
