@@ -6,7 +6,7 @@ import Foundation
 final class AgentActivityLog: ObservableObject {
     static let shared = AgentActivityLog()
 
-    enum Agent: String, Codable { case claude, codex }
+    enum Agent: String, Codable { case claude, codex, gemini }
 
     struct Day: Codable, Equatable {
         /// yyyy-MM-dd, local time.
@@ -74,7 +74,7 @@ final class AgentActivityLog: ObservableObject {
         var title: String
         var folder: String
         var model: String?
-        /// Ran in the Claude or Codex app, so the app can open it again; else a terminal or editor.
+        /// Ran in the Claude, Codex or Antigravity app, so the app can open it again; else a terminal or editor.
         var inApp: Bool
         /// The closing answer's first line.
         var headline: String?

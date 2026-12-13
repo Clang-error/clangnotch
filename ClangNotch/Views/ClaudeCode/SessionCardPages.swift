@@ -290,7 +290,7 @@ struct SessionCardPages<Sessions: View>: View {
 
     private func finishRow(_ entry: AgentActivityLog.Finish, listed: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(entry.agent == .claude ? "ClaudeIcon" : "ChatGPTIcon")
+            Image(Self.icon(entry.agent))
                 .resizable()
                 .foregroundColor(NotchPalette.ink)
                 .frame(width: 12, height: 12)
@@ -318,7 +318,12 @@ struct SessionCardPages<Sessions: View>: View {
     /// be pasted into a shell. Checked here, where it is used, so a saved entry can't get through.
     private func open(_ entry: AgentActivityLog.Finish, listed: Bool) {
         if listed {
-            openSession(SessionDetailTarget(agent: entry.agent == .claude ? .claude : .codex, sessionId: entry.sessionId))
+            let agent: PermissionRequestItem.Agent = switch entry.agent {
+            case .claude: .claude
+            case .codex: .codex
+            case .gemini: .gemini
+            }
+            openSession(SessionDetailTarget(agent: agent, sessionId: entry.sessionId))
             return
         }
         switch entry.agent {
@@ -339,6 +344,21 @@ struct SessionCardPages<Sessions: View>: View {
             }
             guard UUID(uuidString: entry.sessionId) != nil else { return }
             copy("codex resume \(entry.sessionId)", for: entry)
+        case .gemini:
+            if entry.inApp {
+                SessionAppLauncher.open(.antigravity)
+                return
+            }
+            guard UUID(uuidString: entry.sessionId) != nil else { return }
+            copy("agy --conversation \(entry.sessionId)", for: entry)
+        }
+    }
+
+    private static func icon(_ agent: AgentActivityLog.Agent) -> String {
+        switch agent {
+        case .claude: "ClaudeIcon"
+        case .codex: "ChatGPTIcon"
+        case .gemini: "GeminiIcon"
         }
     }
 

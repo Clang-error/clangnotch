@@ -116,7 +116,9 @@ struct ClaudeSessionListView: View {
     }
 
     private func listedKeys(_ groups: [UnifiedWorkspaceGroup]) -> Set<String> {
-        Set(groups.flatMap { $0.claude.map { "claude:\($0.id)" } + $0.codex.map { "codex:\($0.id)" } })
+        Set(groups.flatMap {
+            $0.claude.map { "claude:\($0.id)" } + $0.codex.map { "codex:\($0.id)" } + $0.gemini.map { "gemini:\($0.id)" }
+        })
     }
 
     private func open(_ target: SessionDetailTarget) {

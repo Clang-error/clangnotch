@@ -326,6 +326,7 @@ final class MobileLink: ObservableObject {
         switch agent {
         case "claude" where settings.showSourceClaudeCode: return .claude(file)
         case "codex" where settings.showSourceCodex: return .codex(file)
+        case "gemini" where settings.showSourceGemini: return .gemini(file)
         default: return nil
         }
     }
@@ -484,9 +485,14 @@ final class MobileLink: ObservableObject {
         let log = AgentActivityLog.shared
         let today = log.totals(.today)
         let finished = log.finishes.prefix(4).map { entry in
-            MobileFinish(session: entry.sessionKey, agent: entry.agent == .claude ? .claude : .codex, title: entry.title,
-                         headline: entry.headline, finished: entry.finished,
-                         opens: transcriptSource(entry.sessionKey) != nil)
+            let agent: MobileAgent = switch entry.agent {
+            case .claude: .claude
+            case .codex: .codex
+            case .gemini: .gemini
+            }
+            return MobileFinish(session: entry.sessionKey, agent: agent, title: entry.title,
+                                headline: entry.headline, finished: entry.finished,
+                                opens: transcriptSource(entry.sessionKey) != nil)
         }
         return MobileActivity(days: days, reading: store.isReading, finished: Array(finished),
                               today: MobileToday(sessions: today.sessions, seconds: today.seconds))

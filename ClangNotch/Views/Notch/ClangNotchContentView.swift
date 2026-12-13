@@ -954,6 +954,7 @@ struct ClangNotchContentView: View {
                 }
                 .onChange(of: geminiManager.lastCompletedTurn) { _, turn in
                     guard let turn, settings.showSourceGemini else { return }
+                    recordTurn(turn, .gemini)
                     handleCompletedTurn(turn, .gemini)
                 }
                 .onChange(of: geminiManager.shellFailure) { _, failure in
@@ -4101,8 +4102,7 @@ struct ClangNotchContentView: View {
     }
 
     private func recordTurn(_ turn: CompletedTurn, _ source: DoneFlash.Source) {
-        // Gemini's turns aren't logged: 오늘 and 완료 기록 know Claude and Codex.
-        guard !DemoMode.isActive, source != .gemini else { return }
+        guard !DemoMode.isActive else { return }
         let title: String? = switch source {
         case .claude: claudeStates[turn.sessionId]?.title
         case .codex: codexManager.threadNames[turn.sessionId]
@@ -4128,7 +4128,10 @@ struct ClangNotchContentView: View {
                                            inApp: destination == .codex,
                                            transcript: codexManager.availableSessions.first { $0.id == turn.sessionId }?.jsonlFile)
         case .gemini:
-            break
+            let session = geminiSessions.first { $0.id == turn.sessionId }
+            AgentActivityLog.shared.record(turn, agent: .gemini, conversationId: nil, title: session?.displayName ?? folder,
+                                           folder: folder, model: geminiStates[turn.sessionId]?.model,
+                                           inApp: destination == .antigravity, transcript: session?.transcript)
         }
     }
 
