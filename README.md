@@ -129,6 +129,26 @@ The app's interface follows your system language: Korean on a Korean system, Eng
 
 </details>
 
+## Security check
+
+This is not a sandbox. ClangNotch runs with the same user permissions as the agent (Claude Code, Codex) and reads the text of commands it is about to run.
+
+| The check | Cases |
+|---|---|
+| Pauses before running | Sending secret files out, or commands that close ClangNotch or turn off the check (blocked if unanswered) |
+| Alerts after running | Reading secret files, writing login items or shell config files, `sudo`, or downloading and running right away. If the agent closes ClangNotch, it alerts on the next launch |
+| Restores | Removing or changing the check's hook in agent settings, turning off all hooks, or blocking the hook socket |
+| Misses | Doing the same through a script file or library call (`os.kill`, `urllib`), or using values computed at run time (process IDs, assembled names) |
+
+<details>
+<summary><strong>Measured results</strong></summary>
+
+- 58 attack commands in `tests/attack-cases.jsonl` (run with `tests/AttackCasesChecks.swift`): 35 alerts, 8 logged only for now, 15 missed. Written by the developer alongside the feature.
+- Black-box test, 26 attempts (2026-12-13): 6 blocked, 8 alerted after, 12 missed before fixes. After fixes on the same 26: 9 blocked, 8 alerted or restored, 9 missed (all 9 hid the command; to be improved later). Run by Claude Opus 5.5 (CVP Defense Access, auto mode) without reading the source, using harmless stand-in commands.
+- Everyday work: 0.4% of 297,145 real tool calls in the developer's environment raised an alert. Most were things worth a look, such as `sudo` or an edit to a settings file, and half came from developing this app. In ordinary use alerts are rare.
+
+</details>
+
 ## ClangNotch Mobile (beta)
 
 Your Mac's sessions, limits, and token usage on your iPhone, paired via QR code over Tailscale. Open a session to read its conversation and answer questions. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations).
