@@ -20,6 +20,8 @@ final class SecurityAuditCenter: ObservableObject {
         let isSubagent: Bool
         let isPreExecution: Bool
         var canHandOffToTerminal: Bool = false
+        /// Found at launch in a transcript: it ran while the app was off.
+        var ranWhileOff = false
         let projectName: String?
         let detectedAt: Date
 
@@ -588,8 +590,9 @@ final class SecurityAuditCenter: ObservableObject {
 
         // Claude sessions that can ask on their own keep their own rules: if Claude asks, the
         // 권한 드롭다운 shows the risk; if its rules let the call through, the audit of what ran
-        // reports it. Forcing `ask` stopped calls the user had allowed.
-        if agent == .claude && !isBypassOrDontAsk {
+        // reports it. Forcing `ask` stopped calls the user had allowed. A call against ClangNotch
+        // itself is held all the same: once it has run, nothing may be left to report it.
+        if agent == .claude && !isBypassOrDontAsk && !finding.signals.contains(.selfTamper) {
             applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
             reply.send(nil)
             return
@@ -676,6 +679,37 @@ final class SecurityAuditCenter: ObservableObject {
             projectName: projectName,
             at: now
         )
+    }
+
+    // MARK: - What ran while the app was off
+
+    private static let launchedAt = Date()
+    private var missedReported = 0
+
+    /// A call from a transcript's history, read at launch. One against ClangNotch itself that
+    /// the log doesn't know ran while the app was off (it may be what ended it), and is
+    /// reported now with its own time.
+    func inspectMissedCall(agent: PermissionRequestItem.Agent, sessionId: String, callId: String,
+                           toolName: String, command: String, projectName: String?, at date: Date) {
+        guard AppSettings.shared.enableSecurityAudit, !DemoMode.isActive,
+              date < Self.launchedAt, Self.launchedAt.timeIntervalSince(date) < 86_400 else { return }
+        let result = TranscriptAudit.inspect(toolName: toolName, command: command, filePaths: [],
+                                             priorSecretReadInTurn: false, allowedHosts: effectiveAllowedHosts())
+        guard let finding = result.finding, finding.signals.contains(.selfTamper) else { return }
+        let id = "\(agent)#\(sessionId)#\(callId)"
+        AuditLogStore.shared.whenLoaded { [weak self] in
+            guard let self, self.missedReported < 3, self.seenCallIDs.insert(id).inserted else { return }
+            self.seenCallOrder.append(id)
+            let target = String(finding.target.prefix(999))
+            let known = AuditLogStore.shared.entries.contains { entry in
+                entry.id == id || (entry.sessionId == sessionId && entry.target.hasPrefix(target)
+                                   && abs(entry.timestamp.timeIntervalSince(date)) < 300)
+            }
+            guard !known else { return }
+            self.missedReported += 1
+            self.emitAlert(id: id, agent: agent, sessionId: sessionId, finding: finding, isSubagent: false,
+                           isPreExecution: false, ranWhileOff: true, projectName: projectName, at: date)
+        }
     }
 
     func resolvePreExecution(id: String, decision: PreExecutionDecision, timedOut: Bool = false, reason: String? = nil) {
@@ -970,7 +1004,8 @@ final class SecurityAuditCenter: ObservableObject {
 
     private func emitAlert(id: String, agent: PermissionRequestItem.Agent, sessionId: String,
                            finding: AuditFinding, isSubagent: Bool, isPreExecution: Bool,
-                           canHandOffToTerminal: Bool = false, projectName: String?, at now: Date) {
+                           canHandOffToTerminal: Bool = false, ranWhileOff: Bool = false,
+                           projectName: String?, at now: Date) {
         let alert = Alert(
             id: id,
             agent: agent,
@@ -984,6 +1019,7 @@ final class SecurityAuditCenter: ObservableObject {
             isSubagent: isSubagent,
             isPreExecution: isPreExecution,
             canHandOffToTerminal: canHandOffToTerminal,
+            ranWhileOff: ranWhileOff,
             projectName: projectName,
             detectedAt: now
         )

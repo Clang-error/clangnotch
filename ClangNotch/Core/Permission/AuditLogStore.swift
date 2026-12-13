@@ -35,6 +35,14 @@ final class AuditLogStore: ObservableObject {
         loadInitial()
     }
 
+    /// Nil once the log on disk has been read.
+    private var onLoaded: [() -> Void]? = []
+
+    /// Runs `work` when the entries on disk are in `entries`: right away after launch's read.
+    func whenLoaded(_ work: @escaping () -> Void) {
+        if onLoaded == nil { work() } else { onLoaded?.append(work) }
+    }
+
     func append(_ entry: AuditLogEntry) {
         entries.insert(entry, at: 0)
         if entries.count > maxInMemory {
@@ -115,7 +123,7 @@ final class AuditLogStore: ObservableObject {
         let memLimit = maxInMemory
         let diskLimit = maxOnDisk
         ioQueue.async { [weak self] in
-            guard let data = try? Data(contentsOf: targetURL), !data.isEmpty else { return }
+            let data = (try? Data(contentsOf: targetURL)) ?? Data()
             let decoder = Self.makeDecoder()
             var parsed: [AuditLogEntry] = []
             var lineCount = 0
@@ -138,6 +146,9 @@ final class AuditLogStore: ObservableObject {
                     let merged = self.entries + newestFirst.filter { !seen.contains($0.id) }
                     self.entries = Array(merged.prefix(memLimit))
                 }
+                let waiting = self.onLoaded
+                self.onLoaded = nil
+                waiting?.forEach { $0() }
             }
         }
     }

@@ -739,6 +739,7 @@ struct SecurityAlertDropdownView: View {
                     if !projectName.isEmpty { SessionLabelText(label: projectName, size: 11) }
                     if alert.isSubagent { Text("Subagent") }
                     if alert.isPreExecution { Text(L("실행 전 확인", "Pre-run check")) }
+                    if alert.ranWhileOff { Text(L("꺼진 사이 실행", "Ran while off")).foregroundColor(accent) }
                     Spacer(minLength: 4)
                     Text(alert.severity.rawValue.uppercased())
                         .fontWeight(.semibold)
@@ -928,6 +929,15 @@ struct SecurityAlertCardView: View {
                 }
                 if alert.isPreExecution {
                     Text(L("실행 전 확인", "Pre-run check"))
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 5)
+                        .frame(height: 16)
+                        .background(accent.opacity(0.2), in: Capsule())
+                        .fixedSize()
+                }
+                if alert.ranWhileOff {
+                    Text(L("꺼진 사이 실행", "Ran while off"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(accent)
                         .padding(.horizontal, 5)

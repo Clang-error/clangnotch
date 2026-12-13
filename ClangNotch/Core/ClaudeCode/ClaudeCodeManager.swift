@@ -1197,6 +1197,14 @@ final class ClaudeCodeManager: ObservableObject {
         sessionStates[sessionId] = sessionState
         if isLoadingHistoryBySession[sessionId] != true {
             auditClaudeMessage(message, sessionId: sessionId)
+        } else if let lineDate, message["role"] as? String == "assistant" {
+            let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
+            for block in message["content"] as? [[String: Any]] ?? [] where block["type"] as? String == "tool_use" {
+                guard let id = block["id"] as? String, let name = block["name"] as? String,
+                      let command = (block["input"] as? [String: Any])?["command"] as? String else { continue }
+                SecurityAuditCenter.shared.inspectMissedCall(agent: .claude, sessionId: sessionId, callId: id, toolName: name,
+                                                             command: command, projectName: projectName, at: lineDate)
+            }
         }
         syncStateIfSelected(sessionId)
         for _ in 0..<permissionRefreshes { updateSessionsNeedingPermission() }
