@@ -139,9 +139,12 @@ enum MobileTranscriptReader {
 
     private static func claudeItems(_ line: Data, id: String) -> [MobileTranscriptItem] {
         guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-              json["isSidechain"] as? Bool != true, json["isCompactSummary"] as? Bool != true,
-              let message = json["message"] as? [String: Any] else { return [] }
+              json["isSidechain"] as? Bool != true, json["isCompactSummary"] as? Bool != true else { return [] }
         let at = (json["timestamp"] as? String).flatMap(ClaudeLine.date)
+        if json["type"] as? String == "attachment" {
+            return midTurnPrompt(json["attachment"] as? [String: Any]).map { [item(id, .prompt, $0, at: at)] } ?? []
+        }
+        guard let message = json["message"] as? [String: Any] else { return [] }
         switch json["type"] as? String {
         case "user":
             if let answer = questionAnswer(json["toolUseResult"]) { return [item(id, .prompt, answer, at: at)] }
@@ -176,6 +179,18 @@ enum MobileTranscriptReader {
         default:
             return []
         }
+    }
+
+    /// A prompt typed while the agent worked: Claude Code keeps it as a `queued_command`
+    /// attachment, with no user line of its own.
+    private static func midTurnPrompt(_ attachment: [String: Any]?) -> String? {
+        guard let attachment, attachment["type"] as? String == "queued_command",
+              (attachment["origin"] as? [String: Any])?["kind"] as? String == "human" else { return nil }
+        let prompt = attachment["prompt"]
+        let text = prompt as? String
+            ?? (prompt as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                .joined(separator: "\n")
+        return ClaudeTurnReader.shownPrompt(text)
     }
 
     /// An answered AskUserQuestion's picks, said as the person's own bubble: one line per
