@@ -133,4 +133,11 @@ for i in sorted(items - rows): print("no row marked: " + i)
 PY
 )"
 
+# Staged files only: --all is followed by the checks themselves (tools/release.sh).
+if [ "${1:-}" != "--all" ]; then
+    staged=$(git diff --cached --name-only --diff-filter=AM -- 'ClangNotch/*.swift' 'tests/*.swift' tests/run_standalone_checks.py)
+    report error 'A stand-alone check no longer compiles with this change: bring tests/ along (python3 tests/run_standalone_checks.py runs them).' \
+        "$([ -n "$staged" ] && python3 tests/run_standalone_checks.py --typecheck $staged)"
+fi
+
 exit $((errors > 0))

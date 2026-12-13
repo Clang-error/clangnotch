@@ -4,8 +4,13 @@
 The checks need one or two names the rest of the app normally provides (`L`, `DemoMode`,
 `debugLog`); those are stood in for here. No network, Keychain or iPad is touched: the T world
 check answers its own requests and the Sidecar check runs without `--live`.
+
+  run_standalone_checks.py                        compile and run every check
+  run_standalone_checks.py --typecheck FILE...    only type-check the checks that use one of the
+                                                  files (tools/check.sh, on the staged files)
 """
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,6 +21,8 @@ LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 
 # `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
 _motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
+# Files a check takes a piece of, besides its sources.
+PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"]}
 GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index("\n}\n", _motion.index("struct GlowTone: Equatable {")) + 3]
 
 checks = [
@@ -35,7 +42,8 @@ checks = [
                       "ClangNotch/Shared/Gemini/GeminiTurns.swift", "ClangNotch/Shared/Gemini/GeminiStatusLine.swift",
                       "ClangNotch/Shared/Models/GeminiModels.swift", "ClangNotch/Shared/Models/ModelName.swift",
                       "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
-                      "ClangNotch/Shared/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE),
+                      "ClangNotch/Shared/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
+     + "enum MobileAgent { case claude, codex, gemini }\nenum NotchPalette { static let waiting = Color.yellow }\n"),
     ("AgentHookRemovalChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift",
                                 "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
                                 "ClangNotch/Shared/Claude/StatuslineBridge.swift",
@@ -63,16 +71,27 @@ checks = [
                                   "ClangNotch/Shared/Hooks/HookSocket.swift",
                                   "ClangNotch/Shared/Hooks/HookRequest.swift"], ""),
     ("PermissionTextChecks", ["ClangNotch/Shared/Hooks/PermissionText.swift"], L),
-    ("PermissionRiskChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift",
+    ("ShellSyntaxChecks", ["ClangNotch/Shared/Hooks/ShellSyntax.swift"], ""),
+    ("SensitiveFilesChecks", ["ClangNotch/Shared/Hooks/SensitiveFiles.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
+                              "ClangNotch/Shared/Hooks/TranscriptAudit.swift", "ClangNotch/Shared/Hooks/PermissionRisk.swift",
+                              "ClangNotch/Shared/Hooks/PermissionText.swift", "ClangNotch/Shared/Hooks/SecurityGuardHooks.swift",
+                              "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
+                              "ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionHooks.swift",
+                              "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift", "ClangNotch/Core/Helpers/FileWatch.swift",
+                              "ClangNotch/Core/Permission/SensitiveFileWatch.swift"], L),
+    ("ProcessAuditChecks", ["ClangNotch/Shared/Hooks/ProcessAudit.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
+                            "ClangNotch/Shared/Hooks/TranscriptAudit.swift", "ClangNotch/Shared/Hooks/PermissionRisk.swift",
+                            "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    ("PermissionRiskChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                               "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("NotchAllowPolicyChecks", ["ClangNotch/Shared/Hooks/NotchAllowPolicy.swift",
                                 "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("TranscriptAuditChecks", ["ClangNotch/Shared/Hooks/TranscriptAudit.swift",
-                               "ClangNotch/Shared/Hooks/PermissionRisk.swift",
+                               "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift",
                                    "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
-                                   "ClangNotch/Shared/Hooks/PermissionRisk.swift",
+                                   "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                    "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
@@ -85,15 +104,26 @@ checks = [
     ("UsagePaceChecks", ["ClangNotch/Shared/Usage/UsagePaceRules.swift"], L),
     ("MobileResetAlertChecks", ["ClangNotch/Core/Mobile/MobileResetAlerts.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
-                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
+                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
 ]
+
+typecheck = sys.argv[1:2] == ["--typecheck"]
+if typecheck:
+    touched = set(sys.argv[2:])
+    checks = [c for c in checks if touched & {*c[1], *PIECES.get(c[0], []), f"tests/{c[0]}.swift", "tests/run_standalone_checks.py"}]
 
 with tempfile.TemporaryDirectory(prefix="clangnotch-standalone-checks-") as folder:
     for name, sources, stand_ins in checks:
         stub = Path(folder) / f"{name}StandIns.swift"
         stub.write_text("import Foundation\n" + stand_ins)
+        files = [*[str(root / source) for source in sources], str(root / "tests" / f"{name}.swift"), str(stub)]
+        if typecheck:
+            done = subprocess.run(["xcrun", "swiftc", "-typecheck", "-swift-version", "5", "-parse-as-library", *files],
+                                  capture_output=True, text=True)
+            if done.returncode != 0:
+                first = next((line for line in done.stderr.splitlines() if "error:" in line), "does not compile")
+                print(f"tests/{name}.swift: {first.strip()}")
+            continue
         binary = Path(folder) / name
-        subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
-                        *[str(root / source) for source in sources],
-                        str(root / "tests" / f"{name}.swift"), str(stub), "-o", str(binary)], check=True)
+        subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *files, "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)

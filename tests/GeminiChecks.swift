@@ -416,7 +416,7 @@ struct GeminiChecks {
         precondition(reading(0.9919788, reset: "2026-12-14T14:00:31Z").holdingHigher(than: nil).weekly?.usedPercent == 1)
     }
 
-    /// Each agent its own stretch of the sweep, Gemini's four inside one; two tones keep 0.3/0.7.
+    /// Each agent its own stretch of the sweep, blending tones sharing one; two tones keep 0.3/0.7.
     static func toneTimes() {
         func close(_ a: [Double], _ b: [Double]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-9 } }
         let visible = (0.45 / 2) / 1.45...(1 + 0.45 / 2) / 1.45
@@ -432,9 +432,12 @@ struct GeminiChecks {
                 precondition(end > start && end > visible.lowerBound && start < visible.upperBound, "Tone \(index) shows: \(times)")
             }
         }
-        // Gemini's spectrum blends: no tone of it holds, so the colour never stops and starts.
-        let spectrum = GlowTone.gemini
-        precondition(spectrum.count > 4 && spectrum.allSatisfy(\.blends) && abs(spectrum.map(\.weight).reduce(0, +) - 1) < 1e-9)
+        // Gemini is one tone like the others, and only with 글로우에 에이전트 색.
+        let gemini = GlowTone.work(.gemini, colored: true)
+        precondition(gemini.weight == 1 && !gemini.blends && gemini != GlowTone.work(.claude, colored: true)
+                     && GlowTone.work(.gemini, colored: false) == .neutral)
+        // Blending tones: none of them holds, so the colour never stops and starts.
+        let spectrum = (0..<5).map { _ in GlowTone(glow: .purple, bright: .purple, weight: 0.2, blends: true) }
         let codex = GlowTone(glow: .blue, bright: .blue), claude = GlowTone(glow: .orange, bright: .orange)
         let three = [codex] + spectrum + [claude]
         let flow = GlowTone.keyTimes(three.map(\.weight), blends: three.map(\.blends), visible: visible)
