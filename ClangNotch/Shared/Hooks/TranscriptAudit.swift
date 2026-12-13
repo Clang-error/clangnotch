@@ -211,10 +211,10 @@ enum TranscriptAudit {
         writes(to: #"(?:\.git[/\\](?:hooks[/\\]|config\b)|\.gitconfig\b)"#)
     )
     private static let crontabEditRegex = compile(
-        #"\bcrontab\s+(?:-[er]\b|[^-\s])"#
+        #"\bcrontab\s+(?:-[er]\b|-(?=\s*(?:$|[;&|)]))|[^-\s])"#
     )
     private static let secretWriteOrKeychainRegex = compile(
-        #"\bsecurity\s+(?:find|dump|export)-|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|"#
+        #"\bsecurity\s+(?:find|dump|export)-|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
         + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
     )
 

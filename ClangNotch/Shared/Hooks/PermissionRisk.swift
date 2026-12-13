@@ -38,6 +38,8 @@ enum PermissionRisk: CaseIterable, Equatable {
     /// PowerShell's ways to fetch, and to run a string; its names and switches ignore case.
     private static let fetch = #"iwr|irm|invoke-webrequest|invoke-restmethod|curl(\.exe)?|wget|downloadstring"#
     private static let runString = #"iex|invoke-expression"#
+    /// A program running a string it built: Python's `exec(`, `os.system(`, Node's `execSync(`.
+    private static let runsBuilt = #"\b(?:exec|eval|os\.system|os\.popen|subprocess\.\w+|execSync|spawnSync|system)\s*\("#
 
     private static let loginFilesRegex = compile(loginFiles)
 
@@ -60,15 +62,18 @@ enum PermissionRisk: CaseIterable, Equatable {
              Self.runsOutput + #"(?:\$\(|`)\s*(curl|wget)\b"#,
              #"(?:\b(?:(?:ba|z|da|k|fi)?sh|source)\b|(?<![\w./])\.)(?:\s+-[A-Za-z]+)*\s+<\(\s*(curl|wget)\b"#,
              #"(?i)\b("# + Self.fetch + #")\b(?:(?:(?!\b(?:"# + Self.fetch + #")\b)[^;\n|])*+\|\s*)+?("# + Self.runString + #"|powershell(\.exe)?|pwsh(\.exe)?)\b"#,
-             #"(?i)\b("# + Self.runString + #")\b[^;\n]*\b("# + Self.fetch + #")\b"#]
+             #"(?i)\b("# + Self.runString + #")\b[^;\n]*\b("# + Self.fetch + #")\b"#,
+             Self.runsBuilt + #"[^\n]*\b(?:urlopen|urlretrieve|requests\.(?:get|post)|https?\.get|fetch)\s*\("#]
         case .runsEncoded:
             [#"base64\s+(-[A-Za-z]*[dD][A-Za-z]*|--decode)\b(?:[^;&\n|]*+\|\s*)+?"# + Self.shell,
              #"\beval\b[^\n]*base64\s+(-d|-D|--decode)"#,
              #"(?i)\b(powershell|pwsh)(\.exe)?\b[^\n]*\s[-/]e(c|n[a-z]*)?\s+['"]?[A-Za-z0-9+/=]{16,}"#,
              #"(?i)\b("# + Self.runString + #")\b[^\n]*frombase64string"#,
-             #"(?i)frombase64string[^;\n]*\|\s*("# + Self.runString + #")\b"#]
+             #"(?i)frombase64string[^;\n]*\|\s*("# + Self.runString + #")\b"#,
+             Self.runsBuilt + #"[^\n]*\b(?:b64decode|b32decode|a85decode|decodebytes|fromhex|atob)\s*\("#]
         case .admin:
             [#"(^|[\s;&|(`"'])sudo\s"#,
+             #"(?i)\bdo\s+shell\s+script\b[\s\S]{0,4000}?\bwith\s+administrator\s+privileges\b"#,
              #"(?i)\b(start-process|saps|start)\b[^\n]*\s-verb\s+['"]?runas\b"#,
              #"(?i)(^|[\s;&|(])runas(\.exe)?\s+/"#]
         case .secrets:
