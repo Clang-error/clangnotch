@@ -725,13 +725,12 @@ private struct HistoryPage: View {
 }
 
 /// The last seven days' tokens, a bar a day with the agents stacked flush from the bottom and the
-/// top rounded (Screen Time's bars), today strong and the other days faded in light, the average
+/// top rounded (Screen Time's bars) in each agent's colour as on the notch, the average
 /// as a line labelled with its value; above, the daily average against the seven days before.
 struct WeekTokens: View {
     let days: [String: [String: Int64]]
     /// 전체: every day on record, as the notch's (`history`).
     var all = false
-    @Environment(\.colorScheme) private var scheme
 
     private static let height: CGFloat = 120
     private static let agents: [MobileAgent] = [.claude, .codex, .gemini]
@@ -835,10 +834,9 @@ struct WeekTokens: View {
             .position(x: size.width / 2, y: size.height * (1 - fraction))
     }
 
-    /// Faded days only in light: on a dark background they turned muddy (시안, 2026-12-04).
     /// 전체: the bars narrow as the weeks add up, and only the one still running is faded.
     private func column(_ day: Day, top: Double) -> some View {
-        let faded = all ? day.isToday : scheme == .light && !day.isToday
+        let faded = all && day.isToday
         return VStack(spacing: 0) {
             ForEach(Array(Self.agents.indices.reversed()), id: \.self) { index in
                 if day.parts[index] > 0 {

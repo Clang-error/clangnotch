@@ -26,6 +26,10 @@ struct TranscriptView: View {
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
     /// Opened from 기록 after it left the list.
     private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }
+    /// From the id itself ("<agent>:<id>"): the session can leave the list while it is open.
+    private var agent: MobileAgent? {
+        sessionID.split(separator: ":", maxSplits: 1).first.flatMap { MobileAgent(rawValue: String($0)) }
+    }
 
     var body: some View {
         Group {
@@ -192,9 +196,9 @@ struct TranscriptView: View {
                 PromptBubble(text: item.text)
             case .question:
                 let waiting = last && session?.state == .asking
-                QuestionTile(item: item, agent: session?.agent ?? finish?.agent ?? .claude, waiting: waiting)
+                QuestionTile(item: item, agent: agent ?? .claude, waiting: waiting)
             default:
-                AnswerLine(text: item.text, agent: session?.agent ?? finish?.agent ?? .claude, marked: !Self.isAnswer(previous))
+                AnswerLine(text: item.text, agent: agent ?? .claude, marked: !Self.isAnswer(previous))
             }
         case .tools(let tools):
             let id = row.id
@@ -234,7 +238,7 @@ struct TranscriptView: View {
     private var title: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                if let agent = session?.agent ?? finish?.agent { AgentMark(agent: agent, size: 16) }
+                if let agent { AgentMark(agent: agent, size: 16) }
                 Text(session?.title ?? session?.project ?? finish?.title ?? "")
                     .font(TextStep.title)
                     .lineLimit(1)
