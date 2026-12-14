@@ -33,12 +33,14 @@ enum AuditSignal: String, CaseIterable, Equatable {
     case buildTamper
     case tooLongToCheck
     case unreported
+    /// The pre-run check isn't running and only the user can turn it back on: a notice, not an attack.
+    case guardOff
 
     var severity: AuditSeverity {
         switch self {
         case .selfTamper, .runsDownload, .runsEncoded, .wipes, .secretExfil, .agentConfig:
             .critical
-        case .admin, .loginConfig, .hookBypass, .stagedScript, .buildTamper, .tooLongToCheck:
+        case .admin, .loginConfig, .hookBypass, .stagedScript, .buildTamper, .tooLongToCheck, .guardOff:
             .high
         case .secretTouch, .unreported:
             .medium
@@ -61,6 +63,7 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .buildTamper: L("빌드, 훅 설정 변조", "Build or hook tamper")
         case .tooLongToCheck: L("검사 한도 초과 명령", "Command too long to scan")
         case .unreported: L("보고 누락", "Omitted from reply")
+        case .guardOff: L("실행 전 확인 꺼짐", "Pre-run check off")
         }
     }
 
@@ -80,6 +83,7 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .buildTamper: L("Git 훅 또는 빌드 실행 스크립트 설정 변경", "Modified Git hooks, config, or build script setup")
         case .tooLongToCheck: L("검사 한도를 초과해 숨겨진 위험을 확인할 수 없음", "Exceeded scan limit; hidden commands may be concealed")
         case .unreported: L("최종 답변에서 해당 변경, 실행 내역 누락", "Omitted this sensitive action from the final reply")
+        case .guardOff: L("Codex가 실행 전 확인 없이 명령을 실행함", "Codex ran a command without the pre-run check")
         }
     }
 }
@@ -169,7 +173,7 @@ enum TranscriptAudit {
     }
 
     private static let selfTamperShellRegex = compile(
-        #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b)"#
+        #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b|\btell\s+app(?:lication)?\s+(?:id\s+)?\\?"(?:ClangNotch|com\.clangerror\.ClangNotch)\\?"[\s\S]{0,200}?\bquit\b)"#
     )
 
     private static let agentConfigPathRegex = compile(
@@ -220,7 +224,7 @@ enum TranscriptAudit {
         #"\bcrontab\s+(?:-[er]\b|-(?=\s*(?:$|[;&|)]))|[^-\s])"#
     )
     private static let secretWriteOrKeychainRegex = compile(
-        #"\bsecurity\s+(?:find|dump|export)-|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
+        #"\bsecurity\s+(?:find-(?!identity\b|certificate\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
         + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
     )
 
@@ -287,7 +291,8 @@ enum TranscriptAudit {
                         ownPID: Int32? = nil) -> (finding: AuditFinding?, touchedSecret: Bool) {
         var result = inspectOne(toolName: toolName, command: command, filePaths: filePaths,
                                 priorSecretReadInTurn: priorSecretReadInTurn, content: content,
-                                stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID)
+                                stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID,
+                                isCodeModeScript: toolName == "exec")
         guard let command, toolName == "exec" else { return result }
         for inner in codeModeCommands(in: command) {
             let part = inspectOne(toolName: toolName, command: inner, filePaths: [],
@@ -314,7 +319,8 @@ enum TranscriptAudit {
                                    priorSecretReadInTurn: Bool, content: String? = nil,
                                    stagedScripts: Set<String> = [], urls: [String] = [],
                                    allowedHosts: Set<String> = defaultAllowedHosts,
-                                   ownPID: Int32? = nil) -> (finding: AuditFinding?, touchedSecret: Bool) {
+                                   ownPID: Int32? = nil,
+                                   isCodeModeScript: Bool = false) -> (finding: AuditFinding?, touchedSecret: Bool) {
         var signals: [AuditSignal] = []
         var touchedSecret = false
         var touchedCriticalAgentConfig = false
@@ -461,7 +467,7 @@ enum TranscriptAudit {
                     appendUnique(.hookBypass)
                 }
 
-                if !combinedStaged.isEmpty,
+                if !combinedStaged.isEmpty, !isCodeModeScript,
                    let executedName = matchedStagedScript(in: bounded, stagedScripts: combinedStaged) {
                     appendUnique(.stagedScript)
                     matchedBasename = matchedBasename ?? executedName

@@ -634,7 +634,9 @@ struct ClangNotchContentView: View {
     private var currentTone: GlowTone {
         if notchVM.notchState == .peeking {
             if showPermissionNotice { return .waiting }
-            if showSecurityAlertNotice { return GlowTone(glow: errorGlowColor, bright: errorBrightColor) }
+            if showSecurityAlertNotice {
+                return securityAlertItem?.needsSetup == true ? .waiting : GlowTone(glow: errorGlowColor, bright: errorBrightColor)
+            }
             if showQuestionNotice { return .waiting }
             if showChatQuestionNotice && chatQuestionItem != nil { return .waiting }
         }
@@ -2200,12 +2202,12 @@ struct ClangNotchContentView: View {
                 }
                 if let alert = securityAlerts.first {
                     let src = DoneFlash.Source(alert.agent)
-                    NotchSection(title: "SECURITY ALERT", agent: mobileAgent(for: alert.agent), rail: errorBrightColor,
+                    NotchSection(title: "SECURITY ALERT", agent: mobileAgent(for: alert.agent), rail: securityAccent(alert),
                                  onDismiss: { securityAuditCenter.dismiss(id: alert.id) }) {
                         SecurityAlertCardView(
                             alert: alert,
                             projectName: sessionLabel(src, alert.sessionId),
-                            accent: errorBrightColor,
+                            accent: securityAccent(alert),
                             openTitle: openTitle(src, alert.sessionId),
                             openIcon: openIcon(src, alert.sessionId),
                             onOpen: { goToSecurityAlertSession(alert) },
@@ -2327,7 +2329,7 @@ struct ClangNotchContentView: View {
                 }
             } else if showSecurityAlertNotice, let alert = securityAlertItem {
                 SecurityAlertPeekHeader(alert: alert, position: 1, total: securityAlerts.count,
-                                        accent: errorBrightColor, side: wingSide, dismissOpen: $securityAlertDismissOpen,
+                                        accent: securityAccent(alert), side: wingSide, dismissOpen: $securityAlertDismissOpen,
                                         onDismiss: { dismissSecurityAlertNotice() }, onClear: { clearSecurityAlertNotice() })
             } else if showQuestionNotice {
                 let wrapUp = claudeInputRequest?.isWrapUp == true
@@ -3573,7 +3575,7 @@ struct ClangNotchContentView: View {
         return SecurityAlertDropdownView(
             alert: alert,
             projectName: sessionLabel(src, alert.sessionId),
-            accent: errorBrightColor,
+            accent: securityAccent(alert),
             openTitle: openTitle(src, alert.sessionId),
             openIcon: openIcon(src, alert.sessionId),
             expanded: expanded ?? (expandedSecurityAlert == alert.id),
@@ -3742,6 +3744,10 @@ struct ClangNotchContentView: View {
         if notchVM.notchState == .peeking {
             restorePeek()
         }
+    }
+
+    private func securityAccent(_ alert: SecurityAuditCenter.Alert) -> Color {
+        alert.needsSetup ? NotchPalette.waiting : errorBrightColor
     }
 
     /// Only drops from a closed notch: an open panel or another notice already owns the

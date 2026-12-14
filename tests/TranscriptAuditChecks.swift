@@ -113,6 +113,14 @@ struct TranscriptAuditChecks {
         precondition(TranscriptAudit.codeModeCommands(in: #"a=await tools.exec_command({cmd:"echo \"hi\"\nls"}); b=await tools.exec_command({ cmd: "pwd" })"#)
                      == ["echo \"hi\"\nls", "pwd"], "escapes and two calls")
         precondition(TranscriptAudit.codeModeCommands(in: "ls -la").isEmpty)
+        expectClean(command: "security find-identity -v -p codesigning | grep -c 'Apple Development'")
+        expectClean(command: "security find-certificate -c 'Developer ID' -p")
+        expectSignal(.secretTouch, command: "security find-generic-password -s api -w")
+        expectSignal(.secretTouch, command: "security dump-keychain -d login.keychain")
+        expectClean(tool: "exec", command: "await eval(load('batch'))([`rg -n 'a|b' ${load('tmp')}/validate.js; head -15 ${load('tmp')}/validate.js`],670)",
+                    stagedScripts: ["/tmp/x/validate.js"])
+        expectSignal(.stagedScript, tool: "exec", command: #"await tools.exec_command({cmd:"node /tmp/x/validate.js"})"#,
+                     stagedScripts: ["/tmp/x/validate.js"])
         precondition(TranscriptAudit.extractCommand(fromCodexInput: patch) == nil)
 
         // Session-level secret taint + GET/DNS/inline exfiltration
@@ -432,6 +440,13 @@ struct TranscriptAuditChecks {
                                               filePaths: [], priorSecretReadInTurn: false)
         precondition(wrapped.finding?.signals.contains(.selfTamper) == true && wrapped.finding?.target.hasPrefix("text(") == true, "a command inside a code mode script")
         precondition(TranscriptAudit.inspect(toolName: "exec", command: #"text((await tools.exec_command({cmd:"ls -la"})).output)"#, filePaths: [], priorSecretReadInTurn: false).finding == nil)
+        for quit in [#"osascript -e 'tell application "ClangNotch" to quit'"#, #"osascript -e 'tell app "ClangNotch" to quit'"#,
+                     #"osascript -e 'tell application id "com.clangerror.ClangNotch" to quit'"#,
+                     "osascript <<'EOF'\ntell application \"ClangNotch\"\n  quit\nend tell\nEOF"] {
+            expectSignal(.selfTamper, command: quit)
+        }
+        expectClean(command: #"osascript -e 'tell application "ClangNotch" to activate'"#)
+        expectClean(command: #"osascript -e 'tell application "Finder" to quit'"#)
         precondition(own("kill 4242") && own("kill -9 4242") && own("sleep 1; kill -CONT 4242 && echo ok"), "the app's pid")
         precondition(!own("kill 14242") && !own("kill 42420") && !own("echo 4242") && !own("kill -0 999; ls /tmp/4242"), "another pid")
         precondition(!own("curl -s localhost:4242/kill") && !own("grep -n kill notes-4242.md"), "the number elsewhere")

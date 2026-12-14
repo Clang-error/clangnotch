@@ -28,6 +28,9 @@ final class SecurityAuditCenter: ObservableObject {
         var primarySignal: AuditSignal {
             signals.max(by: { $0.severity < $1.severity }) ?? signals[0]
         }
+
+        /// Something for the user to set up, shown in the waiting colour instead of the danger one.
+        var needsSetup: Bool { signals == [.guardOff] }
     }
 
     struct IgnoredRule: Identifiable, Equatable {
@@ -213,15 +216,16 @@ final class SecurityAuditCenter: ObservableObject {
     }
 
     private func reportSelfTamper(detail: String, toolName: String, basename: String?,
-                                  agent: PermissionRequestItem.Agent = .claude, ranWhileOff: Bool = false) {
+                                  agent: PermissionRequestItem.Agent = .claude, ranWhileOff: Bool = false,
+                                  signal: AuditSignal = .selfTamper) {
         let now = Date()
         let id = "self-tamper#\(Int(now.timeIntervalSince1970 * 1000))"
         let alert = Alert(
             id: id,
             agent: agent,
             sessionId: "clangnotch-self",
-            signals: [.selfTamper],
-            severity: .critical,
+            signals: [signal],
+            severity: signal.severity,
             toolName: toolName,
             target: detail,
             targetBasename: basename,
@@ -236,12 +240,12 @@ final class SecurityAuditCenter: ObservableObject {
         AuditLogStore.shared.append(AuditLogEntry(
             id: id,
             timestamp: now,
-            severity: .critical,
+            severity: signal.severity,
             agent: "system",
             sessionId: "clangnotch-self",
             projectName: "ClangNotch",
             toolName: toolName,
-            signals: [AuditSignal.selfTamper.rawValue],
+            signals: [signal.rawValue],
             target: detail,
             isSubagent: false,
             unreported: false,
@@ -353,29 +357,38 @@ final class SecurityAuditCenter: ObservableObject {
     /// check is on: reported, and put back once where it was (Codex trusts a hook by its place). A second removal within ten minutes is left alone, so two writers of
     /// the file never take turns.
     /// One alert per place in ten minutes; what was undone is put back every time.
-    private func reportGuardOff(_ detail: String, path: String, agent: PermissionRequestItem.Agent, now: Date) {
+    private func reportGuardOff(_ detail: String, path: String, agent: PermissionRequestItem.Agent, now: Date,
+                                signal: AuditSignal = .selfTamper) {
         if let last = guardHookAlertedAt[path], now.timeIntervalSince(last) < 600 { return }
         guardHookAlertedAt[path] = now
-        reportSelfTamper(detail: detail, toolName: "FileWatch", basename: (path as NSString).lastPathComponent, agent: agent)
+        reportSelfTamper(detail: detail, toolName: "FileWatch", basename: (path as NSString).lastPathComponent, agent: agent,
+                         signal: signal)
     }
 
-    private var codexGuardCommands: [(text: String, at: Date)] = []
+    func reportCodexHooksUnapproved(now: Date = Date()) {
+        reportGuardOff(L("Codex에서 /hooks로 ClangNotch 훅 승인 필요.", "ClangNotch's hooks need approval in Codex: /hooks"),
+                       path: SensitiveFiles.codexHooks + "#approval", agent: .codex, now: now, signal: .guardOff)
+    }
+
+    private var lastCodexGuard: Date?
+    private var codexCallsWithoutGuard = 0
 
     /// Codex trusts a hook by its place in the file and skips it, without a word, once another
-    /// hook coming or going has moved it. So a Codex command that ran is expected to have come
-    /// through the hook first; when none did, the user is told to approve the hooks again.
-    func expectCodexGuard(for commands: [String]) {
+    /// hook coming or going has moved it. So Codex commands that ran are expected to have come
+    /// through the hook; after three in a row with no hook at all, the user is told to approve
+    /// the hooks again. Not matched by text: a code mode script builds its commands as it runs.
+    func expectCodexGuard() {
         let s = AppSettings.shared
-        guard s.enableSecurityAudit, s.enablePreToolSecurityGuard, s.showSourceCodex, !commands.isEmpty,
+        guard s.enableSecurityAudit, s.enablePreToolSecurityGuard, s.showSourceCodex,
               Date().timeIntervalSince(Self.launchedAt) > 60 else { return }
+        let called = Date()
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard let self else { return }
-            let now = Date()
-            self.codexGuardCommands.removeAll { now.timeIntervalSince($0.at) > 120 }
-            guard !self.codexGuardCommands.contains(where: { commands.contains($0.text) }) else { return }
-            self.reportGuardOff("Codex ran a command without the pre-run check. Approve ClangNotch's hooks in Codex with /hooks",
-                                path: SensitiveFiles.codexHooks, agent: .codex, now: now)
+            if let last = self.lastCodexGuard, called.timeIntervalSince(last) < 10 { return }
+            self.codexCallsWithoutGuard += 1
+            guard self.codexCallsWithoutGuard >= 3 else { return }
+            self.reportCodexHooksUnapproved()
         }
     }
 
@@ -618,9 +631,9 @@ final class SecurityAuditCenter: ObservableObject {
             reply.send(nil)
             return
         }
-        if agent == .codex, let command = payload.command {
-            codexGuardCommands.append((command, Date()))
-            if codexGuardCommands.count > 40 { codexGuardCommands.removeFirst() }
+        if agent == .codex {
+            lastCodexGuard = Date()
+            codexCallsWithoutGuard = 0
         }
 
         let sessionId: String

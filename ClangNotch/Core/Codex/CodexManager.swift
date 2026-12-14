@@ -1005,10 +1005,9 @@ final class CodexManager: ObservableObject {
             urls: urls,
             projectName: projectName
         )
-        if !isRemote(sessionId), let command {
-            SecurityAuditCenter.shared.expectCodexGuard(
-                for: name == "exec" ? TranscriptAudit.codeModeCommands(in: command)
-                    : TranscriptAudit.shellTools.contains(name) ? [command] : [])
+        if !isRemote(sessionId), let command,
+           name == "exec" ? !TranscriptAudit.codeModeCommands(in: command).isEmpty : TranscriptAudit.shellTools.contains(name) {
+            SecurityAuditCenter.shared.expectCodexGuard()
         }
     }
 
