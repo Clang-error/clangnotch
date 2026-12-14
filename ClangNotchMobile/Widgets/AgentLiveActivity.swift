@@ -473,15 +473,13 @@ private struct WorkingGlyphs: View {
     }
 }
 
-/// The compact island at rest with no limit shown: the app icon's lit notch, the icon's dark
-/// square cut away so the mark sits in the middle and at the inset, not at the top.
+/// The compact island at rest with no limit shown: the app icon, small.
 private struct RestMark: View {
     var body: some View {
         Image("Logo")
             .resizable()
-            .frame(width: Compact.glyph * 1.5, height: Compact.glyph * 1.5)
-            .frame(width: Compact.glyph * 1.05, height: Compact.glyph * 0.6, alignment: .top)
-            .clipped()
+            .frame(width: Compact.glyph, height: Compact.glyph)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }
 
