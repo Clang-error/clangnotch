@@ -522,10 +522,10 @@ final class BatteryManager: ObservableObject {
 
     private func checkAlerts() {
         for device in devices {
-            // 맥은 macOS가 이미 저전력 경고를 띄우므로 시스템 알림은 중복이다. 드롭다운만.
-            if device.id == "mac" { dropLowBatteryCard(device, level: device.displayLevel); continue }
             // 캐시값으로 울리면 오작동이다. 실시간으로 확인된 것만.
             guard device.live else { continue }
+            // 맥은 macOS가 이미 저전력 경고를 띄우므로 시스템 알림은 중복이다. 드롭다운만.
+            if device.id == "mac" { dropLowBatteryCard(device, level: device.displayLevel); continue }
 
             // 다시 장전하는 건 충전 중인 유닛까지 넣은 잔량으로 본다: 부족한 유닛을 케이스에 잠깐
             // 넣었다 꺼내면 또 울렸을 것이다.
