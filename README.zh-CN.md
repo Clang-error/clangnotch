@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  面向中文用户的本地化工作即将启动，希望能尽快用中文和大家见面！
+</p>
+
+<p align="center">
   <strong>谁想直接在刘海里盯着 Agent 干活？🗣️🗣️</strong><br>
   在刘海里直接回复 Claude Code、Codex 和 Gemini，在危险命令执行前将其拦截，还能在 iPhone 灵动岛上实时查看进度。
 </p>
