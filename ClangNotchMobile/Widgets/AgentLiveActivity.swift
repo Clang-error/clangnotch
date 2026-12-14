@@ -24,14 +24,12 @@ struct AgentLiveActivity: Widget {
                         .padding(.leading, Expanded.inset)
                         .padding(.top, 4)
                 }
+                // The camera leaves this side room for the battery only: the time is in the counts line.
                 DynamicIslandExpandedRegion(.trailing) {
-                    HStack(spacing: 10) {
-                        Elapsed(since: state.sinceDate)
-                        MacBatteryLabel(state: state)
-                    }
-                    .font(.subheadline)
-                    .padding(.trailing, Expanded.inset)
-                    .padding(.top, 4)
+                    MacBatteryLabel(state: state)
+                        .font(.subheadline)
+                        .padding(.trailing, Expanded.inset)
+                        .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The island's corners round off its edges: kept clear of them.
@@ -163,6 +161,8 @@ private struct Details: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
+                // A question takes the time's place, as on the compact island.
+                if tight, state.asking == 0 { Elapsed(since: state.sinceDate).font(.subheadline) }
                 if state.asking > 0 { AskingTag(count: state.asking).fixedSize() }
             }
             let lines = UsageLines.shown(state)
