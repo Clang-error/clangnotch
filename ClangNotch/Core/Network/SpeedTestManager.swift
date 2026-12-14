@@ -59,6 +59,8 @@ final class SpeedTestManager: ObservableObject {
         finishedAt = nil
         liveMbps = 0
         runTask = Task { [weak self] in
+            // Cancelled before it began: run() would set the phase to ping and leave it there.
+            guard !Task.isCancelled else { return }
             if DemoMode.isActive { await self?.runDemo() } else { await self?.run() }
         }
     }
