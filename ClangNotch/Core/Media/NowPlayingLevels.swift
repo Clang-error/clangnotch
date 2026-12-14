@@ -176,6 +176,8 @@ final class LevelAnalyzer {
         let binWidth = sampleRate / Double(Self.size)
         bins = (0..<Self.bandCount).map { band in
             let low = max(1, Int(Self.edges[band] / binWidth))
+            // Below about 13 kHz the top band starts past the spectrum: it stays empty.
+            guard low < Self.size / 2 else { return 1..<1 }
             let high = max(low + 1, min(Self.size / 2, Int(Self.edges[band + 1] / binWidth)))
             return low..<high
         }
@@ -249,7 +251,9 @@ final class LevelAnalyzer {
         for band in 0..<Self.bandCount {
             let range = bins[band]
             var mean: Float = 0
-            power.withUnsafeBufferPointer { vDSP_meanv($0.baseAddress! + range.lowerBound, 1, &mean, vDSP_Length(range.count)) }
+            if !range.isEmpty {
+                power.withUnsafeBufferPointer { vDSP_meanv($0.baseAddress! + range.lowerBound, 1, &mean, vDSP_Length(range.count)) }
+            }
             // Each band against its own recent average, on a log scale, a third of it the whole
             // sound's beat. Against the recent loudest, a song that stayed loud kept the bars
             // near the top, hardly moving.
