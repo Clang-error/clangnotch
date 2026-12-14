@@ -5,7 +5,7 @@
 <h1 align="center">ClangNotch</h1>
 
 <p align="center">
-  English · <a href="README.ko.md">한국어</a>
+  English · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
