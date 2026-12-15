@@ -99,13 +99,29 @@ struct InfoButton: View {
         }
         .buttonStyle(.plain)
         .popover(isPresented: $shown, arrowEdge: .bottom) {
-            Text(text)
+            Text(lines.joined(separator: "\n"))
                 .font(.callout)
+                .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 300, alignment: .leading)
+                .frame(width: width, alignment: .leading)
                 .padding(14)
         }
     }
+
+    /// A sentence a line: run together, they wrapped wherever the width ran out.
+    private var lines: [String] {
+        let sentences = text.components(separatedBy: ". ")
+        return sentences.enumerated().map { $0.offset < sentences.count - 1 ? $0.element + "." : $0.element }
+    }
+
+    /// As wide as the longest sentence, up to `maxWidth`, past which a sentence wraps.
+    private var width: CGFloat {
+        let font = NSFont.preferredFont(forTextStyle: .callout)
+        let widest = lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return min(Self.maxWidth, ceil(widest) + 2)
+    }
+
+    private static let maxWidth: CGFloat = 360
 }
 
 /// A row that opens a page of its own (Rex's "Advanced font settings ›"): for what would be a
