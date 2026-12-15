@@ -83,6 +83,12 @@ struct ChatQuestionChecks {
         expectNil("fa 세션이 다시 쉬는 상태가 됐는데, 마지막에 사용자께 \"2차를 돌릴까요?\"라고 묻고 있어요. 이건 fa에서 답해 주시면 돼요. 끝나면 말씀 주세요.")
         expectNil("사용자님이 마지막으로 보낸 메시지는 \"2번 ㄱ?\"입니다. 그 칸에서 /exit 하시면 됩니다.")
         expectNil("`?clean&solid` 모드를 확인했습니다.")
+        expectDetected("`AppIcon.icns`를 등대로 바꿀까요?",
+                       expectedQuestionContains: "AppIcon.icns를 등대로 바꿀까요?")
+        expectDetected("어느 파일을 고칠까요?\n- `README.md`\n- `MOBILE.md`",
+                       expectedQuestionContains: "어느 파일을 고칠까요?",
+                       expectedChoices: ["README.md", "MOBILE.md"])
+        expectNil("`what?` 옵션을 켰습니다.")
         expectNil("```swift\nlet value: String? = nil // 이게 맞을까요?\n```\n적용 완료했습니다.")
         expectNil("결과 URL은 https://example.com/search?q=test&foo=1 입니다.")
         expectNil("수고하셨어요. 질문 창이 문제없이 뜨고 거절도 정상으로 처리됐어요. 더 확인할 게 있으면 말씀해 주세요.")

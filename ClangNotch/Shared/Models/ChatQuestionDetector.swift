@@ -40,9 +40,11 @@ enum ChatQuestionDetector {
     static func detect(in answer: String, sessionId: String) -> DetectedChatQuestion? {
         guard !answer.isEmpty else { return nil }
 
-        // 1. Preprocess: strip fenced code, inline code, and URLs so syntax `?` never triggers.
+        // 1. Preprocess: strip fenced code and URLs, and hide inline code behind markers so syntax `?`
+        // never triggers; the markers turn back into the code's text in what is shown.
         var preprocessed = replacing(fencedCodeRegex, in: answer, with: "\n")
-        preprocessed = replacing(inlineCodeRegex, in: preprocessed, with: "")
+        var codeSpans: [String] = []
+        preprocessed = maskingInlineCode(in: preprocessed, into: &codeSpans)
         preprocessed = replacing(urlRegex, in: preprocessed, with: "")
 
         let rawLines = preprocessed
@@ -80,19 +82,19 @@ enum ChatQuestionDetector {
                                                             cleanedNoQuote: prevNoQuote,
                                                             allowNonQuestionMark: false) {
                             let combined = "\(prevQuestion)\n\(finalQuestion)"
-                            if combined.count <= 200 {
+                            if unmasking(combined, codeSpans).count <= 200 {
                                 finalQuestion = combined
                             }
                         }
                     }
                 }
 
-                let trimmedQuestion = truncate(finalQuestion, limit: 220)
+                let trimmedQuestion = truncate(unmasking(finalQuestion, codeSpans), limit: 220)
                 let id = "\(sessionId)#\(fnv1a64Hex(answer))"
                 return DetectedChatQuestion(
                     id: id,
                     question: trimmedQuestion,
-                    choices: Array(seenChoicesAfter.prefix(4))
+                    choices: seenChoicesAfter.prefix(4).map { unmasking($0, codeSpans) }
                 )
             }
 
@@ -157,6 +159,32 @@ enum ChatQuestionDetector {
     private static func isNonQuestionMarkDecisionRequest(_ sentenceNoQuote: String) -> Bool {
         guard !matches(optionalClosingRegex, in: sentenceNoQuote) else { return false }
         return matches(koreanDecisionRegex, in: sentenceNoQuote) || matches(englishDecisionRegex, in: sentenceNoQuote)
+    }
+
+    private static let codeMarkerBase: UInt32 = 0xE000
+
+    private static func maskingInlineCode(in text: String, into spans: inout [String]) -> String {
+        let ns = text as NSString
+        var result = ""
+        var start = 0
+        for m in inlineCodeRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard spans.count < 0x1900, let marker = Unicode.Scalar(codeMarkerBase + UInt32(spans.count)) else { break }
+            result += ns.substring(with: NSRange(location: start, length: m.range.location - start))
+            spans.append(ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2)))
+            result.unicodeScalars.append(marker)
+            start = m.range.location + m.range.length
+        }
+        return result + ns.substring(from: start)
+    }
+
+    private static func unmasking(_ text: String, _ spans: [String]) -> String {
+        guard !spans.isEmpty else { return text }
+        var result = ""
+        for scalar in text.unicodeScalars {
+            let index = Int(scalar.value) - Int(codeMarkerBase)
+            if index >= 0, index < spans.count { result += spans[index] } else { result.unicodeScalars.append(scalar) }
+        }
+        return result
     }
 
     private static func stripQuotes(_ s: String) -> String {
