@@ -125,7 +125,7 @@ private struct ClipboardRow: View {
             HStack(spacing: 8) {
                 ClipboardIcon(item: item, size: 24, cornerRadius: 6)
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(item.text)
+                    Text(item.line)
                         .font(item.kind == .text ? .system(size: 11.5, weight: .medium, design: .monospaced)
                                                  : .system(size: 11.5, weight: .medium))
                         .foregroundColor(NotchPalette.ink)
@@ -220,7 +220,7 @@ private struct ClipboardPreview: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .notchWell()
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.text)
+                Text(item.line)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
@@ -261,7 +261,7 @@ private struct ClipboardPreview: View {
             }
         case .text:
             ScrollView(.vertical) {
-                Text(item.text)
+                Text(item.preview)
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundColor(NotchPalette.ink.opacity(0.88))
                     .frame(maxWidth: .infinity, alignment: .topLeading)
