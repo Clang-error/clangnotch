@@ -1308,7 +1308,8 @@ struct AskPeekHeader: View {
 }
 
 struct DonePeekHeader: View {
-    let agent: PermissionRequestItem.Agent
+    /// nil: a 트레이 script's end, under the tray icon.
+    let agent: PermissionRequestItem.Agent?
     let elapsed: TimeInterval?
     let accent: Color
     let side: CGFloat
@@ -1317,7 +1318,13 @@ struct DonePeekHeader: View {
 
     var body: some View {
         WingHeader(side: side) {
-            AgentIcon(agent: agent)
+            if let agent {
+                AgentIcon(agent: agent)
+            } else {
+                Image(systemName: "tray.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink.opacity(0.8))
+            }
             Text(label)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(accent)

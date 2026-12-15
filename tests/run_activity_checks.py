@@ -35,6 +35,10 @@ common = '''
 swift = '''import Foundation
 import Combine
 func debugLog(_ value: @autoclosure () -> String) {}
+enum EventLog {
+    static func note(_ area: String, _ message: @autoclosure () -> String) {}
+    static func session(_ id: String) -> String { id }
+}
 func check(_ condition: @autoclosure () -> Bool, _ message: String = "Check failed") {
     guard condition() else {
         print("FAIL: \\(message)")

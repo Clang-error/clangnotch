@@ -29,6 +29,8 @@ public final class AppSettings: ObservableObject {
 
     @AppStorage("enableKeyboardLock") public var enableKeyboardLock: Bool = false
 
+    @AppStorage("enableTray") public var enableTray: Bool = true
+
     // Replaces macOS volume/brightness banners with the 조절창 and centers the other banners.
     @AppStorage("centerSystemBanners") public var centerSystemBanners: Bool = true
     @AppStorage("passBrightnessKeys") public var passBrightnessKeys: Bool = false
@@ -117,6 +119,9 @@ public final class AppSettings: ObservableObject {
 
     // On battery the glow is capped at 30 fps; no cap while charging.
     @AppStorage("batterySaverEnabled") public var batterySaverEnabled: Bool = true
+
+    /// `EventLog`: what the app saw and decided, in ~/Library/Logs/ClangNotch.
+    @AppStorage(EventLog.settingKey) public var keepEventLog: Bool = true
 
     @AppStorage("showPermissionIndicator") public var showPermissionIndicator: Bool = true
     @AppStorage("detectChatQuestions") public var detectChatQuestions: Bool = true

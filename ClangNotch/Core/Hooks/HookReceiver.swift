@@ -58,6 +58,7 @@ final class HookReceiver {
             handleClaudeHook(request.body)
         case .geminiHook:
             if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+                EventLog.note("hook", "gemini \(json["hookEventName"] as? String ?? "?")")
                 GeminiManager.shared.receiveHook(json)
             }
         case .geminiStatus:
@@ -66,6 +67,7 @@ final class HookReceiver {
             }
         case .permissionHook:
             if let reply = request.reply {
+                EventLog.note("hook", "permission")
                 PermissionRequestCenter.shared.receive(request.body, reply: reply)
             }
         case .nextStepHook:
@@ -118,11 +120,13 @@ final class HookReceiver {
             return
         }
         if json["tool_name"] as? String == "AskUserQuestion" {
+            EventLog.note("hook", "claude question")
             ClaudeCodeManager.shared.handleLocalQuestionHook(json: json)
             return
         }
         guard let transcriptPath = json["transcript_path"] as? String,
               let notificationType = json["notification_type"] as? String else { return }
+        EventLog.note("hook", "claude notification \(notificationType)")
         ClaudeCodeManager.shared.handleNotificationHook(transcriptPath: transcriptPath, notificationType: notificationType)
     }
 }

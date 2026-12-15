@@ -131,7 +131,7 @@ private struct ClipboardRow: View {
                         .foregroundColor(NotchPalette.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Text(item.isPinned ? L("고정됨", "Pinned") : clipboardTime(item.copiedAt))
+                    Text(item.isPinned ? L("고정됨", "Pinned") : timeAgo(item.copiedAt))
                         .font(.system(size: 10.5))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
@@ -226,7 +226,7 @@ private struct ClipboardPreview: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(item.isPinned ? L("고정됨 · \(kindName)", "Pinned · \(kindName)")
-                                   : "\(clipboardTime(item.copiedAt)) · \(kindName)")
+                                   : "\(timeAgo(item.copiedAt)) · \(kindName)")
                     .font(.system(size: 10.5))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
@@ -362,7 +362,7 @@ private func downsampledPicture(_ file: URL, maxPixels: Int) -> NSImage? {
     return NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))
 }
 
-private func clipboardTime(_ date: Date) -> String {
+func timeAgo(_ date: Date) -> String {
     let seconds = Int(-date.timeIntervalSinceNow)
     if seconds < 60 { return L("방금", "now") }
     if seconds < 3600 { return L("\(seconds / 60)분 전", "\(seconds / 60)m ago") }

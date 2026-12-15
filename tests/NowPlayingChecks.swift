@@ -33,6 +33,11 @@ struct NowPlayingChecks {
         read(bgm, at: 300)
         read(track("Dream island", app: safari, playing: false), at: 301)
         precondition(shown?.key == bgm.key, "a paused tab doesn't push out one that plays")
+        if let r = hold.release(over: shown, now: t0.addingTimeInterval(305)) { shown = r }
+        precondition(shown?.key == bgm.key, "the held tab waits while the shown one may still report")
+        if let r = hold.release(over: shown, now: t0.addingTimeInterval(309)) { shown = r }
+        precondition(shown?.key == track("Dream island", app: safari).key && shown?.isPlaying == false,
+                     "the shown tab closed without a pause: the held one shows once it has gone quiet")
 
         let next = track("Next song", app: safari)
         read(song, at: 400)

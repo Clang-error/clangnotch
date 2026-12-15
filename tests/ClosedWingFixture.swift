@@ -49,6 +49,7 @@ struct FixtureSession { let id: String }
         var showPermissionIndicator = true
         var nowPlayingMiniWhileWorking = true
         var showClaudeBackgroundShells = true
+        var showCodexBackgroundShells = true
     }
     struct Tether {
         var activePlaceName: String?
@@ -74,6 +75,8 @@ struct FixtureSession { let id: String }
     var geminiWingShells = 0
     var codexWingShells = 0
     var doneFlash: DoneFlash?
+    struct ScriptRun { let name: String; var started = Date(timeIntervalSince1970: 0) }
+    var scriptWingRuns: [ScriptRun] = []
     var claudeReal: Bool?
     var codexReal: Bool?
     var geminiReal: Bool?

@@ -16,7 +16,7 @@ struct NotchLayoutChecks {
         let expected: [NotchMode: CGFloat] = [
             .ai: 600, .clipboard: 720,
             .volume: 600, .battery: 600, .speed: 600,
-            .sidecar: 600, .keyboardLock: 600
+            .sidecar: 600, .keyboardLock: 600, .tray: 720
         ]
         for (mode, width) in expected {
             check(mode.expandedSize == CGSize(width: width, height: 492))
@@ -101,11 +101,14 @@ struct NotchLayoutChecks {
         chrome.doneFlash = nil
         let wings = ClosedWingFixture()
         wings.codexManager.pendingInputRequests = [request("Codex 답변 대기")]
-        check(wings.layout().leftVisible && wings.layout().leftWidth < 80 && wings.layout().rightWidth == 58, "A lone question keeps the compact Answer wing and a short Waiting on the left")
+        check(wings.layout().leftVisible && wings.layout().leftWidth < 80 && wings.layout().rightWidth == ClosedWingPart.answer(.codex).width, "A lone question keeps the compact Answer wing and the agent's mark on the left")
         wings.claudeCodeManager.state.isThinking = true
         let waitingWithClaude = wings.layout()
         check(waitingWithClaude.leftVisible && waitingWithClaude.claudeOnRight, "A waiting Codex question must not hide Claude's normal right wing")
-        check(waitingWithClaude.leftWidth == 58 && waitingWithClaude.rightWidth > 58, "Answer and Claude must each reserve their own content width")
+        let answerWidth = ClosedWingPart.answer(.codex).width
+        check(waitingWithClaude.leftWidth >= answerWidth + ClosedWingPart.mark(.codex, done: false).width
+              && waitingWithClaude.rightWidth > answerWidth, "Answer and Claude must each reserve their own content width")
+        let pairedAnswer = waitingWithClaude.leftWidth
         wings.settings.showSourceCodex = false
         check(wings.layout().leftVisible && !wings.layout().claudeOnRight, "A hidden Codex source must leave Claude in its single-agent layout")
         wings.settings.showSourceCodex = true
@@ -115,14 +118,14 @@ struct NotchLayoutChecks {
         let claudeWait = ClaudeInputRequest(id: "claude-wait", input: ["questions": [["question": "Claude 답변 대기"]]])
         wings.claudeCodeManager.pendingInputRequests = [claudeWait]
         wings.claudeCodeManager.state.activeTools = [ClaudeToolExecution(id: "claude-wait", toolName: "AskUserQuestion", argument: nil, startTime: Date())]
-        check(wings.layout().leftVisible && !wings.layout().claudeOnRight && wings.layout().rightWidth == 58, "A Claude question must show Answer on the right while Codex keeps its left wing")
+        check(wings.layout().leftVisible && !wings.layout().claudeOnRight && wings.layout().rightWidth == pairedAnswer, "A Claude question must show Answer on the right while Codex keeps its left wing")
         wings.codexManager.pendingInputRequests = [request("Codex 답변 대기")]
-        check(wings.layout().leftVisible && wings.layout().leftWidth == 58 && wings.layout().rightWidth == 58 && !wings.layout().claudeOnRight, "Two waiting agents must each show a compact Answer instead of AskUserQuestion")
+        check(wings.layout().leftVisible && wings.layout().leftWidth == pairedAnswer && wings.layout().rightWidth == pairedAnswer && !wings.layout().claudeOnRight, "Two waiting agents must each show a compact Answer instead of AskUserQuestion")
         wings.codexManager.pendingInputRequests.removeAll()
         wings.codexManager.state.isThinking = false
-        check(wings.layout().leftVisible && wings.layout().leftWidth < 80 && wings.layout().rightWidth == 58, "A lone Claude question must keep its compact right Answer, not AskUserQuestion on the left")
+        check(wings.layout().leftVisible && wings.layout().leftWidth < 80 && wings.layout().rightWidth == answerWidth, "A lone Claude question must keep its compact right Answer, not AskUserQuestion on the left")
         wings.doneFlash = .init(source: .claude)
-        check(wings.layout().leftWidth < 80 && wings.layout().rightWidth == 58, "A waiting question must keep Answer over Done")
+        check(wings.layout().leftWidth < 80 && wings.layout().rightWidth == answerWidth, "A waiting question must keep Answer over Done")
         wings.claudeCodeManager.pendingInputRequests.removeAll()
         wings.claudeCodeManager.state.activeTools.removeAll()
         let done = wings.layout()
@@ -156,7 +159,7 @@ struct NotchLayoutChecks {
         wings.claudeCodeManager.state.isThinking = false
         wings.claudeCodeManager.pendingInputRequests = [claudeWait]
         wings.claudeCodeManager.state.activeTools = [ClaudeToolExecution(id: "claude-wait", toolName: "AskUserQuestion", argument: nil, startTime: Date())]
-        check(!wings.layout().airPodsWings && wings.layout().rightWidth == 58, "A waiting question keeps Answer over the AirPods wings")
+        check(!wings.layout().airPodsWings && wings.layout().rightWidth == answerWidth, "A waiting question keeps Answer over the AirPods wings")
         wings.claudeCodeManager.pendingInputRequests.removeAll()
         wings.claudeCodeManager.state.activeTools.removeAll()
         wings.airPodsWingContent = nil

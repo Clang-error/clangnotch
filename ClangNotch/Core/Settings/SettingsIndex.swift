@@ -101,7 +101,9 @@ struct SettingsItem: Identifiable {
             tab("volume", W("볼륨", "Volume"), ["믹서", "mixer"]),
             tab("sidecar", W("Sidecar", "Sidecar"), ["아이패드", "ipad"]),
             tab("keyboardLock", W("키보드", "Keyboard"), ["잠금", "lock"]),
+            tab("tray", W("트레이", "Tray"), ["파일", "file", "스크립트", "script"]),
             SettingsItem("copyDropdown", .notch, W("복사 드롭다운 표시", "Copy dropdown")),
+            SettingsItem("trayScriptsFolders", .notch, W("스크립트 폴더", "Scripts folders"), ["트레이", "tray", "스크립트", "script"]),
             SettingsItem("copyDropdownShape", .notch, W("복사 드롭다운 모양", "Copy dropdown shape"), ["원", "알약", "shape", "orb", "pill"], shown: { $0.clipboardOrb }),
             SettingsItem("notchOpenDelay", .notch, advanced: true, W("열리기까지 기다리는 시간", "Delay before opening"), shown: { !$0.notchOpensOnClick }),
             SettingsItem("wingStepAside", .notch, advanced: true, W("노치에 가려진 메뉴 막대 아이콘 표시", "Show menu bar icons the notch covers")),
@@ -213,6 +215,9 @@ struct SettingsItem: Identifiable {
             SettingsItem("typingKeyVolume", .experimental, W("키보드 효과음 크기", "Key sound volume"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),
             SettingsItem("typingClickVolume", .experimental, W("클릭 효과음 크기", "Click sound volume"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),
             SettingsItem("typingPackFolder", .experimental, W("소리 팩 폴더 열기", "Open Sound Pack Folder"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),
+
+            // 정보
+            SettingsItem("eventLog", .about, W("동작 기록 남기기", "Keep an activity log"), ["로그", "기록", "문제", "이슈", "log", "issue", "bug"]),
         ]
     }
 }

@@ -68,6 +68,7 @@ extension NotchMode {
         case .keyboardLock: return "keyboard"
         case .battery: return "battery.75percent"
         case .speed: return "network"
+        case .tray: return "tray"
         }
     }
 
@@ -80,6 +81,7 @@ extension NotchMode {
         case .keyboardLock: return "Keyboard lock"
         case .battery: return "Device batteries"
         case .speed: return "Network speed"
+        case .tray: return "File tray"
         }
     }
 

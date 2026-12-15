@@ -89,6 +89,10 @@ struct NotchTabOrderView: View {
                           L("아이패드를 보조 화면으로 바로 연결.", "Connect an iPad as a second display."),
                           isOn: $settings.enableSidecar)
                 .onChange(of: settings.enableSidecar) { _, on in SettingEffects.sidecarChanged(on) }
+        case .tray:
+            SettingToggle(L("트레이", "Tray"),
+                          L("놓은 파일을 넘겨 폴더의 스크립트 실행.", "Runs the scripts in a folder on the files you drop."),
+                          isOn: $settings.enableTray)
         case .keyboardLock:
             SettingToggle(L("키보드", "Keyboard"),
                           L("키보드 입력 잠금.", "Locks keyboard input."), note: needsAccessibility,
@@ -106,6 +110,7 @@ struct NotchTabOrderView: View {
         case .volume:       return "slider.horizontal.3"
         case .sidecar:      return "ipad.landscape"
         case .keyboardLock: return "keyboard.fill"
+        case .tray:         return "tray.fill"
         }
     }
 
@@ -118,6 +123,7 @@ struct NotchTabOrderView: View {
         case .volume:       return .red
         case .sidecar:      return .indigo
         case .keyboardLock: return .gray
+        case .tray:         return .brown
         }
     }
 }

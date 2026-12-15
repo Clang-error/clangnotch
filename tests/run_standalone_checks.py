@@ -115,6 +115,7 @@ checks = [
     ("TokenLedgerChecks", ["ClangNotch/Core/Usage/TokenLedger.swift"], ""),
     ("UsagePaceChecks", ["ClangNotch/Shared/Usage/UsagePaceRules.swift"], L),
     ("MobileResetAlertChecks", ["ClangNotch/Core/Mobile/MobileResetAlerts.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
+    ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift"], ""),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
 ]

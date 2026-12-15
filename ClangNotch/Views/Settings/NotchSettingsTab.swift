@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NotchSettingsTab: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject private var tray = TrayManager.shared
 
     var body: some View {
         Form {
@@ -50,6 +51,27 @@ struct NotchSettingsTab: View {
                 }
             }
             .disabled(!settings.enableClipboardHistory)
+
+            Section {
+                LabeledContent(L("스크립트 폴더", "Scripts folders")) {
+                    Button(L("추가…", "Add…")) { tray.addFolder() }
+                }
+                .settingsRow("trayScriptsFolders")
+                ForEach(tray.folders, id: \.path) { folder in
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                        Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button(L("빼기", "Remove")) { tray.removeFolder(folder) }
+                    }
+                }
+            } header: {
+                Text(L("트레이", "Tray"))
+            }
+            .disabled(!settings.enableTray)
 
             AdvancedSections(.notch) {
                 Section {

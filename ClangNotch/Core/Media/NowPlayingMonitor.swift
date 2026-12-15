@@ -90,6 +90,7 @@ final class NowPlayingMonitor: ObservableObject {
     private var retryWork: DispatchWorkItem?
     private var policy = NowPlayingCardPolicy()
     private var hold = NowPlayingHold()
+    private var releaseWork: DispatchWorkItem?
     private var artworkStore = NowPlayingArtworkStore()
     private var dropWork: DispatchWorkItem?
 
@@ -168,6 +169,7 @@ final class NowPlayingMonitor: ObservableObject {
     private func stop() {
         retryWork?.cancel()
         dropWork?.cancel()
+        releaseWork?.cancel()
         cardIsComing = false
         let running = process
         process = nil
@@ -184,10 +186,12 @@ final class NowPlayingMonitor: ObservableObject {
         commands = nil
         nowPlaying = nil
         dropWork?.cancel()
+        releaseWork?.cancel()
         cardIsComing = false
         let ranFor = Date().timeIntervalSince(startedAt)
         quickExits = ranFor < 10 ? quickExits + 1 : 0
         Self.log.error("bridge exited (\(ended.terminationStatus, privacy: .public)) after \(Int(ranFor), privacy: .public) s")
+        EventLog.note("media", "bridge exited (\(ended.terminationStatus)) after \(Int(ranFor)) s")
         guard AppSettings.shared.enableNowPlaying else { return }
         var wait: TimeInterval = 5
         if quickExits >= 3 {
@@ -213,7 +217,11 @@ final class NowPlayingMonitor: ObservableObject {
     private func handle(_ json: [String: Any]) {
         let playing = json["playing"] as? Bool ?? false
         guard let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
-            if !playing { nowPlaying = nil }
+            if !playing {
+                if nowPlaying != nil { EventLog.note("media", "nothing playing") }
+                releaseWork?.cancel()
+                nowPlaying = nil
+            }
             policy.readNothing()
             return
         }
@@ -231,10 +239,42 @@ final class NowPlayingMonitor: ObservableObject {
             new.accent = NowPlaying.accent(of: image)
         }
         new = artworkStore.filling(new.keepingArtwork(of: old))
-        guard hold.shows(new, over: old, now: Date()), new != old else { return }
-        let change = policy.change(from: old, to: new)
+        let wasHeld = hold.held
+        guard hold.shows(new, over: old, now: Date()) else {
+            if wasHeld?.key != new.key || wasHeld?.isPlaying != new.isPlaying {
+                EventLog.note("media", "held \(Self.describe(new)) behind \(old.map(Self.describe) ?? "nothing")")
+            }
+            scheduleRelease()
+            return
+        }
+        releaseWork?.cancel()
         // Music that played on under a paused video comes back without a card: it never stopped.
-        let behind = json["behind"] as? Bool ?? false
+        show(new, behind: json["behind"] as? Bool ?? false)
+    }
+
+    /// A reading kept out while another track played: asked again once that one has gone quiet.
+    private func scheduleRelease() {
+        releaseWork?.cancel()
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                let monitor = NowPlayingMonitor.shared
+                if let reading = monitor.hold.release(over: monitor.nowPlaying, now: Date()) {
+                    EventLog.note("media", "released \(Self.describe(reading))")
+                    monitor.show(reading, behind: true)
+                }
+            }
+        }
+        releaseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NowPlayingHold.window + 0.5, execute: work)
+    }
+
+    private func show(_ new: NowPlaying, behind: Bool) {
+        let old = nowPlaying
+        guard new != old else { return }
+        if old?.key != new.key || old?.isPlaying != new.isPlaying {
+            EventLog.note("media", "showing \(Self.describe(new))\(behind ? ", behind" : "")")
+        }
+        let change = policy.change(from: old, to: new)
         if case .started(let key) = change, !behind, AppSettings.shared.enableNowPlayingDropdown,
            AirPodsDropdown.media.canDropMedia,
            policy.wouldAllowCard(for: new, key: key,
@@ -249,6 +289,11 @@ final class NowPlayingMonitor: ObservableObject {
         case .sameTrack: AirPodsDropdown.media.refreshMedia(new)
         case .nothing: break
         }
+    }
+
+    /// The app and a tag for the track: no title in the log.
+    private static func describe(_ playing: NowPlaying) -> String {
+        "\(playing.bundleID ?? "?") #\(EventLog.tag(playing.key)) \(playing.isPlaying ? "playing" : "paused")"
     }
 
     private func scheduleCard(for key: String) {

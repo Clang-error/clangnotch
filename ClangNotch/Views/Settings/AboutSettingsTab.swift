@@ -4,6 +4,7 @@ import SwiftUI
 struct AboutSettingsTab: View {
     let open: (SettingsPage) -> Void
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var copied = false
     @State private var offer: UpdateChecker.Offer?
     @State private var newerBeta: UpdateChecker.Offer?
@@ -142,6 +143,24 @@ struct AboutSettingsTab: View {
                 SettingsLinkRow(title: L("자동 업데이트", "Automatic updates")) { open(.general) }
             } header: {
                 Text(L("업데이트", "Updates"))
+            }
+
+            Section {
+                SettingToggle(L("동작 기록 남기기", "Keep an activity log"),
+                              L("이 맥에만 7일간 저장. 대화 내용, 경로, 곡 제목은 남기지 않음. 문제를 알릴 때 첨부할 수 있음.",
+                                "Kept on this Mac for 7 days, without conversation text, paths or song titles. Attach it when reporting a problem."),
+                              isOn: $settings.keepEventLog)
+                    .settingsRow("eventLog")
+                HStack {
+                    Text(L("기록 폴더", "Log folder"))
+                    Spacer()
+                    Button(L("Finder에서 보기", "Show in Finder")) {
+                        try? FileManager.default.createDirectory(at: EventLog.folder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(EventLog.folder)
+                    }
+                }
+            } header: {
+                Text(L("문제 보고", "Troubleshooting"))
             }
         }
         .formStyle(.grouped)

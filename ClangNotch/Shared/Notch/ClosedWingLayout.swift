@@ -37,10 +37,18 @@ struct ClosedWingInput {
         var turnStart: Date?
     }
 
+    /// A script the user ran, going on for a while.
+    struct Script {
+        var name: String
+        var count: Int
+        var start: Date
+    }
+
     var claude = Agent()
     var codex = Agent()
     var gemini = Agent()
     var needsPermission = false
+    var permissionAgent: ClosedWingAgent = .claude
     var isKeyboardLocked = false
     var done: ClosedWingAgent?
     var airPods: (left: CGFloat, right: CGFloat)?
@@ -51,6 +59,7 @@ struct ClosedWingInput {
     var hasLowBattery = false
     /// What the left wing shows now; it follows `sourceLabel` one wipe at a time, so it may lag.
     var shownLabel = ""
+    var script: Script?
 }
 
 enum ClosedWingPart: Equatable {
@@ -86,6 +95,11 @@ enum ClosedWingPart: Equatable {
     case bars
     case miniBars
     case batteryBadge(showsIcon: Bool)
+    case scriptMark
+    case scriptName(String)
+    case scriptCount(Int)
+    /// The script's last line of output: a fixed width, so new lines don't resize the wings.
+    case scriptTime(Date)
 
     var width: CGFloat {
         switch self {
@@ -95,7 +109,8 @@ enum ClosedWingPart: Equatable {
         case .hotspot: return 14
         case .tetherTitle(let text): return ClosedWingMetrics.text(text, 10, .semibold)
         case .tetherStatus(let text): return ClosedWingMetrics.text(text, 10, .medium)
-        case .answer, .needsOK: return 58
+        case .answer: return ClosedWingMetrics.text("Answer", 10, .semibold)
+        case .needsOK: return ClosedWingMetrics.text("Needs OK", 10, .semibold)
         case .locked: return ClosedWingMetrics.text("Locked", 10, .semibold) + 18
         case .mark: return ClosedWingMetrics.agentIcon
         case .doneText: return ClosedWingMetrics.text("Done", 10, .medium)
@@ -116,6 +131,10 @@ enum ClosedWingPart: Equatable {
         case .bars: return ClosedWingMetrics.bars
         case .miniBars: return ClosedWingMetrics.miniBars
         case .batteryBadge(let showsIcon): return ClosedWingMetrics.batteryBadge(showsIcon: showsIcon)
+        case .scriptMark: return ClosedWingMetrics.agentIcon
+        case .scriptName(let name): return min(ClosedWingLayout.labelCap, ClosedWingMetrics.text(name, 10, .medium))
+        case .scriptCount(let count): return ClosedWingMetrics.text("\(count)", 8, .semibold) + 8
+        case .scriptTime: return ClosedWingMetrics.elapsed
         }
     }
 }
@@ -217,7 +236,6 @@ struct ClosedWingLayout {
         let works = toolName != nil || isThinking
         let geminiLabel = geminiTool?.name ?? "Thinking"
 
-        // A lone question shows a short "Waiting": its tool name would widen both wings for nothing.
         let isQuestionWait = claude.isQuestionWaiting || codex.isQuestionWaiting || gemini.isQuestionWaiting
         let codexQuestionOnLeft = codex.isQuestionWaiting && isPaired
         let geminiQuestionOnLeft = gemini.isQuestionWaiting && geminiOnLeft
@@ -233,8 +251,7 @@ struct ClosedWingLayout {
         let done = isLocked || isQuestionWait || needsPermission ? nil : input.done
         let airPods = isLocked || isQuestionWait || needsPermission ? nil : input.airPods
 
-        sourceLabel = questionWaitOnLeft ? "Waiting"
-            : isPaired ? (geminiOnLeft ? geminiLabel : codexTool?.name ?? "Thinking")
+        sourceLabel = isPaired ? (geminiOnLeft ? geminiLabel : codexTool?.name ?? "Thinking")
             : (toolName ?? "Thinking")
         let shownLabel = input.shownLabel.isEmpty ? sourceLabel : input.shownLabel
 
@@ -249,13 +266,14 @@ struct ClosedWingLayout {
 
         var agentLeft: [Item] = []
         if codexQuestionOnLeft {
-            agentLeft = [Item(id: "codexAnswer", part: .answer(.codex))]
+            agentLeft = [Item(id: "codexAnswer.mark", part: .mark(.codex, done: false)),
+                         Item(id: "codexAnswer", part: .answer(.codex))]
         } else if geminiQuestionOnLeft {
-            agentLeft = [Item(id: "geminiAnswer", part: .answer(.gemini))]
+            agentLeft = [Item(id: "geminiAnswer.mark", part: .mark(.gemini, done: false)),
+                         Item(id: "geminiAnswer", part: .answer(.gemini))]
         } else if questionWaitOnLeft {
             let agent: ClosedWingAgent = codex.isQuestionWaiting ? .codex : claude.isQuestionWaiting ? .claude : .gemini
-            agentLeft = [Item(id: "wait.\(agent)", part: .mark(agent, done: false)),
-                         Item(id: "wait.label", part: .label(shownLabel, strong: false, tone: agent, paused: true))]
+            agentLeft = [Item(id: "wait.\(agent)", part: .mark(agent, done: false))]
         } else if let done {
             agentLeft = [Item(id: "done.\(done)", part: .mark(done, done: true)),
                          Item(id: "done.text", part: .doneText)]
@@ -317,7 +335,10 @@ struct ClosedWingLayout {
                 : geminiQuestionOnRight ? .gemini
                 : claude.isQuestionWaiting ? .claude
                 : codex.isQuestionWaiting ? .codex : .gemini
+            // The left wing already shows a lone question's logo.
             agentRight = [Item(id: "answer", part: .answer(agent))]
+                + (questionWaitOnLeft ? [] : [Item(id: "answer.mark", part: .mark(agent, done: false))])
+            spacing = 6
         } else if claudeWing {
             group = "claudeWing"
             spacing = 6
@@ -336,7 +357,9 @@ struct ClosedWingLayout {
             agentRight.append(Item(id: "icons", part: .icons(.gemini, count: gemini.iconCount, leading: false)))
         } else if needsPermission {
             group = "needsOK"
-            agentRight = [Item(id: "needsOK", part: .needsOK)]
+            agentRight = [Item(id: "needsOK", part: .needsOK),
+                          Item(id: "needsOK.mark", part: .mark(input.permissionAgent, done: false))]
+            spacing = 6
         } else if geminiAlone, geminiTool != nil {
             group = "geminiTool"
             agentRight = running("", start: gemini.turnStart, shells: geminiShells, of: .gemini)
@@ -352,6 +375,16 @@ struct ClosedWingLayout {
         } else if isThinking {
             group = "thinking"
             agentRight = running("", start: thinkingStart, shells: timeShells, of: timeShellsAgent)
+        }
+
+        // A script fills the wings the agents leave empty, after anything that waits on the user.
+        if let script = input.script, agentLeft.isEmpty, done == nil, !isQuestionWait, !needsPermission {
+            agentLeft = [Item(id: "script.mark", part: .scriptMark), Item(id: "script.name", part: .scriptName(script.name))]
+                + (script.count > 1 ? [Item(id: "script.count", part: .scriptCount(script.count))] : [])
+            if agentRight.isEmpty {
+                group = "script"
+                agentRight = [Item(id: "script.time", part: .scriptTime(script.start))]
+            }
         }
 
         // MARK: The wings with the agents quiet, and what rides the edge

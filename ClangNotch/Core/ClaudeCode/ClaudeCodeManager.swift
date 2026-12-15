@@ -867,6 +867,7 @@ final class ClaudeCodeManager: ObservableObject {
         let isLive = modified.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
             && lastActivity.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
         if var sessionState = sessionStates[sessionId] {
+            EventLog.note("claude", "\(EventLog.session(sessionId)) watched, \(isLive ? "live" : "old") history")
             if !isLive {
                 sessionState.activeTools.removeAll()
                 // A next-step box waits for the user however long it takes.
@@ -969,6 +970,7 @@ final class ClaudeCodeManager: ObservableObject {
                 nextCheck = min(nextCheck ?? remaining, remaining)
                 continue
             }
+            EventLog.note("claude", "\(EventLog.session(sessionId)) no news for \(Int(turnSafetyTimeout / 60)) min")
             sessionState.isThinking = false
             sessionState.turnStartTime = nil
             sessionState.showStagedWrapUp()

@@ -99,6 +99,7 @@ questions += '''
     struct NowPlaying { var isShowing = false }
     var nowPlayingMonitor = NowPlaying()
     var airPodsWingContent: ClosedAirPodsWings?
+    var scriptWingRuns: [Int] = []
     var claudePermissionSessions: [Int] { claudeCodeManager.sessionsNeedingPermission }
     var claudeAwaitingSessions: [Int] { claudeCodeManager.sessionsAwaitingInput }
     var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }

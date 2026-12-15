@@ -900,6 +900,7 @@ final class CodexManager: ObservableObject {
         if var sessionState = sessionStates[sessionId] {
             let isLive = modified.map { Date().timeIntervalSince($0) < 300 } == true
                 && sessionState.lastUpdateTime.map { Date().timeIntervalSince($0) < 300 } == true
+            EventLog.note("codex", "\(EventLog.session(sessionId)) watched, \(isLive ? "live" : "old") history")
             if !isLive {
                 sessionState.activeTools.removeAll()
                 sessionState.isTurnInProgress = false
@@ -930,7 +931,10 @@ final class CodexManager: ObservableObject {
 
     /// Drops what a tail read after its session stopped or was watched again from the start.
     private func applyRecords(_ records: DecodedRecords, sessionId: String, from tail: SessionFileTail) {
-        guard sessionTails[sessionId] === tail else { return }
+        guard sessionTails[sessionId] === tail else {
+            EventLog.note("codex", "\(EventLog.session(sessionId)) \(records.items.count) lines from a stopped watch dropped")
+            return
+        }
         for record in records.items {
             apply(record, sessionId: sessionId)
         }
@@ -958,6 +962,7 @@ final class CodexManager: ObservableObject {
                 nextCheck = min(nextCheck ?? remaining, remaining)
                 continue
             }
+            EventLog.note("codex", "\(EventLog.session(sessionId)) no news for 5 min")
             sessionState.isThinking = false
             sessionState.isTurnInProgress = false
             if !sessionState.isActive { sessionState.turnStartTime = nil }
@@ -1012,8 +1017,20 @@ final class CodexManager: ObservableObject {
     }
 
     private func apply(_ record: CodexRecord, sessionId: String) {
-        guard var sessionState = sessionStates[sessionId],
-              let effects = read(record, into: &sessionState, sessionId: sessionId) else { return }
+        guard var sessionState = sessionStates[sessionId] else { return }
+        guard let effects = read(record, into: &sessionState, sessionId: sessionId) else {
+            if case .event(let event, _) = record.kind, let at = record.at, isLoadingHistoryBySession[sessionId] != true {
+                let name: String? = switch event {
+                case .started: "start"
+                case .ended: "end"
+                default: nil
+                }
+                if let name {
+                    EventLog.note("codex", "\(EventLog.session(sessionId)) turn \(name) dropped, written \(Int(Date().timeIntervalSince(at))) s ago")
+                }
+            }
+            return
+        }
         handle(effects, sessionId: sessionId)
         sessionStates[sessionId] = sessionState
         // A session found seconds after it began has its first calls in the history already.
@@ -1039,8 +1056,12 @@ final class CodexManager: ObservableObject {
     private func handle(_ effects: [CodexTurnReader.Effect], sessionId: String) {
         for effect in effects {
             switch effect {
-            case .finished(let turn): lastCompletedTurn = turn
-            case .held(let turn): heldDone[sessionId] = turn
+            case .finished(let turn):
+                EventLog.note("codex", "\(EventLog.session(sessionId)) done\(turn.answer.isEmpty ? ", no answer" : "")")
+                lastCompletedTurn = turn
+            case .held(let turn):
+                EventLog.note("codex", "\(EventLog.session(sessionId)) done, held for shells")
+                heldDone[sessionId] = turn
             case .dropHeld: heldDone[sessionId] = nil
             case .tokens(let count, let model): AgentActivityLog.shared.addTokens(count, model: model)
             case .change(let change): AgentActivityLog.shared.addChange(change)

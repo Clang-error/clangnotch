@@ -114,15 +114,29 @@ struct NowPlayingHold {
     static let window: TimeInterval = 8
 
     private var lastPlaying: [String: Date] = [:]
+    /// The last reading kept out, asked again by `release` once the shown track goes quiet.
+    private(set) var held: NowPlaying?
 
     /// Whether `reading` replaces `shown`.
     mutating func shows(_ reading: NowPlaying, over shown: NowPlaying?, now: Date) -> Bool {
         lastPlaying = lastPlaying.filter { now.timeIntervalSince($0.value) < Self.window }
         let returning = lastPlaying[reading.key] != nil
         lastPlaying[reading.key] = reading.isPlaying ? now : nil
-        guard let shown, shown.key != reading.key, lastPlaying[shown.key] != nil else { return true }
+        guard let shown, shown.key != reading.key, lastPlaying[shown.key] != nil else {
+            held = nil
+            return true
+        }
         // A paused track doesn't push out one that plays: its pause comes, or it goes quiet.
-        return reading.isPlaying && !returning
+        let replaces = reading.isPlaying && !returning
+        held = replaces ? nil : reading
+        return replaces
+    }
+
+    /// The held reading, once the shown track has said nothing for `window`: a closed tab never
+    /// sends its pause, and no other reading may come to ask again.
+    mutating func release(over shown: NowPlaying?, now: Date) -> NowPlaying? {
+        guard let reading = held, shows(reading, over: shown, now: now) else { return nil }
+        return reading
     }
 }
 

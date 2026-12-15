@@ -8,7 +8,7 @@ extension Notification.Name {
     static let notchCommandHeld = Notification.Name("notchCommandHeld")
 }
 
-/// ⌘1–⌘7 switch tabs while the notch is open. The panel can never become key, so the
+/// ⌘1–⌘8 switch tabs while the notch is open. The panel can never become key, so the
 /// keystrokes are taken from a CGEvent tap instead — one that exists only while the notch
 /// is open. Closed, peeking, or any other app in front: no tap, nothing intercepted.
 @MainActor
@@ -33,7 +33,7 @@ final class NotchTabShortcuts {
 
     private static let digitKeyCodes: [Int64: Int] = [
         Int64(kVK_ANSI_1): 0, Int64(kVK_ANSI_2): 1, Int64(kVK_ANSI_3): 2, Int64(kVK_ANSI_4): 3,
-        Int64(kVK_ANSI_5): 4, Int64(kVK_ANSI_6): 5, Int64(kVK_ANSI_7): 6
+        Int64(kVK_ANSI_5): 4, Int64(kVK_ANSI_6): 5, Int64(kVK_ANSI_7): 6, Int64(kVK_ANSI_8): 7
     ]
 
     private func startTap() -> Bool {

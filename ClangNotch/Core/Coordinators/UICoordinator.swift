@@ -31,18 +31,59 @@ public final class UICoordinator: ObservableObject {
     /// The window is much larger than the notch, and clicks only fall through it while
     /// `ignoresMouseEvents == true` (returning nil from hitTest is NOT enough), so the cursor is tracked.
     private func observeMouse() {
-        let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+        // Drags too: a file carried toward the notch brings 트레이's drop dropdown down.
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             self?.updateCursorState()
         }
-        let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
             self?.updateCursorState()
             return event
         }
-        mouseMonitors = [global, local].compactMap { $0 }
+        // A release ends any drag: what the drag pasteboard holds from then on is a new one.
+        let release = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+            self?.noteButtonUp()
+        }
+        let localRelease = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            self?.noteButtonUp()
+            return event
+        }
+        mouseMonitors = [global, local, release, localRelease].compactMap { $0 }
+        noteButtonUp()
         // Fallback for when the cursor rests without generating move events.
         mouseTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.updateCursorState() }
+            Task { @MainActor in self?.updateCursorState(tick: true) }
         }
+    }
+
+    /// The drag pasteboard's count while no button was down. Taken at the press, it missed drags:
+    /// another app's mouse-down reaches a monitor late, after the Dock (at once) or a busy moment
+    /// (now and then) had already written the drag, so the count read then was the new one.
+    private var dragBaseline = 0
+    private var buttonWasDown = false
+    private var dragCheckedCount = -1
+    private var dragHasFiles = false
+    private var fileDragNear = false
+    /// How close to the notch a dragged file brings the drop dropdown down.
+    private static let fileDragReach = CGSize(width: 640, height: 260)
+
+    private func noteButtonUp() {
+        dragBaseline = NSPasteboard(name: .drag).changeCount
+        fileDragCatcher.follow(buttonDown: false, frame: .zero)
+    }
+
+    private let fileDragCatcher = FileDragCatcher()
+
+    /// Files are being dragged right now (from Finder, the Dock or any app).
+    var isDraggingFiles: Bool {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return false }
+        let board = NSPasteboard(name: .drag)
+        let count = board.changeCount
+        guard count != dragBaseline else { return false }
+        if count != dragCheckedCount {
+            dragCheckedCount = count
+            dragHasFiles = board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        }
+        return dragHasFiles
     }
 
     /// The 0.2 s poll doesn't fire while a modal alert runs its own run loop, so callers that
@@ -51,7 +92,12 @@ public final class UICoordinator: ObservableObject {
         updateCursorState()
     }
 
-    private func updateCursorState() {
+    /// `tick`: the 0.2 s poll.
+    private func updateCursorState(tick: Bool = false) {
+        // Seen up, the button holds no drag: a release whose event never came still moves the baseline.
+        let down = NSEvent.pressedMouseButtons & 1 != 0
+        if !down, buttonWasDown || tick { noteButtonUp() }
+        buttonWasDown = down
         guard let panel = notchPanel else { return }
         guard isVisible else { return }
         let f = panel.frame
@@ -81,6 +127,24 @@ public final class UICoordinator: ObservableObject {
             }
         }
         if wing != hoveredWing { hoveredWing = wing }
+
+        // Files carried within reach of the notch: seen on the drag pasteboard (Finder) or by the
+        // catcher (the Dock's stacks, which leave that pasteboard alone). The catcher takes every
+        // drag over it, so it covers only the menu bar beside the notch, where no app takes drops:
+        // lower down it would take a Safari tab or an upload from the window under it.
+        let bar = panel.screen.map { max($0.frame.maxY - $0.visibleFrame.maxY, $0.safeAreaInsets.top) } ?? 0
+        let reach = CGRect(x: f.midX - Self.fileDragReach.width / 2, y: f.maxY - inset - max(bar, 24),
+                           width: Self.fileDragReach.width, height: max(bar, 24) + inset)
+        // Over the notch (the drop dropdown) the notch panel takes the drop.
+        fileDragCatcher.follow(buttonDown: down, aside: over, frame: reach)
+        let near = (fileDragCatcher.carriesFiles || isDraggingFiles)
+            && abs(mouse.x - f.midX) < Self.fileDragReach.width / 2
+            && mouse.y > f.maxY - inset - Self.fileDragReach.height
+        // Again on every poll while near: a notch that was busy then (folding the last drop) takes it now.
+        if near != fileDragNear || (near && tick) {
+            fileDragNear = near
+            NotificationCenter.default.post(name: .notchFileDragNear, object: near)
+        }
 
         panel.ignoresMouseEvents = !over
         if over != cursorOverNotch {
@@ -240,6 +304,7 @@ public final class UICoordinator: ObservableObject {
         hoveredWing = nil
         notchPanel?.alphaValue = 0
         notchPanel?.ignoresMouseEvents = true
+        fileDragCatcher.follow(buttonDown: false, frame: .zero)
     }
 }
 
@@ -248,4 +313,6 @@ enum NotchWing { case left, right }
 extension Notification.Name {
     static let notchCursorEntered = Notification.Name("notchCursorEntered")
     static let notchCursorExited = Notification.Name("notchCursorExited")
+    /// `object`: a Bool, whether dragged files are near the notch.
+    static let notchFileDragNear = Notification.Name("notchFileDragNear")
 }

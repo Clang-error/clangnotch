@@ -43,7 +43,11 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             UICoordinator.shared.setupUI()
         }
 
+        let info = Bundle.main.infoDictionary
+        EventLog.note("app", "start \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?")), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+
         Task { @MainActor in
+            AgentStateEventLog.shared.start()
             HookReceiver.shared.start()
             // The notch drops for a warning that arrives while it is watching: one added before
             // its views first appear would sit there unseen.
@@ -96,6 +100,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             ExitWatch.quitting()
             RemoteClaudeManager.shared.stopAll()
             RemoteCodexManager.shared.stopAll()
+            TrayManager.shared.stopAll()
             HookReceiver.shared.stop()
             GeminiManager.shared.stopUsageFetch()
             // The history's images are kept on disk only while the app runs.
