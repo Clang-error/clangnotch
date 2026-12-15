@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://clang-error.github.io/clangnotch/sitemap.xml

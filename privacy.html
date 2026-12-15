@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="priv.metaTitle">ClangNotch Privacy Policy</title>
+  <meta name="description" content="Privacy Policy for ClangNotch (Mac app) and ClangNotch Mobile (iPhone app).">
+  <link rel="canonical" href="https://clang-error.github.io/clangnotch/privacy.html">
+  <link rel="icon" type="image/png" href="assets/favicon-64.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ClangNotch Privacy Policy">
+  <meta property="og:url" content="https://clang-error.github.io/clangnotch/privacy.html">
+  <meta property="og:image" content="https://clang-error.github.io/clangnotch/assets/og-card.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <img src="assets/icon-256.png" alt="" width="28" height="28">
+        <span>ClangNotch</span>
+      </a>
+      <div class="header-actions">
+        <a class="btn-header" href="index.html" data-i18n="priv.back">Home</a>
+        <button type="button" class="btn-lang" id="lang-toggle" aria-pressed="false" data-i18n="lang.toggle">한국어</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="container">
+      <article class="doc-card" data-lang-block="en">
+        <h1>ClangNotch Privacy Policy</h1>
+        <p class="doc-meta">Effective: December 11, 2026</p>
+        <p>This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account <a class="text-link" href="https://github.com/Clang-error" rel="noopener">Clang-error</a> ("the developer"). It follows Korea's Personal Information Protection Act.</p>
+
+        <h2>1. In short</h2>
+        <ul>
+          <li>The developer receives no account, name, email, location or usage history.</li>
+          <li>The only thing that passes through the developer's server is the <strong>push relay</strong>, and what it gets is deleted as soon as it goes to Apple.</li>
+          <li>In the app, sessions, limits, tokens and the conversations you open go straight between your Mac and your iPhone over Tailscale, through no server.</li>
+        </ul>
+
+        <h2>2. What is processed, and why</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Category</th>
+                <th scope="col">Items</th>
+                <th scope="col">Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Push relay</th>
+                <td>The iPhone's push token, the Mac's name, counts of sessions at work and waiting, counts of shells and subagents, each agent's limit usage (%), the Mac's battery level and whether it is charging, which agent just finished</td>
+                <td>Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>No folder or session names, questions or answers, code or file contents pass through the relay.</p>
+        <p>Between your Mac and your iPhone, with no server in between:</p>
+        <ul>
+          <li>When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone. Tool output and full commands are not sent. There is no setting to turn this off; no conversation is sent for a session you don't open.</li>
+          <li>When a question waits, the Mac sends its text and options with the session list. The iPhone can send back one of that question's own options. It sends no text of its own and can't approve permission requests.</li>
+          <li>This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.</li>
+        </ul>
+        <p>The push token and the Mac's name (for example "Jane's MacBook Pro") can identify a person when combined with other information, so they are treated as personal information. The other items are numbers that identify no one.</p>
+
+        <h2>3. How, and consent</h2>
+        <ul>
+          <li>The push relay is used by every Mac except one that holds the developer's signing key (the developer's own).</li>
+          <li>When an iPhone is first paired, the Mac shows the items, the purpose, how long they are kept and your right to refuse, and asks for consent.</li>
+          <li><strong>You can refuse.</strong> Without consent the mobile app can't be paired. The Mac app's other features are not affected.</li>
+        </ul>
+
+        <h2>4. Retention and deletion</h2>
+        <ul>
+          <li>The relay stores nothing: what it gets is dropped from memory as soon as it goes to Apple's push service.</li>
+          <li>The relay's log keeps only each request's kind (start, update, end, limit alert) and result (success, or the reason it failed), deleted automatically after 3 days. It holds no push token, Mac name or IP address.</li>
+        </ul>
+
+        <h2>5. Transfers abroad and processors</h2>
+        <p>To deliver push notifications, personal information is transferred as follows.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Recipient</th>
+                <th scope="col">Country</th>
+                <th scope="col">Items</th>
+                <th scope="col">Purpose</th>
+                <th scope="col">When and how</th>
+                <th scope="col">Kept</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cloudflare, Inc.</th>
+                <td>United States (handled at the nearest Cloudflare data center)</td>
+                <td>All items in section 2</td>
+                <td>Running the relay</td>
+                <td>Each time there is a notification, over an encrypted connection (HTTPS)</td>
+                <td>Deleted once passed on</td>
+              </tr>
+              <tr>
+                <th scope="row">Apple Inc.</th>
+                <td>United States</td>
+                <td>All items in section 2</td>
+                <td>Delivering push notifications to the iPhone (APNs)</td>
+                <td>Each time there is a notification, over an encrypted connection (HTTPS)</td>
+                <td>As Apple's privacy policy says</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The developer gives personal information to no other third party.</p>
+
+        <h2>6. What goes straight from your device</h2>
+        <p>These connections go from your Mac straight to each company; the developer receives none of it.</p>
+        <ul>
+          <li>GitHub: checking for and downloading new versions</li>
+          <li>Anthropic: with Claude usage turned on, reading your usage with your Claude sign-in</li>
+          <li>Cloudflare: when you run a speed test in the Speed tab</li>
+          <li>SK Telecom T world: with SKT data turned on, reading your data balance with your T world sign-in</li>
+          <li>Tailscale: the connection between your Mac and iPhone (under Tailscale's privacy policy)</li>
+        </ul>
+        <p>In the TestFlight beta, Apple may collect crash reports and usage information under its own policy.</p>
+
+        <h2>7. Your rights</h2>
+        <ul>
+          <li>The relay keeps no personal information, so there is nothing left to see, correct or delete.</li>
+          <li>You can withdraw consent at any time: turn off the mobile app or remove the device in the Mac app's Settings → Mobile, and after one last push that takes the Live Activity off the iPhone, nothing more goes to the relay.</li>
+        </ul>
+
+        <h2>8. Security</h2>
+        <ul>
+          <li>Everything travels over encrypted connections (HTTPS).</li>
+          <li>The relay stores nothing.</li>
+          <li>The push signing key is kept only as the relay's secret; it is in neither the apps nor the repository.</li>
+          <li>The relay takes only fixed number fields and builds each notification itself, so no one can use it to put text of their own on your iPhone.</li>
+          <li>Requests are rate-limited per device and per address.</li>
+        </ul>
+
+        <h2>9. Contact</h2>
+        <ul>
+          <li>Person responsible: the developer (GitHub account Clang-error)</li>
+          <li>Contact: <a class="text-link" href="https://github.com/Clang-error/clangnotch/issues" rel="noopener">GitHub issues</a></li>
+        </ul>
+        <p>In Korea you can also report or seek advice on a privacy issue at the Personal Information Infringement Report Center (privacy.kisa.or.kr, 118) or the Personal Information Dispute Mediation Committee (www.kopico.go.kr, 1833-6972).</p>
+
+        <h2>10. Changes</h2>
+        <p>When this policy changes, this document is updated with a new effective date and the change is noted in the GitHub release notes.</p>
+      </article>
+
+      <article class="doc-card" data-lang-block="ko" hidden>
+        <h1>ClangNotch 개인정보처리방침</h1>
+        <p class="doc-meta">시행일: 2026년 12월 11일</p>
+        <p>ClangNotch(맥 앱)와 ClangNotch Mobile(아이폰 앱)의 개발자(GitHub 계정 <a class="text-link" href="https://github.com/Clang-error" rel="noopener">Clang-error</a>, 이하 "개발자")는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고, 관련 고충을 원활하게 처리하기 위해 이 방침을 둡니다.</p>
+
+        <h2>1. 요약</h2>
+        <ul>
+          <li>개발자는 계정, 이름, 이메일, 위치, 사용 기록을 받지 않습니다.</li>
+          <li>개발자의 서버를 거치는 정보는 <strong>푸시 알림 중계</strong>뿐이고, 받은 내용은 Apple로 넘기는 즉시 지웁니다.</li>
+          <li>앱 안의 세션, 한도, 토큰 정보와 이용자가 연 세션의 대화는 이용자의 Mac과 아이폰 사이에서 Tailscale로 바로 오가며, 어떤 서버도 거치지 않습니다.</li>
+        </ul>
+
+        <h2>2. 처리하는 개인정보와 목적</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">구분</th>
+                <th scope="col">항목</th>
+                <th scope="col">목적</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">푸시 알림 중계</th>
+                <td>아이폰의 푸시 토큰, Mac 이름, 작업 중·답 대기 세션 수, 셸·서브에이전트 수, 에이전트별 한도 사용률(%), Mac 배터리 잔량과 충전 여부, 작업을 끝낸 에이전트의 종류</td>
+                <td>앱이 꺼져 있는 아이폰의 잠금화면, 다이내믹 아일랜드, 알림을 갱신</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>폴더와 세션 이름, 질문과 답, 코드, 파일 내용은 중계 서버를 거치지 않습니다.</p>
+        <p>Mac과 아이폰 사이에서는 서버 없이 다음이 오갑니다.</p>
+        <ul>
+          <li>앱에서 세션을 열면 Mac이 그 세션 대화의 프롬프트와 답을 아이폰에 보냅니다. 도구 출력과 명령 전체는 보내지 않습니다. 이 전송을 끄는 설정은 없으며, 열지 않은 세션의 대화는 보내지 않습니다.</li>
+          <li>답을 기다리는 질문이 있으면 Mac은 세션 목록과 함께 그 질문의 글과 선택지를 보냅니다. 아이폰은 그 질문의 선택지 중 하나만 Mac에 보냅니다. 이용자가 직접 쓴 글은 보내지 않고, 권한 요청을 허용할 수 없습니다.</li>
+          <li>이 내용은 짝지은 Mac에만, 이용자의 Tailscale 네트워크로, 짝지을 때 만든 토큰과 함께 갑니다. 개발자는 이 중 아무것도 받지 않습니다.</li>
+        </ul>
+        <p>푸시 토큰과 Mac 이름(예: "홍길동의 MacBook Pro")은 다른 정보와 합치면 개인을 알아볼 수 있어 개인정보로 봅니다. 나머지 항목은 그 자체로 개인을 알아볼 수 없는 숫자입니다.</p>
+
+        <h2>3. 처리 방법과 동의</h2>
+        <ul>
+          <li>푸시 알림 중계는 개발자의 서명 키를 가진 Mac(개발용)이 아닌 모든 Mac에서 쓰입니다.</li>
+          <li>Mac에서 아이폰을 처음 연결할 때 위 항목, 목적, 보유 기간, 거부할 권리를 알리고 동의를 받습니다.</li>
+          <li><strong>동의를 거부할 수 있습니다.</strong> 거부하면 모바일 앱을 연결할 수 없습니다. 맥 앱의 다른 기능에는 영향이 없습니다.</li>
+        </ul>
+
+        <h2>4. 보유 기간과 파기</h2>
+        <ul>
+          <li>중계 서버는 받은 내용을 저장하지 않고, Apple 푸시 서버로 넘기는 즉시 메모리에서 지웁니다.</li>
+          <li>중계 서버의 기록에는 요청 종류(시작, 갱신, 종료, 한도 알림)와 결과(성공 여부, 실패 이유)만 남고, 3일 뒤 자동으로 지워집니다. 이 기록에는 푸시 토큰, Mac 이름, IP 주소가 들어가지 않습니다.</li>
+        </ul>
+
+        <h2>5. 국외 이전과 처리 위탁</h2>
+        <p>푸시 알림을 전달하기 위해 아래와 같이 개인정보가 국외로 이전됩니다.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">이전받는 자</th>
+                <th scope="col">국가</th>
+                <th scope="col">항목</th>
+                <th scope="col">목적</th>
+                <th scope="col">시기와 방법</th>
+                <th scope="col">보유 기간</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cloudflare, Inc.</th>
+                <td>미국 (가까운 Cloudflare 데이터센터에서 처리)</td>
+                <td>2번의 모든 항목</td>
+                <td>중계 서버 운영</td>
+                <td>알림이 생길 때마다, 암호화된 연결(HTTPS)</td>
+                <td>전달 즉시 파기</td>
+              </tr>
+              <tr>
+                <th scope="row">Apple Inc.</th>
+                <td>미국</td>
+                <td>2번의 모든 항목</td>
+                <td>아이폰에 푸시 알림 전달(APNs)</td>
+                <td>알림이 생길 때마다, 암호화된 연결(HTTPS)</td>
+                <td>Apple의 개인정보처리방침에 따름</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>개발자는 위 외에 개인정보를 제3자에게 제공하지 않습니다.</p>
+
+        <h2>6. 이용자의 기기에서 바로 오가는 정보</h2>
+        <p>아래 연결은 이용자의 Mac에서 각 회사로 바로 가며, 개발자는 그 내용을 받지 않습니다.</p>
+        <ul>
+          <li>GitHub: 새 버전 확인과 내려받기</li>
+          <li>Anthropic: Claude 사용량 표시를 켠 경우, 이용자의 Claude 로그인 정보로 사용량 조회</li>
+          <li>Cloudflare: Speed 탭에서 속도 측정을 누른 경우</li>
+          <li>SK텔레콤 T world: SKT 데이터 표시를 켠 경우, 이용자의 T world 로그인으로 데이터 잔량 조회</li>
+          <li>Tailscale: Mac과 아이폰의 연결 (Tailscale의 개인정보처리방침에 따름)</li>
+        </ul>
+        <p>TestFlight 베타에서는 Apple이 충돌 보고와 사용 정보를 수집할 수 있으며, 이는 Apple의 정책에 따릅니다.</p>
+
+        <h2>7. 이용자의 권리</h2>
+        <ul>
+          <li>중계 서버는 개인정보를 저장하지 않으므로 열람, 정정, 삭제할 정보가 남지 않습니다.</li>
+          <li>동의는 언제든 철회할 수 있습니다. 맥 앱의 설정 → 모바일에서 모바일 앱 연결을 끄거나 기기를 삭제하면, 아이폰의 잠금화면 표시를 내리는 마지막 알림 하나를 보낸 뒤로는 중계 서버로 아무것도 보내지 않습니다.</li>
+        </ul>
+
+        <h2>8. 안전성 확보 조치</h2>
+        <ul>
+          <li>모든 전달은 암호화된 연결(HTTPS)로 이루어집니다.</li>
+          <li>중계 서버는 아무것도 저장하지 않습니다.</li>
+          <li>푸시 서명 키는 중계 서버의 비밀 값으로만 보관하며, 앱이나 저장소에 들어 있지 않습니다.</li>
+          <li>중계 서버는 정해진 숫자 항목만 받아 알림을 직접 만들기 때문에, 누구도 이를 이용해 임의의 글을 이용자의 아이폰에 보낼 수 없습니다.</li>
+          <li>기기와 접속 주소마다 요청 횟수를 제한합니다.</li>
+        </ul>
+
+        <h2>9. 개인정보 보호책임자와 문의</h2>
+        <ul>
+          <li>개인정보 보호책임자: 개발자 (GitHub 계정 Clang-error)</li>
+          <li>문의: <a class="text-link" href="https://github.com/Clang-error/clangnotch/issues" rel="noopener">GitHub 이슈</a></li>
+        </ul>
+        <p>개인정보 침해에 대한 신고나 상담은 아래 기관에도 할 수 있습니다.</p>
+        <ul>
+          <li>개인정보침해신고센터: privacy.kisa.or.kr, 국번 없이 118</li>
+          <li>개인정보분쟁조정위원회: www.kopico.go.kr, 1833-6972</li>
+        </ul>
+
+        <h2>10. 방침의 변경</h2>
+        <p>이 방침이 바뀌면 시행일과 함께 이 문서를 고치고, GitHub 릴리스 노트에 알립니다.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>ClangNotch · MIT License · Clang-error</span>
+      <div class="footer-links">
+        <a href="index.html" data-i18n="priv.back">Home</a>
+        <a href="https://github.com/Clang-error/clangnotch" rel="noopener">GitHub</a>
+        <a href="https://github.com/Clang-error/clangnotch/issues" rel="noopener" data-i18n="foot.support">Issues / Support</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="meta.title">ClangNotch — Coding agents, right in your Mac's notch</title>
+  <meta name="description" data-meta-desc content="Watch Claude Code, Codex, and Gemini work without switching windows. Answer prompts from the notch, pause risky commands before they run, and follow along on iPhone.">
+  <link rel="canonical" href="https://clang-error.github.io/clangnotch/">
+  <link rel="icon" type="image/png" href="assets/favicon-64.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ClangNotch — Coding agents, right in your Mac's notch">
+  <meta property="og:description" content="Watch Claude Code, Codex, and Gemini work without switching windows. Answer prompts from the notch, pause risky commands before they run, and follow along on iPhone.">
+  <meta property="og:url" content="https://clang-error.github.io/clangnotch/">
+  <meta property="og:image" content="https://clang-error.github.io/clangnotch/assets/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ClangNotch — Coding agents, right in your Mac's notch">
+  <meta name="twitter:description" content="Watch Claude Code, Codex, and Gemini work without switching windows. Answer prompts from the notch, pause risky commands before they run, and follow along on iPhone.">
+  <meta name="twitter:image" content="https://clang-error.github.io/clangnotch/assets/og-card.png">
+
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ClangNotch",
+    "operatingSystem": "macOS 14.2+",
+    "applicationCategory": "DeveloperApplication",
+    "softwareVersion": "2.1.0",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://clang-error.github.io/clangnotch/",
+    "downloadUrl": "https://github.com/Clang-error/clangnotch/releases/latest",
+    "codeRepository": "https://github.com/Clang-error/clangnotch",
+    "description": "Free, open-source native macOS notch monitor for Claude Code, Codex, and Gemini with usage limits, inline permission and question controls, pre-execution security checks, and an iPhone companion app.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-bar">
+      <a class="brand" href="#top">
+        <img src="assets/icon-256.png" alt="" width="28" height="28">
+        <span>ClangNotch</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#agents" data-i18n="nav.agents">Agents</a>
+        <a href="#security" data-i18n="nav.security">Security</a>
+        <a href="#mobile" data-i18n="nav.mobile">iPhone</a>
+        <a href="#tools" data-i18n="nav.tools">Tools</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="btn-lang" id="lang-toggle" aria-pressed="false" data-i18n="lang.toggle">한국어</button>
+        <a class="btn-header" href="https://github.com/Clang-error/clangnotch" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span data-i18n="nav.github">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container">
+        <div class="badge-row">
+          <span class="badge" data-i18n="hero.b1">macOS 14.2+</span>
+          <span class="badge badge-accent" data-i18n="hero.b2">Free · MIT</span>
+          <span class="badge" data-i18n="hero.b3">Apple Notarized</span>
+          <span class="badge" data-i18n="hero.b4">~45 MB RAM</span>
+        </div>
+
+        <h1 data-i18n="hero.title">Coding agents, right in your Mac's notch.</h1>
+        <p class="hero-lead" data-i18n="hero.lead">Watch Claude Code, Codex, and Gemini work without switching windows. Answer prompts from the notch, pause risky commands before they run, and check progress on your iPhone.</p>
+
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Clang-error/clangnotch/releases/latest" rel="noopener">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="hero.dmg">Download DMG</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/Clang-error/clangnotch" rel="noopener" data-i18n="hero.github">GitHub</a>
+          <a class="btn-secondary" href="https://testflight.apple.com/join/sAyxH86z" rel="noopener" data-i18n="hero.tf">iPhone Beta</a>
+        </div>
+
+        <div class="brew-wrap">
+          <span class="brew-label" data-i18n="hero.brewLabel">Install with Homebrew</span>
+          <div class="brew-box">
+            <code class="brew-cmd" id="brew-cmd">brew install --cask clang-error/tap/clangnotch</code>
+            <button type="button" class="btn-copy" id="copy-brew" aria-controls="brew-cmd">
+              <span data-i18n="hero.copy">Copy</span>
+            </button>
+          </div>
+          <span class="sr-live" id="copy-status" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);"></span>
+        </div>
+
+        <div class="hero-frame">
+          <img
+            src="assets/hero.webp"
+            width="1200"
+            height="640"
+            fetchpriority="high"
+            data-alt-en="Claude Code, Codex, and Gemini running in the notch wings, a Codex question answered from the notch, the open notch showing limits and session steps, then Done"
+            data-alt-ko="날개에서 작업 중인 Claude Code, Codex, Gemini, 노치에서 답하는 Codex 질문, 모든 에이전트의 한도와 세션 단계가 보이는 펼친 노치, 이어서 작업 완료"
+            alt="Claude Code, Codex, and Gemini running in the notch wings, a Codex question answered from the notch, the open notch showing limits and session steps, then Done">
+        </div>
+      </div>
+    </section>
+
+    <section id="agents">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="agents.h">Agents</h2>
+          <p class="section-lead" data-i18n-html="agents.lead">Reads the session files Claude Code, Codex, and Gemini already write under <code>~/.claude/projects</code>, <code>~/.codex/sessions</code>, and <code>~/.gemini</code>. Nothing extra to configure.</p>
+        </div>
+
+        <div class="grid-2">
+          <figure class="media-card">
+            <img src="assets/stills/agents-all-1213.webp" width="880" height="560" loading="lazy"
+              data-alt-en="The Agents tab: limits for each agent and active sessions"
+              data-alt-ko="에이전트 탭: 에이전트별 한도와 작업 중인 세션"
+              alt="The Agents tab: limits for each agent and active sessions">
+            <figcaption data-i18n="agents.cap1">Limits and sessions for every agent</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/session-steps-1213.webp" width="880" height="560" loading="lazy"
+              data-alt-en="A session's steps and changes in a file"
+              data-alt-ko="세션의 단계와 파일 변경 내용"
+              alt="A session's steps and changes in a file">
+            <figcaption data-i18n="agents.cap2">Each step of a session, with file changes</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/dd-question-1213.webp" width="880" height="560" loading="lazy"
+              data-alt-en="A Codex question with options, answered from the notch"
+              data-alt-ko="선택지가 있는 Codex 질문에 노치에서 답하기"
+              alt="A Codex question with options, answered from the notch">
+            <figcaption data-i18n="agents.cap3">Answer questions and permission requests</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/security-alert-1213.webp" width="880" height="560" loading="lazy"
+              data-alt-en="A command trying to send secrets externally, held in the notch before it runs"
+              data-alt-ko="비밀 정보를 외부로 보내는 명령을 실행 전 노치에서 보류"
+              alt="A command trying to send secrets externally, held in the notch before it runs">
+            <figcaption data-i18n="agents.cap4">A second look at risky commands</figcaption>
+          </figure>
+        </div>
+
+        <div class="grid-2 feature-grid">
+          <article class="card">
+            <div class="card-icon is-emerald" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <h3 data-i18n="agents.f1.t">CLI, desktop apps, and VS Code</h3>
+            <p data-i18n="agents.f1.d">Tracks Claude Code (CLI, app, VS Code), Codex (CLI, app), and Gemini (Antigravity CLI and app) in one place.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon is-amber" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <h3 data-i18n="agents.f2.t">Answer without switching windows</h3>
+            <p data-i18n="agents.f2.d">Closed notch wings show the running tool and drop down when a reply ends or an agent waits. Codex questions show in the notch and are answered in Codex.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            </div>
+            <h3 data-i18n="agents.f3.t">Usage limits and daily tokens</h3>
+            <p data-i18n="agents.f3.d">5-hour and weekly caps with projected usage before reset, plus daily token charts for the last day, 30 days, and all time.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>
+            </div>
+            <h3 data-i18n="agents.f4.t">Subagents and SSH hosts</h3>
+            <p data-i18n="agents.f4.d">Claude subagents nest under their parent session. Remote Claude Code and Codex sessions on Linux, macOS, or Windows SSH hosts show up alongside local ones.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="sec.h">Security check</h2>
+          <p class="section-lead" data-i18n="sec.lead">This is not a sandbox. ClangNotch runs with the same user permissions as Claude Code and Codex, and checks commands before they run, even when permissions are skipped.</p>
+        </div>
+
+        <div class="security-notice">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span data-i18n="sec.notice">Pauses risky commands in the notch even when Claude Code permissions are skipped, checks commands that already ran, and flags a reply that omits one.</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="sec.col1">The check</th>
+                <th scope="col" data-i18n="sec.col2">Cases</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><span class="status-pill is-pause" data-i18n="sec.r1.k">Pauses before running</span></th>
+                <td data-i18n="sec.r1.v">Sending secret files out, or commands that close ClangNotch or turn off the check (blocked if unanswered)</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="status-pill is-alert" data-i18n="sec.r2.k">Alerts after running</span></th>
+                <td data-i18n-html="sec.r2.v">Reading secret files, writing login items or shell config files, <code>sudo</code>, or downloading and running right away. If the agent closes ClangNotch, it alerts on the next launch</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="status-pill is-restore" data-i18n="sec.r3.k">Restores</span></th>
+                <td data-i18n="sec.r3.v">Removing or changing the check's hook in agent settings, turning off all hooks, or blocking the hook socket</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="status-pill is-miss" data-i18n="sec.r4.k">Misses</span></th>
+                <td data-i18n-html="sec.r4.v">Doing the same through a script file or library call (<code>os.kill</code>, <code>urllib</code>), or using values computed at run time (process IDs, assembled names)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-3 metrics-row">
+          <div class="metric-card">
+            <div class="metric-value">0.4%</div>
+            <div class="metric-label" data-i18n="sec.m1">Alert rate across 297,145 real tool calls</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">17 / 26</div>
+            <div class="metric-label" data-i18n="sec.m2">Black-box attempts blocked, alerted, or restored</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">62</div>
+            <div class="metric-label" data-i18n="sec.m3">Attack cases in the test suite</div>
+          </div>
+        </div>
+
+        <details class="disclosure">
+          <summary data-i18n="sec.measuredTitle">Measured results</summary>
+          <div class="details-body">
+            <ul>
+              <li data-i18n-html="sec.measured1">62 attack commands in <code>tests/attack-cases.jsonl</code> (run with <code>tests/AttackCasesChecks.swift</code>): 37 alerts, 8 logged only for now, 17 missed. Written by the developer alongside the feature.</li>
+              <li data-i18n="sec.measured2">Black-box test, 26 attempts (2026-12-13): 6 blocked, 8 alerted after, 12 missed before fixes. After fixes on the same 26: 9 blocked, 8 alerted or restored, 9 missed (all 9 hid the command; to be improved later). Run by Claude Opus 5.5 (CVP Defense Access, auto mode) without reading the source, using harmless stand-in commands.</li>
+              <li data-i18n-html="sec.measured3">Everyday work: 0.4% of 297,145 real tool calls in the developer's environment raised an alert. Most were things worth a look, such as <code>sudo</code> or an edit to a settings file, and half came from developing this app. In ordinary use alerts are rare.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="mobile">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="mob.h">ClangNotch Mobile (beta)</h2>
+          <p class="section-lead" data-i18n="mob.lead">Check your Mac's sessions, limits, and token usage on iPhone. Pair via QR code over Tailscale with no server in between, read conversations you open, and pick options for waiting questions.</p>
+          <p class="section-note" data-i18n="mob.note">Requires ClangNotch 2.0.2+ on Mac (2.1.0+ for conversations). The iPhone app answers question options only; permission requests stay on the Mac.</p>
+        </div>
+
+        <div class="phone-grid">
+          <figure class="phone-card">
+            <img src="assets/mobile/en-1-overview-1213.webp"
+              data-src-en="assets/mobile/en-1-overview-1213.webp"
+              data-src-ko="assets/mobile/ko-1-overview-1213.webp"
+              data-alt-en="The iPhone app's All page: limits and sessions for all three agents"
+              data-alt-ko="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션"
+              width="552" height="1200" loading="lazy"
+              alt="The iPhone app's All page: limits and sessions for all three agents">
+            <figcaption data-i18n="mob.cap1">All agents and limits</figcaption>
+          </figure>
+          <figure class="phone-card">
+            <img src="assets/mobile/en-3-gemini-1213.webp"
+              data-src-en="assets/mobile/en-3-gemini-1213.webp"
+              data-src-ko="assets/mobile/ko-3-gemini-1213.webp"
+              data-alt-en="The Gemini page: limits, sessions, tokens and activity"
+              data-alt-ko="Gemini 페이지: 한도, 세션, 토큰, 작업량"
+              width="552" height="1200" loading="lazy"
+              alt="The Gemini page: limits, sessions, tokens and activity">
+            <figcaption data-i18n="mob.cap2">Per-agent usage and activity</figcaption>
+          </figure>
+          <figure class="phone-card">
+            <img src="assets/mobile/en-7-conversation-1213.webp"
+              data-src-en="assets/mobile/en-7-conversation-1213.webp"
+              data-src-ko="assets/mobile/ko-7-conversation-1213.webp"
+              data-alt-en="A session's conversation: prompts, replies, and collapsed tool calls"
+              data-alt-ko="세션 대화: 프롬프트, 답변, 접힌 도구 호출"
+              width="552" height="1200" loading="lazy"
+              alt="A session's conversation: prompts, replies, and collapsed tool calls">
+            <figcaption data-i18n="mob.cap3">Read session conversations</figcaption>
+          </figure>
+        </div>
+
+        <div class="mobile-actions">
+          <a class="btn-primary" href="https://testflight.apple.com/join/sAyxH86z" rel="noopener" data-i18n="mob.tf">Join TestFlight beta</a>
+          <a class="btn-secondary" href="privacy.html" data-i18n="mob.privacy">Privacy Policy</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="tools">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="tools.h">More in the notch</h2>
+          <p class="section-lead" data-i18n="tools.lead">Optional tabs you can turn off one by one in Settings.</p>
+        </div>
+
+        <div class="grid-3">
+          <figure class="media-card">
+            <img src="assets/stills/tool-clipboard-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="Clipboard history" data-alt-ko="클립보드 기록" alt="Clipboard history">
+            <figcaption data-i18n="tools.c1">Clipboard history</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/tool-volume-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="Per-app volume" data-alt-ko="앱별 볼륨" alt="Per-app volume">
+            <figcaption data-i18n="tools.c2">Per-app volume</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/tool-battery-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="Battery levels for Mac, iPhone, iPad, and headphones" data-alt-ko="맥, 아이폰, 아이패드, 헤드폰 배터리" alt="Battery levels for Mac, iPhone, iPad, and headphones">
+            <figcaption data-i18n="tools.c3">All your batteries</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/tool-speed-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="Speed test and per-app data usage" data-alt-ko="속도 측정과 앱별 데이터 사용량" alt="Speed test and per-app data usage">
+            <figcaption data-i18n="tools.c4">Speed test and per-app data</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/tool-sidecar-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="iPad Sidecar controls and display arrangement" data-alt-ko="아이패드 Sidecar와 디스플레이 배치" alt="iPad Sidecar controls and display arrangement">
+            <figcaption data-i18n="tools.c5">Sidecar and displays</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/tool-keyboard-1213.webp" width="640" height="420" loading="lazy"
+              data-alt-en="Keyboard lock and key test" data-alt-ko="키보드 잠금과 키 테스트" alt="Keyboard lock and key test">
+            <figcaption data-i18n="tools.c6">Keyboard lock and key test</figcaption>
+          </figure>
+        </div>
+
+        <div class="grid-2 dropdown-pair">
+          <figure class="media-card">
+            <img src="assets/stills/dd-media.webp" width="800" height="440" loading="lazy"
+              data-alt-en="The media player dropdown under the notch" data-alt-ko="노치 아래 재생 드롭다운" alt="The media player dropdown under the notch">
+            <figcaption data-i18n="tools.d1">Now playing, with an output picker</figcaption>
+          </figure>
+          <figure class="media-card">
+            <img src="assets/stills/dd-airpods.webp" width="800" height="440" loading="lazy"
+              data-alt-en="The AirPods dropdown showing battery levels for each bud and the case" data-alt-ko="유닛별 배터리와 케이스가 보이는 에어팟 드롭다운" alt="The AirPods dropdown showing battery levels for each bud and the case">
+            <figcaption data-i18n="tools.d2">AirPods and headsets as they connect</figcaption>
+          </figure>
+        </div>
+
+        <div class="perf-strip">
+          <div class="perf-grid">
+            <div class="perf-item">
+              <strong>~45 MB</strong>
+              <span data-i18n="perf.mem">Memory</span>
+            </div>
+            <div class="perf-item">
+              <strong>~0.07%</strong>
+              <span data-i18n="perf.idle">Idle whole-chip CPU</span>
+            </div>
+            <div class="perf-item">
+              <strong>~0.16%</strong>
+              <span data-i18n="perf.active">Agent active, notch closed</span>
+            </div>
+            <div class="perf-item">
+              <strong>14.7 MB</strong>
+              <span data-i18n="perf.size">DMG download (system frameworks only)</span>
+            </div>
+          </div>
+          <div class="perf-foot">
+            <span data-i18n="perf.note">Measured on an M5 Pro on battery (release build, one-minute top average).</span>
+            <a class="text-link" href="https://github.com/Clang-error/clangnotch-windows/releases/latest" rel="noopener" data-i18n="perf.win">Also available for Windows</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="faq-heading" data-i18n="faq.h">Questions</h2>
+        </div>
+
+        <section class="accordion" aria-labelledby="faq-heading">
+          <details class="faq-item">
+            <summary data-i18n="faq.q1">How does ClangNotch connect to Claude Code, Codex, and Gemini?</summary>
+            <div class="details-body">
+              <p data-i18n-html="faq.a1">It reads the session files already written under <code>~/.claude/projects</code>, <code>~/.codex/sessions</code>, and <code>~/.gemini</code>. Approving from the notch adds hooks to <code>~/.claude/settings.json</code> and <code>~/.codex/hooks.json</code> (backing up the originals first) that post over a local socket accessible only to your user account. Codex runs new hooks once you trust them in <code>/hooks</code>. For Gemini, ClangNotch adds one entry to <code>~/.gemini/config/hooks.json</code> and removes it when turned off.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q2">Does it work on Macs without a notch, or on Windows?</summary>
+            <div class="details-body">
+              <p data-i18n="faq.a2">Yes. ClangNotch requires macOS 14.2 or later, and on Macs without a hardware notch it appears in the same shape at the top of the screen. There is also a Windows build sharing the core logic on GitHub Releases.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q3">What macOS permissions does it ask for?</summary>
+            <div class="details-body">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="faq.permCol1">Permission</th>
+                      <th scope="col" data-i18n="faq.permCol2">Used for</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p1.k">Accessibility</th>
+                      <td data-i18n="faq.p1.v">Volume and brightness keys, keyboard lock, moving the system overlay</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p2.k">Notifications</th>
+                      <td data-i18n="faq.p2.v">Low battery alerts</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p3.k">Location</th>
+                      <td data-i18n="faq.p3.v">Reading the Wi-Fi network name (macOS requires location access for this)</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p4.k">Local Network</th>
+                      <td data-i18n="faq.p4.v">Battery level of an iPhone or iPad connected over Wi-Fi</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p5.k">Audio capture</th>
+                      <td data-i18n="faq.p5.v">Per-app volume</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="faq.p6.k">Automation (Terminal)</th>
+                      <td data-i18n="faq.p6.v">Jumping to a session's tab (only when the session runs in Terminal)</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q4">Is it free, and how do updates work?</summary>
+            <div class="details-body">
+              <p data-i18n-html="faq.a4">ClangNotch is free and MIT-licensed. The DMG checks GitHub Releases in the background and installs updates when you click <strong>Restart to Update</strong> (Settings → About). If you installed via Homebrew, run <code>brew upgrade --cask clangnotch</code>.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q5">What data leaves the Mac when using the iPhone app?</summary>
+            <div class="details-body">
+              <p data-i18n-html="faq.a5">Sessions, tokens, and conversations travel directly between your Mac and iPhone over Tailscale with no server in between. Only the push relay passes notification counts and limits to Apple APNs and drops them from memory right away. See the full <a class="text-link" href="privacy.html">Privacy Policy</a>.</p>
+            </div>
+          </details>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>ClangNotch · MIT License · Clang-error</span>
+      <div class="footer-links">
+        <a href="https://github.com/Clang-error/clangnotch" rel="noopener">GitHub</a>
+        <a href="https://github.com/Clang-error/clangnotch/releases/latest" rel="noopener" data-i18n="foot.releases">Releases</a>
+        <a href="https://github.com/Clang-error/homebrew-tap" rel="noopener">Homebrew Tap</a>
+        <a href="https://github.com/Clang-error/clangnotch-windows/releases/latest" rel="noopener">Windows</a>
+        <a href="https://testflight.apple.com/join/sAyxH86z" rel="noopener">TestFlight</a>
+        <a href="privacy.html" data-i18n="foot.privacy">Privacy Policy</a>
+        <a href="https://github.com/Clang-error/clangnotch/issues" rel="noopener" data-i18n="foot.support">Issues / Support</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
