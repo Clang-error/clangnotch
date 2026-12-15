@@ -34,10 +34,11 @@ struct TetherPeekHeader: View {
 
 struct TetherPeekContent: View {
     let placeName: String
+    let hotspotName: String
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(L("\(placeName)에서 아이폰 테더링 중", "Tethering to iPhone at \(placeName)"))
+            Text(L("\(placeName)에서 \(hotspotName) 테더링 중", "Tethering to \(hotspotName) at \(placeName)"))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(NotchPalette.ink)
             Text(L("데이터를 아끼려면 Wi-Fi로 전환", "Switch to Wi-Fi to save data"))

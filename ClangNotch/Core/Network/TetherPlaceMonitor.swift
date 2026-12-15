@@ -18,6 +18,8 @@ struct TetherPlace: Identifiable, Codable, Equatable {
 struct TetherAlert: Equatable {
     let id = UUID()
     let placeName: String
+    /// The hotspot's network name (its SSID), as the iPhone calls itself.
+    let hotspotName: String
 }
 
 @MainActor
@@ -78,7 +80,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     func demoTether(place: String) {
         activePlaceName = place
         connectedMinutes = 12
-        alert = TetherAlert(placeName: place)
+        alert = TetherAlert(placeName: place, hotspotName: L("아이폰", "iPhone"))
     }
 
     func start() {
@@ -128,9 +130,12 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
         tick()
     }
 
-    private var isOnHotspot: Bool {
-        AppSettings.shared.isTetherHotspot(CWWiFiClient.shared().interface()?.ssid())
+    private var currentHotspot: String? {
+        let ssid = CWWiFiClient.shared().interface()?.ssid()
+        return AppSettings.shared.isTetherHotspot(ssid) ? ssid : nil
     }
+
+    private var isOnHotspot: Bool { currentHotspot != nil }
 
     private func tick() {
         guard !places.isEmpty else {
@@ -200,15 +205,16 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             awaitingCheck = false
             let here = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
             // The hotspot can drop while the fix is on its way.
-            let place = isOnHotspot ? places.first(where: {
+            let hotspot = currentHotspot
+            let place = hotspot == nil ? nil : places.first(where: {
                 here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) <= $0.radius
-            }) : nil
+            })
             let previousPlaceName = activePlaceName
             setActivePlace(place?.name)
-            if let place, place.name != previousPlaceName
+            if let place, let hotspot, place.name != previousPlaceName
                 || lastAlert.map({ Date().timeIntervalSince($0) >= alertInterval }) ?? true {
                 lastAlert = Date()
-                alert = TetherAlert(placeName: place.name)
+                alert = TetherAlert(placeName: place.name, hotspotName: hotspot)
             }
         }
     }
