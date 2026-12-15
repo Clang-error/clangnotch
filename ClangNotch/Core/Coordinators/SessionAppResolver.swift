@@ -325,7 +325,7 @@ enum SessionAppResolver {
         return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
     }
 
-    private static func startDate(pid: pid_t) -> Date? {
+    static func startDate(pid: pid_t) -> Date? {
         processInfo(pid: pid).map {
             Date(timeIntervalSince1970: TimeInterval($0.pbi_start_tvsec) + TimeInterval($0.pbi_start_tvusec) / 1_000_000)
         }

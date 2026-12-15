@@ -98,6 +98,7 @@ enum GeminiTranscript {
                 // A tool step: only the model's own; system notes run no call.
                 guard step["source"] as? String == "MODEL" else { continue }
                 let call = pendingCalls.isEmpty ? nil : pendingCalls.removeFirst()
+                if call?.name == "manage_task", let content, let id = killedTask(in: content) { summary.endedTasks[id] = .canceled }
                 // `schedule`'s timers run as background tasks too, but are no shell, and one with a
                 // TimerCondition gets no end when its condition's task ends first.
                 if let content, let id = backgroundTaskId(in: content),
@@ -172,6 +173,15 @@ enum GeminiTranscript {
         // Older agy: "The command completed successfully."
         if rest.contains("completed successfully") { return (id, .exited(0)) }
         return (id, .ended)
+    }
+
+    /// The agent's own `manage_task` kill: its result `Task "<id>" cancelled.` is the only end it gets.
+    static func killedTask(in content: String) -> String? {
+        guard let open = content.range(of: "Task \""),
+              let close = content[open.upperBound...].firstIndex(of: "\""),
+              content[close...].hasPrefix("\" cancelled") || content[close...].hasPrefix("\" canceled") else { return nil }
+        let id = String(content[open.upperBound..<close])
+        return id.contains("/task-") ? id : nil
     }
 
     /// One small JSON per message, its `sender` the task. `read.json` is agy's bookkeeping.

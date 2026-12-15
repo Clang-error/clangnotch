@@ -173,12 +173,15 @@ struct GeminiTurns {
 enum GeminiTasks {
     /// One listed before stays when its start step has left the transcript's tail, or a long
     /// task dropped out mid-run, let its held Done go early and never reported its failure.
+    /// `processStart`: when the conversation's process started, nil with none. Tasks go with the process
+    /// that ran them, and a quit app writes no end for them.
     static func running(previous: [ClaudeBackgroundShell], started: [GeminiTranscript.BackgroundTask],
-                        ends: [String: GeminiTranscript.TaskEnd], processAlive: Bool,
+                        ends: [String: GeminiTranscript.TaskEnd], processStart: Date?,
                         shell: (GeminiTranscript.BackgroundTask) -> ClaudeBackgroundShell) -> [ClaudeBackgroundShell] {
-        guard processAlive else { return [] }
-        var running = previous.filter { ends[$0.id] == nil }
-        for task in started where ends[task.id] == nil && !running.contains(where: { $0.id == task.id }) {
+        guard let processStart else { return [] }
+        let since = Date(timeIntervalSince1970: processStart.timeIntervalSince1970.rounded(.down))
+        var running = previous.filter { ends[$0.id] == nil && $0.startTime >= since }
+        for task in started where ends[task.id] == nil && task.startTime >= since && !running.contains(where: { $0.id == task.id }) {
             running.append(shell(task))
         }
         return running

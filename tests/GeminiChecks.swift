@@ -495,6 +495,14 @@ struct GeminiChecks {
                            "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T19:18:50Z sender=\(task) priority=MESSAGE_PRIORITY_HIGH content=Task id \"\(task)\" finished with result:\nCommand exited with code 128.\n\nCommand output:\nfatal"]))
         summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
         precondition(summary.endedTasks == [task: .exited(128)])
+        // The agent's own `manage_task` kill ends a task with its tool result only: no message.
+        var killed = lines
+        killed.append(line(["step_index": 8, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-29T19:19:00Z",
+                            "tool_calls": [["name": "manage_task", "args": ["Action": "\"kill\"", "TaskId": "\"\(conversation)/task-7\""]]]]))
+        killed.append(line(["step_index": 9, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-29T19:19:01Z",
+                            "content": "Created At: 2026-11-30T04:19:01+09:00\nCompleted At: 2026-11-30T04:19:01+09:00\nTask \"\(conversation)/task-7\" cancelled."]))
+        precondition(GeminiTranscript.summarize(Data(killed.joined(separator: "\n").utf8)).endedTasks
+                     == [task: .exited(128), "\(conversation)/task-7": .canceled], "A task the agent killed has ended")
 
         let messages = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: messages.appendingPathComponent("undelivered"), withIntermediateDirectories: true)
@@ -525,19 +533,27 @@ struct GeminiChecks {
             ClaudeBackgroundShell(id: task.id, isMonitor: false, title: task.title, startTime: task.startTime, outputFile: nil)
         }
         let other = GeminiTranscript.BackgroundTask(id: "\(conversation)/task-90", title: "u", command: nil, startTime: start, logFile: nil)
-        var running = GeminiTasks.running(previous: [], started: [started, other], ends: [:], processAlive: true, shell: shell)
+        var running = GeminiTasks.running(previous: [], started: [started, other], ends: [:], processStart: start, shell: shell)
         precondition(running.map(\.id) == [task, other.id])
         // The start step of task-3 has left the 512 KB tail: it stays.
-        running = GeminiTasks.running(previous: running, started: [other], ends: [:], processAlive: true, shell: shell)
+        running = GeminiTasks.running(previous: running, started: [other], ends: [:], processStart: start, shell: shell)
         precondition(running.map(\.id) == [task, other.id], "A task whose start left the tail is still listed")
         let ends: [String: GeminiTranscript.TaskEnd] = [task: .exited(1), other.id: .canceled]
-        let after = GeminiTasks.running(previous: running, started: [other], ends: ends, processAlive: true, shell: shell)
+        let after = GeminiTasks.running(previous: running, started: [other], ends: ends, processStart: start, shell: shell)
         precondition(after.isEmpty)
         let failed = GeminiTasks.failed(previous: running, running: after, ends: ends)
         precondition(failed.count == 1 && failed[0].0.id == task && failed[0].1 == 1, "A cancel is no failure")
         precondition(GeminiTasks.failed(previous: running, running: after, ends: [task: .exited(143)]).isEmpty, "Nor a signal")
-        let gone = GeminiTasks.running(previous: running, started: [started, other], ends: [:], processAlive: false, shell: shell)
+        let gone = GeminiTasks.running(previous: running, started: [started, other], ends: [:], processStart: nil, shell: shell)
         precondition(gone.isEmpty && GeminiTasks.failed(previous: running, running: gone, ends: [:]).isEmpty)
+        // The app quit and came back: its new process holds no task the old one started.
+        let restarted = started.startTime.addingTimeInterval(3600.4)
+        precondition(GeminiTasks.running(previous: running, started: [started, other], ends: [:], processStart: restarted, shell: shell).isEmpty,
+                     "A task older than the process has ended")
+        let fresh = GeminiTranscript.BackgroundTask(id: "\(conversation)/task-95", title: "v", command: nil,
+                                                    startTime: started.startTime.addingTimeInterval(3600), logFile: nil)
+        precondition(GeminiTasks.running(previous: [], started: [fresh], ends: [:], processStart: restarted, shell: shell).map(\.id) == [fresh.id],
+                     "One from the process's first second stays: the transcript keeps whole seconds")
         precondition(GeminiTranscript.taskEnd(in: "Task id \"a/task-1\" finished with result:\n\n\t\tThe command completed successfully.")?.1 == .exited(0),
                      "Older agy's wording")
     }

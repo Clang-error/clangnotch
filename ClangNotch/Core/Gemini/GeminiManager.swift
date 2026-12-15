@@ -411,7 +411,7 @@ final class GeminiManager: ObservableObject {
         }
         ends.merge(taskEnds[id]?.ends ?? [:]) { first, _ in first }
 
-        var running = GeminiTasks.running(previous: previous, started: started, ends: ends, processAlive: pids[id] != nil) { task in
+        var running = GeminiTasks.running(previous: previous, started: started, ends: ends, processStart: pids[id].flatMap(SessionAppResolver.startDate)) { task in
             let log = task.logFile?.path
                 ?? system.appendingPathComponent("tasks/\(task.id.split(separator: "/").last ?? "").log").path
             return ClaudeBackgroundShell(id: task.id, isMonitor: false, title: task.title, startTime: task.startTime,
