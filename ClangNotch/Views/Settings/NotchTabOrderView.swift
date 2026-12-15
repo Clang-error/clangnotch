@@ -91,7 +91,7 @@ struct NotchTabOrderView: View {
                 .onChange(of: settings.enableSidecar) { _, on in SettingEffects.sidecarChanged(on) }
         case .tray:
             SettingToggle(L("트레이", "Tray"),
-                          L("놓은 파일을 넘겨 폴더의 스크립트 실행.", "Runs the scripts in a folder on the files you drop."),
+                          L("끌어다 놓은 파일로 폴더의 스크립트를 실행함.", "Runs the scripts in a folder on the files you drop."),
                           isOn: $settings.enableTray)
         case .keyboardLock:
             SettingToggle(L("키보드", "Keyboard"),

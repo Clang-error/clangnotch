@@ -398,7 +398,7 @@ struct TrayScriptRow: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(run.isRunning ? L("출력 보기", "Show output") : L("결과 보기", "Show output"))
+                    .help(L("출력 보기", "Show output"))
                 }
                 TrayRunButton(running: run?.isRunning == true) {
                     if run?.isRunning == true { manager.stop(script.id) } else { manager.run(script) }
@@ -778,7 +778,7 @@ private struct TrayPaneView: View {
 
     private var title: String {
         switch pane {
-        case .output: L("결과", "Output")
+        case .output: L("출력", "Output")
         case .confirm(let path): manager.wasApproved(path) ? L("내용 바뀜", "Changed") : L("처음 실행", "First run")
         case .options: L("옵션", "Options")
         case .code: L("코드", "Code")
@@ -1319,7 +1319,7 @@ private struct TrayDropRunBody: View {
                     PeekBarButton(title: L("중지됨", "Stopped"), icon: "stop.fill") {}
                         .disabled(true)
                 }
-                PeekBarButton(title: L("결과 보기", "Show output"), style: .ghost, action: onShow)
+                PeekBarButton(title: L("출력 보기", "Show output"), style: .ghost, action: onShow)
                     .frame(minWidth: 96)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -1375,7 +1375,7 @@ struct TrayDoneDropdownView: View {
             }
             .popIn()
             HStack(spacing: 8) {
-                PeekBarButton(title: L("결과 보기", "Show output"), icon: "text.alignleft", glass: true, action: onShow)
+                PeekBarButton(title: L("출력 보기", "Show output"), icon: "text.alignleft", glass: true, action: onShow)
                     .newHighlight(delay: 0.25)
                 PeekBarButton(title: L("확인", "OK"), style: .ghost, action: onDismiss)
                     .frame(minWidth: 96)

@@ -366,7 +366,7 @@ final class SecurityAuditCenter: ObservableObject {
     }
 
     func reportCodexHooksUnapproved(now: Date = Date()) {
-        reportGuardOff(L("Codex에서 /hooks로 ClangNotch 훅 승인 필요.", "ClangNotch's hooks need approval in Codex: /hooks"),
+        reportGuardOff(L("Codex에서 /hooks로 ClangNotch 훅을 승인해야 함.", "ClangNotch's hooks need approval in Codex: /hooks"),
                        path: SensitiveFiles.codexHooks + "#approval", agent: .codex, now: now, signal: .guardOff)
     }
 

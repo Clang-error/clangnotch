@@ -147,7 +147,7 @@ struct AboutSettingsTab: View {
 
             Section {
                 SettingToggle(L("동작 기록 남기기", "Keep an activity log"),
-                              L("이 맥에만 7일간 저장. 대화 내용, 경로, 곡 제목은 남기지 않음. 문제를 알릴 때 첨부할 수 있음.",
+                              L("이 맥에만 7일간 저장됨. 대화 내용, 경로, 곡 제목은 남기지 않음. 문제를 알릴 때 첨부할 수 있음.",
                                 "Kept on this Mac for 7 days, without conversation text, paths or song titles. Attach it when reporting a problem."),
                               isOn: $settings.keepEventLog)
                     .settingsRow("eventLog")
@@ -160,7 +160,7 @@ struct AboutSettingsTab: View {
                     }
                 }
             } header: {
-                Text(L("문제 보고", "Troubleshooting"))
+                Text(L("문제 해결", "Troubleshooting"))
             }
         }
         .formStyle(.grouped)
