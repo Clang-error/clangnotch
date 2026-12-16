@@ -95,6 +95,10 @@ private struct LockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
+                Image("Logo")
+                    .resizable()
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 Text(macName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -114,13 +118,11 @@ private struct LockScreenView: View {
             Details(state: state)
         }
         .padding(16)
-        .background(alignment: .top) {
-            if scheme == .dark { Halo() }
-        }
-        // Solid, in the content's own scheme: the system's tint let the wallpaper through, and a
-        // tint of `.systemBackground` resolved light on an iPad whose card drew dark (white text on
-        // white, 2026-12-04).
-        .background(scheme == .dark ? Color.black : Color.white)
+        .foregroundStyle(scheme == .dark ? Color.white : IconPalette.ink)
+        // Opaque, in the content's own scheme: the system's tint let the wallpaper through, and a
+        // tint of `.systemBackground` resolved light on an iPad whose card drew dark.
+        .background(LinearGradient(colors: scheme == .dark ? [IconPalette.night, IconPalette.sea] : [IconPalette.paper, IconPalette.mist],
+                                   startPoint: .top, endPoint: .bottom))
         .opacity(stale ? 0.6 : 1)
     }
 }
@@ -262,29 +264,14 @@ private struct UsageLine: View {
         }
     }
 
-    /// The notch's: ink while easy, amber a bit fast, red fast or spent.
+    /// The icon's lamp while easy, amber a bit fast, red fast or spent, as the notch's states.
     static func color(_ tier: Int?, percent: Int) -> Color {
         if percent >= 100 { return StatePalette.danger }
         switch tier {
         case 1: return StatePalette.waiting
         case 2: return StatePalette.danger
-        default: return Color.primary.opacity(0.7)
+        default: return IconPalette.lamp
         }
-    }
-}
-
-/// The blue light from the top centre of the Lock Screen card to its edges, as on the plate the
-/// demos are recorded on. Dark only: on the light card it read as a stain. The expanded island
-/// can't have it: the system keeps a black rim round its content (tried 2026-12-04).
-private struct Halo: View {
-    var body: some View {
-        EllipticalGradient(stops: [.init(color: Color(red: 0.24, green: 0.32, blue: 0.95).opacity(0.75), location: 0),
-                                   .init(color: Color(red: 0.12, green: 0.16, blue: 0.55).opacity(0.45), location: 0.45),
-                                   .init(color: .clear, location: 1)],
-                           center: .center)
-            .frame(width: 560, height: 300)
-            .offset(y: -150)
-            .allowsHitTesting(false)
     }
 }
 

@@ -18,3 +18,20 @@ enum StatePalette {
         })
     }
 }
+
+/// The lighthouse icon's colours: its night sky, its sea and its lamp.
+enum IconPalette {
+    static let night = Color(red: 0.012, green: 0.047, blue: 0.25)
+    static let sea = Color(red: 0.02, green: 0.09, blue: 0.52)
+    static let sky = Color(red: 0.62, green: 0.76, blue: 0.99)
+    static let paper = Color(red: 0.95, green: 0.96, blue: 1.0)
+    static let mist = Color(red: 0.86, green: 0.9, blue: 1.0)
+    /// Text on the light card.
+    static let ink = Color(red: 0.03, green: 0.07, blue: 0.3)
+    /// A usage bar with room left: the lamp's light, the sea on white.
+    static let lamp = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.62, green: 0.76, blue: 0.99, alpha: 1)
+            : UIColor(red: 0.02, green: 0.09, blue: 0.52, alpha: 0.85)
+    })
+}

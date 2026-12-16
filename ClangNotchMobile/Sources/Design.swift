@@ -3,7 +3,7 @@ import SwiftUI
 /// The open notch's look: a colour wash behind translucent tiles, section titles outside the tiles,
 /// choices in one capsule with the picked one an ink pill.
 
-/// Behind each tab: Claude's orange from the top, blue and violet from below.
+/// Behind each tab: the app icon's night, its lamp's light from the top right, its sea low on the left.
 struct ScreenWash: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -12,13 +12,9 @@ struct ScreenWash: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack {
-                dark ? Color(red: 0.03, green: 0.03, blue: 0.05) : Color(red: 0.96, green: 0.95, blue: 0.93)
-                glow(dark ? Color(red: 0.9, green: 0.4, blue: 0.1).opacity(0.45) : Color(red: 1, green: 0.59, blue: 0.31).opacity(0.38),
-                     at: UnitPoint(x: 0.5, y: -0.06), radius: width * 1.1)
-                glow(Color(red: 0.2, green: 0.43, blue: 1).opacity(dark ? 0.22 : 0.2),
-                     at: UnitPoint(x: 0, y: 0.7), radius: width * 0.9)
-                glow(Color(red: 0.61, green: 0.45, blue: 0.8).opacity(dark ? 0.2 : 0.2),
-                     at: UnitPoint(x: 1, y: 1), radius: width * 0.85)
+                dark ? Color(red: 0.02, green: 0.03, blue: 0.08) : IconPalette.paper
+                glow(IconPalette.sky.opacity(dark ? 0.32 : 0.4), at: UnitPoint(x: 0.9, y: -0.04), radius: width)
+                glow(IconPalette.sea.opacity(dark ? 0.45 : 0.18), at: UnitPoint(x: 0, y: 0.75), radius: width * 0.95)
             }
         }
         .ignoresSafeArea()
@@ -52,7 +48,7 @@ private struct Tile: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dark = scheme == .dark
         content
-            .background(shape.fill(dark ? Color(red: 0.11, green: 0.11, blue: 0.125).opacity(0.62) : Color.white.opacity(0.66)))
+            .background(shape.fill(dark ? Color(red: 0.06, green: 0.09, blue: 0.25).opacity(0.62) : Color.white.opacity(0.66)))
             .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.09) : Color.white.opacity(0.85), lineWidth: 1))
     }
 }
