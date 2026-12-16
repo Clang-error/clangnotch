@@ -3736,7 +3736,9 @@ struct ClangNotchContentView: View {
             accent: NotchPalette.waiting,
             openTitle: openTitle(src, item.sessionId),
             openIcon: openIcon(src, item.sessionId),
-            onOpen: { goToChatQuestionSession(item) }
+            onOpen: { goToChatQuestionSession(item) },
+            onCollapse: { dismissChatQuestionNotice() },
+            onClear: { clearChatQuestionNotice() }
         )
     }
 

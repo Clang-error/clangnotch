@@ -424,6 +424,13 @@ struct ChatQuestionDropdownView: View {
     let openTitle: String
     let openIcon: String
     let onOpen: () -> Void
+    /// 창만 닫기: folds the dropdown, the notice stays.
+    let onCollapse: () -> Void
+    /// 알림도 지우기: drops the notice as well.
+    let onClear: () -> Void
+    /// 확인 was pressed: the open button narrows and the two ways to close take its place.
+    @State private var confirming = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -462,9 +469,31 @@ struct ChatQuestionDropdownView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .popIn()
 
-            PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                .newHighlight(delay: 0.25)
-                .popIn(delay: 0.07)
+            HStack(spacing: 8) {
+                PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
+                    .newHighlight(delay: 0.25)
+                if confirming {
+                    HStack(spacing: 8) {
+                        PeekBarButton(title: L("알림도 지우기", "Clear notice too"), style: .ghost, action: onClear)
+                        PeekBarButton(title: L("창만 닫기", "Close only"), style: .ghost, action: onCollapse)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    // Folds back to 확인 when the cursor leaves without a choice, as the 닫기 알약.
+                    .onHover { inside in
+                        guard !inside else { return }
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchCloseAnimation) { confirming = false }
+                    }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+                } else {
+                    PeekBarButton(title: L("확인", "OK"), style: .ghost) {
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchOpenSpring) { confirming = true }
+                    }
+                    .frame(minWidth: 96)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .transition(.opacity)
+                }
+            }
+            .popIn(delay: 0.07)
         }
         .padding(.top, 8)
         .id(item.id)
