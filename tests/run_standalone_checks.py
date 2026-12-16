@@ -122,6 +122,8 @@ checks = [
     ("ChatQuestionEdgeChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
     ("PermissionEdgeChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                               "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    ("UsageEdgeChecks", ["ClangNotch/Shared/Usage/UsagePaceRules.swift", "ClangNotch/Shared/Usage/ClaudeUsageData.swift",
+                         "ClangNotch/Models/ClaudeUsageModels.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]
