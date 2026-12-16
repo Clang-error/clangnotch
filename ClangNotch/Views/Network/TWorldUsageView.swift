@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct TWorldUsageView: View {
-    /// On its own tile, as in the Speed tab; the menu bar popover keeps the plain section.
-    var tiled = false
     @ObservedObject private var session = TWorldSession.shared
     @State private var spinning = false
     /// Nothing publishes when the manual cooldown expires, so the view has to re-evaluate on its own.
@@ -73,7 +71,9 @@ struct TWorldUsageView: View {
         }
         .buttonStyle(.plain)
         .foregroundColor(NotchPalette.ink.opacity(0.92))
-        .modifier(TWorldSection(tiled: tiled))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .notchTile()
         .task {
             while !Task.isCancelled {
                 await session.refresh()
@@ -115,8 +115,8 @@ struct TWorldSettingsView: View {
     var body: some View {
         Section {
             SettingToggle(L("사용", "Enabled"),
-                          L("남은 공유 데이터를 Network 탭과 메뉴 막대 팝오버에 표시(10분마다 갱신). SKT 가입자 전용.",
-                            "Shows the tethering share left in the Network tab and the menu bar popover (updated every 10 min). For SKT (Korea) subscribers."),
+                          L("남은 공유 데이터를 Network 탭에 표시(10분마다 갱신). SKT 가입자 전용.",
+                            "Shows the tethering share left in the Network tab (updated every 10 min). For SKT (Korea) subscribers."),
                           isOn: $settings.enableTWorld)
                 .onChange(of: settings.enableTWorld) { _, _ in Task { await session.syncWithSettings() } }
                 .settingsRow("tworld")
@@ -222,14 +222,3 @@ private struct HotspotSSIDList: View {
     }
 }
 
-private struct TWorldSection: ViewModifier {
-    let tiled: Bool
-
-    func body(content: Content) -> some View {
-        if tiled {
-            content.padding(.horizontal, 12).padding(.vertical, 11).notchTile()
-        } else {
-            content.padding(.vertical, 12).notchCard()
-        }
-    }
-}

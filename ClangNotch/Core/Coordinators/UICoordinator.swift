@@ -11,7 +11,6 @@ public final class UICoordinator: ObservableObject {
     @Published private(set) var hoveredWing: NotchWing?
 
     private var notchPanel: NotchPanel?
-    private var menuBarController: MenuBarController?
 
     private init() {
         observeFullScreen()
@@ -259,8 +258,6 @@ public final class UICoordinator: ObservableObject {
     public func setupUI() {
         // Macs without a notch get the same bar at the top centre of the screen.
         setupNotchPanel()
-
-        setupMenuBar()
     }
 
     private func setupNotchPanel() {
@@ -275,11 +272,6 @@ public final class UICoordinator: ObservableObject {
         NotchOverlaySpace.pin(panel)
 
         notchPanel = panel
-    }
-
-    private func setupMenuBar() {
-        menuBarController = MenuBarController()
-        menuBarController?.setup()
     }
 
     /// `wingsBeyond`: the physical notch's width when the closed notch shows wings.

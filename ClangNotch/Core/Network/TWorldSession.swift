@@ -88,8 +88,8 @@ final class TWorldSession: ObservableObject {
         if !requiresLogin { startKeepAlive() }
     }
 
-    /// Runs as its own task: the card that asks for a refresh lives only while the popover or
-    /// Speed tab is open, and closing it must not cancel a sign-in halfway through.
+    /// Runs as its own task: the card that asks for a refresh lives only while the Speed tab
+    /// is open, and closing it must not cancel a sign-in halfway through.
     func refresh(force: Bool = false) async {
         guard AppSettings.shared.enableTWorld, !DemoMode.isActive else { return }
         if let refreshTask { await refreshTask.value; return }

@@ -50,7 +50,7 @@ struct KeyboardLockView: View {
         VStack(spacing: compact ? 8 : 10) {
             headerTile(icon: manager.isLocked ? "lock.fill" : "lock.open",
                        title: manager.isLocked ? L("키보드 잠김", "Keyboard Locked") : L("키보드 잠금", "Keyboard Lock"),
-                       detail: manager.isLocked ? L("메뉴 막대 아이콘으로도 해제 가능", "Or unlock from the menu bar icon") : nil) {
+                       detail: nil) {
                 Button {
                     // The lock takes the keys ahead of a running test; end the test first.
                     tester.stop()

@@ -58,9 +58,9 @@ struct SpeedTestView: View {
             hero
             if let verdict { uses(verdict) }
             if settings.enableTWorld, settings.isTetherHotspot(network.ssid) {
-                TWorldUsageView(tiled: true)
+                TWorldUsageView()
             } else if DemoMode.isActive && DemoMode.scene == .tether {
-                TWorldUsageView(tiled: true)
+                TWorldUsageView()
             }
             if let usageNetwork = TetherAppUsage.network(ssid: network.ssid) {
                 TetherAppUsageView(network: usageNetwork)

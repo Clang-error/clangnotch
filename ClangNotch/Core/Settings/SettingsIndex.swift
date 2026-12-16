@@ -63,7 +63,6 @@ struct SettingsItem: Identifiable {
             SettingsItem("language", .general, W("표시 언어", "Display language"), ["언어", "language", "english", "한국어"]),
             SettingsItem("settingsAppearance", .general, W("설정 창 색상", "Settings window color"), ["라이트", "다크", "light", "dark"]),
             SettingsItem("launchAtLogin", .general, W("로그인 시 실행", "Launch at login")),
-            SettingsItem("showMenuBarItem", .general, W("메뉴 막대 아이콘 표시", "Show menu bar icon")),
             SettingsItem("checkForUpdates", .general, W("업데이트 자동으로 받기", "Download updates automatically"), ["업데이트", "update"]),
             SettingsItem("autoInstallUpdates", .general, W("받은 업데이트 자동으로 설치", "Install downloaded updates automatically"), ["업데이트", "update"], shown: { $0.checkForUpdates }),
             SettingsItem("showWhatsNewAfterUpdate", .general, W("업데이트 후 새로운 점 표시", "Show What's New after an update")),

@@ -17,47 +17,6 @@ enum NotchPalette {
     }
 }
 
-extension View {
-    /// A section (the default) is open, a hairline over it, its text in line with the notch's: boxes
-    /// round every section read cluttered (2026-12-04). One with a `rail` (NEEDS YOU, a 3pt bar on
-    /// the left) and a list row (`cornerRadius` under 12) keep their box.
-    @ViewBuilder
-    func notchCard(cornerRadius: CGFloat = 14, rail: Color? = nil) -> some View {
-        if rail == nil && cornerRadius >= 12 {
-            overlay(alignment: .top) {
-                Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 1)
-            }
-        } else {
-            notchBox(cornerRadius: cornerRadius, rail: rail)
-        }
-    }
-
-    private func notchBox(cornerRadius: CGFloat, rail: Color?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return modifier(NotchCardEdge(shape: shape))
-            .notchPiece(shape, fill: NotchPalette.ink.opacity(0.05), slab: true)
-            .overlay(alignment: .leading) {
-                if let rail {
-                    Capsule()
-                        .fill(rail)
-                        .frame(width: 3)
-                        .padding(.vertical, 10)
-                        .padding(.leading, 4)
-                }
-            }
-    }
-}
-
-/// The card's hairline: glass draws its own edge.
-private struct NotchCardEdge: ViewModifier {
-    let shape: RoundedRectangle
-    @Environment(\.notchGlass) private var glass
-
-    func body(content: Content) -> some View {
-        content.overlay { if !glass { shape.strokeBorder(NotchPalette.ink.opacity(0.08), lineWidth: 1) } }
-    }
-}
-
 extension NotchMode {
     var icon: String {
         switch self {

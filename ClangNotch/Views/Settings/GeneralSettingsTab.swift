@@ -31,8 +31,6 @@ struct AppGeneralSettingsTab: View {
                         LoginItem.setEnabled(newValue)
                     }
                     .settingsRow("launchAtLogin")
-                SettingToggle(L("메뉴 막대 아이콘 표시", "Show menu bar icon"), isOn: $settings.showMenuBarItem)
-                    .settingsRow("showMenuBarItem")
             } header: {
                 Text(L("시작", "Startup"))
             }

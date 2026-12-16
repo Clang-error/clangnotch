@@ -5,7 +5,6 @@ import SwiftUI
 public final class AppSettings: ObservableObject {
     public static let shared = AppSettings()
 
-    @AppStorage("showMenuBarItem") public var showMenuBarItem: Bool = false
     @AppStorage("showSourceCodex") public var showSourceCodex: Bool = true
     @AppStorage("showSourceClaudeCode") public var showSourceClaudeCode: Bool = true
     /// The hooks in `~/.gemini/config/hooks.json` stay only while this is on.
