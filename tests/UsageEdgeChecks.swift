@@ -112,6 +112,8 @@ struct UsageEdgeChecks {
         }
         precondition(limit(0).formattedPercentage == "0%" && limit(0.4).formattedPercentage == "0%" && limit(99.4).formattedPercentage == "99%",
                      "a whole percent")
+        precondition(limit(99.5).formattedPercentage == "99%" && limit(100).formattedPercentage == "100%",
+                     "100% only once the limit is reached")
 
         precondition(limit(50).formattedRemaining == "—", "no reset time")
         precondition(limit(50, resetIn: -60).formattedRemaining == "—", "a reset behind")

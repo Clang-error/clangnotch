@@ -66,9 +66,8 @@ enum GeminiTranscript {
     static func summarize(_ data: Data) -> Summary {
         var summary = Summary()
         var pendingCalls: [(name: String, argument: String?, command: String?, at: Date)] = []
-        for line in data.split(separator: UInt8(ascii: "\n")) {
-            guard let step = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                  let type = step["type"] as? String else { continue }
+        for step in stepsInOrder(data) {
+            guard let type = step["type"] as? String else { continue }
             let created = (step["created_at"] as? String).flatMap(date) ?? Date()
             let content = step["content"] as? String
             switch type {
@@ -130,6 +129,21 @@ enum GeminiTranscript {
         }
         summary.finishedTools = Array(summary.finishedTools.prefix(10))
         return summary
+    }
+
+    /// The file's steps by `step_index`: a rewrite can put a tool step before the response that
+    /// called it. A step without an index stays after the one before it.
+    private static func stepsInOrder(_ data: Data) -> [[String: Any]] {
+        var index = Int.min
+        return data.split(separator: UInt8(ascii: "\n"))
+            .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            .enumerated()
+            .map { offset, step -> (key: Int, offset: Int, step: [String: Any]) in
+                index = step["step_index"] as? Int ?? index
+                return (index, offset, step)
+            }
+            .sorted { ($0.key, $0.offset) < ($1.key, $1.offset) }
+            .map(\.step)
     }
 
     /// A subagent's conversation opens with its parent's message (`sender=<parent id>`).

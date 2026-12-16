@@ -40,7 +40,10 @@ struct ClaudeUsageData: Equatable {
             }
         }
 
-        var formattedPercentage: String { "\(Int(percentage.rounded()))%" }
+        /// "100%" only once the limit is reached.
+        var formattedPercentage: String {
+            "\(Int(percentage < 100 ? min(percentage.rounded(), 99) : percentage.rounded()))%"
+        }
 
         var usageLevel: UsageLevel {
             switch percentage {

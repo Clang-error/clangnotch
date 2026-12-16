@@ -127,6 +127,13 @@ struct GeminiTranscriptEdgeChecks {
         precondition(GeminiTranscript.argument(of: ["Query": String(repeating: "q", count: 300)])?.count == 200, "200 characters at most")
         precondition(GeminiTranscript.argument(of: ["Unknown": "\"x\""]) == nil, "no key it knows")
 
+        // A rewrite put the tool step before the response that called it: read by step_index.
+        let reordered = summarize([prompt, step("RUN_COMMAND", index: 2),
+                                   planner([call("run_command", ["CommandLine": "\"ls\""])], extra: ["step_index": 1])])
+        precondition(reordered.runningTool == nil, "nothing left running")
+        precondition(reordered.finishedTools.map(\.name) == ["run_command"] && reordered.finishedTools.first?.argument == "ls",
+                     "one finished run_command, with its argument")
+
         print("GeminiTranscriptEdgeChecks: all passed")
     }
 }

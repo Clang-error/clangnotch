@@ -186,7 +186,8 @@ struct ClaudeTurnReader {
         let id = message["id"] as? String ?? UUID().uuidString
         let before = counted?.message == id ? counted?.tokens ?? 0 : 0
         counted = (id, max(tokens, before))
-        return .tokens(tokens - before, model: message["model"] as? String)
+        // A stale line read after a longer one adds nothing.
+        return .tokens(max(tokens - before, 0), model: message["model"] as? String)
     }
 
     /// A prompt worth showing: not empty, not a tag Claude Code adds, not its own caveat or an interruption.

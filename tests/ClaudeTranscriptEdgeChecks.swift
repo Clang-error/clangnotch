@@ -124,6 +124,7 @@ struct ClaudeTranscriptEdgeChecks {
         precondition(usage("m1", input: 50, created: 20, output: 30) == [100], "the first line counts in full")
         precondition(usage("m1", input: 50, created: 20, output: 80) == [50], "the same message growing counts the growth")
         precondition(usage("m1", input: 50, created: 20, output: 80) == [0], "the same line again counts nothing")
+        precondition(usage("m1", input: 50, created: 20, output: 30) == [0], "a stale line read after a longer one takes nothing away")
         precondition(usage("m2", output: 30) == [30], "a new message counts in full")
         precondition(tokens(counter.read(message: assistant("m3", []), into: &counted, context(0))).isEmpty, "no usage, no count")
         precondition(counted.tokenUsage.inputTokens == 0 && counted.tokenUsage.cacheCreationInputTokens == 0, "the context is the last message's")
