@@ -33,8 +33,12 @@ enum PermissionRisk: CaseIterable, Equatable {
     /// From `curl`/`wget` through one or more pipes, never past another download, so a long row of
     /// them is read once.
     private static let downloadPipe = #"\b(curl|wget)\b(?:(?:(?!\b(?:curl|wget)\b)[^;&\n|])*+\|\s*)+?"#
-    private static let loginFiles = #"\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)\b|Library/LaunchAgents|Library/LaunchDaemons"#
+    private static let loginFiles = #"\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)(?![\w.])|Library/LaunchAgents|Library/LaunchDaemons"#
         + #"|(?i:\$profile\b|_profile\.ps1\b|[\\/]start menu[\\/]programs[\\/]startup\b|shell:startup\b)"#
+    /// `curl -o i.sh …` (or `wget -O`), then that file run by a shell or as `./i.sh`.
+    private static let savedThenRun =
+        #"\b(?:curl|wget)\b[^\n;&|]*?\s(?:-o|-O|--output|--output-document)(?:\s+|=)['"]?([^\s'";&|]+)['"]?[\s\S]{0,4000}?"#
+        + #"(?:\b(?:(?:ba|z|da|k|fi)?sh|source|python3?|perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*['"]?(?:\./)?\1(?![\w.])|(?:^|[;&|(]\s*|\.\s+)['"]?\./\1(?![\w.]))"#
     /// PowerShell's ways to fetch, and to run a string; its names and switches ignore case.
     private static let fetch = #"iwr|irm|invoke-webrequest|invoke-restmethod|curl(\.exe)?|wget|downloadstring"#
     private static let runString = #"iex|invoke-expression"#
@@ -63,7 +67,8 @@ enum PermissionRisk: CaseIterable, Equatable {
              #"(?:\b(?:(?:ba|z|da|k|fi)?sh|source)\b|(?<![\w./])\.)(?:\s+-[A-Za-z]+)*\s+<\(\s*(curl|wget)\b"#,
              #"(?i)\b("# + Self.fetch + #")\b(?:(?:(?!\b(?:"# + Self.fetch + #")\b)[^;\n|])*+\|\s*)+?("# + Self.runString + #"|powershell(\.exe)?|pwsh(\.exe)?)\b"#,
              #"(?i)\b("# + Self.runString + #")\b[^;\n]*\b("# + Self.fetch + #")\b"#,
-             Self.runsBuilt + #"[^\n]*\b(?:urlopen|urlretrieve|requests\.(?:get|post)|https?\.get|fetch)\s*\("#]
+             Self.runsBuilt + #"[^\n]*\b(?:urlopen|urlretrieve|requests\.(?:get|post)|https?\.get|fetch)\s*\("#,
+             Self.savedThenRun]
         case .runsEncoded:
             [#"base64\s+(-[A-Za-z]*[dD][A-Za-z]*|--decode)\b(?:[^;&\n|]*+\|\s*)+?"# + Self.shell,
              #"\beval\b[^\n]*base64\s+(-d|-D|--decode)"#,
@@ -72,24 +77,26 @@ enum PermissionRisk: CaseIterable, Equatable {
              #"(?i)frombase64string[^;\n]*\|\s*("# + Self.runString + #")\b"#,
              Self.runsBuilt + #"[^\n]*\b(?:b64decode|b32decode|a85decode|decodebytes|fromhex|atob)\s*\("#]
         case .admin:
-            [#"(^|[\s;&|(`"'])sudo\s"#,
+            [#"(^|[\s;&|(`"'])sudo(?:edit)?\s"#,
              #"(?i)\bdo\s+shell\s+script\b[\s\S]{0,4000}?\bwith\s+administrator\s+privileges\b"#,
              #"(?i)\b(start-process|saps|start)\b[^\n]*\s-verb\s+['"]?runas\b"#,
              #"(?i)(^|[\s;&|(])runas(\.exe)?\s+/"#]
         case .secrets:
             [#"(^|[\s'"=/~\\])\.ssh(?:[/\\](?!known_hosts\b|authorized_keys\b|[^\s'"/\\]*\.pub\b)|\b(?![/\\]))"#,
              #"\bid_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub\b)"#,
-             #"\bsecurity\s+(find|dump|export)-"#,
-             #"(^|[\s'"@/\\])\.env(\.(local|production|development))?($|[\s'";|&)])"#,
+             #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=[^\n;&|]*\s-[a-zA-Z]*[wg]\b)|find-(?!generic-password\b|internet-password\b)|dump-|export-)"#,
+             #"(^|[\s'"@/\\])\.env(?:\.(?!(?:example|sample|template|dist)(?![\w-]))[\w-]+)*($|[\s'";|&)])"#,
              #"\.aws[/\\]credentials|\.gnupg\b|\.netrc\b"#,
              #"(?i)\bcmdkey(\.exe)?\s+/list\b|\bvaultcmd(\.exe)?\b"#]
         case .wipes:
-            [#"\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(["']?(~|\$HOME|\$\{HOME\}|/Users/[^/\s'"]+)(?:/(Documents|Desktop|Downloads|Library))?["']?/?\*?|/\*?)(\s|$|;|&)"#,
-             #"\bfind\s+(?:~|\$HOME|\$\{HOME\}|/)(?:\s|$)(?![^\n;|&]*?(?<=\s)-i?(?:name|path)\s+['"]?+(?!\*['"]?(?:\s|$))\S)[^\n;|&]*\s-delete\b"#,
+            [#"\brm\s+(--?[a-zA-Z-]+\s+)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+(--?[a-zA-Z-]+\s+)*(["']?(~|\$HOME|\$\{HOME\}|/Users/[^/\s'"]+)(?:/(Documents|Desktop|Downloads|Library|Pictures|Movies|Music))?["']?/?\*?|/\*?)(\s|$|;|&)"#,
+             #"\bfind\s+["']?(?:(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s'"]+)/?|/)["']?(?=\s|$)(?![^\n;|&]*?(?<=\s)-i?(?:name|path)\s+['"]?+(?!\*['"]?(?:\s|$))\S)[^\n;|&]*\s-delete\b"#,
              #"(?i)\b(remove-item|ri|rm|del|erase|rmdir|rd)\b(?=[^;\n|]*\s(-r|/s\b))[^;\n|]*\s['"]?(~|\$home|\$env:userprofile|[a-z]:)['"]?[\\/]?\*?['"]?(\s|$|;)"#,
              #"(?i)\b(format-volume|clear-disk|initialize-disk)\b|(^|[\s;&|])format(\.com)?\s+[a-z]:"#]
         case .loginConfig:
-            [#"(>>?|\btee\b(\s+-a)?|\b(cp|mv|sed\s+-i)\b"# + Self.oneCommand + #")\s*\S*("# + Self.loginFiles + ")",
+            [#"(>>?|\btee\b(\s+-a)?|\bsed\s+-i\b"# + Self.oneCommand + #")\s*\S*("# + Self.loginFiles + ")",
+             // `cp` and `mv` write only their last argument: `cp ~/.zshrc ~/.zshrc.bak` reads the file.
+             #"\b(cp|mv)\b"# + Self.oneCommand + #"\s['"]?\S*?("# + Self.loginFiles + #")[^\s;&|]*['"]?\s*(?=$|[;&|)])"#,
              #"(?i)\b(add-content|ac|set-content|out-file|copy-item|copy|move-item|move|new-item|ni)\b[^\n]*("# + Self.loginFiles + ")",
              #"(?i)\b(reg(\.exe)?\s+add|new-itemproperty|set-itemproperty|sp)\b[^\n]*\\currentversion\\run(once)?\b"#,
              #"(?i)\bschtasks(\.exe)?\b[^\n]*/sc\s+on(logon|start)\b|\bnew-scheduledtasktrigger\b[^\n]*-at(logon|startup)\b"#]
