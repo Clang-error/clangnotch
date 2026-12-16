@@ -119,6 +119,7 @@ checks = [
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
     ("DropdownNoticeOrderChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift"], ""),
+    ("ChatQuestionEdgeChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]
