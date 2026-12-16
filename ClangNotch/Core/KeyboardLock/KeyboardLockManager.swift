@@ -29,7 +29,7 @@ final class KeyboardLockManager: ObservableObject {
     static let shared = KeyboardLockManager()
 
     @Published private(set) var isLocked = false
-    @Published private(set) var hasAccessibilityPermission = AXIsProcessTrusted()
+    @Published private(set) var hasAccessibilityPermission = AccessibilityAccess.isGranted
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -61,7 +61,7 @@ final class KeyboardLockManager: ObservableObject {
 
     func lock() {
         guard !isLocked else { return }
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityAccess.isGranted else {
             hasAccessibilityPermission = false
             debugLog("[KeyboardLock] lock() blocked — Accessibility permission not granted")
             return
@@ -86,14 +86,12 @@ final class KeyboardLockManager: ObservableObject {
         debugLog("[KeyboardLock] unlocked")
     }
 
-    /// The system prompt shows only once per app.
     func requestPermission() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-        hasAccessibilityPermission = AXIsProcessTrustedWithOptions(options)
+        hasAccessibilityPermission = AccessibilityAccess.request()
     }
 
     func refreshPermissionStatus() {
-        let trusted = AXIsProcessTrusted()
+        let trusted = AccessibilityAccess.isGranted
         guard trusted != hasAccessibilityPermission else { return }
         guard trusted else {
             accessibilityLost()

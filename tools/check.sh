@@ -89,6 +89,8 @@ report error 'Scripts: "| grep -q" fails under pipefail when the writer is still
     "$(lines "tools" '\|[[:space:]]*grep[[:space:]]+(-[a-zA-Z]*q|--quiet)' | grep -v -e '^[^:]*:[0-9]*:[[:space:]]*#' -e '^tools/check.sh:')"
 
 # Checked over the whole tree, by file.
+report error 'Accessibility: check it with AccessibilityAccess.isGranted, not AXIsProcessTrusted(): from macOS 27.3 that is also true when only some apps are allowed, and the event taps then fail.' \
+    "$(grep -rn --include='*.swift' 'AXIsProcessTrusted()' ClangNotch | grep -v 'ClangNotch/Core/KeyboardLock/AccessibilityAccess.swift')"
 report error 'Event taps: an active tap handles .tapDisabledByTimeout / .tapDisabledByUserInput with EventTapRecovery.tapWasDisabled(tap), not CGEvent.tapEnable(…, enable: true): re-enabled without Accessibility it freezes the keyboard and mouse.' \
     "$(grep -rl --include='*.swift' 'tapDisabledByTimeout' ClangNotch | xargs grep -l '\.defaultTap' 2>/dev/null | xargs grep -L 'EventTapRecovery.tapWasDisabled' 2>/dev/null)"
 

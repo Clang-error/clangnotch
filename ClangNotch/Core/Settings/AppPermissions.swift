@@ -87,7 +87,7 @@ final class AppPermissions: NSObject, ObservableObject {
 
     func refresh() {
         var next: [Kind: State] = [:]
-        next[.accessibility] = AXIsProcessTrusted() ? .granted : .notAsked
+        next[.accessibility] = AccessibilityAccess.isGranted ? .granted : .notAsked
         next[.bluetooth] = switch CBManager.authorization {
         case .allowedAlways: .granted
         case .notDetermined: .notAsked
@@ -252,7 +252,7 @@ extension AppPermissions: CBCentralManagerDelegate {
 extension AppPermissions.Kind {
     var title: String {
         switch self {
-        case .accessibility: L("손쉬운 사용", "Accessibility")
+        case .accessibility: AccessibilityAccess.name
         case .bluetooth: L("블루투스", "Bluetooth")
         case .localNetwork: L("로컬 네트워크", "Local Network")
         case .notifications: L("알림", "Notifications")

@@ -8,7 +8,7 @@ import Foundation
 enum EventTapRecovery {
     static func tapWasDisabled(_ tap: CFMachPort?) {
         guard let tap else { return }
-        if AXIsProcessTrusted() {
+        if AccessibilityAccess.isGranted {
             CGEvent.tapEnable(tap: tap, enable: true)
         } else {
             DispatchQueue.main.async {

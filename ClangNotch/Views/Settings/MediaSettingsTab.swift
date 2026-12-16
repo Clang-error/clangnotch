@@ -7,7 +7,7 @@ struct MediaSettingsTab: View {
     @State private var audioCaptureGranted = AudioCapturePermission.isGranted
 
     private var needsAccessibility: String {
-        keyboardLock.hasAccessibilityPermission ? "" : L(" 손쉬운 사용 권한 필요.", " Needs Accessibility.")
+        keyboardLock.hasAccessibilityPermission ? "" : L(" \(AccessibilityAccess.name) 권한 필요.", " Needs \(AccessibilityAccess.name).")
     }
     private var needsAudioCapture: String {
         audioCaptureGranted ? "" : L(" 오디오 캡처 권한 필요.", " Needs audio-capture permission.")
@@ -48,8 +48,8 @@ struct MediaSettingsTab: View {
                 if !keyboardLock.hasAccessibilityPermission
                     && (settings.centerSystemBanners || settings.enableSoftwareVolume) {
                     AccessibilityMissingRow(permission: keyboardLock,
-                                            what: L("손쉬운 사용 권한 없음. 아래 볼륨, 밝기 조절창과 볼륨 미지원 모니터 소리 조절을 사용할 수 없음.",
-                                                    "Without Accessibility, the volume and brightness HUD and monitor volume below do nothing."))
+                                            what: L("\(AccessibilityAccess.name) 권한 없음. 아래 볼륨, 밝기 조절창과 볼륨 미지원 모니터 소리 조절을 사용할 수 없음.",
+                                                    "Without \(AccessibilityAccess.name), the volume and brightness HUD and monitor volume below do nothing."))
                 }
                 SettingToggle(L("볼륨, 밝기 표시 바꾸기", "Replace volume and brightness HUD"),
                               L("macOS 조절창 대신 메뉴 막대 아래에 조절창 표시. 에어팟이나 에어팟 맥스의 크라운, 제스처로 볼륨을 조절하면 macOS 조절창도 함께 표시.",

@@ -113,7 +113,7 @@ final class SystemBannerCenterer {
     }
 
     private func attach() {
-        guard AXIsProcessTrusted(),
+        guard AccessibilityAccess.isGranted,
               let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Self.agentBundleID).first,
               agent.processIdentifier != observedPID
         else { return }

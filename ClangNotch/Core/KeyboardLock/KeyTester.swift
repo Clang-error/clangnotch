@@ -23,7 +23,7 @@ final class KeyTester: ObservableObject {
 
     func start() {
         guard eventTap == nil else { return }
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityAccess.isGranted else {
             let permission = KeyboardLockManager.shared
             permission.requestPermission()
             if !permission.hasAccessibilityPermission { permission.openAccessibilitySettings() }

@@ -24,7 +24,7 @@ final class NotchTabShortcuts {
 
     func setActive(_ active: Bool) {
         if active {
-            guard eventTap == nil, AXIsProcessTrusted() else { return }
+            guard eventTap == nil, AccessibilityAccess.isGranted else { return }
             _ = startTap()
         } else {
             stopTap()

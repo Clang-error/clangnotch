@@ -54,7 +54,7 @@ struct ExperimentalSettingsTab: View {
                             .settingsRow("typingPackFolder")
                     } label: {
                         if typingSounds.status == .noPermission {
-                            Text(L("손쉬운 사용 또는 입력 모니터링 권한 필요.", "Needs Accessibility or Input Monitoring permission."))
+                            Text(L("\(AccessibilityAccess.name) 또는 입력 모니터링 권한 필요.", "Needs \(AccessibilityAccess.name) or Input Monitoring permission."))
                                 .font(.callout)
                         } else if typingSounds.status == .noPack {
                             Text(L("폴더에 소리 파일 없음.", "No sound files in the folder."))

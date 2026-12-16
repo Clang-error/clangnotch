@@ -86,8 +86,8 @@ struct TutorialView: View {
              caption: (settings.notchOpensOnClick
                         ? L("노치 클릭 시 열림.", "Opens when the notch is clicked.")
                         : L("노치에 커서를 올리면 열림.", "Opens when the pointer rests on the notch."))
-                + L(" 열린 동안 ⌘1~⌘7로 탭 이동. 단, 단축키는 손쉬운 사용 권한 필요.",
-                    " ⌘1–⌘7 switch tabs while it's open. The shortcuts need Accessibility.")) {
+                + L(" 열린 동안 ⌘1~⌘7로 탭 이동. 단, 단축키는 \(AccessibilityAccess.name) 권한 필요.",
+                    " ⌘1–⌘7 switch tabs while it's open. The shortcuts need \(AccessibilityAccess.name).")) {
             EmptyView()
         }
     }
@@ -156,8 +156,8 @@ struct TutorialView: View {
     private var hudPage: some View {
         page(.hud,
              title: L("조절창, 복사 드롭다운", "HUD and copy dropdown"),
-             caption: L("볼륨, 밝기 조절 시 macOS 표시 대신 노치 아래에 조절창 표시. 복사 시 노치에서 드롭다운 표시. 단, 조절창은 손쉬운 사용 권한 필요.",
-                        "Volume and brightness show in a HUD under the notch, in place of macOS's. A copy drops from the notch. The HUD needs Accessibility.")) {
+             caption: L("볼륨, 밝기 조절 시 macOS 표시 대신 노치 아래에 조절창 표시. 복사 시 노치에서 드롭다운 표시. 단, 조절창은 \(AccessibilityAccess.name) 권한 필요.",
+                        "Volume and brightness show in a HUD under the notch, in place of macOS's. A copy drops from the notch. The HUD needs \(AccessibilityAccess.name).")) {
             switchRow(L("볼륨, 밝기 표시 바꾸기", "Replace volume and brightness HUD"), $settings.centerSystemBanners)
                 .onChange(of: settings.centerSystemBanners) { _, on in SettingEffects.systemBannersChanged(on) }
             switchRow(L("복사 드롭다운 표시", "Copy dropdown"), $settings.clipboardOrb)

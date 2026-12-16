@@ -33,7 +33,7 @@ struct KeyboardLockView: View {
     }
 
     private var permissionPrompt: some View {
-        headerTile(icon: "lock.shield", title: L("손쉬운 사용 권한 필요", "Accessibility access needed"), detail: nil) {
+        headerTile(icon: "lock.shield", title: L("\(AccessibilityAccess.name) 권한 필요", "\(AccessibilityAccess.name) access needed"), detail: nil) {
             Button {
                 manager.requestPermission()
                 if !manager.hasAccessibilityPermission {

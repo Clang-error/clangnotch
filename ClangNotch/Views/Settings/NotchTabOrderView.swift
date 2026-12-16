@@ -11,7 +11,7 @@ struct NotchTabOrderView: View {
     private var modes: [NotchMode] { NotchMode.order(from: settings.notchModeOrder) }
 
     private var needsAccessibility: String {
-        keyboardLock.hasAccessibilityPermission ? "" : L(" 손쉬운 사용 권한 필요.", " Needs Accessibility.")
+        keyboardLock.hasAccessibilityPermission ? "" : L(" \(AccessibilityAccess.name) 권한 필요.", " Needs \(AccessibilityAccess.name).")
     }
     private var needsAudioCapture: String {
         audioCaptureGranted ? "" : L(" 오디오 캡처 권한 필요.", " Needs audio-capture permission.")
@@ -20,8 +20,8 @@ struct NotchTabOrderView: View {
     var body: some View {
         if !keyboardLock.hasAccessibilityPermission && settings.enableKeyboardLock {
             AccessibilityMissingRow(permission: keyboardLock,
-                                    what: L("손쉬운 사용 권한 없음. 아래 키보드 잠금을 사용할 수 없음.",
-                                            "Without Accessibility, Keyboard lock below does nothing."))
+                                    what: L("\(AccessibilityAccess.name) 권한 없음. 아래 키보드 잠금을 사용할 수 없음.",
+                                            "Without \(AccessibilityAccess.name), Keyboard lock below does nothing."))
         }
         List {
             ForEach(modes) { mode in
