@@ -1,7 +1,8 @@
 import Foundation
 
 /// A release's notes are written in English, then a `<!-- ko -->` line, then in Korean. Notes
-/// without the line are one language. The Full Changelog link at the end is for GitHub's page.
+/// without the line are one language. The `<details>` lines that fold the Korean half and the
+/// Full Changelog link at the end are for GitHub's page.
 enum ReleaseNotes {
     static let koreanMark = "<!-- ko -->"
 
@@ -9,7 +10,10 @@ enum ReleaseNotes {
         let halves = notes.components(separatedBy: koreanMark)
         let part = halves.count == 2 ? halves[korean ? 1 : 0] : notes
         return part.components(separatedBy: .newlines)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("**Full Changelog**") }
+            .filter { line in
+                let line = line.trimmingCharacters(in: .whitespaces)
+                return !["**Full Changelog**", "<details", "</details"].contains { line.hasPrefix($0) }
+            }
             .joined(separator: "\n")
     }
 
