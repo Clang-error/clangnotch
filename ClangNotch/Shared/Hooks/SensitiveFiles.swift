@@ -128,15 +128,16 @@ enum SensitiveFiles {
     /// The shell call a change is put down to: the latest one in the window that names the file.
     /// With none naming it, the latest one that ran a script or an interpreter: its code can
     /// write the file without the command saying so. Not for an agent's settings file, which the
-    /// agent's own screens rewrite while such calls run.
+    /// agent's own screens rewrite while such calls run, and not with `byUnseenCode` off: a
+    /// launch agent its own updater rewrote starts what it did before.
     /// Nil when there is none, or when a call in the window that names the file was already
     /// raised for this kind of change (an Edit of it right after a `cat` is the Edit's doing).
-    static func call(behind file: File, among calls: [Call], now: Date) -> Call? {
+    static func call(behind file: File, among calls: [Call], now: Date, byUnseenCode: Bool = true) -> Call? {
         let recent = calls.filter { now.timeIntervalSince($0.at) >= 0 && now.timeIntervalSince($0.at) <= window }
         let about = recent.filter { names(file, in: $0) }
         guard !about.contains(where: { $0.signals.contains(file.signal) || $0.signals.contains(.selfTamper) }) else { return nil }
         if let named = about.last(where: \.isShell) { return named }
-        guard !file.hooksOnly else { return nil }
+        guard byUnseenCode, !file.hooksOnly else { return nil }
         return recent.last { $0.isShell && !$0.signals.contains(file.signal) && TranscriptAudit.runsUnseenCode($0.text) }
     }
 

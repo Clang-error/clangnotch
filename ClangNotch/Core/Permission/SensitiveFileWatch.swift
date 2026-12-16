@@ -12,6 +12,9 @@ final class SensitiveFileWatch {
         let data: Data?
         /// For a hooks file: hooks other than ClangNotch's own changed.
         let hooksChanged: Bool
+        /// For a folder's entry: what it starts is not what it started before. False when an
+        /// updater only rewrote its own entry, or the entry went away.
+        var startsSomethingNew = false
     }
 
     private struct Stamp: Equatable {
@@ -41,6 +44,7 @@ final class SensitiveFileWatch {
     private var fileWatches: [String: (inode: UInt64, watch: FileWatch)] = [:]
     private var stamps: [String: Stamp] = [:]
     private var hooks: [String: String] = [:]
+    private var programs: [String: String] = [:]
     private var lookScheduled = false
     private var hasBaseline = false
 
@@ -87,8 +91,14 @@ final class SensitiveFileWatch {
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
                 let before = stamps.keys.filter { $0.hasPrefix(file.path + "/") }
                 for key in Set(names.map { file.path + "/" + $0 }).union(before) {
-                    if noteChange(key) {
-                        changes.append(Change(file: file, entry: (key as NSString).lastPathComponent, data: nil, hooksChanged: false))
+                    let changed = noteChange(key)
+                    guard changed || !hasBaseline else { continue }
+                    let program = Self.program(of: FileManager.default.contents(atPath: home + "/" + key))
+                    let isNew = program != nil && program != programs[key]
+                    programs[key] = program
+                    if changed {
+                        changes.append(Change(file: file, entry: (key as NSString).lastPathComponent, data: nil,
+                                              hooksChanged: false, startsSomethingNew: isNew))
                     }
                 }
                 continue
@@ -111,6 +121,19 @@ final class SensitiveFileWatch {
             changes.append(Change(file: file, entry: nil, data: data, hooksChanged: hooksChanged))
         }
         return changes
+    }
+
+    /// The keys of a launch agent that decide what code it runs; the whole text of a file that
+    /// isn't one. Nil when it is gone.
+    private static func program(of data: Data?) -> String? {
+        guard let data else { return nil }
+        let whole = String(decoding: data, as: UTF8.self)
+        guard let job = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return whole }
+        let runs = job.filter { ["Program", "ProgramArguments", "BundleProgram", "EnvironmentVariables", "WorkingDirectory",
+                                 "RootDirectory", "StandardInPath"].contains($0.key) }
+        guard JSONSerialization.isValidJSONObject(runs),
+              let text = try? JSONSerialization.data(withJSONObject: runs, options: [.sortedKeys]) else { return whole }
+        return String(decoding: text, as: UTF8.self)
     }
 
     /// Whether the file's stamp differs from the one kept; the first look only keeps it.

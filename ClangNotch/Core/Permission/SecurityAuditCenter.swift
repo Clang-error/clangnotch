@@ -337,7 +337,8 @@ final class SecurityAuditCenter: ObservableObject {
         for change in changes {
             checkGuardHook(change, now: now)
             guard !change.file.hooksOnly || change.hooksChanged,
-                  let call = SensitiveFiles.call(behind: change.file, among: recentCalls.map(\.call), now: now),
+                  let call = SensitiveFiles.call(behind: change.file, among: recentCalls.map(\.call), now: now,
+                                                 byUnseenCode: change.entry == nil || change.startsSomethingNew),
                   let source = recentCalls.first(where: { $0.call.id == call.id }),
                   fileAlerts.insert("\(call.id)#\(change.file.path)").inserted else { continue }
             let basename = change.entry ?? (change.file.path as NSString).lastPathComponent

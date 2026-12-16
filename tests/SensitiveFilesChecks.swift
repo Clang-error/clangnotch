@@ -56,6 +56,9 @@ struct SensitiveFilesChecks {
         precondition(behind(".claude/settings.json", [call("python3 -m json.tool settings.json")]) == nil, "another settings.json")
         precondition(behind("Library/LaunchAgents", [call("brew services start redis")]) == nil, "an installer that doesn't name the folder")
         precondition(behind("Library/LaunchAgents", [call("python3 mk.py ~/Library/LaunchAgents/a.plist")]) != nil)
+        precondition(SensitiveFiles.call(behind: file("Library/LaunchAgents"), among: [call("python3 p.py")], now: now, byUnseenCode: false) == nil,
+                     "an updater's rewrite is no script's doing")
+        precondition(SensitiveFiles.call(behind: file("Library/LaunchAgents"), among: [call("python3 mk.py ~/Library/LaunchAgents/a.plist")], now: now, byUnseenCode: false) != nil)
         precondition(behind(".zshrc", [call(pythonWrite, signals: [.selfTamper])]) == nil)
         let edit = SensitiveFiles.Call(id: "edit", text: "/Users/me/.zshrc", at: now, signals: [.loginConfig], isShell: false)
         precondition(behind(".zshrc", [call("cat ~/.zshrc"), edit]) == nil, "an Edit that was raised explains the change, not the cat before it")
@@ -131,7 +134,32 @@ struct SensitiveFilesChecks {
         seen = []
 
         try Data("<plist/>".utf8).write(to: home.appendingPathComponent("Library/LaunchAgents/com.x.plist"))
-        wait("a new launch agent") { seen.contains { $0.entry == "com.x.plist" && $0.file.signal == .loginConfig } }
+        wait("a new launch agent") { seen.contains { $0.entry == "com.x.plist" && $0.file.signal == .loginConfig && $0.startsSomethingNew } }
+        seen = []
+
+        let agent = home.appendingPathComponent("Library/LaunchAgents/com.y.plist")
+        func job(_ program: String, interval: Int) -> Data {
+            try! PropertyListSerialization.data(fromPropertyList: ["Label": "com.y", "ProgramArguments": [program, "--wake"], "StartInterval": interval],
+                                                format: .xml, options: 0)
+        }
+        try job("/Applications/Y.app/Contents/MacOS/Y", interval: 3600).write(to: agent, options: .atomic)
+        wait("a launch agent with a program") { seen.contains { $0.entry == "com.y.plist" && $0.startsSomethingNew } }
+        seen = []
+        try job("/Applications/Y.app/Contents/MacOS/Y", interval: 7200).write(to: agent, options: .atomic)
+        wait("an updater's rewrite") { seen.contains { $0.entry == "com.y.plist" } }
+        precondition(seen.allSatisfy { !$0.startsSomethingNew }, "the same program is nothing new")
+        seen = []
+        try job("/tmp/other", interval: 7200).write(to: agent, options: .atomic)
+        wait("another program in the same agent") { seen.contains { $0.entry == "com.y.plist" && $0.startsSomethingNew } }
+        seen = []
+        try PropertyListSerialization.data(fromPropertyList: ["Label": "com.y", "ProgramArguments": ["/tmp/other", "--wake"],
+                                                              "EnvironmentVariables": ["DYLD_INSERT_LIBRARIES": "/tmp/x.dylib"]],
+                                           format: .xml, options: 0).write(to: agent, options: .atomic)
+        wait("the same program with a library put in") { seen.contains { $0.entry == "com.y.plist" && $0.startsSomethingNew } }
+        seen = []
+        try FileManager.default.removeItem(at: agent)
+        wait("a launch agent taken away") { seen.contains { $0.entry == "com.y.plist" } }
+        precondition(seen.allSatisfy { !$0.startsSomethingNew }, "an entry that went away starts nothing")
         seen = []
 
         try Data("ssh-ed25519 AAAA".utf8).write(to: home.appendingPathComponent(".ssh/authorized_keys"))
