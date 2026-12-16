@@ -12,7 +12,8 @@ struct DetectedChatQuestion: Identifiable, Equatable {
 }
 
 enum ChatQuestionDetector {
-    private static let fencedCodeRegex = try! NSRegularExpression(pattern: #"```[\s\S]*?```"#)
+    /// A fence left open runs to the end.
+    private static let fencedCodeRegex = try! NSRegularExpression(pattern: #"```[\s\S]*?(?:```|\z)"#)
     private static let inlineCodeRegex = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
     private static let urlRegex = try! NSRegularExpression(pattern: #"(?:https?|file)://\S+"#, options: [.caseInsensitive])
     private static let quoteRegex = try! NSRegularExpression(pattern: #""[^"\n]*"|“[^”\n]*”|'[^'\n]*'|‘[^’\n]*’"#)
@@ -20,6 +21,10 @@ enum ChatQuestionDetector {
     private static let sentenceSplitRegex = try! NSRegularExpression(pattern: #"(?<=[.!?？])\s+"#)
     private static let trailingQuestionMarkRegex = try! NSRegularExpression(pattern: #"[?？]\s*$"#)
     private static let choiceLineRegex = try! NSRegularExpression(pattern: #"^(?:\d+[.)]\s+|[-•*]\s+|\(?[a-dA-D가-라]\)\s+|[①②③④⑤]\s+)"#)
+    /// A sentence that answers the question before it ("왜 중요할까요? 캐시가 비면 … 때문입니다.").
+    private static let answerRegex = try! NSRegularExpression(
+        pattern: #"때문(?:입니다|이에요|이야|이다|이죠|예요)|^because\b"#, options: [.caseInsensitive]
+    )
     private static let numberedQuestionPrefixRegex = try! NSRegularExpression(pattern: #"^\d+[.)]\s+"#)
     private static let trailingNoteRegex = try! NSRegularExpression(
         pattern: #"^(?:커밋|아키텍처|용어집|참고|규칙\s*문서|빌드|오늘\s*고친|지금\s*커밋|문서와\s*코드|런타임|Note:|Commit)"#,
@@ -53,52 +58,35 @@ enum ChatQuestionDetector {
             .filter { !$0.isEmpty }
         guard !rawLines.isEmpty else { return nil }
 
-        let tailLines = Array(rawLines.suffix(10))
+        let tailLines = Array(rawLines.suffix(16))
 
-        // 2. Walk backwards from the end across at most 6 lines.
+        // 2. Walk backwards from the end: choices, up to two notes, then the question.
         var seenChoicesAfter: [String] = []
         var notesSkipped = 0
         var nonChoiceSteps = 0
         var idx = tailLines.count - 1
         var visited = 0
 
-        while idx >= 0 && visited < 8 {
+        while idx >= 0 && visited < 14 {
             let line = tailLines[idx]
+            // A blockquote quotes someone else's words.
+            if line.hasPrefix(">") { break }
             let cleaned = cleanMarkdown(line)
             let cleanedNoQuote = cleanMarkdown(stripQuotes(line))
 
             if let question = matchQuestion(cleaned: cleaned,
                                             cleanedNoQuote: cleanedNoQuote,
                                             allowNonQuestionMark: nonChoiceSteps <= 1) {
-                var finalQuestion = question
-
-                // Join up to two short consecutive numbered questions (e.g. "1. ...?\n2. ...?").
-                if idx > 0, matches(numberedQuestionPrefixRegex, in: line) {
-                    let prevLine = tailLines[idx - 1]
-                    if matches(numberedQuestionPrefixRegex, in: prevLine) {
-                        let prevCleaned = cleanMarkdown(prevLine)
-                        let prevNoQuote = cleanMarkdown(stripQuotes(prevLine))
-                        if let prevQuestion = matchQuestion(cleaned: prevCleaned,
-                                                            cleanedNoQuote: prevNoQuote,
-                                                            allowNonQuestionMark: false) {
-                            let combined = "\(prevQuestion)\n\(finalQuestion)"
-                            if unmasking(combined, codeSpans).count <= 200 {
-                                finalQuestion = combined
-                            }
-                        }
-                    }
+                if matches(choiceLineRegex, in: line),
+                   let above = questionAboveChoices(endingAt: idx, in: tailLines, choicesAfter: seenChoicesAfter) {
+                    return found(above.question, at: above.idx, in: tailLines, choices: above.choices,
+                                 codeSpans: codeSpans, answer: answer, sessionId: sessionId)
                 }
-
-                let trimmedQuestion = truncate(unmasking(finalQuestion, codeSpans), limit: 220)
-                let id = "\(sessionId)#\(fnv1a64Hex(answer))"
-                return DetectedChatQuestion(
-                    id: id,
-                    question: trimmedQuestion,
-                    choices: seenChoicesAfter.prefix(4).map { unmasking($0, codeSpans) }
-                )
+                return found(question, at: idx, in: tailLines, choices: seenChoicesAfter, codeSpans: codeSpans,
+                             answer: answer, sessionId: sessionId)
             }
 
-            if matches(choiceLineRegex, in: line), seenChoicesAfter.count < 6 {
+            if matches(choiceLineRegex, in: line), seenChoicesAfter.count < 12 {
                 seenChoicesAfter.insert(cleaned, at: 0)
                 idx -= 1
                 visited += 1
@@ -119,12 +107,57 @@ enum ChatQuestionDetector {
         return nil
     }
 
+    /// Choices written as questions ("- 지금 할까요?") under a question line belong to that question.
+    private static func questionAboveChoices(endingAt idx: Int, in tailLines: [String],
+                                             choicesAfter: [String]) -> (question: String, idx: Int, choices: [String])? {
+        var choices = choicesAfter
+        var i = idx
+        while i >= 0, matches(choiceLineRegex, in: tailLines[i]) {
+            let cleaned = cleanMarkdown(tailLines[i])
+            guard matchQuestion(cleaned: cleaned, cleanedNoQuote: cleanMarkdown(stripQuotes(tailLines[i])),
+                                allowNonQuestionMark: false) != nil else { return nil }
+            choices.insert(cleaned, at: 0)
+            i -= 1
+        }
+        guard i >= 0, choices.count - choicesAfter.count >= 2,
+              !tailLines[i].hasPrefix(">"), !tailLines[i].hasPrefix("|"),
+              let question = matchQuestion(cleaned: cleanMarkdown(tailLines[i]),
+                                           cleanedNoQuote: cleanMarkdown(stripQuotes(tailLines[i])),
+                                           allowNonQuestionMark: false) else { return nil }
+        return (question, i, choices)
+    }
+
+    private static func found(_ question: String, at idx: Int, in tailLines: [String], choices seenChoicesAfter: [String],
+                              codeSpans: [String], answer: String, sessionId: String) -> DetectedChatQuestion {
+        let line = tailLines[idx]
+        var finalQuestion = question
+        // Join up to two short consecutive numbered questions (e.g. "1. ...?\n2. ...?").
+        if idx > 0, matches(numberedQuestionPrefixRegex, in: line) {
+            let prevLine = tailLines[idx - 1]
+            if matches(numberedQuestionPrefixRegex, in: prevLine),
+               let prevQuestion = matchQuestion(cleaned: cleanMarkdown(prevLine),
+                                                cleanedNoQuote: cleanMarkdown(stripQuotes(prevLine)),
+                                                allowNonQuestionMark: false) {
+                let combined = "\(prevQuestion)\n\(finalQuestion)"
+                if unmasking(combined, codeSpans).count <= 200 {
+                    finalQuestion = combined
+                }
+            }
+        }
+        return DetectedChatQuestion(
+            id: "\(sessionId)#\(fnv1a64Hex(answer))",
+            question: truncate(unmasking(finalQuestion, codeSpans), limit: 220),
+            choices: seenChoicesAfter.prefix(4).map { unmasking($0, codeSpans) }
+        )
+    }
+
     private static func matchQuestion(cleaned: String, cleanedNoQuote: String, allowNonQuestionMark: Bool) -> String? {
         let origSents = splitSentences(cleaned)
         let nqSents = splitSentences(cleanedNoQuote)
 
         if origSents.count == nqSents.count && !nqSents.isEmpty {
-            for (nq, orig) in zip(nqSents, origSents).reversed() {
+            for (i, (nq, orig)) in zip(nqSents, origSents).enumerated().reversed() {
+                guard !nqSents[(i + 1)...].contains(where: { matches(answerRegex, in: $0) }) else { continue }
                 if isDirectQuestion(nq) {
                     return orig
                 }

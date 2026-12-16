@@ -69,6 +69,20 @@ struct ChatQuestionEdgeChecks {
         // Numbered questions: the last two are joined.
         expect("1. 첫째인가요?\n2. 둘째인가요?\n3. 셋째인가요?", question: "둘째인가요?\n셋째인가요?")
 
+        // A fence left open runs to the end of the answer.
+        expectNil("```swift\nlet x: Int? = nil // 이게 맞을까요?")
+        // A quoted question is someone else's.
+        expectNil("사용자가 이렇게 물었어요.\n> 이걸 고칠까요?")
+        // A question answered in the same line is not asked.
+        expectNil("이게 왜 중요할까요? 캐시가 비면 매번 다시 읽기 때문입니다.")
+        expectNil("Why does this matter? Because the cache is cold.")
+        expect("어느 쪽으로 할까요? 알려 주세요.", question: "어느 쪽으로 할까요?")
+        // Any number of choices.
+        expect("어느 안으로 갈까요?\n1. A안\n2. B안\n3. C안\n4. D안\n5. E안\n6. F안\n7. G안\n8. H안",
+               question: "어느 안으로 갈까요?", choices: firstFour)
+        // Choices written as questions stay choices.
+        expect("어떻게 할까요?\n- 지금 할까요?\n- 나중에 할까요?", question: "어떻게 할까요?", choices: ["지금 할까요?", "나중에 할까요?"])
+
         // Length: 220 characters at most, cut with an ellipsis.
         let exact = String(repeating: "가", count: 219) + "?"
         expect(exact, question: exact)
