@@ -124,6 +124,8 @@ checks = [
                               "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     ("UsageEdgeChecks", ["ClangNotch/Shared/Usage/UsagePaceRules.swift", "ClangNotch/Shared/Usage/ClaudeUsageData.swift",
                          "ClangNotch/Models/ClaudeUsageModels.swift"], L),
+    ("GeminiTranscriptEdgeChecks", ["ClangNotch/Shared/Gemini/GeminiTranscript.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                                    "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]
