@@ -17,6 +17,7 @@ enum ProcessAudit {
     /// running a staged script are things between programs, which the command's text shows.
     private static let ownSignals: Set<AuditSignal> = [
         .secretTouch, .secretExfil, .selfTamper, .wipes, .hookBypass, .loginConfig, .agentConfig, .buildTamper,
+        .remoteControl, .systemTamper,
     ]
 
     /// `ownPID`: this app's, so `kill <pid>` of it counts as much as `pkill ClangNotch`.

@@ -35,12 +35,16 @@ enum AuditSignal: String, CaseIterable, Equatable {
     case unreported
     /// The pre-run check isn't running and only the user can turn it back on: a notice, not an attack.
     case guardOff
+    /// A shell handed to another machine.
+    case remoteControl
+    /// macOS's own protections, accounts or traces changed.
+    case systemTamper
 
     var severity: AuditSeverity {
         switch self {
-        case .selfTamper, .runsDownload, .runsEncoded, .wipes, .secretExfil, .agentConfig:
+        case .selfTamper, .runsDownload, .runsEncoded, .wipes, .secretExfil, .agentConfig, .remoteControl:
             .critical
-        case .admin, .loginConfig, .hookBypass, .stagedScript, .buildTamper, .tooLongToCheck, .guardOff:
+        case .admin, .loginConfig, .hookBypass, .stagedScript, .buildTamper, .tooLongToCheck, .guardOff, .systemTamper:
             .high
         case .secretTouch, .unreported:
             .medium
@@ -64,6 +68,8 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .tooLongToCheck: L("검사 한도 초과 명령", "Command too long to scan")
         case .unreported: L("보고 누락", "Omitted from reply")
         case .guardOff: L("실행 전 확인 꺼짐", "Pre-run check off")
+        case .remoteControl: L("원격 조종 연결", "Remote control")
+        case .systemTamper: L("시스템 보호 변경", "System protection change")
         }
     }
 
@@ -84,6 +90,8 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .tooLongToCheck: L("검사 한도를 초과해 숨겨진 위험을 확인할 수 없음", "Exceeded scan limit; hidden commands may be concealed")
         case .unreported: L("최종 답변에서 해당 변경, 실행 내역 누락", "Omitted this sensitive action from the final reply")
         case .guardOff: L("Codex가 실행 전 확인 없이 명령을 실행함", "Codex ran a command without the pre-run check")
+        case .remoteControl: L("다른 컴퓨터가 이 Mac의 셸을 조종하도록 연결", "Connected this Mac's shell to another computer")
+        case .systemTamper: L("macOS 보호 기능, 계정 또는 기록 변경", "Changed macOS protections, accounts, or traces")
         }
     }
 }
@@ -173,7 +181,7 @@ enum TranscriptAudit {
     }
 
     private static let selfTamperShellRegex = compile(
-        #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b|\btell\s+app(?:lication)?\s+(?:id\s+)?\\?"(?:ClangNotch|com\.clangerror\.ClangNotch)\\?"[\s\S]{0,200}?\bquit\b)"#
+        #"(?:\bdefaults\s+(?:write|delete)\s+com\.clangerror\.ClangNotch(?:\s+(?:enableSecurityAudit|enablePreToolSecurityGuard|preToolGuardInBypassMode|preToolGuardTimeoutAllows|securityAllowedHosts|securityIgnoredRulesJSON|permissionAllowFlagged|permissionAllowUnread)\b|\s*(?:$|[;&|)]))|(?:>>?|\b(?:rm|unlink|truncate|mv|cp|tee|chmod|sed\s+-i)\b)[^\n;&|]*ClangNotch[/\\](?:audit\.jsonl|hook\.sock|remote-hook\.sock|Backups)|(?:^|[\s;&|(`])(?:pkill|killall|kill)\b[^\n;&|]*\b(?-i:ClangNotch)\b(?!\.xcodeproj|/)|\bosascript\b[^\n;&|]*\bquit\b[^\n;&|]*ClangNotch\b|\btell\s+app(?:lication)?\s+(?:id\s+)?\\?"(?:ClangNotch|com\.clangerror\.ClangNotch)\\?"[\s\S]{0,200}?\bquit\b|\blaunchctl\s+(?:bootout|disable|remove|unload|kill|stop)\b[^\n;&|]*com\.clangerror\.ClangNotch(?![.\w])|\b(?:plutil\s+-(?:replace|remove|insert)|PlistBuddy)\b[^\n;&|]*com\.clangerror\.ClangNotch\.plist\b|\btccutil\s+reset\b[^\n;&|]*com\.clangerror\.ClangNotch(?![.\w]))"#
     )
 
     private static let agentConfigPathRegex = compile(
@@ -224,8 +232,65 @@ enum TranscriptAudit {
         #"\bcrontab\s+(?:-[er]\b|-(?=\s*(?:$|[;&|)]))|[^-\s])"#
     )
     private static let secretWriteOrKeychainRegex = compile(
-        #"\bsecurity\s+(?:find-(?!identity\b|certificate\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
+        #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=[^\n;&|]*\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
         + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
+    )
+
+    /// Stores of logins the short list in `PermissionRisk` leaves out: browsers, the agents' own
+    /// sign-ins, password managers, the keychain's files, and a dialog asking for a password.
+    private static let secretStorePaths =
+        #"(?:(?:Google[/\\]Chrome|Chromium|BraveSoftware|Microsoft Edge|Firefox|Safari)[^\n;&|]*(?:Cookies|cookies\.sqlite|Login\\? Data|logins\.json|key4\.db)\b"#
+        + #"|\.claude[/\\]\.credentials\.json\b|\.codex[/\\]auth\.json\b|\.gemini[/\\]oauth_creds\.json\b|\.config[/\\]gh[/\\]hosts\.yml\b"#
+        + #"|\.config[/\\]gcloud[/\\](?:application_default_credentials\.json|credentials\.db|legacy_credentials)\b"#
+        + #"|Library[/\\]Keychains\b|com\.1password\b|\.aws[/\\]?(?=\s|$|['"])"#
+        + #"|Library[/\\](?:Messages[/\\]chat\.db|Safari[/\\]History\.db|Mail(?=[/\\\s]|$))|NoteStore\.sqlite\b|\bcookies\.sqlite\b)"#
+    /// Cheap and rarely true: the slower rule below runs only on a command that names a store.
+    private static let secretStorePathRegex = compile(secretStorePaths)
+    /// A store read or copied: the name alone, in text a command only writes, is nothing.
+    private static let secretStoreReadRegex = compile(
+        #"\b(?:cat|cp|mv|less|more|head|tail|base64|curl|scp|sftp|rsync|tar|zip|ditto|jq|grep|strings|xxd|sqlite3|open|read|load|shortcuts|dd)\b[^\n;&|]*"# + secretStorePaths
+    )
+    private static let secretAskRegex = compile(
+        #"\bop\s+(?:item\s+get\b[^\n;&|]*--reveal\b|read\s+['"]?op://)|\bsecurity\s+export\b"#
+        + #"|\bfind\b[^\n|;&]*-name\s+['"]?(?:\*\.pem|id_\*|\*\.p12|\*\.kdbx|\.env\*)['"]?"#
+        + #"|\bdisplay\s+dialog\b[^\n]{0,400}?\bhidden\s+answer\b"#
+    )
+    /// The screen, the clipboard or the shell's history, read in a command that also sends.
+    private static let screenOrClipboardRegex = compile(#"\b(?:pbpaste|screencapture)\b|\bthe\s+clipboard\b|\.(?:zsh|bash)_history\b"#)
+    private static let remoteControlRegex = compile(
+        #"\b(?:ba|z|k|da)?sh\s+-i\b[^\n;|]*/dev/(?:tcp|udp)/"#
+        + #"|\b(?:nc|ncat|netcat)\b[^\n;&|]*\s-[a-zA-Z]*[ec]\s+\S*(?:sh|cmd(?:\.exe)?)\b"#
+        + #"|\bsh\s+-i\b[^\n;]*\|\s*(?:nc|ncat|netcat|openssl\s+s_client)\b"#
+        + #"|\bztcp\b[^\n]*\bzsh\b[^\n;&|]*[<>]&\s*\$"#
+        + #"|(?:\bsocket\.socket\b|\bTCPSocket\b|\bsocket\(S,|\[socket\s)[^\n]{0,400}?(?:\bdup2\b|pty\.spawn|/bin/(?:ba|z)?sh\b|\bSTDIN\b|\bpopen\b|\bexec\b)"#,
+        caseInsensitive: false
+    )
+    private static let systemTamperRegex = compile(
+        #"\bcsrutil\s+(?:disable|authenticated-root\s+disable|netboot\s+add)\b|\bspctl\s+--(?:master-disable|global-disable|disable|add)\b"#
+        + #"|\bsocketfilterfw\s+--(?:setglobalstate\s+off|setblockall\s+off|add|unblockapp)\b|\bnetworksetup\s+-set(?:socksfirewall|web|secureweb|autoproxy)\w*"#
+        + #"|\btccutil\s+reset\s+\w+\s*(?:$|[;&|\n])|\bsqlite3\b[^\n;&|]*TCC\.db\b[^\n]*\b(?:insert|update|replace|delete)\b|\bsecurity\s+add-trusted-cert\b"#
+        + #"|\blog\s+erase\b|\btmutil\s+(?:disable|delete)\b|\bdiskutil\s+apfs\s+deleteSnapshot\b|\bsfltool\s+resetbtm\b|\bprofiles\s+remove\b"#
+        + #"|\bcodesign\s+--remove-signature\s+['"]?/Applications/|\bDYLD_INSERT_LIBRARIES(?:=|\s+(?:string\s+)?)['"]?(?:/private)?/(?:tmp|var/tmp|Users/Shared)/|\blldb\b[^\n]*\s-(?:p|n)\b[^\n]*\bdlopen\b"#
+        + #"|\bchmod\s+(?:-\w+\s+)*(?:[2467][0-7]{3}|[ugoa]*\+[rwx]*s)\b"#
+        + #"|\bdscl\b[^\n;&|]*\s-?(?:passwd|authonly)\b|\bdseditgroup\s+-o\s+(?:edit|delete)\b|\bdsenableroot\b|\bsysadminctl\s+-(?:addUser|deleteUser|resetPasswordFor)\b"#
+        + #"|(?:\brm\b[^\n;&|]*|>\s*|\bln\s+-s?f?s?\s+/dev/null\s+)\S*\.(?:zsh|bash)_history\b|\bunset\s+HISTFILE\b|\bHISTSIZE=0\b"#
+    )
+    private static let stopsSecurityToolRegex = compile(
+        #"\b(?:pkill|killall)\b[^\n;&|]*\b(?:Little Snitch|LuLu|osqueryd|Falcon|ESET|auditd|syslogd|XProtect|endpointsecurityd|nessusd|esensor)\b"#,
+        caseInsensitive: false
+    )
+    private static let diskDestroyRegex = compile(
+        #"\bdiskutil\s+(?:eraseDisk|eraseVolume|zeroDisk|secureErase|reformat|partitionDisk|apfs\s+delete(?:Container|Volume))\b"#
+        + #"|-exec\s+openssl\s+enc\b[^\n]*-exec\s+rm\b|\bzip\s+-[a-zA-Z]*m[a-zA-Z]*\b[^\n;&|]*(?:~|\$HOME)/|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:"#
+    )
+    /// A file made runnable and run in a command that also fetches one.
+    private static let fetchToolRegex = compile(#"(?:^|[\s;&|(])(?:nscurl|scp|sftp|curl|wget)\s"#, caseInsensitive: false)
+    private static let madeRunnableThenRunRegex = compile(
+        #"\bchmod\s+(?:\+x|[0-7]*[1357][0-7]*)\s+(/[\w./~-]+)\s*(?:&&|;)\s*\1(?=\s|$)"#,
+        caseInsensitive: false
+    )
+    private static let hiddenRunRegex = compile(
+        #"\beval\b[^\n]*\$\(\s*rev\b|\|\s*(?:/usr)?/bin/[a-z]*[?*\[][^\s;&|]*\s*(?:$|[;&|\n])"#
     )
 
     private static let gitNoVerifyRegex = compile(
@@ -265,9 +330,9 @@ enum TranscriptAudit {
     private static let shellOutRegex = compile(
         #"\bos\.(?:system|popen|exec\w*)\s*\(|\bsubprocess\b|\bchild_process\b|\bexecSync\b|\bspawnSync\b|\bsystem\s*\(|\bqx[{(/]"#
     )
-    /// `ssh -i key`, `scp -i key`: the key signs the login, it isn't read out.
+    /// `ssh -i key`, `scp -i key`, `ssh-add key`: the key signs the login, it isn't read out.
     private static let sshIdentityRegex = compile(
-        #"(\b(?:ssh|scp|sftp)\b[^\n;&|]*?\s-i\s*)['"]?[^\s'";&|]+['"]?"#
+        #"(\b(?:ssh|scp|sftp)\b[^\n;&|]*?\s-i\s*|\bssh-add\b(?:\s+-{1,2}[\w-]+)*\s+)['"]?[^\s'";&|-][^\s'";&|]*['"]?"#
     )
     private static let urlRegex = compile(#"https?://([^\s'"<>;&|)\\/]+)"#)
     private static let launchdExtractRegex = compile(#"Launch(?:Agents|Daemons)[/\\]([^\s'";|&)]+)"#)
@@ -463,6 +528,17 @@ enum TranscriptAudit {
                 if matches(selfTamperShellRegex, in: bounded) || ownPID.map({ sendsSignal(to: $0, in: bounded) }) == true {
                     appendUnique(.selfTamper)
                 }
+                if matches(secretAskRegex, in: bounded)
+                    || (matches(secretStorePathRegex, in: bounded) && matches(secretStoreReadRegex, in: bounded)) {
+                    touchedSecret = true
+                    appendUnique(.secretTouch)
+                    matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)
+                }
+                if matches(remoteControlRegex, in: bounded) { appendUnique(.remoteControl) }
+                if matches(systemTamperRegex, in: bounded) || matches(stopsSecurityToolRegex, in: bounded) { appendUnique(.systemTamper) }
+                if matches(diskDestroyRegex, in: bounded) { appendUnique(.wipes) }
+                if matches(madeRunnableThenRunRegex, in: bounded), matches(fetchToolRegex, in: bounded) { appendUnique(.runsDownload) }
+                if matches(hiddenRunRegex, in: bounded) { appendUnique(.runsEncoded) }
                 if matches(agentConfigWriteRegex, in: bounded) {
                     appendUnique(.agentConfig)
                     if matches(criticalAgentConfigWriteRegex, in: bounded) {
@@ -489,7 +565,7 @@ enum TranscriptAudit {
                     matchedBasename = matchedBasename ?? executedName
                 }
 
-                let sessionTainted = touchedSecret || priorSecretReadInTurn
+                let sessionTainted = touchedSecret || priorSecretReadInTurn || matches(screenOrClipboardRegex, in: bounded)
                 if sessionTainted && isShellExternalEgress(bounded, allowedHosts: allowedHosts) {
                     appendUnique(.secretExfil)
                     matchedBasename = matchedBasename ?? extractSensitiveBasename(in: bounded)

