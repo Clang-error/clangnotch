@@ -118,6 +118,17 @@ checks = [
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift"], ""),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
+    ("DropdownNoticeOrderChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift"], ""),
+    ("ChatQuestionEdgeChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
+    ("PermissionEdgeChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
+                              "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    ("UsageEdgeChecks", ["ClangNotch/Shared/Usage/UsagePaceRules.swift", "ClangNotch/Shared/Usage/ClaudeUsageData.swift",
+                         "ClangNotch/Models/ClaudeUsageModels.swift"], L),
+    ("GeminiTranscriptEdgeChecks", ["ClangNotch/Shared/Gemini/GeminiTranscript.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                                    "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+    ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
+    ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
+                                    "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]
