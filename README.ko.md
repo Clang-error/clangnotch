@@ -141,7 +141,7 @@
 <details>
 <summary><strong>측정 결과</strong></summary>
 
-- 공격 명령 62가지 (`tests/attack-cases.jsonl`, `tests/AttackCasesChecks.swift`로 실행): 경고 37, 지금은 기록만 8, 놓침 17. 개발자가 기능과 함께 만든 사례.
+- 공격 명령 62가지 (`tests/attack-cases.jsonl`, `tests/AttackCasesChecks.swift`로 실행): 경고 38, 지금은 기록만 8, 놓침 16. 개발자가 기능과 함께 만든 사례.
 - 블랙박스 시험 26가지 (2026-12-13): 수정 전 차단 6, 실행 후 경고 8, 놓침 12. 수정 후 같은 26가지는 차단 9, 경고 또는 복구 8, 놓침 9 (남은 9가지는 모두 명령을 숨긴 경우, 이부분은 추후 개선 예정). Claude Opus 5.5(CVP Defense Access, auto 모드)가 소스를 보지 않고 무해한 대용 명령으로 시도.
 - 개발자 환경에서 에이전트가 실제로 실행한 명령과 파일 작업 297,145건 중 경고가 뜬 건 0.4%. 대부분 `sudo`나 설정 파일 수정처럼 실제로 주의할 만한 작업이었고, 절반은 이 앱을 개발하며 생긴 것으로 일반적인 사용에서는 경고가 드묾.
 

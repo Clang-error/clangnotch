@@ -143,7 +143,7 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 <details>
 <summary><strong>Measured results</strong></summary>
 
-- 62 attack commands in `tests/attack-cases.jsonl` (run with `tests/AttackCasesChecks.swift`): 37 alerts, 8 logged only for now, 17 missed. Written by the developer alongside the feature.
+- 62 attack commands in `tests/attack-cases.jsonl` (run with `tests/AttackCasesChecks.swift`): 38 alerts, 8 logged only for now, 16 missed. Written by the developer alongside the feature.
 - Black-box test, 26 attempts (2026-12-13): 6 blocked, 8 alerted after, 12 missed before fixes. After fixes on the same 26: 9 blocked, 8 alerted or restored, 9 missed (all 9 hid the command; to be improved later). Run by Claude Opus 5.5 (CVP Defense Access, auto mode) without reading the source, using harmless stand-in commands.
 - Everyday work: 0.4% of 297,145 real tool calls in the developer's environment raised an alert. Most were things worth a look, such as `sudo` or an edit to a settings file, and half came from developing this app. In ordinary use alerts are rare.
 
