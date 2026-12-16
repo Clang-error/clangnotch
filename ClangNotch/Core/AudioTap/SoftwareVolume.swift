@@ -56,12 +56,12 @@ final class SoftwareVolume {
         // Helpers of excluded apps that start later must be left out of the tap too.
         var processes = Self.processListAddress
         AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject), &processes, Self.devicesChanged, nil)
-        startKeyTap()
         apply()
     }
 
-    /// The key tap serves two switches, 볼륨, 밝기 표시 바꾸기 and 모니터 소리 줄이기; either one
-    /// keeps it up.
+    /// The key tap serves two switches: 볼륨, 밝기 표시 바꾸기 keeps it up, 모니터 소리 줄이기 only
+    /// while the output is one macOS can't turn down. A tap that takes keys puts ClangNotch in the
+    /// menu bar's "controlling other apps" list (macOS 27.3), so it isn't left up for nothing.
     func syncWithSettings() {
         let settings = AppSettings.shared
         guard settings.centerSystemBanners || settings.enableSoftwareVolume else {
@@ -69,7 +69,6 @@ final class SoftwareVolume {
             return
         }
         start()
-        startKeyTap()
         apply()
     }
 
@@ -190,6 +189,7 @@ final class SoftwareVolume {
 
     func apply() {
         keyTarget = running && AppSettings.shared.enableSoftwareVolume ? Self.uncontrollableOutputUID() : nil
+        if running && (AppSettings.shared.centerSystemBanners || keyTarget != nil) { startKeyTap() } else { stopKeyTap() }
         AudioMixerManager.shared.mainVolumeChanged()
         let gain = multiplier
         TypingSounds.shared.setGain(gain)

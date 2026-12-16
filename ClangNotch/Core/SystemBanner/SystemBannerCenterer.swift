@@ -1,9 +1,12 @@
 import AppKit
 import ApplicationServices
+import AudioToolbox
+import CoreAudio
 
-/// Takes over macOS system banners (windows of MenuBarAgent) through Accessibility the moment
-/// they appear. Since macOS 27.2 the move is ignored; noticing the window still works there,
-/// which is how a volume change made without a key shows the 조절창.
+/// Below macOS 27.2: takes over macOS system banners (windows of MenuBarAgent) through
+/// Accessibility the moment they appear. From 27.2 the move is ignored and watching MenuBarAgent
+/// puts ClangNotch in the menu bar's "controlling other apps" list (27.3), so a volume change
+/// made without a key (an AirPods crown) is read off the output device instead.
 @MainActor
 final class SystemBannerCenterer {
     static let shared = SystemBannerCenterer()
@@ -16,6 +19,26 @@ final class SystemBannerCenterer {
     private var observedPID: pid_t?
     private var launchObserver: NSObjectProtocol?
 
+    private var watchesDefaultOutput = false
+    private var watchedOutput: AudioObjectID?
+    /// C callbacks, not blocks: a Swift closure is bridged to a new block on every call, so
+    /// removing it would match nothing.
+    private static let defaultOutputChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        Task { @MainActor in
+            let centerer = SystemBannerCenterer.shared
+            if centerer.watchesDefaultOutput { centerer.watchOutput() }
+        }
+        return noErr
+    }
+    private static let outputLevelChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        Task { @MainActor in SystemControlOSD.shared.volumeChangedElsewhere() }
+        return noErr
+    }
+    private static var defaultOutputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    private static let levelSelectors = [kAudioDevicePropertyMute, kAudioHardwareServiceDeviceProperty_VirtualMainVolume]
+
     private init() {}
 
     func syncWithSettings() {
@@ -24,6 +47,10 @@ final class SystemBannerCenterer {
 
     func start() {
         SystemControlOSD.shared.start()
+        if #available(macOS 27.2, *) {
+            watchOutput()
+            return
+        }
         if launchObserver == nil {
             // MenuBarAgent is KeepAlive; after a restart the old observer is dead.
             launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -43,7 +70,46 @@ final class SystemBannerCenterer {
         }
         launchObserver = nil
         detach()
+        unwatchOutput()
         SystemControlOSD.shared.stop()
+    }
+
+    private func watchOutput() {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        if !watchesDefaultOutput {
+            AudioObjectAddPropertyListener(system, &Self.defaultOutputAddress, Self.defaultOutputChanged, nil)
+            watchesDefaultOutput = true
+        }
+        let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+        guard device != watchedOutput else { return }
+        setLevelListeners(on: watchedOutput, add: false)
+        setLevelListeners(on: device, add: true)
+        watchedOutput = device
+    }
+
+    private func unwatchOutput() {
+        if watchesDefaultOutput {
+            AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &Self.defaultOutputAddress,
+                                              Self.defaultOutputChanged, nil)
+            watchesDefaultOutput = false
+        }
+        setLevelListeners(on: watchedOutput, add: false)
+        watchedOutput = nil
+    }
+
+    private func setLevelListeners(on device: AudioObjectID?, add: Bool) {
+        guard let device else { return }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
+                                                 mScope: kAudioDevicePropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        for selector in Self.levelSelectors {
+            address.mSelector = selector
+            if add {
+                AudioObjectAddPropertyListener(device, &address, Self.outputLevelChanged, nil)
+            } else {
+                AudioObjectRemovePropertyListener(device, &address, Self.outputLevelChanged, nil)
+            }
+        }
     }
 
     private func attach() {

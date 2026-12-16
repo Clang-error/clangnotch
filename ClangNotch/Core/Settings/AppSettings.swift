@@ -32,7 +32,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("enableTray") public var enableTray: Bool = true
 
     // Replaces macOS volume/brightness banners with the 조절창 and centers the other banners.
-    @AppStorage("centerSystemBanners") public var centerSystemBanners: Bool = true
+    @AppStorage("centerSystemBanners") public var centerSystemBanners: Bool = false
     @AppStorage("passBrightnessKeys") public var passBrightnessKeys: Bool = false
     @AppStorage("showPassedBrightnessHUD") public var showPassedBrightnessHUD: Bool = true
     // "left", "center" or "right".

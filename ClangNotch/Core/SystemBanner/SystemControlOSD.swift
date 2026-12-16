@@ -78,6 +78,16 @@ final class SystemControlOSD: ObservableObject {
         show(Self.currentVolumeReading(), on: screen, pollsSystem: true)
     }
 
+    /// The output's volume or mute changed (from macOS 27.2, `SystemBannerCenterer`). A change made
+    /// here or by a key is already on show, and the 조절창 and the media row follow the value while
+    /// they are up, so only a change from elsewhere (an AirPods crown, Control Center) puts one up.
+    func volumeChangedElsewhere() {
+        guard AppSettings.shared.centerSystemBanners, !shown, let reading = Self.currentVolumeReading() else { return }
+        let band = MediaVolumeBand.shared
+        guard !band.dragging, band.reading != reading else { return }
+        show(reading, on: NSScreen.main, pollsSystem: true)
+    }
+
     func showSoftwareVolume(level: Double, muted: Bool) {
         show(Self.volumeReading(fraction: level, muted: muted), on: NSScreen.main)
     }
