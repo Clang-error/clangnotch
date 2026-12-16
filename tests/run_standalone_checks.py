@@ -126,6 +126,7 @@ checks = [
                          "ClangNotch/Models/ClaudeUsageModels.swift"], L),
     ("GeminiTranscriptEdgeChecks", ["ClangNotch/Shared/Gemini/GeminiTranscript.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
                                     "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+    ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]
