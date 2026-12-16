@@ -371,6 +371,11 @@ final class SecurityAuditCenter: ObservableObject {
     }
 
     private var lastCodexGuard: Date?
+
+    /// Codex's commands are reaching the pre-run check, so each is judged there as it is run.
+    private var codexHookAlive: Bool {
+        AppSettings.shared.enablePreToolSecurityGuard && lastCodexGuard != nil && codexCallsWithoutGuard == 0
+    }
     private var codexCallsWithoutGuard = 0
 
     /// Codex trusts a hook by its place in the file and skips it, without a word, once another
@@ -466,7 +471,8 @@ final class SecurityAuditCenter: ObservableObject {
     func inspectToolCall(agent: PermissionRequestItem.Agent, sessionId: String, callId: String,
                          toolName: String, command: String?, filePaths: [String],
                          content: String? = nil, urls: [String] = [],
-                         isSubagent: Bool = false, projectName: String? = nil) {
+                         isSubagent: Bool = false, projectName: String? = nil,
+                         commandsComeByHook: Bool = false) {
         checkExternalAuditToggleTamper()
         guard AppSettings.shared.enableSecurityAudit else { return }
         let dedupKey = "\(agent)#\(sessionId)#\(callId)"
@@ -512,7 +518,8 @@ final class SecurityAuditCenter: ObservableObject {
             stagedScripts: stagedScripts,
             urls: urls,
             allowedHosts: effectiveAllowedHosts(),
-            ownPID: getpid()
+            ownPID: getpid(),
+            codeModeScriptText: !(commandsComeByHook && codexHookAlive)
         )
         let newlyStaged = TranscriptAudit.stagedScriptPaths(
             toolName: toolName,

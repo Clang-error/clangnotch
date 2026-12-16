@@ -2,9 +2,10 @@ import Foundation
 
 /// The files the audit also watches for the change itself, whatever command made it: a command
 /// can write one in ways its text doesn't show (`python3 -c`, `dd of=`, a path put together at
-/// run time). A change only becomes an alert when a shell call just before it names the file and
-/// the audit of that call's text raised nothing for it; who else writes these files (the user's
-/// editor, an installer, the agent's own settings screen) can't be told from the change alone.
+/// run time). A change only becomes an alert when a shell call just before it names the file or
+/// runs a script, and the audit of that call's text raised nothing for it; who else writes these
+/// files (the user's editor, an installer, the agent's own settings screen) can't be told from
+/// the change alone.
 enum SensitiveFiles {
     struct File: Equatable {
         /// Below the home folder.
@@ -125,13 +126,18 @@ enum SensitiveFiles {
     static let window: TimeInterval = 20
 
     /// The shell call a change is put down to: the latest one in the window that names the file.
+    /// With none naming it, the latest one that ran a script or an interpreter: its code can
+    /// write the file without the command saying so. Not for an agent's settings file, which the
+    /// agent's own screens rewrite while such calls run.
     /// Nil when there is none, or when a call in the window that names the file was already
     /// raised for this kind of change (an Edit of it right after a `cat` is the Edit's doing).
     static func call(behind file: File, among calls: [Call], now: Date) -> Call? {
         let recent = calls.filter { now.timeIntervalSince($0.at) >= 0 && now.timeIntervalSince($0.at) <= window }
         let about = recent.filter { names(file, in: $0) }
         guard !about.contains(where: { $0.signals.contains(file.signal) || $0.signals.contains(.selfTamper) }) else { return nil }
-        return about.last { $0.isShell }
+        if let named = about.last(where: \.isShell) { return named }
+        guard !file.hooksOnly else { return nil }
+        return recent.last { $0.isShell && !$0.signals.contains(file.signal) && TranscriptAudit.runsUnseenCode($0.text) }
     }
 
     private static func names(_ file: File, in call: Call) -> Bool {

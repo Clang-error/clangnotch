@@ -284,19 +284,35 @@ enum TranscriptAudit {
 
     /// Codex's code mode sends a script whose shell commands sit in its strings
     /// (`tools.exec_command({cmd:"…"})`): each is read as the command it is, next to the script.
+    /// `codeModeScriptText` off leaves the rest of the script unread: its other strings are text
+    /// or code handed to the script's own helpers, and what they run comes through the hook.
     static func inspect(toolName: String, command: String?, filePaths: [String],
                         priorSecretReadInTurn: Bool, content: String? = nil,
                         stagedScripts: Set<String> = [], urls: [String] = [],
                         allowedHosts: Set<String> = defaultAllowedHosts,
-                        ownPID: Int32? = nil) -> (finding: AuditFinding?, touchedSecret: Bool) {
-        var result = inspectOne(toolName: toolName, command: command, filePaths: filePaths,
-                                priorSecretReadInTurn: priorSecretReadInTurn, content: content,
-                                stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID,
-                                isCodeModeScript: toolName == "exec")
-        guard let command, toolName == "exec" else { return result }
-        for inner in codeModeCommands(in: command) {
-            let part = inspectOne(toolName: toolName, command: inner, filePaths: [],
-                                  priorSecretReadInTurn: priorSecretReadInTurn || result.touchedSecret,
+                        ownPID: Int32? = nil,
+                        codeModeScriptText: Bool = true) -> (finding: AuditFinding?, touchedSecret: Bool) {
+        guard let command, toolName == "exec" else {
+            return inspectOne(toolName: toolName, command: command, filePaths: filePaths,
+                              priorSecretReadInTurn: priorSecretReadInTurn, content: content,
+                              stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID)
+        }
+        let parts = codeModeParts(in: command)
+        var result: (finding: AuditFinding?, touchedSecret: Bool) = !codeModeScriptText ? (nil, false)
+            : inspectOne(toolName: toolName, command: parts.rest, filePaths: filePaths,
+                         priorSecretReadInTurn: priorSecretReadInTurn, content: content,
+                         stagedScripts: stagedScripts, urls: urls, allowedHosts: allowedHosts, ownPID: ownPID,
+                         isCodeModeScript: true)
+        if let whole = result.finding {
+            result.finding = AuditFinding(signals: whole.signals, toolName: toolName, target: command,
+                                          targetBasename: whole.targetBasename, matchedExcerpt: whole.matchedExcerpt,
+                                          downgradeAgentConfigToHigh: whole.downgradeAgentConfigToHigh)
+        }
+        let inner = parts.commands.map { (tool: toolName, command: Optional($0), paths: [String](), content: String?.none) }
+            + parts.patches.map { (tool: "apply_patch", command: String?.none, paths: extractPaths(fromApplyPatch: $0), content: Optional($0)) }
+        for call in inner {
+            let part = inspectOne(toolName: call.tool, command: call.command, filePaths: call.paths,
+                                  priorSecretReadInTurn: priorSecretReadInTurn || result.touchedSecret, content: call.content,
                                   stagedScripts: stagedScripts, allowedHosts: allowedHosts, ownPID: ownPID)
             result.touchedSecret = result.touchedSecret || part.touchedSecret
             guard let found = part.finding else { continue }
@@ -671,20 +687,73 @@ enum TranscriptAudit {
     }
 
     /// The commands a newer Codex `exec` script runs (`tools.exec_command({cmd:"…"})`), unescaped.
-    /// Only what is written as one plain string literal is found.
+    /// Only what is written as one string literal is found; a template's `${…}` stays as written.
     static func codeModeCommands(in script: String) -> [String] {
-        guard script.contains("exec_command") else { return [] }
-        let range = NSRange(location: 0, length: (script as NSString).length)
-        return codeModeCommandRegex.matches(in: script, range: range).compactMap { match in
-            var literal = (script as NSString).substring(with: match.range(at: 1))
-            if literal.hasPrefix("'") {
-                let inner = literal.dropFirst().dropLast().replacingOccurrences(of: #"\'"#, with: "'")
-                literal = "\"" + inner.replacingOccurrences(of: #"(?<!\\)""#, with: #"\\""#, options: .regularExpression) + "\""
-            }
-            return (try? JSONSerialization.jsonObject(with: Data(literal.utf8), options: .fragmentsAllowed)) as? String
-        }
+        codeModeParts(in: script).commands
     }
-    private static let codeModeCommandRegex = compile(#"\bexec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')"#)
+
+    /// A code mode script taken apart: the shell commands and the patches it hands to its tools,
+    /// and the script with those strings cut out. A file's text written through either is long
+    /// without being a long command.
+    static func codeModeParts(in script: String) -> (commands: [String], patches: [String], rest: String) {
+        guard script.contains("exec_command") || script.contains("apply_patch") else { return ([], [], script) }
+        let text = script as NSString
+        var commands: [String] = [], patches: [String] = [], rest = "", copied = 0
+        for match in codeModeCallRegex.matches(in: script, range: NSRange(location: 0, length: text.length)) {
+            let open = match.range.location + match.range.length - 1
+            guard open >= copied, let end = jsLiteralEnd(in: text, open: open) else { continue }
+            let quote = text.substring(with: NSRange(location: open, length: 1))
+            let inner = text.substring(with: NSRange(location: open + 1, length: end - open - 1))
+            let isRaw = match.range(at: 2).location != NSNotFound
+            guard let value = jsLiteralValue(inner, quote: quote, isRaw: isRaw) else { continue }
+            if match.range(at: 1).location != NSNotFound { commands.append(value) } else { patches.append(value) }
+            rest += text.substring(with: NSRange(location: copied, length: open - copied)) + "\"\""
+            copied = end + 1
+        }
+        rest += text.substring(from: copied)
+        return (commands, patches, rest)
+    }
+
+    private static let codeModeCallRegex = compile(#"\b(?:(exec_command\s*\(\s*\{\s*cmd\s*:)|apply_patch\s*\()\s*(String\.raw\s*)?["'`]"#)
+
+    private static func jsLiteralEnd(in text: NSString, open: Int) -> Int? {
+        let quote = text.character(at: open)
+        let backslash = unichar(92), dollar = unichar(36), leftBrace = unichar(123), rightBrace = unichar(125), backtick = unichar(96)
+        var index = open + 1, depth = 0
+        while index < text.length {
+            let ch = text.character(at: index)
+            if ch == backslash { index += 2; continue }
+            if quote == backtick {
+                if depth > 0 {
+                    if ch == leftBrace { depth += 1 } else if ch == rightBrace { depth -= 1 }
+                } else if ch == dollar, index + 1 < text.length, text.character(at: index + 1) == leftBrace {
+                    depth = 1
+                    index += 1
+                } else if ch == quote {
+                    return index
+                }
+            } else if ch == quote {
+                return index
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    private static func jsLiteralValue(_ inner: String, quote: String, isRaw: Bool) -> String? {
+        if isRaw { return inner }
+        var body = inner
+        if quote != "\"" {
+            body = body.replacingOccurrences(of: "\\" + quote, with: quote)
+                .replacingOccurrences(of: #"(?<!\\)""#, with: #"\\""#, options: .regularExpression)
+        }
+        if quote == "`" {
+            body = body.replacingOccurrences(of: "\\$", with: "$")
+                .replacingOccurrences(of: "\r\n", with: "\\n").replacingOccurrences(of: "\n", with: "\\n")
+                .replacingOccurrences(of: "\t", with: "\\t")
+        }
+        return (try? JSONSerialization.jsonObject(with: Data(("\"" + body + "\"").utf8), options: .fragmentsAllowed)) as? String
+    }
 
     static func extractCommand(fromCodexInput raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -882,6 +951,26 @@ enum TranscriptAudit {
         "osascript", "source", ".",
     ]
     private static let commandPrefixes: Set<String> = ["sudo", "env", "exec", "nohup", "time", "command"]
+
+    /// A command that runs code its text doesn't show: a script file, or an interpreter (`python3 x.py`,
+    /// `python3 - <<EOF`, `node -e …`). What it changed can't be read off the command.
+    static func runsUnseenCode(_ command: String) -> Bool {
+        shellClauses(command).contains { clause in
+            var words = shellWords(clause.trimmingCharacters(in: .whitespaces))[...]
+            while let first = words.first,
+                  commandPrefixes.contains(first) || first.hasPrefix("-") || isAssignment(first) {
+                words = words.dropFirst()
+            }
+            guard let command = words.first else { return false }
+            let name = basename(command)
+            if shellInterpreters.contains(name) || name.hasPrefix("python3.") {
+                return !words.dropFirst().contains("-n")
+            }
+            return command.contains("/") && !systemToolFolders.contains { command.hasPrefix($0) }
+        }
+    }
+
+    private static let systemToolFolders = ["/usr/", "/bin/", "/sbin/", "/System/", "/Library/", "/opt/homebrew/", "/Applications/"]
 
     /// The file a clause runs: its command (`./x.sh`, `~/bin/tool`) or the first argument of an
     /// interpreter (`bash x.sh`, `python3 -u x.py`). A file only listed, copied or grepped isn't run,

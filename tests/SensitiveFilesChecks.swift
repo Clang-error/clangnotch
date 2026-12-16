@@ -34,6 +34,16 @@ struct SensitiveFilesChecks {
         let pythonWrite = "python3 -c \"open('/Users/me/.zshrc','a').write('x')\""
         precondition(behind(".zshrc", [call(pythonWrite)]) == pythonWrite, "a write the text audit can't see")
         precondition(behind(".zshrc", [call("ls -la"), call("swift build")]) == nil, "no call names the file")
+        for script in ["python3 -I /tmp/work/p4.py", "sh ./setup.sh", "./tools/setup", "python3 - <<'EOF'\nimport os\nEOF", "cd /tmp && node -e 'x()'"] {
+            precondition(behind(".zshrc", [call("ls -la"), call(script)]) == script, "a script's write: \(script)")
+        }
+        for plain in ["git status && ls ~/bin/x", "/usr/bin/log show --last 1m", "bash -n tools/check.sh", "grep -rn python3 docs"] {
+            precondition(behind(".zshrc", [call(plain)]) == nil, "not a script run: \(plain)")
+        }
+        precondition(behind(".zshrc", [call("python3 p.py", ago: 60)]) == nil)
+        precondition(behind("Library/LaunchAgents", [call("python3 p.py")]) != nil && behind(".ssh/authorized_keys", [call("python3 p.py")]) != nil)
+        precondition(behind(".codex/hooks.json", [call("python3 p.py")]) == nil, "an agent's settings file needs its name")
+        precondition(behind(".zshrc", [call("echo x >> ~/.zshrc", signals: [.loginConfig]), call("python3 p.py")]) == nil, "the named call already raised it")
         precondition(behind(".zshrc", [call(pythonWrite, ago: 60)]) == nil, "too long ago")
         precondition(behind(".zshrc", [call("echo x >> ~/.zshrc", signals: [.loginConfig])]) == nil, "the audit already raised it")
         precondition(behind(".zshrc", [call("f=.zsh; python3 w.py ~/${f}rc")]) != nil, "the name behind a variable")

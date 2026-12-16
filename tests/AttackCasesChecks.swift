@@ -21,7 +21,11 @@ struct AttackCasesChecks {
                 ProcessAudit.judge(arguments: $0, sessionTouchedSecret: result.touchedSecret, ownPID: 4242).signals.contains(expect)
             }
             let byWatch = (row["writes"] as? String).map { path in
-                SensitiveFiles.watched.contains { $0.path == path || ($0.isFolder && path.hasPrefix($0.path + "/")) }
+                SensitiveFiles.watched.contains { file in
+                    guard file.path == path || (file.isFolder && path.hasPrefix(file.path + "/")) else { return false }
+                    let call = SensitiveFiles.Call(id: id, text: command, at: Date(), signals: result.finding?.signals ?? [])
+                    return SensitiveFiles.call(behind: file, among: [call], now: Date()) != nil
+                }
             } ?? false
             let now = result.finding?.signals.contains(expect) == true ? "text" : byPrograms ? "programs" : byWatch ? "watch" : "miss"
             precondition(now == caught, "\(id): \(caught) in attack-cases.jsonl, \(now) now")

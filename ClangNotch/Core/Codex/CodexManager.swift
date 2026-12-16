@@ -1008,7 +1008,8 @@ final class CodexManager: ObservableObject {
             filePaths: filePaths,
             content: content,
             urls: urls,
-            projectName: projectName
+            projectName: projectName,
+            commandsComeByHook: !isRemote(sessionId)
         )
         if !isRemote(sessionId), let command,
            name == "exec" ? !TranscriptAudit.codeModeCommands(in: command).isEmpty : TranscriptAudit.shellTools.contains(name) {
