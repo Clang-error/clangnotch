@@ -18,6 +18,10 @@ struct TranscriptView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var loadingOlder = false
+    /// The spinner above the oldest row shows.
+    @State private var olderInView = false
+    /// A finger or a fling moves the list (iOS 18 on).
+    @State private var scrolling = false
     @State private var position: String?
     @State private var openTools: Set<String> = []
     /// The question the session waits on, from the newest page, when the Mac can answer it.
@@ -79,8 +83,7 @@ struct TranscriptView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        // Again for each new place: a short page can leave the spinner in view.
-                        .task(id: before) { await loadOlder() }
+                        .modifier(InView(shown: $olderInView))
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     view(row, after: index > 0 ? rows[index - 1] : nil, last: index == rows.count - 1)
@@ -100,7 +103,23 @@ struct TranscriptView: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollPosition(id: $position)
+        .modifier(ScrollMotion(moving: $scrolling))
         .safeAreaInset(edge: .bottom) { stateCapsule }
+        // Only once the list rests with the spinner in view: a page put in above while a fling
+        // bounces at the top leaves the spinner in view, and the next would follow at once. Again
+        // for each new place: a short page can leave the spinner in view.
+        .task(id: OlderCue(before: before, inView: olderInView, scrolling: scrolling)) {
+            guard before != nil, olderInView, !scrolling else { return }
+            try? await Task.sleep(for: .seconds(0.3))
+            guard !Task.isCancelled, olderInView, !scrolling else { return }
+            await loadOlder()
+        }
+    }
+
+    private struct OlderCue: Equatable {
+        let before: Int?
+        let inView: Bool
+        let scrolling: Bool
     }
 
     // MARK: Loading
@@ -115,6 +134,7 @@ struct TranscriptView: View {
         items = page.items
         before = page.before
         newestBefore = page.before
+        olderInView = false
         question = page.question
         loaded = true
         if !first {
@@ -401,6 +421,36 @@ private struct AnswerImages: View {
                 image = await load(path)
                 failed = image == nil
             }
+        }
+    }
+}
+
+/// Whether the view shows in the scroll view: by its own measure on iOS 18, by the lazy stack
+/// building it before.
+private struct InView: ViewModifier {
+    @Binding var shown: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onScrollVisibilityChange(threshold: 0.2) { shown = $0 }
+                .onDisappear { shown = false }
+        } else {
+            content
+                .onAppear { shown = true }
+                .onDisappear { shown = false }
+        }
+    }
+}
+
+private struct ScrollMotion: ViewModifier {
+    @Binding var moving: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollPhaseChange { _, phase in moving = phase.isScrolling }
+        } else {
+            content
         }
     }
 }
