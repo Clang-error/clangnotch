@@ -52,11 +52,23 @@ struct SessionAppChecks {
         precondition(SessionAppDestination(bundleIdentifier: "com.todesktop.230313mzl4w4u92") == .cursor)
         precondition(SessionAppDestination(bundleIdentifier: "com.googlecode.iterm2") == nil)
         precondition(SessionAppResolver.application(containing: "/Applications/ChatGPT.app/Contents/Resources/codex") == .codex)
+        let orcaBin = "/Applications/Orca.app/Contents/Resources/bin"
+        let orcaTerminal = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=Orca", "ORCA_TERMINAL_HANDLE=term_54f0", "ORCA_CLI_BIN_DIR=" + orcaBin,
+            "__CFBundleIdentifier=com.stablyai.orca"], tty: nil)
+        precondition(orcaTerminal?.tab == .commands([[orcaBin + "/orca", "terminal", "switch", "--terminal", "term_54f0"]])
+                     && orcaTerminal?.bundleIdentifier == "com.stablyai.orca", "An Orca terminal switches to its tab")
+        let orcaNoHandle = SessionAppResolver.terminal(environment: ["TERM_PROGRAM=Orca", "ORCA_CLI_BIN_DIR=" + orcaBin, "__CFBundleIdentifier=com.stablyai.orca"], tty: nil)
+        precondition(orcaNoHandle?.tab == nil && orcaNoHandle?.bundleIdentifier == "com.stablyai.orca", "No handle: Orca comes forward")
+        let orcaNoCLI = SessionAppResolver.terminal(environment: ["TERM_PROGRAM=Orca", "ORCA_TERMINAL_HANDLE=term_54f0"], tty: nil)
+        precondition(orcaNoCLI?.tab == nil && orcaNoCLI?.bundleIdentifier == "com.stablyai.orca", "No CLI folder: Orca comes forward")
+        let orcaChat = SessionAppResolver.terminal(environment: ["__CFBundleIdentifier=com.stablyai.orca"], tty: nil)
+        precondition(orcaChat?.tab == nil && orcaChat?.bundleIdentifier == "com.stablyai.orca", "An Orca chat brings the app forward")
         if CommandLine.arguments.count > 1 {
             let actual = SessionAppResolver.codexOwner(of: URL(fileURLWithPath: CommandLine.arguments[1]))
             precondition(actual == .terminal, "Resumed terminal session must override old Desktop metadata")
             print("Live transcript owner: Terminal")
         }
-        print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback")
+        print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback, Orca tabs")
     }
 }
