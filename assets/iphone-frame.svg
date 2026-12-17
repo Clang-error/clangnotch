@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 0 725 1496">
+  <defs>
+    <linearGradient id="titanium" x2="0" y2="1">
+      <stop stop-color="#747370"/>
+      <stop offset=".009" stop-color="#aeaeab"/>
+      <stop offset=".026" stop-color="#454544"/>
+      <stop offset=".048" stop-color="#93928f"/>
+      <stop offset=".082" stop-color="#545453"/>
+      <stop offset=".26" stop-color="#393939"/>
+      <stop offset=".56" stop-color="#626260"/>
+      <stop offset=".9" stop-color="#383838"/>
+      <stop offset=".948" stop-color="#82817e"/>
+      <stop offset=".976" stop-color="#454443"/>
+      <stop offset=".992" stop-color="#a1a09d"/>
+      <stop offset="1" stop-color="#525250"/>
+    </linearGradient>
+    <linearGradient id="button" x2="0" y2="1">
+      <stop stop-color="#3a3938"/>
+      <stop offset=".05" stop-color="#b1b0ad"/>
+      <stop offset=".13" stop-color="#595958"/>
+      <stop offset=".86" stop-color="#454544"/>
+      <stop offset=".96" stop-color="#91918e"/>
+      <stop offset="1" stop-color="#252525"/>
+    </linearGradient>
+    <path id="body" d="M155 5H560C606 5 626 8 647 18A112 112 0 0 1 697 68C707 89 710 109 710 155
+      V1341C710 1387 707 1407 697 1428A112 112 0 0 1 647 1478C626 1488 606 1491 560 1491
+      H155C109 1491 89 1488 68 1478A112 112 0 0 1 18 1428C8 1407 5 1387 5 1341
+      V155C5 109 8 89 18 68A112 112 0 0 1 68 18C89 8 109 5 155 5Z"/>
+  </defs>
+  <g fill="url(#button)">
+    <rect x="-5" y="312" width="9" height="67" rx="3"/>
+    <rect x="-5" y="427" width="9" height="119" rx="3"/>
+    <rect x="-5" y="574" width="9" height="115" rx="3"/>
+    <rect x="711" y="467" width="9" height="170" rx="3"/>
+  </g>
+  <use href="#body" fill="#030303" stroke="#484846" stroke-width="10"/>
+  <use href="#body" fill="none" stroke="url(#titanium)" stroke-width="7"/>
+  <use href="#body" fill="none" stroke="#e2e1db" stroke-opacity=".24" stroke-width="1.5"/>
+  <path d="M0 134h9m697 0h9M0 1360h9m697 0h9M588 0v9M127 1487v9" stroke="#272725" stroke-width="12"/>
+  <rect x="291" y="8" width="133" height="9" rx="4.5" fill="#101010" stroke="#303030" stroke-width="1.5"/>
+</svg>

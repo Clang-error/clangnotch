@@ -7,6 +7,7 @@
   <meta name="description" content="Privacy Policy for ClangNotch (Mac app) and ClangNotch Mobile (iPhone app).">
   <link rel="canonical" href="https://clang-error.github.io/clangnotch/privacy.html">
   <link rel="icon" type="image/png" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="ClangNotch Privacy Policy">
   <meta property="og:url" content="https://clang-error.github.io/clangnotch/privacy.html">
@@ -16,15 +17,25 @@
 <body>
   <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
 
-  <header class="site-header">
-    <div class="header-bar">
-      <a class="brand" href="index.html">
+  <header class="lnav" id="lnav">
+    <div class="lnav-inner">
+      <a class="brand" href="index.html#hero">
         <img src="assets/icon-256.png" alt="" width="28" height="28">
-        <span>ClangNotch</span>
+        <span class="brand-text">
+          <span class="brand-name">ClangNotch</span>
+          <span class="brand-sub" data-i18n="nav.tagline">Coding agents, right in the notch</span>
+        </span>
       </a>
-      <div class="header-actions">
-        <a class="btn-header" href="index.html" data-i18n="priv.back">Home</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="index.html#agents" data-i18n="nav.agents">Agents</a>
+        <a href="index.html#security" data-i18n="nav.security">Security</a>
+        <a href="index.html#tools" data-i18n="nav.tools">Tools</a>
+        <a href="index.html#mobile" data-i18n="nav.mobile">iPhone</a>
+        <a href="index.html#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
         <button type="button" class="btn-lang" id="lang-toggle" aria-pressed="false" data-i18n="lang.toggle">한국어</button>
+        <a class="btn-nav-cta" href="https://github.com/Clang-error/clangnotch/releases/latest" rel="noopener" data-i18n="nav.download">Download</a>
       </div>
     </div>
   </header>
@@ -182,7 +193,7 @@
             <tbody>
               <tr>
                 <th scope="row">푸시 알림 중계</th>
-                <td>아이폰의 푸시 토큰, Mac 이름, 작업 중·답 대기 세션 수, 셸·서브에이전트 수, 에이전트별 한도 사용률(%), Mac 배터리 잔량과 충전 여부, 작업을 끝낸 에이전트의 종류</td>
+                <td>아이폰의 푸시 토큰, Mac 이름, 작업 중 및 답 대기 세션 수, 셸과 서브에이전트 수, 에이전트별 한도 사용률(%), Mac 배터리 잔량과 충전 여부, 작업을 끝낸 에이전트의 종류</td>
                 <td>앱이 꺼져 있는 아이폰의 잠금화면, 다이내믹 아일랜드, 알림을 갱신</td>
               </tr>
             </tbody>
@@ -289,13 +300,39 @@
     </div>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>ClangNotch · MIT License · Clang-error</span>
-      <div class="footer-links">
-        <a href="index.html" data-i18n="priv.back">Home</a>
-        <a href="https://github.com/Clang-error/clangnotch" rel="noopener">GitHub</a>
-        <a href="https://github.com/Clang-error/clangnotch/issues" rel="noopener" data-i18n="foot.support">Issues / Support</a>
+  <footer class="site-footer" id="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <h3>ClangNotch</h3>
+          <ul>
+            <li>MIT License, Clang-error</li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="foot.get">Install</h3>
+          <ul>
+            <li><a href="https://github.com/Clang-error/clangnotch/releases/latest" rel="noopener" data-i18n="hero.dmg">Download DMG</a></li>
+            <li><a href="https://github.com/Clang-error/homebrew-tap" rel="noopener">Homebrew Tap</a></li>
+            <li><a href="https://github.com/Clang-error/clangnotch-windows/releases/latest" rel="noopener" data-i18n="foot.win">Windows Build</a></li>
+            <li><a href="https://testflight.apple.com/join/sAyxH86z" rel="noopener">TestFlight (iPhone)</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="foot.docs">Docs</h3>
+          <ul>
+            <li><a href="https://github.com/Clang-error/clangnotch#security-check" rel="noopener" data-i18n="nav.security">Security</a></li>
+            <li><a href="https://github.com/Clang-error/clangnotch/blob/main/MOBILE.md" rel="noopener">MOBILE.md</a></li>
+            <li><a href="privacy.html" data-i18n="foot.privacy">Privacy Policy</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="foot.links">Project</h3>
+          <ul>
+            <li><a href="https://github.com/Clang-error/clangnotch" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/Clang-error/clangnotch/issues" rel="noopener" data-i18n="foot.support">Issues / Support</a></li>
+          </ul>
+        </div>
       </div>
     </div>
   </footer>

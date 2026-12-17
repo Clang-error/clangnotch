@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 588 24">
+  <defs>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#474747"/>
+      <stop offset=".07" stop-color="#525252"/>
+      <stop offset=".13" stop-color="#494949"/>
+      <stop offset=".31" stop-color="#464646"/>
+      <stop offset=".48" stop-color="#373737"/>
+      <stop offset=".63" stop-color="#1b1b1b"/>
+      <stop offset=".76" stop-color="#101010"/>
+      <stop offset=".88" stop-color="#242424"/>
+      <stop offset=".93" stop-color="#444"/>
+      <stop offset=".97" stop-color="#050505"/>
+    </linearGradient>
+    <linearGradient id="ends" x2=".5" spreadMethod="reflect">
+      <stop stop-color="#030303"/>
+      <stop offset=".006" stop-color="#3c3c3c"/>
+      <stop offset=".019" stop-color="#939393"/>
+      <stop offset=".026" stop-color="#737373"/>
+      <stop offset=".04" stop-opacity=".6"/>
+      <stop offset=".065" stop-opacity=".4"/>
+      <stop offset=".29" stop-opacity=".15"/>
+      <stop offset=".62" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="roll" x2="0" y2="1">
+      <stop offset=".42" stop-opacity="1"/>
+      <stop offset=".9" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fade" style="mask-type:alpha"><rect width="588" height="21" fill="url(#roll)"/></mask>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#535353"/>
+      <stop offset=".18" stop-color="#898989"/>
+      <stop offset="1" stop-color="#5c5c5c"/>
+    </linearGradient>
+    <linearGradient id="sides" x2=".5" spreadMethod="reflect">
+      <stop stop-color="#050505"/>
+      <stop offset=".04" stop-opacity=".5"/>
+      <stop offset=".12" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rubber" x2="0" y2="1">
+      <stop stop-color="#383838"/>
+      <stop offset=".52" stop-color="#474747"/>
+      <stop offset=".72" stop-color="#070707"/>
+    </linearGradient>
+    <path id="base" d="M0 0H588V10Q588 21 577 21H11Q0 21 0 10Z"/>
+    <path id="recess" d="M243 0H345Q345 8 337 8H251Q243 8 243 0Z"/>
+  </defs>
+  <path fill="url(#rubber)" d="M32 20H71L68 24H35ZM517 20H556L553 24H520Z"/>
+  <use href="#base" fill="url(#metal)"/>
+  <use href="#base" fill="url(#ends)" mask="url(#fade)"/>
+  <use href="#recess" fill="url(#lip)"/>
+  <use href="#recess" fill="url(#sides)"/>
+</svg>
