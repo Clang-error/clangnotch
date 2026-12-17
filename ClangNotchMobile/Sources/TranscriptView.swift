@@ -527,9 +527,10 @@ private struct MarkdownText: View {
                     inline(row[0]).font(.subheadline.weight(.semibold))
                     ForEach(Array(table.columns.indices.dropFirst()), id: \.self) { column in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            inline(table.columns[column]).font(.footnote).foregroundStyle(.secondary)
+                            inline(table.columns[column]).font(.footnote).foregroundStyle(.secondary).fixedSize()
                             Spacer(minLength: 0)
                             inline(row[column]).font(.subheadline).multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
