@@ -29,6 +29,7 @@ struct SessionCardPages<Sessions: View>: View {
     @State private var page: Page?
     @State private var direction = 1
     @State private var copied: UUID?
+    @State private var showsAllFinishes = false
 
     typealias Page = SessionCardPage
 
@@ -271,7 +272,8 @@ struct SessionCardPages<Sessions: View>: View {
     // MARK: 완료 기록
 
     private var finished: some View {
-        let entries = Array(log.finishes.prefix(4))
+        let hidden = log.finishes.count - Self.shownFinishes
+        let entries = showsAllFinishes ? log.finishes : Array(log.finishes.prefix(Self.shownFinishes))
         return VStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 {
@@ -283,10 +285,31 @@ struct SessionCardPages<Sessions: View>: View {
                     .help(isListed ? L("세션 화면 열기", "Open the session")
                           : entry.inApp ? L("앱에서 이어 가기", "Continue in the app") : L("재개 명령 복사", "Copy the command that resumes it"))
             }
+            if hidden > 0 {
+                Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
+                Button {
+                    withAnimation(.smooth(duration: 0.25)) { showsAllFinishes.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(showsAllFinishes ? L("접기", "Show less") : L("외 \(hidden)개", "\(hidden) more"))
+                        Image(systemName: showsAllFinishes ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+            }
         }
         .padding(2)
         .notchTile()
     }
+
+    private static var shownFinishes: Int { 4 }
 
     private func finishRow(_ entry: AgentActivityLog.Finish, listed: Bool) -> some View {
         HStack(spacing: 8) {
