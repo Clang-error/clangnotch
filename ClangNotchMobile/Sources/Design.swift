@@ -191,8 +191,8 @@ struct StatTile: View {
     }
 }
 
-/// A thin bar; `projected` (0…1, where usage lands at reset) carries on from the used part as
-/// diagonal hatching, so it can't be read as used.
+/// A thin bar; `projected` (0…1, where usage lands at reset) carries on from the used part as a
+/// faint capsule of its colour. Clear glass on iOS 26, as the notch's bar with Liquid Glass on.
 struct LimitBar: View {
     let fraction: Double
     let color: Color
@@ -200,40 +200,43 @@ struct LimitBar: View {
     var height: CGFloat = 5
 
     var body: some View {
+        let glass: Bool = if #available(iOS 26, *) { true } else { false }
+        let height = glass ? height + 3 : height
         GeometryReader { geometry in
             let width = geometry.size.width
             let used = width * CGFloat(min(max(fraction, 0), 1))
             let ahead: CGFloat = projected.map { width * CGFloat(min(max($0, 0), 1)) } ?? 0
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.1))
+                track
                 if ahead > used + 2 {
-                    Hatching(color: color.opacity(0.75))
-                        .frame(width: ahead)
-                        .clipShape(Capsule())
+                    Capsule().fill(color.opacity(0.28)).frame(width: ahead)
                 }
                 // No bar while the label reads 0%: the floor would read as some use.
                 if fraction * 100 >= 0.5 {
-                    Capsule().fill(color).frame(width: max(5, used))
+                    usedPart.frame(width: max(height, used))
                 }
             }
         }
         .frame(height: height)
     }
 
-    private struct Hatching: View {
-        let color: Color
+    @ViewBuilder
+    private var track: some View {
+        if #available(iOS 26, *) {
+            Capsule().fill(Color(.systemBackground).opacity(0.22))
+                .glassEffect(.clear.tint(Color(.systemBackground).opacity(0.2)), in: Capsule())
+        } else {
+            Capsule().fill(Color.primary.opacity(0.1))
+        }
+    }
 
-        var body: some View {
-            Canvas { context, size in
-                var lines = Path()
-                var x: CGFloat = -size.height
-                while x < size.width {
-                    lines.move(to: CGPoint(x: x, y: size.height))
-                    lines.addLine(to: CGPoint(x: x + size.height, y: 0))
-                    x += 3.5
-                }
-                context.stroke(lines, with: .color(color), lineWidth: 1.2)
-            }
+    @ViewBuilder
+    private var usedPart: some View {
+        if #available(iOS 26, *) {
+            Capsule().fill(color.opacity(0.6))
+                .glassEffect(.clear.tint(color.opacity(0.75)), in: Capsule())
+        } else {
+            Capsule().fill(color)
         }
     }
 }
