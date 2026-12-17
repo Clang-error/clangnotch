@@ -954,6 +954,24 @@ swift += '''}
             f.readNewSessionDataForSession(sessionId: "s", from: tail)
             precondition(f.sessionStates["s"]?.activeTools.map(\\.id) == ["t2"], "A read for a stopped session is not applied")
         }
+
+        // Usage limits when the rollout's last 256 KB start inside a Korean character.
+        do {
+            let rollout = FileManager.default.temporaryDirectory.appendingPathComponent("limits-\\(UUID().uuidString).jsonl")
+            defer { try? FileManager.default.removeItem(at: rollout) }
+            let limits = #"{"timestamp":"2026-12-18T01:00:00.000Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":42.0,"window_minutes":300,"resets_at":1797562800}}}}"# + "\\n"
+            var data = Data()
+            for pad in 0..<3 {
+                let text = String(repeating: "한", count: 100_000) + String(repeating: "x", count: pad)
+                data = Data((#"{"type":"response_item","payload":{"text":""# + text + #""}}"# + "\\n" + limits).utf8)
+                if String(data: data.suffix(256 * 1024), encoding: .utf8) == nil { break }
+            }
+            precondition(String(data: data.suffix(256 * 1024), encoding: .utf8) == nil, "The window starts inside a character")
+            try data.write(to: rollout)
+            let events = CodexScan.limitEvents(in: rollout)
+            precondition(events.count == 1, "A window cut inside a character still reads the limits")
+            if case .limits(let read, _) = events.first { precondition(read.primary?.usedPercent == 42) }
+        }
         print("PASS: discovery excludes import/open/settings-only sessions; real Codex work, tools and questions preserved; restart and split JSONL/UTF-8")
     }
 }

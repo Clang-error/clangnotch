@@ -101,17 +101,14 @@ struct CodexScan: Sendable {
         return date
     }
 
-    /// The limits and out-of-usage ends in a rollout's last 256 KB, newest line first.
+    /// The limits and out-of-usage ends in a rollout's last 256 KB, newest line first. Decoded a
+    /// line at a time: the window can start inside a Korean character, and decoding it whole
+    /// then failed and dropped every limit in the file.
     static func limitEvents(in file: URL) -> [LimitEvent] {
-        let maximumBytes: UInt64 = 256 * 1024
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
-        defer { try? handle.close() }
-        let fileSize = handle.seekToEndOfFile()
-        handle.seek(toFileOffset: fileSize > maximumBytes ? fileSize - maximumBytes : 0)
-        guard let data = try? handle.readToEnd(), let content = String(data: data, encoding: .utf8) else { return [] }
+        guard let lines = SessionFileTail.lastLines(of: file, before: nil, bytes: 256 * 1024, keep: .max)?.lines else { return [] }
 
         var events: [LimitEvent] = []
-        for line in content.components(separatedBy: .newlines).reversed() {
+        for line in lines.reversed() {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   json["type"] as? String == "event_msg",
                   let payload = json["payload"] as? [String: Any] else { continue }
