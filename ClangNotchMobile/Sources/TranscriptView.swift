@@ -463,8 +463,34 @@ private struct MarkdownText: View {
 
     private enum Block {
         case text([String])
-        /// Code and tables: one font, scrolled sideways rather than wrapped.
+        /// Code: one font, scrolled sideways rather than wrapped.
         case fixed(String)
+        case table(Table)
+    }
+
+    /// A phone is too narrow for columns: each row is drawn as a card, its first cell the title.
+    private struct Table {
+        var columns: [String]
+        var rows: [[String]]
+
+        /// Nil when the lines lack the `|---|` line under the header.
+        init?(_ lines: [String]) {
+            guard lines.count >= 3,
+                  Self.cells(lines[1]).allSatisfy({ !$0.isEmpty && $0.allSatisfy(":-".contains) }) else { return nil }
+            let columns = Self.cells(lines[0])
+            self.columns = columns
+            rows = lines.dropFirst(2).map { line in
+                let cells = Self.cells(line)
+                return columns.indices.map { $0 < cells.count ? cells[$0] : "" }
+            }
+        }
+
+        private static func cells(_ line: String) -> [String] {
+            var line = Substring(line)
+            if line.hasPrefix("|") { line = line.dropFirst() }
+            if line.hasSuffix("|") { line = line.dropLast() }
+            return line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
     }
 
     var body: some View {
@@ -483,11 +509,36 @@ private struct MarkdownText: View {
                             .padding(.vertical, 10)
                     }
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.07)))
+                case .table(let table):
+                    Self.cards(table)
                 }
             }
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static func cards(_ table: Table) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { Hairline() }
+                VStack(alignment: .leading, spacing: 4) {
+                    inline(row[0]).font(.subheadline.weight(.semibold))
+                    ForEach(Array(table.columns.indices.dropFirst()), id: \.self) { column in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            inline(table.columns[column]).font(.footnote).foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            inline(row[column]).font(.subheadline).multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            }
+        }
+        .background(shape.fill(Color.primary.opacity(0.05)))
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
     }
 
     private static func blocks(_ text: String) -> [Block] {
@@ -496,7 +547,11 @@ private struct MarkdownText: View {
         var code: [String]?
         var table: [String] = []
         func flushText() { if !lines.isEmpty { blocks.append(.text(lines)); lines = [] } }
-        func flushTable() { if !table.isEmpty { blocks.append(.fixed(table.joined(separator: "\n"))); table = [] } }
+        func flushTable() {
+            guard !table.isEmpty else { return }
+            blocks.append(Table(table).map(Block.table) ?? .fixed(table.joined(separator: "\n")))
+            table = []
+        }
         for raw in text.components(separatedBy: "\n") {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") {
