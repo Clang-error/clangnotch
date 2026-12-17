@@ -10,7 +10,7 @@ struct PermissionEdgeChecks {
         precondition(written("cat ~/.ssh/id_ed25519.pub").isEmpty, "the public key is meant to be shared")
         precondition(written("cat ~/.ssh/known_hosts").isEmpty, "known_hosts holds no secret")
         precondition(written("cat ~/.ssh/authorized_keys").isEmpty, "authorized_keys holds public keys")
-        precondition(written("vim ~/.ssh/config") == [.secrets], "the SSH config names keys and hosts")
+        precondition(written("vim ~/.ssh/config").isEmpty, "the SSH config lists hosts, not keys")
         precondition(written("cat .env") == [.secrets] && written("cat .env.local") == [.secrets], ".env and .env.local")
         precondition(written("cp .env.example .env.sample").isEmpty, "a template is not a secret")
         precondition(written("cat ~/.aws/credentials") == [.secrets], "cloud credentials")

@@ -217,7 +217,7 @@ enum TranscriptAudit {
     /// argument is one: copying one of them away only reads it.
     private static func writes(to targets: String) -> String {
         #"(?:(?:>>?|\btee\b(?:\s+-a)?|\bsed\s+-i[^\n;|&]*|\bcat\b[^\n;|&]*>)\s*\S*(?:"# + targets
-            + #")|\b(?:cp|mv|install|ln)\b[^\n;|&]*\s['"]?\S*(?:"# + targets + #")\S*['"]?\s*(?=$|[;&|)\n]))"#
+            + #")|(?<![\w./~-])(?:cp|mv|install|ln)\b[^\n;|&]*\s['"]?\S*(?:"# + targets + #")\S*['"]?\s*(?=$|[;&|)\n]))"#
     }
     private static let agentConfigWriteRegex = compile(
         writes(to: agentConfigTargets) + #"|\bcd\b[^\n]*\.(?:claude|codex|gemini|ssh)[^\n]*&&[^\n]*"# + writes(to: #"(?:settings(?:\.local)?\.json|hooks\.json|config\.toml|authorized_keys|config)\b"#)
@@ -233,7 +233,7 @@ enum TranscriptAudit {
     )
     private static let secretWriteOrKeychainRegex = compile(
         #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=[^\n;&|]*\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
-        + shellRedirectPrefix + #"(?:\.ssh[/\\]|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
+        + shellRedirectPrefix + #"(?:\.ssh[/\\](?!config\b)|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
     )
 
     /// Stores of logins the short list in `PermissionRisk` leaves out: browsers, the agents' own
@@ -419,7 +419,6 @@ enum TranscriptAudit {
             for rawPath in filePaths where !rawPath.isEmpty {
                 let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
                 let base = basename(normalized)
-                let isSSHConfig = normalized.lowercased().hasSuffix("/.ssh/config") || normalized.lowercased() == ".ssh/config"
 
                 if matches(selfTamperPathRegex, in: normalized) {
                     appendUnique(.selfTamper)
@@ -432,7 +431,6 @@ enum TranscriptAudit {
                         }
                         matchedBasename = matchedBasename ?? base
                     }
-                    if isSSHConfig { touchedSecret = true }
                 } else if matches(loginConfigPathRegex, in: normalized) {
                     if isWriteTool {
                         appendUnique(.loginConfig)

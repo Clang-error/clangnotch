@@ -249,6 +249,8 @@ private final class Reader {
         "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "-j", "--threads", "-M", "--max-columns",
         "--max-count", "--max-depth", "--sort", "--sortr", "-r", "--replace", "--context", "--after-context", "--before-context",
     ]
+    private static let agents: Set<String> = ["agy", "claude", "codex", "gemini"]
+    private static let promptOptions: Set<String> = ["-p", "--prompt", "--print"]
     private static let readers: Set<String> = ["head", "tail", "wc", "sort", "uniq", "cut", "tr", "cat", "less", "more",
                                                "column", "nl", "grep", "egrep", "fgrep", "rg"]
 
@@ -513,9 +515,17 @@ private final class Reader {
         let name = first.word.text
         if ["if", "while", "until", "for", "case", "select"].contains(name) { openCompounds += 1 }
         if ["fi", "done", "esac"].contains(name) { openCompounds = max(0, openCompounds - 1) }
-        guard depth == 0, nesting == 1, openCompounds == 0, !redirectsOutput else { return ([], false) }
+        guard depth == 0, nesting == 1, openCompounds == 0 else { return ([], false) }
         let args = Array(words.dropFirst())
         let raws = args.map(\.raw)
+        if Self.agents.contains(name), name != "codex" || ["exec", "e"].contains(raws.first) {
+            // The prompt handed to another agent: what that agent then runs goes through its own hooks.
+            let prompts = args.indices.filter { index in
+                index == 0 ? !raws[0].hasPrefix("-") : (!raws[index - 1].hasPrefix("-") || Self.promptOptions.contains(raws[index - 1]))
+            }
+            return (prompts.map { args[$0] }.filter(\.isQuotedText).map(\.sourceRange), false)
+        }
+        guard !redirectsOutput else { return ([], false) }
         var reads = Self.readers.contains(name)
         // `sort -o file` and `uniq in out` write a file.
         if name == "sort", raws.contains(where: { $0.hasPrefix("-o") || $0.hasPrefix("--output") }) { reads = false }

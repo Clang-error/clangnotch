@@ -30,6 +30,8 @@ struct PermissionRiskChecks {
 
         precondition(risks("cat ~/.ssh/id_ed25519") == [.secrets], "SSH key")
         precondition(risks("security find-generic-password -s foo -w") == [.secrets], "Keychain read")
+        precondition(risks("security find-identity -v -p codesigning").isEmpty, "Signing identities are public")
+        precondition(risks("security find-certificate -c 'Developer ID' -p").isEmpty, "A certificate is public")
         precondition(risks("cat .env") == [.secrets], ".env")
         precondition(risks("/Users/me/project/.env", "Read") == [.secrets], "Reading .env with the Read tool")
         precondition(risks("cat ~/.aws/credentials") == [.secrets], "Cloud credentials")

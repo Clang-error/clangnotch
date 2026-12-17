@@ -82,9 +82,9 @@ enum PermissionRisk: CaseIterable, Equatable {
              #"(?i)\b(start-process|saps|start)\b[^\n]*\s-verb\s+['"]?runas\b"#,
              #"(?i)(^|[\s;&|(])runas(\.exe)?\s+/"#]
         case .secrets:
-            [#"(^|[\s'"=/~\\])\.ssh(?:[/\\](?!known_hosts\b|authorized_keys\b|[^\s'"/\\]*\.pub\b)|\b(?![/\\]))"#,
+            [#"(^|[\s'"=/~\\])\.ssh(?:[/\\](?!known_hosts\b|authorized_keys\b|config\b|[^\s'"/\\]*\.pub\b)|\b(?![/\\]))"#,
              #"\bid_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub\b)"#,
-             #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=[^\n;&|]*\s-[a-zA-Z]*[wg]\b)|find-(?!generic-password\b|internet-password\b)|dump-|export-)"#,
+             #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=[^\n;&|]*\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)"#,
              #"(^|[\s'"@/\\])\.env(?:\.(?!(?:example|sample|template|dist)(?![\w-]))[\w-]+)*($|[\s'";|&)])"#,
              #"\.aws[/\\]credentials|\.gnupg\b|\.netrc\b"#,
              #"(?i)\bcmdkey(\.exe)?\s+/list\b|\bvaultcmd(\.exe)?\b"#]
