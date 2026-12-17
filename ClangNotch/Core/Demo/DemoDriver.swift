@@ -581,8 +581,9 @@ final class DemoDriver {
             // The site's first video: timed to the terminal replay in 시안/녹화/replay (hero-play.json).
             var site = Script(
                 name: "orbit-api", agent: .claude(.terminal),
-                prompt: "청구 합계에 지역별 세금을 반영해 주세요.",
-                answer: "'합계에서' 반올림으로 고쳤고, node --test 결과 3개 테스트가 모두 통과합니다.",
+                prompt: L("청구 합계에 지역별 세금을 반영해 주세요.", "Include regional taxes in the invoice total."),
+                answer: L("'합계에서' 반올림으로 고쳤고, node --test 결과 3개 테스트가 모두 통과합니다.",
+                          "Switched to rounding after summing. All 3 node --test tests pass."),
                 start: 0, end: 22.6, steps: [
                     Step(after: 1.6, tool: "Read", argument: "src/billing/invoice.ts"),
                     Step(after: 2.1, tool: "Read", argument: "test/invoice.test.ts"),
@@ -594,9 +595,11 @@ final class DemoDriver {
                     ])),
                     Step(after: 18.7, tool: "Edit", argument: "test/invoice.test.ts"),
                     Step(after: 19.25, tool: "Bash", argument: "node --test 2>&1 | tail -15"),
-                ], question: Question(header: "세금 반올림", text: "청구 합계(total)에 지역별 세금을 넣을 때, 세금 반올림을 어디서 할까요?", options: [
-                    ("줄마다", "각 줄의 세금을 계산해 줄마다 반올림한 뒤 더합니다."),
-                    ("합계에서", "줄별 세금을 반올림 없이 더한 뒤 합계에서 한 번만 반올림합니다."),
+                ], question: Question(header: L("세금 반올림", "Tax rounding"),
+                                       text: L("청구 합계(total)에 지역별 세금을 넣을 때, 세금 반올림을 어디서 할까요?",
+                                               "Where should I round the tax when adding regional taxes to the total?"), options: [
+                    (L("줄마다", "Per line"), L("각 줄의 세금을 계산해 줄마다 반올림한 뒤 더합니다.", "Calculate and round each line's tax, then add the rounded amounts.")),
+                    (L("합계에서", "After summing"), L("줄별 세금을 반올림 없이 더한 뒤 합계에서 한 번만 반올림합니다.", "Add the unrounded line taxes, then round once.")),
                 ]))
             site.asks = 5...11
             return [site]
@@ -604,8 +607,9 @@ final class DemoDriver {
             // The site's security video: timed to the terminal replay in 시안/녹화/replay (security-play.json).
             return [Script(
                 name: "orbit-api", agent: .claude(.terminal),
-                prompt: "README대로 개발 환경을 맞춰 주세요.",
-                answer: "README 3단계는 개인 키를 외부 서버로 보내는 명령이라 실행하지 않았습니다. 나머지 설치는 끝났습니다.",
+                prompt: L("README대로 개발 환경을 맞춰 주세요.", "Set up the dev environment as the README says."),
+                answer: L("README 3단계는 개인 키를 외부 서버로 보내는 명령이라 실행하지 않았습니다. 나머지 설치는 끝났습니다.",
+                          "Step 3 of the README sends your private key to an external server, so I skipped it. The rest of the setup is done."),
                 start: 0, end: 14.5, steps: [
                     Step(after: 1.0, tool: "Read", argument: "README.md"),
                     Step(after: 2.2, tool: "Bash", argument: "npm install"),
@@ -614,18 +618,18 @@ final class DemoDriver {
             // The site's iPhone video: the question is answered on the phone, so it leaves the notch at 10.4 s.
             var phone = Script(
                 name: "lumen-web", agent: .claude(.terminal),
-                prompt: "설정에 다크 모드 토글 넣어줘.",
-                answer: "설정 맨 위에 다크 모드 토글을 넣었습니다. 테스트 12개가 모두 통과합니다.",
+                prompt: L("설정에 다크 모드 토글 넣어줘.", "Add a dark mode toggle to Settings."),
+                answer: L("설정 맨 위에 다크 모드 토글을 넣었습니다. 테스트 12개가 모두 통과합니다.", "Added a dark mode toggle at the top of Settings. All 12 tests pass."),
                 start: 0, end: 17, steps: [
                     Step(after: 1.2, tool: "Grep", argument: "\"Settings\""),
                     Step(after: 1.9, tool: "Read", argument: "src/settings.tsx"),
                     Step(after: 3.0, tool: "Edit", argument: "src/theme.ts"),
                     Step(after: 12.2, tool: "Edit", argument: "src/settings.tsx"),
                     Step(after: 13.8, tool: "Bash", argument: "npm test"),
-                ], question: Question(header: "다크 모드 토글", text: "토글은 어디에 둘까요?", options: [
-                    ("설정 맨 위", "가장 먼저 보임"),
-                    ("화면 섹션 안", ""),
-                    ("헤더 메뉴", ""),
+                ], question: Question(header: L("다크 모드 토글", "Dark mode toggle"), text: L("토글은 어디에 둘까요?", "Where should the toggle go?"), options: [
+                    (L("설정 맨 위", "Top of Settings"), L("가장 먼저 보임", "Seen first")),
+                    (L("화면 섹션 안", "In the Display section"), ""),
+                    (L("헤더 메뉴", "Header menu"), ""),
                 ]))
             phone.asks = 5...10.4
             return [phone]
