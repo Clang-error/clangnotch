@@ -15,7 +15,7 @@ Needs ClangNotch 2.0.2 or later on the Mac, and [Tailscale](https://tailscale.co
 On the Mac, open ClangNotch's **Settings → Mobile → Mobile app → Add device**. A QR code shows; scan it with the iPhone app, or paste its link.
 
 <p align="center">
-  <img src="assets/mobile/en-0-pairing.webp" width="30%" alt="The iPhone app's pairing screen">
+  <img src="assets/mobile/en-0-pairing-1218.webp" width="30%" alt="The iPhone app's pairing screen">
 </p>
 
 ## Agents

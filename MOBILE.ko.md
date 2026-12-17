@@ -15,7 +15,7 @@ ClangNotch의 아이폰 앱입니다. 맥에서 실행 중인 Claude Code, Codex
 맥의 ClangNotch에서 **설정 → 모바일 → 모바일 앱 연결 → 기기 추가**를 열면 QR 코드가 표시됩니다. 아이폰 앱으로 스캔하거나 링크를 붙여 넣으면 연결됩니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-0-pairing.webp" width="30%" alt="아이폰 앱의 기기 연결 화면">
+  <img src="assets/mobile/ko-0-pairing-1218.webp" width="30%" alt="아이폰 앱의 기기 연결 화면">
 </p>
 
 ## 에이전트
