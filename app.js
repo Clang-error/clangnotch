@@ -393,7 +393,7 @@
     if (toggle) toggle.setAttribute("aria-pressed", String(currentLang === "ko"));
 
     const overview = document.getElementById("phone-overview");
-    if (overview) overview.src = `assets/mobile/${currentLang}-1-overview-1216.webp`;
+    if (overview) overview.src = currentLang === "ko" ? "assets/mobile/ko-1-overview-1218.webp" : "assets/mobile/en-1-overview-1218.webp";
     // The scene videos: English sources in the page, the Korean ones in data-ko. The page holds them
     // at preload="none" so nothing loads before the language is known.
     document.querySelectorAll("video:has(source[data-ko])").forEach((video) => {
