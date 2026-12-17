@@ -1,11 +1,11 @@
 import AppKit
 
-/// `open ClangNotch.app --args --demo [--demo-scene claude|codex|both|hero|prerun|ssh|site|sitesec|sitephone|tools|many|airpods|airpodslid|airpodslow|media|player|osd|lowbattery|tether|macbattery|idle] [--demo-levels FILE] [--demo-art <file>]`:
+/// `open ClangNotch.app --args --demo [--demo-scene claude|codex|both|hero|prerun|ssh|site|sitesec|sitephone|orchestra|tools|many|airpods|airpodslid|airpodslow|media|player|osd|lowbattery|tether|macbattery|idle] [--demo-levels FILE] [--demo-art <file>]`:
 /// the notch runs on made-up sessions and data for screen recordings. Nothing real is read.
 enum DemoMode {
     static let isActive = CommandLine.arguments.contains("--demo")
 
-    enum Scene: String { case claude, codex, both, gemini, hero, prerun, ssh, chatq, secaudit, site, sitesec, sitephone, tools, many, airpods, airpodslid, airpodslow, media, player, osd, hud, lowbattery, tether, macbattery, idle, glass }
+    enum Scene: String { case claude, codex, both, gemini, hero, prerun, ssh, chatq, secaudit, site, sitesec, sitephone, orchestra, tools, many, airpods, airpodslid, airpodslow, media, player, osd, hud, lowbattery, tether, macbattery, idle, glass }
 
     /// Seconds after launch, once the launch announcement and the startup glow are gone.
     /// docs/demo-pipeline/record.sh reads this literal, so keep it a plain number.
@@ -81,7 +81,7 @@ final class DemoDriver {
         // floor, not what the app uses when it is quiet.
         if DemoMode.scene == .idle { return }
         switch DemoMode.scene {
-        case .claude, .codex, .both, .gemini, .hero, .prerun, .ssh, .chatq, .secaudit, .site, .sitesec, .sitephone, .many: applyUtilityTabs()
+        case .claude, .codex, .both, .gemini, .hero, .prerun, .ssh, .chatq, .secaudit, .site, .sitesec, .sitephone, .orchestra, .many: applyUtilityTabs()
         default: break
         }
         if DemoMode.scene == .tools {
@@ -383,6 +383,14 @@ final class DemoDriver {
         var change: ToolChange? = nil
     }
 
+    private struct Subagent {
+        /// Seconds after the session's start.
+        let after: TimeInterval
+        let description: String
+        let tool: String
+        let argument: String
+    }
+
     private struct Question {
         let header: String
         let text: String
@@ -413,6 +421,7 @@ final class DemoDriver {
         var nextStep: NextStep? = nil
         /// Seconds the box is up, unless a button is picked in the notch first.
         var offers: ClosedRange<TimeInterval> = 30.5...46
+        var subagents: [Subagent] = []
         var id: String {
             switch agent {
             case .codex: return "demo-\(name)"
@@ -633,6 +642,20 @@ final class DemoDriver {
                 ]))
             phone.asks = 5...10.4
             return [phone]
+        case .orchestra:
+            // The site's wing shot: one Claude session running five subagents.
+            return [Script(
+                name: "orbit-api", agent: .claude(.terminal),
+                prompt: L("느린 API 엔드포인트를 서브에이전트 5개로 나눠 찾아 주세요.", "Find the slow API endpoints with five subagents."),
+                answer: L("가장 느린 곳은 /reports였고, N+1 쿼리 두 곳을 고쳤습니다.", "/reports was the slowest. Fixed two N+1 queries."),
+                start: 0, end: 600, steps: [],
+                subagents: [
+                    Subagent(after: 0.6, description: L("느린 엔드포인트 측정", "Profile slow endpoints"), tool: "Bash", argument: "npm run bench"),
+                    Subagent(after: 1.0, description: L("N+1 쿼리 찾기", "Find N+1 queries"), tool: "Grep", argument: "findMany"),
+                    Subagent(after: 1.4, description: L("캐시 헤더 점검", "Check cache headers"), tool: "Read", argument: "src/http/cache.ts"),
+                    Subagent(after: 1.8, description: L("인증 미들웨어 추적", "Trace auth middleware"), tool: "Read", argument: "src/auth/middleware.ts"),
+                    Subagent(after: 2.2, description: L("부하 테스트 작성", "Write a load test"), tool: "Write", argument: "test/load.k6.js"),
+                ])]
         case .tools, .airpods, .airpodslid, .airpodslow, .media, .player, .osd, .hud, .lowbattery, .tether, .macbattery, .idle, .glass: return []
 
         case .ssh:
@@ -735,6 +758,16 @@ final class DemoDriver {
                 if working {
                     state.turnStartTime = time(script.start)
                     state.isThinking = state.activeTools.isEmpty && !asking
+                    state.subagents = script.subagents.enumerated().compactMap { index, agent in
+                        let begin = script.start + agent.after
+                        guard t >= begin else { return nil }
+                        let id = "demo-\(loop)-\(script.name)-agent-\(index)"
+                        return ClaudeSubagent(id: id, description: agent.description, agentType: "general-purpose",
+                                              awaitedToolUseId: nil,
+                                              tool: ClaudeToolExecution(id: id + "-tool", toolName: agent.tool,
+                                                                        argument: agent.argument, startTime: time(begin)),
+                                              startTime: time(begin))
+                    }
                 }
                 if asking, let question = script.question {
                     state.pendingInputRequests = [ClaudeInputRequest(id: "demo-\(loop)-\(script.name)-question", input: [
