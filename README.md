@@ -154,9 +154,9 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 Your Mac's sessions, limits, and token usage on your iPhone, paired via QR code over Tailscale. Open a session to read its conversation and answer questions. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations).
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1216.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">
-  <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
-  <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="A session's conversation: prompts, replies, and collapsed tool calls">
+  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">
+  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="A session's conversation: prompts, replies, and collapsed tool calls">
 </p>
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)

@@ -25,9 +25,9 @@ ClangNotch의 아이폰 앱입니다. 맥에서 실행 중인 Claude Code, Codex
 에이전트마다 별도의 페이지가 있어 한도와 초기화까지의 예상 사용량, 세션, 토큰(최근 1일, 30일, 누적), 일별 및 주별 작업량을 확인할 수 있습니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-1-overview-1213.webp" width="30%" alt="전체: 세 에이전트의 한도와 세션">
-  <img src="assets/mobile/ko-2-claude-1213.webp" width="30%" alt="Claude 페이지: 한도, 세션, 토큰">
-  <img src="assets/mobile/ko-3-gemini-1213.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
+  <img src="assets/mobile/ko-1-overview-1218.webp" width="30%" alt="전체: 세 에이전트의 한도와 세션">
+  <img src="assets/mobile/ko-2-claude-1218.webp" width="30%" alt="Claude 페이지: 한도, 세션, 토큰">
+  <img src="assets/mobile/ko-3-gemini-1218.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
 </p>
 
 마지막으로 불러온 정보를 아이폰에 저장해 두기 때문에, 앱을 열면 바로 표시되고 맥이 응답하는 대로 최신 정보로 갱신됩니다.
@@ -39,8 +39,8 @@ ClangNotch의 아이폰 앱입니다. 맥에서 실행 중인 Claude Code, Codex
 노치에서 응답할 수 있는 질문이 대기 중인 세션이라면 아이폰에서 선택지를 골라 답할 수 있습니다. Codex 질문에 답하려면 맥의 설정 → Codex에서 **Codex 질문에 노치에서 답하기**를 켜야 합니다. 권한 요청은 맥에서 응답해야 합니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-7-conversation-1213.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
-  <img src="assets/mobile/ko-8-answer-1213.webp" width="30%" alt="선택지를 고르는 답변 대기 질문">
+  <img src="assets/mobile/ko-7-conversation-1218.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
+  <img src="assets/mobile/ko-8-answer-1218.webp" width="30%" alt="선택지를 고르는 답변 대기 질문">
 </p>
 
 ## 네트워크와 배터리
@@ -48,8 +48,8 @@ ClangNotch의 아이폰 앱입니다. 맥에서 실행 중인 Claude Code, Codex
 **네트워크**에서는 맥의 앱별 Wi-Fi 및 테더링 데이터 사용량을 오늘, 7일, 30일 기준으로 확인할 수 있습니다(ClangNotch에서 앱별 사용량을 켠 경우). **배터리**에서는 맥과 ClangNotch가 감지하는 기기(에어팟, 아이패드, 키보드)의 배터리 상태를 보여 줍니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-4-network-1213.webp" width="30%" alt="네트워크: 앱별 Wi-Fi 사용량">
-  <img src="assets/mobile/ko-5-battery-1213.webp" width="30%" alt="배터리: 맥과 다른 기기">
+  <img src="assets/mobile/ko-4-network-1218.webp" width="30%" alt="네트워크: 앱별 Wi-Fi 사용량">
+  <img src="assets/mobile/ko-5-battery-1218.webp" width="30%" alt="배터리: 맥과 다른 기기">
 </p>
 
 ## 다이내믹 아일랜드와 잠금 화면

@@ -25,9 +25,9 @@ On the Mac, open ClangNotch's **Settings → Mobile → Mobile app → Add devic
 Each agent has its own page with its limits and where they're heading by the reset, its sessions, its tokens (last day, 30 days, all time) and its activity by day or week.
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1213.webp" width="30%" alt="All: three agents' limits and their sessions">
-  <img src="assets/mobile/en-2-claude-1213.webp" width="30%" alt="The Claude page: limits, sessions, tokens">
-  <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="All: three agents' limits and their sessions">
+  <img src="assets/mobile/en-2-claude-1218.webp" width="30%" alt="The Claude page: limits, sessions, tokens">
+  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
 </p>
 
 The last reading stays on the iPhone, so the app shows it at once when it opens and updates as the Mac answers.
@@ -39,8 +39,8 @@ Tap a session to read its conversation: your prompts, the agent's replies, and e
 When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex. Permission requests are answered on the Mac.
 
 <p align="center">
-  <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
-  <img src="assets/mobile/en-8-answer-1213.webp" width="30%" alt="A waiting question with options to pick">
+  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
+  <img src="assets/mobile/en-8-answer-1218.webp" width="30%" alt="A waiting question with options to pick">
 </p>
 
 ## Network and Battery
@@ -48,8 +48,8 @@ When a session waits on a question that the notch could answer, pick an option o
 **Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards.
 
 <p align="center">
-  <img src="assets/mobile/en-4-network-1213.webp" width="30%" alt="Network: data by app on Wi-Fi">
-  <img src="assets/mobile/en-5-battery-1213.webp" width="30%" alt="Battery: the Mac and other devices">
+  <img src="assets/mobile/en-4-network-1218.webp" width="30%" alt="Network: data by app on Wi-Fi">
+  <img src="assets/mobile/en-5-battery-1218.webp" width="30%" alt="Battery: the Mac and other devices">
 </p>
 
 ## Dynamic Island and Lock Screen

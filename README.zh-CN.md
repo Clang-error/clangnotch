@@ -158,9 +158,9 @@ Mac 电量分别降至 20% 和 10% 时，也会以同样方式弹出低电量下
 通过 Tailscale 扫码配对，在 iPhone 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容并回答问题。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上）。
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1216.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
-  <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="Gemini 详情页：额度、会话、Token 用量与活跃记录">
-  <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="会话详情页：提示词、回复以及折叠展示的工具调用">
+  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
+  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="Gemini 详情页：额度、会话、Token 用量与活跃记录">
+  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="会话详情页：提示词、回复以及折叠展示的工具调用">
 </p>
 
 [加入 TestFlight 测试](https://testflight.apple.com/join/sAyxH86z) · [了解 iPhone 端详情](MOBILE.md) · [隐私政策](PRIVACY.md)

@@ -152,9 +152,9 @@
 맥의 세션, 한도, 토큰을 아이폰에서 확인합니다. Tailscale을 통해 QR 코드로 연결하고, 세션을 열어 대화를 읽고 질문에 답할 수 있습니다. 맥에 ClangNotch 2.0.2 이상(대화 보기는 2.1.0 이상)이 필요합니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-1-overview-1216.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
-  <img src="assets/mobile/ko-3-gemini-1213.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
-  <img src="assets/mobile/ko-7-conversation-1213.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
+  <img src="assets/mobile/ko-1-overview-1218.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
+  <img src="assets/mobile/ko-3-gemini-1218.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
+  <img src="assets/mobile/ko-7-conversation-1218.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
 </p>
 
 [TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 자세히](MOBILE.ko.md) · [개인정보 처리방침](PRIVACY.ko.md)
