@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// A page of a session's conversation for ClangNotch Mobile (`POST /transcript`), read from the
 /// end of its file back: the person's prompts, the agent's words, its questions, and the tools it
@@ -129,6 +131,84 @@ enum MobileTranscriptReader {
         MobileTranscriptItem(id: id, kind: kind, text: clipped(text), detail: detail, options: options, at: at)
     }
 
+    private static func answer(_ id: String, _ text: String, cwd: String?, at: Date?) -> MobileTranscriptItem {
+        var answer = item(id, .answer, text, at: at)
+        answer.images = imagePaths(in: text, cwd: cwd)
+        return answer
+    }
+
+    // MARK: Images
+
+    static let imageExtensions = "png|jpe?g|gif|webp|heic"
+    static let imagesPerAnswer = 6
+    /// Inline code first, which may hold spaces; then a bare path, up to where its extension ends.
+    private static let codeSpan = try! NSRegularExpression(
+        pattern: "`([^`\\n]+\\.(?:\(imageExtensions)))`", options: .caseInsensitive)
+    private static let barePath = try! NSRegularExpression(
+        pattern: "[^\\s`'\"()<>\\[\\]{}|,]+?\\.(?:\(imageExtensions))(?![A-Za-z0-9_])", options: .caseInsensitive)
+
+    /// The image files an answer names that are on this Mac; a relative path counts from `cwd`.
+    static func imagePaths(in text: String, cwd: String?) -> [String]? {
+        let whole = NSRange(text.startIndex..., in: text)
+        let named = codeSpan.matches(in: text, range: whole).compactMap { Range($0.range(at: 1), in: text) }
+            + barePath.matches(in: text, range: whole).compactMap { Range($0.range, in: text) }
+        var found: [String] = []
+        for range in named {
+            var path = String(text[range])
+            if path.hasPrefix("file://") { path = URL(string: path)?.path ?? path }
+            if path.hasPrefix("~") {
+                path = (path as NSString).expandingTildeInPath
+            } else if !path.hasPrefix("/") {
+                guard let cwd else { continue }
+                path = (cwd as NSString).appendingPathComponent(path)
+            }
+            path = (path as NSString).standardizingPath
+            var folder: ObjCBool = false
+            guard !found.contains(path), FileManager.default.fileExists(atPath: path, isDirectory: &folder), !folder.boolValue
+            else { continue }
+            found.append(path)
+            if found.count == imagesPerAnswer { break }
+        }
+        return found.isEmpty ? nil : found
+    }
+
+    /// Under the phone's 1 MiB reply with room for the headers.
+    static let imageReplyLimit = 900_000
+
+    /// A JPEG of an image file, scaled for a phone; nil for anything that isn't a readable image.
+    static func jpeg(_ path: String) -> Data? {
+        let file = URL(fileURLWithPath: path)
+        guard file.pathExtension.range(of: "^(\(imageExtensions))$", options: [.regularExpression, .caseInsensitive]) != nil,
+              let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, (values.fileSize ?? .max) <= 64 << 20,
+              let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        for (side, quality) in [(1600, 0.75), (1100, 0.6), (700, 0.5)] {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: side]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).flatMap(opaque) else { return nil }
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            if data.length <= imageReplyLimit { return data as Data }
+        }
+        return nil
+    }
+
+    /// JPEG has no alpha: a transparent image goes on white rather than black.
+    private static func opaque(_ image: CGImage) -> CGImage? {
+        guard ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo) else { return image }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(rect)
+        context.draw(image, in: rect)
+        return context.makeImage()
+    }
+
     private static func questions(_ list: [AgentInputQuestion], id: String, at: Date?) -> [MobileTranscriptItem] {
         list.enumerated().map { index, question in
             item("\(id).q\(index)", .question, question.question, options: question.options.map {
@@ -163,7 +243,7 @@ enum MobileTranscriptReader {
                 case "text":
                     let text = (block["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty, !text.contains("[Request interrupted") else { return [] }
-                    return [item(blockID, .answer, text, at: at)]
+                    return [answer(blockID, text, cwd: json["cwd"] as? String, at: at)]
                 case "tool_use":
                     guard let name = block["name"] as? String else { return [] }
                     if name == ClaudeTurnReader.questionTool {
@@ -225,7 +305,7 @@ enum MobileTranscriptReader {
             case "assistant":
                 let text = parts.compactMap { ["output_text", "text"].contains($0["type"] as? String) ? $0["text"] as? String : nil }
                     .joined().trimmingCharacters(in: .whitespacesAndNewlines)
-                return text.isEmpty ? [] : [item(id, .answer, text, at: at)]
+                return text.isEmpty ? [] : [answer(id, text, cwd: nil, at: at)]
             default:
                 return []
             }
@@ -266,7 +346,7 @@ enum MobileTranscriptReader {
             let prompt = GeminiTranscript.userRequest(content)
             return prompt.isEmpty ? [] : [item(id, .prompt, prompt, at: at)]
         case "PLANNER_RESPONSE":
-            var items = content.isEmpty ? [] : [item(id, .answer, content, at: at)]
+            var items = content.isEmpty ? [] : [answer(id, content, cwd: nil, at: at)]
             let calls = step["tool_calls"] as? [[String: Any]] ?? []
             for (number, call) in calls.enumerated() {
                 guard let name = call["name"] as? String else { continue }

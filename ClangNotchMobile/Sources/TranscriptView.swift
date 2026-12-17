@@ -198,7 +198,8 @@ struct TranscriptView: View {
                 let waiting = last && session?.state == .asking
                 QuestionTile(item: item, agent: agent ?? .claude, waiting: waiting)
             default:
-                AnswerLine(text: item.text, agent: agent ?? .claude, marked: !Self.isAnswer(previous))
+                AnswerLine(text: item.text, agent: agent ?? .claude, marked: !Self.isAnswer(previous),
+                           images: item.images ?? []) { await link.image(sessionID, path: $0) }
             }
         case .tools(let tools):
             let id = row.id
@@ -305,14 +306,138 @@ private struct AnswerLine: View {
     let agent: MobileAgent
     /// Only the first of the agent's lines in a row carries the mark.
     let marked: Bool
+    let images: [String]
+    let load: (String) async -> UIImage?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             AgentMark(agent: agent, size: 18)
                 .opacity(marked ? 1 : 0)
                 .padding(.top, 2)
-            MarkdownText(text: text)
+            VStack(alignment: .leading, spacing: 10) {
+                MarkdownText(text: text)
+                if !images.isEmpty { AnswerImages(paths: images, load: load) }
+            }
         }
+    }
+}
+
+/// The image files an answer names: one across the column, several in a row to swipe. A tap
+/// opens one full screen.
+private struct AnswerImages: View {
+    let paths: [String]
+    let load: (String) async -> UIImage?
+    @State private var shown: Shown?
+
+    struct Shown: Identifiable {
+        let path: String
+        let image: UIImage
+        var id: String { path }
+    }
+
+    var body: some View {
+        Group {
+            if paths.count == 1 {
+                Thumbnail(path: paths[0], height: nil, load: load) { shown = $0 }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(paths, id: \.self) { path in
+                            Thumbnail(path: path, height: 150, load: load) { shown = $0 }
+                        }
+                    }
+                }
+                .scrollClipDisabled()
+            }
+        }
+        .fullScreenCover(item: $shown) { ImageViewer(shown: $0) }
+    }
+
+    private struct Thumbnail: View {
+        let path: String
+        /// nil: the column's width, up to `tallest`.
+        let height: CGFloat?
+        let load: (String) async -> UIImage?
+        let open: (Shown) -> Void
+        @State private var image: UIImage?
+        @State private var failed = false
+
+        private static let tallest: CGFloat = 300
+        private var name: String { (path as NSString).lastPathComponent }
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    if let image {
+                        Button { open(Shown(path: path, image: image)) } label: {
+                            Image(uiImage: image).resizable().scaledToFit()
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: height == nil ? .infinity : nil, maxHeight: height ?? Self.tallest, alignment: .leading)
+                    } else {
+                        shape.fill(Color.primary.opacity(0.06))
+                            .overlay {
+                                if failed {
+                                    Image(systemName: "photo").foregroundStyle(.tertiary)
+                                } else {
+                                    ProgressView()
+                                }
+                            }
+                            .frame(width: height.map { $0 * 1.4 }, height: height ?? 160)
+                    }
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                .frame(height: height)
+                Text(name)
+                    .supportText()
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: height.map { _ in 220 }, alignment: .leading)
+            }
+            .task(id: path) {
+                image = await load(path)
+                failed = image == nil
+            }
+        }
+    }
+}
+
+/// One image on black, pinch to zoom, double tap back to fit.
+private struct ImageViewer: View {
+    let shown: AnswerImages.Shown
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: shown.image)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(max(1, scale * pinch))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .gesture(MagnifyGesture()
+                    .updating($pinch) { value, state, _ in state = value.magnification }
+                    .onEnded { scale = min(max(1, scale * $0.magnification), 6) })
+                .onTapGesture(count: 2) { withAnimation(.smooth(duration: 0.25)) { scale = 1 } }
+            HStack {
+                Text((shown.path as NSString).lastPathComponent)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 12)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36)
+                }
+                .glassCapsule()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+        }
+        .environment(\.colorScheme, .dark)
     }
 }
 

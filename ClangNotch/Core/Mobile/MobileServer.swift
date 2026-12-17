@@ -17,6 +17,7 @@ final class MobileServer {
         let body: Data?
         /// Sent as `ETag`.
         var tag: String? = nil
+        var type = "application/json"
 
         static func status(_ code: Int) -> Response { Response(status: code, body: nil) }
     }
@@ -169,7 +170,7 @@ private final class MobileConnection: @unchecked Sendable {
         guard !finished else { return }
         let body = response.body ?? Data()
         var data = Data("HTTP/1.1 \(response.status) \(Self.reason(response.status))\r\n".utf8)
-        if response.body != nil { data += Data("Content-Type: application/json\r\n".utf8) }
+        if response.body != nil { data += Data("Content-Type: \(response.type)\r\n".utf8) }
         if let tag = response.tag { data += Data("ETag: \(tag)\r\n".utf8) }
         data += Data("Content-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
         data += body

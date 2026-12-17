@@ -38,6 +38,7 @@ final class MacLink {
 
     private static let macKey = "pairedMac"
     @ObservationIgnored private var liveActivity: LiveActivityLink!
+    @ObservationIgnored private let images = NSCache<NSString, UIImage>()
 
     init() {
         mac = UserDefaults.standard.data(forKey: Self.macKey).flatMap { try? JSONDecoder().decode(Mac.self, from: $0) }
@@ -113,6 +114,25 @@ final class MacLink {
         return try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body)
     }
 
+    /// An image an answer names, as the Mac scaled it; nil when it gave none.
+    func image(_ session: String, path: String) async -> UIImage? {
+        let key = "\(session)\n\(path)" as NSString
+        if let kept = images.object(forKey: key) { return kept }
+        var image: UIImage?
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { image = Self.demoImage(path) }
+        #endif
+        if image == nil, let mac, let token = Keychain.token(),
+           let body = try? MobileWire.encoder.encode(MobileImageRequest(session: session, path: path)),
+           let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/image",
+                                                  token: token, body: body),
+           response.status == 200 {
+            image = UIImage(data: response.body)
+        }
+        if let image { images.setObject(image, forKey: key) }
+        return image
+    }
+
     /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
     func answer(_ session: String, question: String, picks: [[String]]) async -> Bool {
         #if DEBUG
@@ -156,7 +176,7 @@ final class MacLink {
                     | 서울 | 1.0% |
                     | 부산 | 0.8% |
 
-                    표는 분기마다 바뀔 수 있어서 출처 주소를 파일 위에 적어 두었습니다.
+                    표는 분기마다 바뀔 수 있어서 출처 주소를 파일 위에 적어 두었습니다. 지역별 세율 그림은 `docs/rates-map.png`, `docs/rates-chart.png`에 있습니다.
                     """, """
                     The published regional rates are in `taxTable.ts` now.
 
@@ -165,8 +185,8 @@ final class MacLink {
                     | Seoul | 1.0% |
                     | Busan | 0.8% |
 
-                    The table can change each quarter, so its source is noted at the top of the file.
-                    """), at: at(11)),
+                    The table can change each quarter, so its source is noted at the top of the file. The rates by region are drawn in `docs/rates-map.png` and `docs/rates-chart.png`.
+                    """), at: at(11), images: ["/Users/demo/orbit-api/docs/rates-map.png", "/Users/demo/orbit-api/docs/rates-chart.png"]),
                 .init(id: "p2", kind: .prompt, text: L("반올림은 원 단위 내림으로 해줘. 테스트도 돌려.", "Round down to the won. Run the tests too."), at: at(17)),
                 tool("t4", "Edit", "src/invoice/total.ts", 17.5), tool("t5", "Edit", "src/region/taxTable.ts", 18),
                 tool("t6", "Bash", "pnpm test billing", 18.4),
@@ -214,6 +234,25 @@ final class MacLink {
                                                    "The total is worked out in `Invoice.total()` alone, and `Address.region` already has the region: only the rate table is missing."),
                   at: at(2)),
         ], before: nil)
+    }
+
+    /// A stand-in for an image the demo's answer names.
+    private static func demoImage(_ path: String) -> UIImage {
+        let map = path.hasSuffix("map.png")
+        let size = map ? CGSize(width: 900, height: 1100) : CGSize(width: 1600, height: 900)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let colors = map ? [UIColor.systemTeal.cgColor, UIColor.systemIndigo.cgColor]
+                             : [UIColor.systemOrange.cgColor, UIColor.systemPink.cgColor]
+            let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil)!
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            let bars: [CGFloat] = [0.35, 0.6, 0.45, 0.8, 0.55]
+            for (index, bar) in bars.enumerated() where !map {
+                UIColor.white.withAlphaComponent(0.8).setFill()
+                let width = size.width / 9
+                UIRectFill(CGRect(x: width * (1 + CGFloat(index) * 1.5), y: size.height * (1 - bar) - 60,
+                                  width: width, height: size.height * bar))
+            }
+        }
     }
 
     private static var demoOptions: [MobileTranscriptItem.Option] {
