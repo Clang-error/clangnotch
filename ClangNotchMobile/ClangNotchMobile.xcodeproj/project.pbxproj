@@ -293,7 +293,7 @@
 				CODE_SIGN_ENTITLEMENTS = ClangNotchMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -324,7 +324,7 @@
 				CODE_SIGN_ENTITLEMENTS = ClangNotchMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -352,7 +352,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = Widgets.entitlements;
@@ -377,7 +377,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = Widgets.entitlements;
