@@ -234,22 +234,16 @@ private struct UsageLine: View {
                 let used = geo.size.width * CGFloat(min(percent, 100)) / 100
                 let ahead = landing.map { geo.size.width * CGFloat(min($0, 100)) / 100 } ?? 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.15))
-                    // The forecast hatched, so it can't be read as used.
+                    Self.track
                     if percent < 100, ahead > used + 2 {
-                        Hatching()
-                            .stroke(color.opacity(0.75), lineWidth: 1.2)
-                            .frame(width: ahead)
-                            .clipShape(Capsule())
+                        Capsule().fill(color.opacity(0.28)).frame(width: ahead)
                     }
                     if percent > 0 {
-                        Capsule()
-                            .fill(color)
-                            .frame(width: max(3, used))
+                        Self.usedPart(color).frame(width: max(Self.height, used))
                     }
                 }
             }
-            .frame(height: 5)
+            .frame(height: Self.height)
             Text("\(percent)%")
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
@@ -264,6 +258,29 @@ private struct UsageLine: View {
         }
     }
 
+    private static var glass: Bool { if #available(iOS 26, *) { true } else { false } }
+    private static var height: CGFloat { glass ? 8 : 5 }
+
+    /// Clear glass on iOS 26, as the app's bar. The fill is its own layer above the glass, so the
+    /// bar stays if the Lock Screen draws no glass.
+    private static var track: some View {
+        ZStack {
+            if #available(iOS 26, *) {
+                Color.clear.glassEffect(.clear.tint(Color(.systemBackground).opacity(0.2)), in: Capsule())
+            }
+            Capsule().fill(glass ? Color(.systemBackground).opacity(0.22) : Color.primary.opacity(0.15))
+        }
+    }
+
+    private static func usedPart(_ color: Color) -> some View {
+        ZStack {
+            if #available(iOS 26, *) {
+                Color.clear.glassEffect(.clear.tint(color.opacity(0.75)), in: Capsule())
+            }
+            Capsule().fill(glass ? color.opacity(0.6) : color)
+        }
+    }
+
     /// The icon's lamp while easy, amber a bit fast, red fast or spent, as the notch's states.
     static func color(_ tier: Int?, percent: Int) -> Color {
         if percent >= 100 { return StatePalette.danger }
@@ -272,20 +289,6 @@ private struct UsageLine: View {
         case 2: return StatePalette.danger
         default: return IconPalette.lamp
         }
-    }
-}
-
-/// Diagonal lines a shape (not a Canvas, which a Live Activity may not draw).
-private struct Hatching: Shape {
-    func path(in rect: CGRect) -> Path {
-        var lines = Path()
-        var x = rect.minX - rect.height
-        while x < rect.maxX {
-            lines.move(to: CGPoint(x: x, y: rect.maxY))
-            lines.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-            x += 3.5
-        }
-        return lines
     }
 }
 
