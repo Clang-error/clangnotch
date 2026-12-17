@@ -18,19 +18,19 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.webp" width="100%" alt="날개에서 작업 중인 Claude Code, Codex, Gemini, 노치에서 답하는 Codex 질문, 모든 에이전트의 한도와 세션 단계가 보이는 펼친 노치, 이어서 작업 완료">
+  <img src="assets/hero-ko.webp" width="100%" alt="세금 반올림을 묻는 Claude의 질문이 노치에 뜨고, 답을 받은 뒤 테스트 3개가 모두 통과합니다.">
 </p>
 
 ## 에이전트
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/agents-all-1213.webp" alt="에이전트 탭: 에이전트별 한도와 작업 중인 세션"><br><sub>모든 에이전트의 한도와 세션</sub></td>
-<td width="50%" align="center"><img src="assets/stills/session-steps-1213.webp" alt="세션의 단계와 파일 변경 내용"><br><sub>세션의 단계별 진행과 변경 내용</sub></td>
+<td width="50%" align="center"><img src="assets/stills/agents-all-1216.webp" alt="에이전트 탭: 에이전트별 한도와 작업 중인 세션"><br><sub>모든 에이전트의 한도와 세션</sub></td>
+<td width="50%" align="center"><img src="assets/stills/session-steps-1216.webp" alt="세션의 단계와 파일 변경 내용"><br><sub>세션의 단계별 진행과 변경 내용</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question-1213.webp" alt="선택지가 있는 Codex 질문에 노치에서 답하기"><br><sub>질문과 권한 요청에 노치에서 답하기</sub></td>
-<td width="50%" align="center"><img src="assets/stills/security-alert-1213.webp" alt="비밀 정보를 외부로 보내는 명령을 실행 전 노치에서 보류"><br><sub>위험해 보이는 명령은 한 번 더 확인</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question-1216.webp" alt="선택지가 있는 Claude 질문에 노치에서 답하기"><br><sub>질문과 권한 요청에 노치에서 답하기</sub></td>
+<td width="50%" align="center"><img src="assets/stills/security-alert-1216.webp" alt="비밀 정보를 외부로 보내는 명령을 실행 전 노치에서 보류"><br><sub>위험해 보이는 명령은 한 번 더 확인</sub></td>
 </tr>
 </table>
 
@@ -45,21 +45,21 @@
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-clipboard-1213.webp" alt="클립보드 기록"><br><sub>클립보드 기록</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-volume-1213.webp" alt="앱별 볼륨"><br><sub>앱별 볼륨</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-battery-1213.webp" alt="맥, 아이폰, 아이패드, 헤드폰 배터리"><br><sub>모든 기기 배터리</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-clipboard-1216.webp" alt="클립보드 기록"><br><sub>클립보드 기록</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-volume-1216.webp" alt="앱별 볼륨"><br><sub>앱별 볼륨</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-battery-1216.webp" alt="맥, 아이폰, 아이패드, 헤드폰 배터리"><br><sub>모든 기기 배터리</sub></td>
 </tr>
 <tr>
 <td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="속도 측정과 앱별 데이터 사용량"><br><sub>속도 측정과 앱별 데이터</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-sidecar-1213.webp" alt="아이패드 Sidecar와 디스플레이 배치"><br><sub>Sidecar와 디스플레이</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-keyboard-1213.webp" alt="키보드 잠금과 키 테스트"><br><sub>키보드 잠금과 키 테스트</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-sidecar-1216.webp" alt="아이패드 Sidecar와 디스플레이 배치"><br><sub>Sidecar와 디스플레이</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-keyboard-1216.webp" alt="키보드 잠금과 키 테스트"><br><sub>키보드 잠금과 키 테스트</sub></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-media.webp" alt="노치 아래 재생 드롭다운"><br><sub>지금 재생 중, 출력 기기 선택까지</sub></td>
-<td width="50%" align="center"><img src="assets/stills/dd-airpods.webp" alt="유닛별 배터리와 케이스가 보이는 에어팟 드롭다운"><br><sub>에어팟, 헤드셋 연결 시 배터리</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-media-1216.webp" alt="노치 아래 재생 드롭다운"><br><sub>지금 재생 중, 출력 기기 선택까지</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-airpods-1216.webp" alt="유닛별 배터리와 케이스가 보이는 에어팟 드롭다운"><br><sub>에어팟, 헤드셋 연결 시 배터리</sub></td>
 </tr>
 </table>
 
@@ -152,7 +152,7 @@
 맥의 세션, 한도, 토큰을 아이폰에서 확인합니다. Tailscale을 통해 QR 코드로 연결하고, 세션을 열어 대화를 읽고 질문에 답할 수 있습니다. 맥에 ClangNotch 2.0.2 이상(대화 보기는 2.1.0 이상)이 필요합니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-1-overview-1213.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
+  <img src="assets/mobile/ko-1-overview-1216.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
   <img src="assets/mobile/ko-3-gemini-1213.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
   <img src="assets/mobile/ko-7-conversation-1213.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
 </p>

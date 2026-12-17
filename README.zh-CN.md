@@ -22,19 +22,19 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.webp" width="100%" alt="Claude Code、Codex 和 Gemini 在刘海两侧运行，直接在刘海中回答 Codex 的问题，展开刘海查看各 Agent 的额度与会话步骤，最后显示 Done">
+  <img src="assets/hero-en.webp" width="100%" alt="Claude 关于税额舍入的问题从刘海处向下滑出。回答后，3 项测试全部通过。">
 </p>
 
 ## Agents
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/agents-all-1213.webp" alt="Agents 标签页：各 Agent 的额度与活跃会话"><br><sub>一览各 Agent 的额度与会话</sub></td>
-<td width="50%" align="center"><img src="assets/stills/session-steps-1213.webp" alt="会话中的每一步操作与文件改动"><br><sub>查看会话的每一步及文件改动</sub></td>
+<td width="50%" align="center"><img src="assets/stills/agents-all-en-1218.webp" alt="Agents 标签页：各 Agent 的额度与活跃会话"><br><sub>一览各 Agent 的额度与会话</sub></td>
+<td width="50%" align="center"><img src="assets/stills/session-steps-en-1218.webp" alt="会话中的每一步操作与文件改动"><br><sub>查看会话的每一步及文件改动</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question-1213.webp" alt="在刘海中直接回答 Codex 提出的选择题"><br><sub>直接回答问题、处理权限请求</sub></td>
-<td width="50%" align="center"><img src="assets/stills/security-alert-1213.webp" alt="试图向外发送敏感信息的命令在执行前被刘海拦截"><br><sub>危险命令执行前二次确认</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question-en-1218.webp" alt="在刘海中直接回答 Claude 提出的选择题"><br><sub>直接回答问题、处理权限请求</sub></td>
+<td width="50%" align="center"><img src="assets/stills/security-alert-en-1218.webp" alt="试图向外发送敏感信息的命令在执行前被刘海拦截"><br><sub>危险命令执行前二次确认</sub></td>
 </tr>
 </table>
 
@@ -49,21 +49,21 @@
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-clipboard-1213.webp" alt="剪贴板历史"><br><sub>剪贴板历史</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-volume-1213.webp" alt="分应用音量"><br><sub>分应用音量</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-battery-1213.webp" alt="Mac、iPhone、iPad 与耳机电量"><br><sub>所有设备电量</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-clipboard-en-1218.webp" alt="剪贴板历史"><br><sub>剪贴板历史</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-volume-en-1218.webp" alt="分应用音量"><br><sub>分应用音量</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-battery-en-1218.webp" alt="Mac、iPhone、iPad 与耳机电量"><br><sub>所有设备电量</sub></td>
 </tr>
 <tr>
 <td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="网速测试与分应用流量统计"><br><sub>测速与分应用流量</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-sidecar-1213.webp" alt="iPad 随航（Sidecar）控制与显示器排列"><br><sub>随航与显示器</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-keyboard-1213.webp" alt="键盘锁定与按键测试"><br><sub>键盘锁定与按键测试</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-sidecar-en-1218.webp" alt="iPad 随航（Sidecar）控制与显示器排列"><br><sub>随航与显示器</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-keyboard-en-1218.webp" alt="键盘锁定与按键测试"><br><sub>键盘锁定与按键测试</sub></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-media.webp" alt="刘海下方的媒体播放器下拉卡片"><br><sub>正在播放，支持切换音频输出设备</sub></td>
-<td width="50%" align="center"><img src="assets/stills/dd-airpods.webp" alt="AirPods 连接下拉卡片，显示左右耳机和充电盒电量"><br><sub>AirPods 与蓝牙耳机连接提示</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-media-en-1218.webp" alt="刘海下方的媒体播放器下拉卡片"><br><sub>正在播放，支持切换音频输出设备</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-airpods-en-1218.webp" alt="AirPods 连接下拉卡片，显示左右耳机和充电盒电量"><br><sub>AirPods 与蓝牙耳机连接提示</sub></td>
 </tr>
 </table>
 
@@ -158,7 +158,7 @@ Mac 电量分别降至 20% 和 10% 时，也会以同样方式弹出低电量下
 通过 Tailscale 扫码配对，在 iPhone 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容并回答问题。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上）。
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1213.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
+  <img src="assets/mobile/en-1-overview-1216.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
   <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="Gemini 详情页：额度、会话、Token 用量与活跃记录">
   <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="会话详情页：提示词、回复以及折叠展示的工具调用">
 </p>

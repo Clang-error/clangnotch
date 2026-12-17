@@ -18,19 +18,19 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.webp" width="100%" alt="Claude Code, Codex and Gemini running in the notch wings, a Codex question answered from the notch, the open notch showing every agent's limits and a session's steps, then Done">
+  <img src="assets/hero-en.webp" width="100%" alt="Claude's question about tax rounding drops from the notch; after the answer, all 3 tests pass.">
 </p>
 
 ## Agents
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/agents-all-1213.webp" alt="The Agents tab: limits for each agent and active sessions"><br><sub>Limits and sessions for every agent</sub></td>
-<td width="50%" align="center"><img src="assets/stills/session-steps-1213.webp" alt="A session's steps and changes in a file"><br><sub>Each step of a session, with file changes</sub></td>
+<td width="50%" align="center"><img src="assets/stills/agents-all-en-1218.webp" alt="The Agents tab: limits for each agent and active sessions"><br><sub>Limits and sessions for every agent</sub></td>
+<td width="50%" align="center"><img src="assets/stills/session-steps-en-1218.webp" alt="A session's steps and changes in a file"><br><sub>Each step of a session, with file changes</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-question-1213.webp" alt="A Codex question with options, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
-<td width="50%" align="center"><img src="assets/stills/security-alert-1213.webp" alt="A command trying to send secrets externally, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-question-en-1218.webp" alt="A Claude question with options, answered from the notch"><br><sub>Answer questions and permission requests</sub></td>
+<td width="50%" align="center"><img src="assets/stills/security-alert-en-1218.webp" alt="A command trying to send secrets externally, held in the notch before it runs"><br><sub>A second look at risky commands</sub></td>
 </tr>
 </table>
 
@@ -45,21 +45,21 @@ Tabs you can turn off individually in Settings.
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-clipboard-1213.webp" alt="Clipboard history"><br><sub>Clipboard history</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-volume-1213.webp" alt="Per-app volume"><br><sub>Per-app volume</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-battery-1213.webp" alt="Battery levels for Mac, iPhone, iPad, and headphones"><br><sub>All your batteries</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-clipboard-en-1218.webp" alt="Clipboard history"><br><sub>Clipboard history</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-volume-en-1218.webp" alt="Per-app volume"><br><sub>Per-app volume</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-battery-en-1218.webp" alt="Battery levels for Mac, iPhone, iPad, and headphones"><br><sub>All your batteries</sub></td>
 </tr>
 <tr>
 <td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="Speed test and per-app data usage"><br><sub>Speed test and per-app data</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-sidecar-1213.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
-<td width="33%" align="center"><img src="assets/stills/tool-keyboard-1213.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-sidecar-en-1218.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-keyboard-en-1218.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="assets/stills/dd-media.webp" alt="The media player dropdown under the notch"><br><sub>Now playing, with an output picker</sub></td>
-<td width="50%" align="center"><img src="assets/stills/dd-airpods.webp" alt="The AirPods dropdown showing battery levels for each bud and the case"><br><sub>AirPods and headsets as they connect</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-media-en-1218.webp" alt="The media player dropdown under the notch"><br><sub>Now playing, with an output picker</sub></td>
+<td width="50%" align="center"><img src="assets/stills/dd-airpods-en-1218.webp" alt="The AirPods dropdown showing battery levels for each bud and the case"><br><sub>AirPods and headsets as they connect</sub></td>
 </tr>
 </table>
 
@@ -154,7 +154,7 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 Your Mac's sessions, limits, and token usage on your iPhone, paired via QR code over Tailscale. Open a session to read its conversation and answer questions. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations).
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1213.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">
+  <img src="assets/mobile/en-1-overview-1216.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">
   <img src="assets/mobile/en-3-gemini-1213.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
   <img src="assets/mobile/en-7-conversation-1213.webp" width="30%" alt="A session's conversation: prompts, replies, and collapsed tool calls">
 </p>
