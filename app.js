@@ -242,6 +242,28 @@
     "foot.support": "문의 / 이슈"
   };
 
+  // The English shots, spelled out in full so the publish step's asset scan copies them.
+  const EN_STILLS = {
+    "agents-all-1216": "assets/stills/agents-all-en-1218.webp",
+    "dd-airpods-1216": "assets/stills/dd-airpods-en-1218.webp",
+    "dd-media-1216": "assets/stills/dd-media-en-1218.webp",
+    "dd-player-1216": "assets/stills/dd-player-en-1218.webp",
+    "dd-question-1216": "assets/stills/dd-question-en-1218.webp",
+    "question-1216": "assets/stills/question-en-1218.webp",
+    "security-alert-1216": "assets/stills/security-alert-en-1218.webp",
+    "session-steps-1216": "assets/stills/session-steps-en-1218.webp",
+    "sessions-ssh-1216": "assets/stills/sessions-ssh-en-1218.webp",
+    "tool-battery-1216": "assets/stills/tool-battery-en-1218.webp",
+    "tool-clipboard-1216": "assets/stills/tool-clipboard-en-1218.webp",
+    "tool-keyboard-1216": "assets/stills/tool-keyboard-en-1218.webp",
+    "tool-network-1216": "assets/stills/tool-network-en-1218.webp",
+    "tool-sidecar-1216": "assets/stills/tool-sidecar-en-1218.webp",
+    "tool-tray-1216": "assets/stills/tool-tray-en-1218.webp",
+    "tool-volume-1216": "assets/stills/tool-volume-en-1218.webp",
+    "wings-1216": "assets/stills/wings-en-1218.webp"
+  };
+  const still = (src) => (currentLang === "en" && EN_STILLS[src]) || `assets/stills/${src}.webp`;
+
   const AGENT_STAGES = {
     limits: { images: ["agents-all-1216"] },
     steps: { images: ["session-steps-1216"] },
@@ -333,7 +355,7 @@
     const item = (type === "agent" ? AGENT_STAGES : TOOL_STAGES)[key];
     stage.dataset.view = key;
     stage.innerHTML = `<div class="screen-wrap">${item.images.map(src =>
-      `<img src="assets/stills/${src}.webp" alt="">`).join("")}</div>`;
+      `<img src="${still(src)}" alt="">`).join("")}</div>`;
     const caption = document.getElementById(type + "-stage-caption");
     if (caption && item[currentLang]?.cap) caption.textContent = item[currentLang].cap;
   }
@@ -368,6 +390,25 @@
 
     const overview = document.getElementById("phone-overview");
     if (overview) overview.src = `assets/mobile/${currentLang}-1-overview-1216.webp`;
+    // The scene videos: English sources in the page, the Korean ones in data-ko. The page holds them
+    // at preload="none" so nothing loads before the language is known.
+    document.querySelectorAll("video:has(source[data-ko])").forEach((video) => {
+      let changed = video.preload === "none";
+      video.preload = "metadata";
+      video.querySelectorAll("source[data-ko]").forEach((source) => {
+        if (!source.dataset.en) source.dataset.en = source.getAttribute("src");
+        const src = currentLang === "ko" ? source.dataset.ko : source.dataset.en;
+        if (source.getAttribute("src") !== src) { source.setAttribute("src", src); changed = true; }
+      });
+      if (!changed) return;
+      const playing = !video.paused;
+      video.load();
+      if (playing) video.play().catch(() => {});
+    });
+    document.querySelectorAll('img[src^="assets/stills/"]').forEach((img) => {
+      if (!img.dataset.still) img.dataset.still = img.getAttribute("src").slice("assets/stills/".length, -".webp".length);
+      img.src = still(img.dataset.still);
+    });
     if (document.querySelector(".story")) {
       for (const type of ["agent", "tool"]) {
         const selected = document.querySelector(`[data-${type}-tab][aria-selected="true"]`);
@@ -724,7 +765,7 @@
       for (const item of Object.values(stage)) {
         for (const src of item.images) {
           const img = new Image();
-          img.src = `assets/stills/${src}.webp`;
+          img.src = still(src);
         }
       }
     }
