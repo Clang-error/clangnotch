@@ -56,6 +56,7 @@ checks = [
     ("ActivityUsageChecks", ["ClangNotch/Core/AgentActivity/AgentActivityLog.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                              "ClangNotch/Shared/Models/ModelName.swift", "ClangNotch/Shared/Claude/ClaudeSubagentChanges.swift"], L + DEMO),
     ("WingFadeChecks", ["ClangNotch/Views/Notch/WingFade.swift"], ""),
+    ("WaitingSessionStopsChecks", ["ClangNotch/Core/KeyboardLock/WaitingSessionStops.swift"], ""),
     ("IdleLandingFadeChecks", ["ClangNotch/Views/Notch/IdleLandingFade.swift"], ""),
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),

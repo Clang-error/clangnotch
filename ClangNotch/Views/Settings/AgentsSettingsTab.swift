@@ -31,6 +31,13 @@ struct AgentsSettingsTab: View {
                               isOn: $settings.showPermissionIndicator)
                     .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex)
                     .settingsRow("permissionIndicator")
+                ShortcutRecorderRow(title: L("응답 대기 세션으로 가는 단축키", "Shortcut to a waiting session"),
+                                    key: $settings.waitingSessionShortcutKey,
+                                    modifiers: $settings.waitingSessionShortcutModifiers,
+                                    label: $settings.waitingSessionShortcutLabel,
+                                    taken: [(settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers)],
+                                    register: { WaitingSessionJump.shared.sync() })
+                    .settingsRow("waitingSessionShortcut")
                 SettingToggle(L("채팅 질문 감지", "Detect questions in chat"),
                               L("답변이 질문으로 끝나면 '확인 필요' 드롭다운과 NEEDS YOU 카드에 표시.",
                                 "Show a Needs reply dropdown and NEEDS YOU card when a reply ends with a question."),

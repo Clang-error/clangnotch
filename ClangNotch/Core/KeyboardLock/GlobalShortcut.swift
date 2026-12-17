@@ -1,14 +1,20 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The shortcut that turns 입력 효과음 on and off. A system hot key (Carbon), not heard on the
-/// key tap: the tap is down whenever the sounds are off.
+/// A shortcut the user records in 설정 (입력 효과음 on and off, the waiting session). A system hot
+/// key (Carbon), not heard on the key tap: the tap is down whenever the sounds are off.
 @MainActor
-final class TypingSoundShortcut {
+final class GlobalShortcut {
     var pressed: () -> Void = {}
+    /// Each shortcut's own: every handler sees every hot key, and passes on the others'.
+    let id: UInt32
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var current: (key: Int, modifiers: UInt) = (-1, 0)
+
+    init(id: UInt32) {
+        self.id = id
+    }
 
     nonisolated static let escapeKey = kVK_Escape
 
@@ -19,6 +25,11 @@ final class TypingSoundShortcut {
     /// A letter alone would be taken from all typing: ⌃, ⌥ or ⌘ has to be held.
     nonisolated static func isUsable(_ flags: NSEvent.ModifierFlags) -> Bool {
         !flags.intersection([.control, .option, .command]).isEmpty
+    }
+
+    /// Another recorded shortcut already has these keys (an unset one, key -1, has none).
+    nonisolated static func isTaken(key: Int, modifiers: NSEvent.ModifierFlags, by taken: [(key: Int, modifiers: Int)]) -> Bool {
+        taken.contains { $0.key == key && $0.modifiers == Int(modifiers.rawValue) }
     }
 
     /// What the key types on the Latin layout, whatever input source is on: under Korean the
@@ -67,9 +78,14 @@ final class TypingSoundShortcut {
         guard key >= 0 else { return true }
         if handler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetEventDispatcherTarget(), { _, _, context in
-                guard let context else { return noErr }
-                let shortcut = Unmanaged<TypingSoundShortcut>.fromOpaque(context).takeUnretainedValue()
+            InstallEventHandler(GetEventDispatcherTarget(), { _, event, context in
+                guard let event, let context else { return OSStatus(eventNotHandledErr) }
+                var pressedID = EventHotKeyID()
+                let shortcut = Unmanaged<GlobalShortcut>.fromOpaque(context).takeUnretainedValue()
+                // A handler that answers noErr ends the event: another shortcut's key would stop here.
+                guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                        nil, MemoryLayout<EventHotKeyID>.size, nil, &pressedID) == noErr,
+                      pressedID.id == shortcut.id else { return OSStatus(eventNotHandledErr) }
                 Task { @MainActor in shortcut.pressed() }
                 return noErr
             }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
@@ -81,8 +97,8 @@ final class TypingSoundShortcut {
         if flags.contains(.shift) { carbon |= shiftKey }
         if flags.contains(.command) { carbon |= cmdKey }
         // 'CNTS'
-        let id = EventHotKeyID(signature: 0x434E_5453, id: 1)
-        return RegisterEventHotKey(UInt32(key), UInt32(carbon), id, GetEventDispatcherTarget(), 0, &hotKey) == noErr
+        let hotKeyID = EventHotKeyID(signature: 0x434E_5453, id: id)
+        return RegisterEventHotKey(UInt32(key), UInt32(carbon), hotKeyID, GetEventDispatcherTarget(), 0, &hotKey) == noErr
             && hotKey != nil
     }
 }

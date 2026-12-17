@@ -32,7 +32,12 @@ struct ExperimentalSettingsTab: View {
                     .settingsRow("typingSounds")
                 // Stays while the switch is off: the shortcut is what turns it back on.
                 if settings.experimentalTypingSounds || settings.experimentalTypingSoundsShortcutKey >= 0 {
-                    TypingSoundShortcutRow(settings: settings)
+                    ShortcutRecorderRow(title: L("켜고 끄는 단축키", "Shortcut to turn on and off"),
+                                        key: $settings.experimentalTypingSoundsShortcutKey,
+                                        modifiers: $settings.experimentalTypingSoundsShortcutModifiers,
+                                        label: $settings.experimentalTypingSoundsShortcutLabel,
+                                        taken: [(settings.waitingSessionShortcutKey, settings.waitingSessionShortcutModifiers)],
+                                        register: { TypingSounds.shared.syncShortcut() })
                         .settingsRow("typingShortcut")
                 }
                 if settings.experimentalTypingSounds {
@@ -90,81 +95,5 @@ struct ExperimentalSettingsTab: View {
             if !editing { typingSounds.preview(kind) }
         }
         .onChange(of: value.wrappedValue) { _, _ in typingSounds.applyVolumes() }
-    }
-}
-
-private struct TypingSoundShortcutRow: View {
-    @ObservedObject var settings: AppSettings
-    @State private var recording = false
-    @State private var monitor: Any?
-
-    var body: some View {
-        LabeledContent(L("켜고 끄는 단축키", "Shortcut to turn on and off")) {
-            HStack(spacing: 6) {
-                Button(recording ? L("단축키 입력", "Press the keys")
-                       : settings.experimentalTypingSoundsShortcutKey < 0 ? L("지정", "Set")
-                       : settings.experimentalTypingSoundsShortcutLabel) {
-                    recording ? stop() : start()
-                }
-                if settings.experimentalTypingSoundsShortcutKey >= 0, !recording {
-                    Button {
-                        save(key: -1, modifiers: [], label: "")
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("단축키 지우기", "Remove the shortcut"))
-                }
-            }
-        }
-        .onDisappear { stop() }
-        // The settings window closed or left behind mid-recording: the monitor would go on
-        // taking keys from the app's other windows, and the next ⌘V would become the shortcut.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            if recording { stop() }
-        }
-    }
-
-    private func start() {
-        recording = true
-        TypingSounds.shared.releaseShortcut()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let flags = TypingSoundShortcut.modifiers(of: event.modifierFlags)
-            if Int(event.keyCode) == TypingSoundShortcut.escapeKey, flags.isEmpty {
-                stop()
-            } else if TypingSoundShortcut.isUsable(flags) {
-                save(key: Int(event.keyCode), modifiers: flags,
-                     label: TypingSoundShortcut.label(key: Int(event.keyCode), modifiers: flags,
-                                                      characters: TypingSoundShortcut.character(forKey: Int(event.keyCode))
-                                                          ?? event.charactersIgnoringModifiers))
-            } else {
-                NSSound.beep()
-            }
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        recording = false
-        TypingSounds.shared.syncShortcut()
-    }
-
-    private func save(key: Int, modifiers: NSEvent.ModifierFlags, label: String) {
-        let before = (settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers,
-                      settings.experimentalTypingSoundsShortcutLabel)
-        settings.experimentalTypingSoundsShortcutKey = key
-        settings.experimentalTypingSoundsShortcutModifiers = Int(modifiers.rawValue)
-        settings.experimentalTypingSoundsShortcutLabel = label
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        recording = false
-        if !TypingSounds.shared.syncShortcut() {
-            NSSound.beep()
-            (settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers,
-             settings.experimentalTypingSoundsShortcutLabel) = before
-            TypingSounds.shared.syncShortcut()
-        }
     }
 }

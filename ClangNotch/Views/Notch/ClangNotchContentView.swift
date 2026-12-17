@@ -71,6 +71,8 @@ struct ClangNotchContentView: View {
     @State private var headerPlacement: HeaderPlacement = .rows
     @State private var headerPlacementTask: Task<Void, Never>?
     @State private var hoverExitNotBefore = Date.distantPast
+    /// Where the waiting-session shortcut went last.
+    @State private var lastJumpStop: String?
     @State private var detachedDockSize = CGSize.zero
     @State private var isMenuTracking = false
     @State private var showStartupGlow = false
@@ -1248,6 +1250,7 @@ struct ClangNotchContentView: View {
             expandedMode = .battery
             openSelectedMode()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .jumpToWaitingSession)) { _ in jumpToWaitingSession() }
         .onReceive(NotificationCenter.default.publisher(for: .notchSelectTab)) { note in
             guard notchVM.notchState == .open, let index = note.userInfo?["index"] as? Int,
                   visibleModes.indices.contains(index) else { return }
@@ -4565,6 +4568,28 @@ struct ClangNotchContentView: View {
             return terminal == front
         }
         return destination.bundleIdentifiers.contains(front)
+    }
+
+    /// The waiting-session shortcut's stops (`WaitingSessionStops`); questions are real ones, not a
+    /// next-step box. Approvals count with 권한 대기 표시 off: that switch is about the wing.
+    private var jumpStops: [String] {
+        let claude = settings.showSourceClaudeCode, codex = settings.showSourceCodex
+        return WaitingSessionStops.stops(
+            queued: permissionCenter.queue.compactMap { item in item.sessionId.map { ("\(item.agent)", $0) } },
+            claudePermissions: claude ? claudePermissionSessions.map(\.id) : [],
+            claudeQuestions: claude ? claudeSessions
+                .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
+                .map(\.id) : [],
+            codexQuestions: codex ? codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted() : []
+        )
+    }
+
+    /// Each press goes on to the stop after the last one.
+    private func jumpToWaitingSession() {
+        guard let stop = WaitingSessionStops.next(after: lastJumpStop, in: jumpStops) else { return }
+        lastJumpStop = stop
+        let session = WaitingSessionStops.session(of: stop)
+        focusSession(session.agent == "codex" ? .codex : session.agent == "gemini" ? .gemini : .claude, session.id)
     }
 
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
