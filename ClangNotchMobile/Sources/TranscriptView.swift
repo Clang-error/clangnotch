@@ -339,6 +339,7 @@ private struct AnswerImages: View {
         Group {
             if paths.count == 1 {
                 Thumbnail(path: paths[0], height: nil, load: load) { shown = $0 }
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -355,7 +356,7 @@ private struct AnswerImages: View {
 
     private struct Thumbnail: View {
         let path: String
-        /// nil: the column's width, up to `tallest`.
+        /// nil: as wide as the column allows, up to `tallest`, and no wider than the image.
         let height: CGFloat?
         let load: (String) async -> UIImage?
         let open: (Shown) -> Void
@@ -374,7 +375,7 @@ private struct AnswerImages: View {
                             Image(uiImage: image).resizable().scaledToFit()
                         }
                         .buttonStyle(.plain)
-                        .frame(maxWidth: height == nil ? .infinity : nil, maxHeight: height ?? Self.tallest, alignment: .leading)
+                        .frame(maxHeight: height ?? Self.tallest)
                     } else {
                         shape.fill(Color.primary.opacity(0.06))
                             .overlay {
