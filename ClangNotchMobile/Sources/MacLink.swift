@@ -33,6 +33,9 @@ final class MacLink {
     private var batteryTag: String?
     /// 토큰 and 작업량, asked for only while an agent page shows.
     private(set) var activity: MobileActivity?
+    private(set) var scripts: MobileScripts?
+    private(set) var scriptsFetchedAt: Date?
+    private var scriptsTag: String?
     private var activityTag: String?
     var pairError: String?
 
@@ -143,6 +146,69 @@ final class MacLink {
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
                                                      token: token, body: body) else { return false }
         return response.status == 200
+    }
+
+    // MARK: - Scripts
+
+    func refreshScripts() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { scriptsFetchedAt = Date(); return }
+        #endif
+        switch await fetch("/scripts", MobileScripts.self, tag: scripts == nil ? nil : scriptsTag) {
+        case .changed(let new, let tag):
+            scripts = new
+            scriptsTag = tag
+            scriptsFetchedAt = Date()
+        case .same:
+            scriptsFetchedAt = Date()
+        case .off:
+            scripts = nil
+            status?.features?.scripts = false
+        case .failed:
+            break
+        }
+    }
+
+    /// The script's options and saved arguments, its run and the run's last lines.
+    func scriptDetail(_ path: String) async -> MobileScriptDetail? {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { return Self.demoScriptDetail(path, scripts: scripts) }
+        #endif
+        guard let response = await sendScript("/scripts/output", MobileScriptRequest(path: path)),
+              response.status == 200 else { return nil }
+        return try? MobileWire.decoder.decode(MobileScriptDetail.self, from: response.body)
+    }
+
+    /// Whether the Mac started it; it refuses one already running (409) or gone (404).
+    func runScript(_ path: String, arguments: String) async -> Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") {
+            demoRun(path, arguments: arguments)
+            return true
+        }
+        #endif
+        let started = await sendScript("/scripts/run", MobileScriptRequest(path: path, arguments: arguments))?.status == 200
+        await refreshScripts()
+        return started
+    }
+
+    func stopScript(_ path: String) async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") {
+            if let index = scripts?.scripts.firstIndex(where: { $0.id == path }), scripts?.scripts[index].run?.running == true {
+                scripts?.scripts[index].run?.ended = Date()
+                scripts?.scripts[index].run?.stopped = true
+            }
+            return
+        }
+        #endif
+        _ = await sendScript("/scripts/stop", MobileScriptRequest(path: path))
+        await refreshScripts()
+    }
+
+    private func sendScript(_ path: String, _ request: MobileScriptRequest) async -> MacHTTP.Reply? {
+        guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(request) else { return nil }
+        return try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: path, token: token, body: body)
     }
 
     #if DEBUG
@@ -336,7 +402,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true), power: MobilePower(percent: 82, pluggedIn: false))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true), power: MobilePower(percent: 82, pluggedIn: false))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
@@ -366,6 +432,51 @@ final class MacLink {
                   seenAt: now.addingTimeInterval(-1_800)),
         ])
         batteryFetchedAt = now
+        scripts = Self.demoScripts(now)
+        scriptsFetchedAt = now
+    }
+
+    private static func demoScripts(_ now: Date) -> MobileScripts {
+        func script(_ name: String, _ folder: String, ago: TimeInterval?, run: MobileScriptRun? = nil) -> MobileScript {
+            MobileScript(id: "/Users/demo/\(folder)/\(name)", name: name, folder: folder,
+                         lastRun: ago.map { now.addingTimeInterval(-$0) }, run: run)
+        }
+        return MobileScripts(scripts: [
+            script("backup-photos.sh", "scripts", ago: 47, run: MobileScriptRun(
+                arguments: "--dest nas --verbose", started: now.addingTimeInterval(-47), ended: nil, exitCode: nil,
+                stopped: false, lastLine: "1,204 / 3,880 files")),
+            script("deploy-site.sh", "scripts", ago: 720, run: MobileScriptRun(
+                arguments: "--prod", started: now.addingTimeInterval(-720), ended: now.addingTimeInterval(-688), exitCode: 0,
+                stopped: false, lastLine: "Deployed to lumen.example")),
+            script("clean-downloads.sh", "scripts", ago: 90_000),
+            script("resize-images", "media", ago: 3_400, run: MobileScriptRun(
+                arguments: "-w 1600", started: now.addingTimeInterval(-3_400), ended: now.addingTimeInterval(-3_396), exitCode: 2,
+                stopped: false, lastLine: "magick: no images found")),
+            script("convert-video.sh", "media", ago: nil),
+        ])
+    }
+
+    private static func demoScriptDetail(_ path: String, scripts: MobileScripts?) -> MobileScriptDetail {
+        let run = scripts?.scripts.first { $0.id == path }?.run
+        let options: [MobileScriptDetail.Option] = [
+            .init(name: "--dest", insertion: "--dest nas", help: L("보낼 곳", "Where to copy")),
+            .init(name: "--verbose", insertion: "--verbose", help: nil),
+            .init(name: "--dry-run", insertion: "--dry-run", help: L("복사하지 않고 목록만", "List only")),
+            .init(name: "--since", insertion: "--since 7d", help: nil),
+        ]
+        let lines = path.hasSuffix("backup-photos.sh")
+            ? ["Scanning ~/Pictures/Export", "3,880 files, 41.2 GB", "Copying to nas:/backup/photos",
+               "  IMG_4102.HEIC", "  IMG_4103.HEIC", "  IMG_4107.MOV", "1,204 / 3,880 files"]
+            : (run.map { [$0.lastLine] } ?? [])
+        return MobileScriptDetail(arguments: run?.arguments ?? "", options: options, run: run, lines: lines)
+    }
+
+    private func demoRun(_ path: String, arguments: String) {
+        guard let index = scripts?.scripts.firstIndex(where: { $0.id == path }) else { return }
+        let now = Date()
+        scripts?.scripts[index].lastRun = now
+        scripts?.scripts[index].run = MobileScriptRun(arguments: arguments, started: now, ended: nil, exitCode: nil,
+                                                      stopped: false, lastLine: "")
     }
     #endif
 
@@ -583,6 +694,9 @@ final class MacLink {
         battery = nil
         batteryTag = nil
         batteryFetchedAt = nil
+        scripts = nil
+        scriptsTag = nil
+        scriptsFetchedAt = nil
     }
 }
 

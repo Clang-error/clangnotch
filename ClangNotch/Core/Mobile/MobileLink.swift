@@ -208,6 +208,27 @@ final class MobileLink: ObservableObject {
             guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
             pending.send(answers)
             return .status(200)
+        case ("GET", "/scripts"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let scripts = scripts() else { return .status(404) }
+            return Self.reply(scripts, ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/scripts/output"), ("POST", "/scripts/run"), ("POST", "/scripts/stop"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard AppSettings.shared.enableTray else { return .status(404) }
+            guard let asked = try? JSONDecoder().decode(MobileScriptRequest.self, from: request.body) else { return .status(400) }
+            let tray = TrayManager.shared
+            switch request.path {
+            case "/scripts/run":
+                return .status(tray.startFromPhone(asked.path, arguments: asked.arguments ?? "") ? 200 : 409)
+            case "/scripts/stop":
+                tray.stop(asked.path)
+                return .status(200)
+            default:
+                guard let detail = scriptDetail(asked.path) else { return .status(404) }
+                return Self.reply(detail, ifNoneMatch: nil)
+            }
         case ("GET", "/battery"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -440,7 +461,8 @@ final class MobileLink: ObservableObject {
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
-                                sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue)),
+                                sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
+                                scripts: settings.enableTray),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
@@ -548,6 +570,48 @@ final class MobileLink: ObservableObject {
 
     private static func tag(_ body: Data) -> String {
         "\"" + SHA256.hash(data: body).prefix(8).map { String(format: "%02x", $0) }.joined() + "\""
+    }
+
+    // MARK: Tray scripts
+
+    private func scripts() -> MobileScripts? {
+        guard AppSettings.shared.enableTray else { return nil }
+        let tray = TrayManager.shared
+        tray.rescanUnwatched()
+        return MobileScripts(scripts: tray.scripts.map { script in
+            MobileScript(id: script.id, name: script.name, folder: (script.folder as NSString).lastPathComponent,
+                         lastRun: tray.lastRun(script.id), run: tray.runs[script.id].map(Self.scriptRun))
+        })
+    }
+
+    /// A listed script's, or one still running that left the list.
+    private func scriptDetail(_ path: String) -> MobileScriptDetail? {
+        let tray = TrayManager.shared
+        let listed = tray.scripts.contains { $0.id == path }
+        let run = tray.runs[path]
+        guard listed || run != nil else { return nil }
+        var lines: [String] = []
+        if let run {
+            var bytes = 0
+            for line in (run.lines + (run.partial.isEmpty ? [] : [run.partial])).reversed() {
+                bytes += line.utf8.count + 1
+                if bytes > MobileScriptDetail.maxBytes { break }
+                lines.append(line)
+            }
+            lines.reverse()
+        }
+        let options = listed ? tray.orderedOptions(for: path).map {
+            MobileScriptDetail.Option(name: $0.name, insertion: $0.insertion, help: $0.help)
+        } : []
+        return MobileScriptDetail(arguments: tray.arguments[path] ?? "", options: options,
+                                  run: run.map(Self.scriptRun), lines: lines)
+    }
+
+    private static func scriptRun(_ run: TrayRun) -> MobileScriptRun {
+        var code: Int32?
+        if case .exited(let status) = run.end { code = status }
+        return MobileScriptRun(arguments: run.commandLine, started: run.started, ended: run.ended, exitCode: code,
+                               stopped: run.stoppedByUser, lastLine: run.lastLine)
     }
 
     private static func reply(_ value: some Encodable, ifNoneMatch: String?) -> MobileServer.Response {

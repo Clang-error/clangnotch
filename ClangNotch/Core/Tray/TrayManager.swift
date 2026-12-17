@@ -483,17 +483,40 @@ final class TrayManager: ObservableObject {
         NSPasteboard.general.setString(run.text, forType: .string)
     }
 
+    // MARK: From the phone
+
+    /// The folders read now when neither the tab nor a dropdown watches them.
+    func rescanUnwatched() {
+        if !visible { rescan() }
+    }
+
+    /// A run asked for by ClangNotch Mobile: no picked files, the phone's arguments, and the tab
+    /// left as it is. False when the script isn't listed or already runs; one that failed to start
+    /// has a run that says why.
+    func startFromPhone(_ path: String, arguments typed: String) -> Bool {
+        rescanUnwatched()
+        guard let script = scripts.first(where: { $0.id == path }), runs[path]?.isRunning != true else { return false }
+        start(script, files: [], typed: typed, reveal: false)
+        return true
+    }
+
     private func start(_ script: TrayScript) {
+        start(script, files: pickedFiles, typed: arguments[script.id] ?? "", reveal: true)
+    }
+
+    /// `reveal`: the tab opens the output and the 스크립트 인자 드롭다운 follows the run.
+    private func start(_ script: TrayScript, files: [URL], typed: String, reveal: Bool) {
         guard runs[script.id]?.isRunning != true else { return }
-        let files = pickedFiles
-        let typed = (arguments[script.id] ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let typed = typed.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         let shown = (files.map(\.lastPathComponent) + (typed.isEmpty ? [] : [typed])).joined(separator: " ")
         let run = TrayRun(scriptPath: script.id, name: script.name, commandLine: shown)
         runs[script.id] = run
-        pane = .output(script.id)
         lastRuns[script.id] = run.started
         defaults.set(lastRuns, forKey: "trayLastRuns")
-        lastStart = (script.id, UUID())
+        if reveal {
+            pane = .output(script.id)
+            lastStart = (script.id, UUID())
+        }
         noteOptionUse(typed, for: script.id)
         Task { [weak self, weak run] in
             try? await Task.sleep(for: Self.wingDelay)

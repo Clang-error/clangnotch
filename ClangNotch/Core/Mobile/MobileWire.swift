@@ -83,6 +83,8 @@ struct MobileFeatures: Codable, Equatable {
     /// (`SessionCardPage`), in the Mac's order; nil from an older Mac.
     var cardOrder: [String]?
     var sessionPages: [String]?
+    /// The Mac answers `GET /scripts`: its Tray is on. nil from an older Mac.
+    var scripts: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -335,6 +337,62 @@ struct MobileTranscriptItem: Codable, Equatable, Identifiable {
 struct MobileImageRequest: Codable {
     var session: String
     var path: String
+}
+
+/// `GET /scripts`: the Tray's scripts, folder by folder.
+struct MobileScripts: Codable, Equatable {
+    var scripts: [MobileScript]
+}
+
+struct MobileScript: Codable, Equatable, Identifiable {
+    /// Its path on the Mac.
+    var id: String
+    var name: String
+    /// The folder's name.
+    var folder: String
+    var lastRun: Date?
+    /// The last run since the Mac app started; its output stays until the script runs again.
+    var run: MobileScriptRun?
+}
+
+struct MobileScriptRun: Codable, Equatable {
+    /// The arguments it was given.
+    var arguments: String
+    var started: Date
+    /// nil while it runs.
+    var ended: Date?
+    /// The exit code; nil while it runs or when a signal ended it.
+    var exitCode: Int32?
+    var stopped: Bool
+    var lastLine: String
+
+    var running: Bool { ended == nil }
+}
+
+/// `POST /scripts/run`, `/scripts/output` and `/scripts/stop`. `arguments` is read by a login
+/// shell, as text typed in the Tray tab is; only `/scripts/run` sends it.
+struct MobileScriptRequest: Codable {
+    var path: String
+    var arguments: String?
+}
+
+/// `POST /scripts/output`: what the phone needs to run the script and follow it.
+struct MobileScriptDetail: Codable, Equatable {
+    struct Option: Codable, Equatable, Hashable {
+        var name: String
+        /// What a tap adds to the arguments: the name, with its default value if it has one.
+        var insertion: String
+        var help: String?
+    }
+
+    /// What was last typed for it on the Mac.
+    var arguments: String
+    var options: [Option]
+    var run: MobileScriptRun?
+    /// The run's last lines, at most `MobileScriptDetail.maxBytes` of them.
+    var lines: [String]
+
+    static let maxBytes = 64 * 1024
 }
 
 struct MobilePairRequest: Codable {

@@ -1,18 +1,18 @@
 import SwiftUI
 
 /// Only the tab in front is asked for, and only while the app is: 에이전트 every 3 s, 네트워크
-/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s.
+/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s, 스크립트 every 3 s.
 struct RootView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.firstTab
 
     enum Tab: Hashable {
-        case agents, network, battery
+        case agents, network, battery, scripts
 
         var every: Duration {
             switch self {
-            case .agents: .seconds(3)
+            case .agents, .scripts: .seconds(3)
             case .network: .seconds(10)
             case .battery: .seconds(15)
             }
@@ -22,7 +22,7 @@ struct RootView: View {
     var body: some View {
         let features = link.status?.features
         Group {
-            if features?.network == true || features?.battery == true {
+            if features?.network == true || features?.battery == true || features?.scripts == true {
                 TabView(selection: $tab) {
                     StatusView(link: link)
                         .tabItem { Label(L("에이전트", "Agents"), systemImage: "sparkles") }
@@ -37,6 +37,11 @@ struct RootView: View {
                             .tabItem { Label(L("배터리", "Battery"), systemImage: "battery.100") }
                             .tag(Tab.battery)
                     }
+                    if features?.scripts == true {
+                        ScriptsView(link: link)
+                            .tabItem { Label(L("스크립트", "Scripts"), systemImage: "terminal") }
+                            .tag(Tab.scripts)
+                    }
                 }
             } else {
                 StatusView(link: link)
@@ -44,7 +49,8 @@ struct RootView: View {
         }
         .onChange(of: features) {
             // Its switch went off on the Mac while it showed.
-            if tab == .network && features?.network != true || tab == .battery && features?.battery != true {
+            if tab == .network && features?.network != true || tab == .battery && features?.battery != true
+                || tab == .scripts && features?.scripts != true {
                 tab = .agents
             }
         }
@@ -58,13 +64,14 @@ struct RootView: View {
                 case .agents: await link.refresh()
                 case .network: await link.refreshNetwork()
                 case .battery: await link.refreshBattery()
+                case .scripts: await link.refreshScripts()
                 }
                 try? await Task.sleep(for: tab.every)
             }
         }
     }
 
-    /// `-demoTab network` or `battery` in a DEBUG build.
+    /// `-demoTab network`, `battery` or `scripts` in a DEBUG build.
     private static var firstTab: Tab {
         #if DEBUG
         let arguments = CommandLine.arguments
@@ -72,6 +79,7 @@ struct RootView: View {
             switch arguments[index + 1] {
             case "network": return .network
             case "battery": return .battery
+            case "scripts": return .scripts
             default: break
             }
         }
