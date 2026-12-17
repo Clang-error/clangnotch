@@ -484,7 +484,7 @@ final class MobileLink: ObservableObject {
         }
         let log = AgentActivityLog.shared
         let today = log.totals(.today)
-        let finished = log.finishes.prefix(4).map { entry in
+        let finished = log.finishes.map { entry in
             let agent: MobileAgent = switch entry.agent {
             case .claude: .claude
             case .codex: .codex
@@ -494,7 +494,7 @@ final class MobileLink: ObservableObject {
                                 headline: entry.headline, finished: entry.finished,
                                 opens: transcriptSource(entry.sessionKey) != nil)
         }
-        return MobileActivity(days: days, reading: store.isReading, finished: Array(finished),
+        return MobileActivity(days: days, reading: store.isReading, finished: finished,
                               today: MobileToday(sessions: today.sessions, seconds: today.seconds))
     }
 

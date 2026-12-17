@@ -681,6 +681,9 @@ private struct HistoryPage: View {
     let finished: [MobileFinish]
     let sessions: [MobileSession]
     let opens: Bool
+    @State private var expanded = false
+
+    private static let folded = 4
 
     private func canOpen(_ finish: MobileFinish) -> Bool {
         guard opens else { return false }
@@ -690,7 +693,7 @@ private struct HistoryPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(finished.enumerated()), id: \.element.id) { index, finish in
+            ForEach(Array(finished.prefix(expanded ? finished.count : Self.folded).enumerated()), id: \.element.id) { index, finish in
                 if index > 0 { Hairline().padding(.leading, 44) }
                 if canOpen(finish) {
                     NavigationLink(value: TranscriptRoute(session: finish.session)) { row(finish, chevron: true) }
@@ -698,6 +701,23 @@ private struct HistoryPage: View {
                 } else {
                     row(finish, chevron: false)
                 }
+            }
+            if finished.count > Self.folded {
+                Hairline()
+                Button {
+                    withAnimation(.smooth(duration: 0.3)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(expanded ? L("접기", "Less") : L("\(finished.count - Self.folded)개 더", "\(finished.count - Self.folded) more"))
+                        Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
+                    .font(TextStep.support.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .tilePadding()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .tile()
