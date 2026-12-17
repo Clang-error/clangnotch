@@ -50,7 +50,7 @@ Tabs you can turn off individually in Settings.
 <td width="33%" align="center"><img src="assets/stills/tool-battery-en-1218.webp" alt="Battery levels for Mac, iPhone, iPad, and headphones"><br><sub>All your batteries</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="Speed test and per-app data usage"><br><sub>Speed test and per-app data</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-network-en-1218.webp" alt="Speed test and per-app data usage"><br><sub>Speed test and per-app data</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-sidecar-en-1218.webp" alt="iPad Sidecar controls and display arrangement"><br><sub>Sidecar and displays</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-keyboard-en-1218.webp" alt="Keyboard lock and key test"><br><sub>Keyboard lock and key test</sub></td>
 </tr>

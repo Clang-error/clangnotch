@@ -50,7 +50,7 @@
 <td width="33%" align="center"><img src="assets/stills/tool-battery-1216.webp" alt="맥, 아이폰, 아이패드, 헤드폰 배터리"><br><sub>모든 기기 배터리</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="속도 측정과 앱별 데이터 사용량"><br><sub>속도 측정과 앱별 데이터</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-network-1216.webp" alt="속도 측정과 앱별 데이터 사용량"><br><sub>속도 측정과 앱별 데이터</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-sidecar-1216.webp" alt="아이패드 Sidecar와 디스플레이 배치"><br><sub>Sidecar와 디스플레이</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-keyboard-1216.webp" alt="키보드 잠금과 키 테스트"><br><sub>키보드 잠금과 키 테스트</sub></td>
 </tr>

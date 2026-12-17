@@ -54,7 +54,7 @@
 <td width="33%" align="center"><img src="assets/stills/tool-battery-en-1218.webp" alt="Mac、iPhone、iPad 与耳机电量"><br><sub>所有设备电量</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center"><img src="assets/stills/tool-speed-1213.webp" alt="网速测试与分应用流量统计"><br><sub>测速与分应用流量</sub></td>
+<td width="33%" align="center"><img src="assets/stills/tool-network-en-1218.webp" alt="网速测试与分应用流量统计"><br><sub>测速与分应用流量</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-sidecar-en-1218.webp" alt="iPad 随航（Sidecar）控制与显示器排列"><br><sub>随航与显示器</sub></td>
 <td width="33%" align="center"><img src="assets/stills/tool-keyboard-en-1218.webp" alt="键盘锁定与按键测试"><br><sub>键盘锁定与按键测试</sub></td>
 </tr>
