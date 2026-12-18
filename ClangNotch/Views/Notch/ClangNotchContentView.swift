@@ -418,6 +418,11 @@ struct ClangNotchContentView: View {
         claudeHasRealActivity || codexHasRealActivity || geminiHasRealActivity
     }
 
+    /// What brings the closed surface out with the jelly.
+    private var popsInWings: Bool {
+        hasLiveAgentActivity || nowPlayingMonitor.isShowing || airPodsWingContent != nil
+    }
+
     /// In the wings' order: Codex (left), Gemini, Claude (right); one white light without agent colours.
     private var activityTones: [GlowTone] {
         var tones: [GlowTone] = []
@@ -994,27 +999,19 @@ struct ClangNotchContentView: View {
     private var decoratedNotch: some View {
         VStack(spacing: 0) {
             layoutChanges
-                .onChange(of: hasLiveAgentActivity) { wasActive, isActive in
-                    if !wasActive && isActive {
-                        cancelClosedJellyDismiss()
-                        // Wings already out widen into the agent's; popping the surface in again snapped them shut first.
-                        let wingsOut = nowPlayingMonitor.isShowing || tetherMonitor.activePlaceName != nil
-                            || airPodsWingContent != nil || batteryManager.closedNotchLowBattery != nil
-                        if !wingsOut { triggerClosedJellyReveal() }
-                    } else if !isActive {
-                        resetClosedJellyReveal()
-                    }
+                .onChange(of: hasLiveAgentActivity) { _, isActive in
+                    if !isActive { resetClosedJellyReveal() }
                 }
-                .onChange(of: nowPlayingMonitor.isShowing) { wasShowing, isShowing in
-                    guard !wasShowing, isShowing, !hasLiveAgentActivity, tetherMonitor.activePlaceName == nil else { return }
+                // Coming while the surface folds away, it catches the surface on the way.
+                .onChange(of: popsInWings) { wasOn, isOn in
+                    guard !wasOn, isOn, showClosedJellyDismiss || closedJellyDismissTask != nil else { return }
                     cancelClosedJellyDismiss()
                     triggerClosedJellyReveal()
                 }
-                .onChange(of: airPodsWingContent != nil) { wasShowing, isShowing in
-                    guard !wasShowing, isShowing, !hasLiveAgentActivity, tetherMonitor.activePlaceName == nil,
-                          !nowPlayingMonitor.isShowing else { return }
-                    cancelClosedJellyDismiss()
-                    triggerClosedJellyReveal()
+                // Only a surface that wasn't out pops in. One already out (music, a Done, the last
+                // second of a session that just ended) snapped to the jelly's start and back.
+                .onChange(of: notchActive) { wasOut, isOut in
+                    if !wasOut, isOut, popsInWings { triggerClosedJellyReveal() }
                 }
                 .onChange(of: claudeCodeManager.lastCompletedTurn) { _, turn in
                     guard let turn, settings.showSourceClaudeCode else { return }
