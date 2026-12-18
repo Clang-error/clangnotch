@@ -233,7 +233,8 @@ struct ClosedWingLayout {
         let isThinking = (claudeShown && claudeTool == nil) || (codexShown && codexTool == nil)
             || (geminiAlone && geminiTool == nil)
         let toolName = geminiAlone ? geminiTool?.name : shownCodexTool?.name ?? claudeTool?.name
-        let works = toolName != nil || isThinking
+        // Gemini beside a question from an idle Claude (one asked in chat) works on its own.
+        let works = toolName != nil || isThinking || geminiOnLeft
         let geminiLabel = geminiTool?.name ?? "Thinking"
 
         let isQuestionWait = claude.isQuestionWaiting || codex.isQuestionWaiting || gemini.isQuestionWaiting
