@@ -13,6 +13,8 @@ struct TerminalLocation: Equatable, Sendable {
         let rex: [String]
         let session: String
         let block: String
+        /// The session's label as last read: its window's title ends in it.
+        var label: String?
     }
 
     var bundleIdentifier: String?

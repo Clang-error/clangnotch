@@ -143,8 +143,9 @@ enum SessionAppResolver {
             if let directory = traces["REX_BIN_DIR"], let block = traces["REX_BLOCK"] {
                 let rex = [directory + "/rex"] + (traces["REX_SERVER"].map { ["-S", $0] } ?? []) + ["--autostart=false"]
                 // Rex 1.0 stopped passing REX_SESSION, and session.select takes only a session ID.
-                guard let session = traces["REX_SESSION"] ?? rexSession(rex, block: block) else { break }
-                location.rexPane = .init(rex: rex, session: session, block: block)
+                let named = traces["REX_SESSION"].map { (id: $0, label: String?.none) }
+                guard case let (session, label)? = named ?? rexSession(rex, block: block) else { break }
+                location.rexPane = .init(rex: rex, session: session, block: block, label: label)
                 // The app may be showing another of its sessions: that one first, then the pane.
                 location.tab = .commands([
                     rex + ["do", "session.select", "session_id=" + session],
@@ -199,29 +200,44 @@ enum SessionAppResolver {
         return location.bundleIdentifier == nil && location.tab == nil ? nil : location
     }
 
-    /// Inside tmux the tty is the pane's and the terminal variables are those of whichever
-    /// terminal started the server, so the terminal is taken from a client attached to the
-    /// pane's session. With no client attached: an empty location.
-    /// The Rex session that holds `block`, asked of its server.
-    private static func rexSession(_ rex: [String], block: String) -> String? {
+    /// The Rex session that holds `block`, and its label, asked of its server once: every
+    /// finished turn looks its terminal up again, on the main thread.
+    private static func rexSession(_ rex: [String], block: String) -> (id: String, label: String?)? {
+        rexSessionsLock.lock()
+        let known = rexSessions[block]
+        rexSessionsLock.unlock()
+        if let known { return known }
         let answer = output(rex[0], Array(rex.dropFirst()) + ["session", "inspect", block, "--json"])
-        guard let session = (try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any])?["session_id"] as? String,
-              session.hasPrefix("session:") else { return nil }
-        return session
+        guard let json = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
+              let session = json["session_id"] as? String, session.hasPrefix("session:") else { return nil }
+        let found = (id: session, label: json["label"] as? String)
+        rexSessionsLock.lock()
+        rexSessions[block] = found
+        rexSessionsLock.unlock()
+        return found
     }
+
+    private static var rexSessions: [String: (id: String, label: String?)] = [:]
+    private static let rexSessionsLock = NSLock()
 
     /// Whether the Rex window titled `windowTitle` shows `pane`. The title ends in the session's
     /// label, and the server knows each session's shown tab and the pane picked in it. Unknown
-    /// counts as shown, as a terminal in front does.
+    /// counts as shown, as a terminal in front does. A title that ends in another label is
+    /// answered without the server.
     static func rexShows(_ pane: TerminalLocation.RexPane, windowTitle: String) -> Bool {
+        func names(_ label: String) -> Bool { windowTitle == label || windowTitle.hasSuffix(" - " + label) }
+        if let label = pane.label, !names(label) { return false }
         let answer = output(pane.rex[0], Array(pane.rex.dropFirst()) + ["session", "inspect", pane.session, "--json"])
         guard let session = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
               let label = session["label"] as? String, let shown = session["active_window_id"] as? String,
               let windows = session["windows"] as? [[String: Any]] else { return true }
-        guard windowTitle == label || windowTitle.hasSuffix(" - " + label) else { return false }
+        guard names(label) else { return false }
         return windows.first { $0["window_id"] as? String == shown }?["focused_block_id"] as? String == pane.block
     }
 
+    /// Inside tmux the tty is the pane's and the terminal variables are those of whichever
+    /// terminal started the server, so the terminal is taken from a client attached to the
+    /// pane's session. With no client attached: an empty location.
     private static func tmuxLocation(_ traces: Traces) -> TerminalLocation? {
         // TMUX is "<socket>,<server pid>,<session>".
         guard let pane = traces["TMUX_PANE"], let fields = traces["TMUX"]?.split(separator: ","), fields.count >= 2,

@@ -70,6 +70,7 @@ struct SessionAppChecks {
         try! FileManager.default.createDirectory(at: rexBin, withIntermediateDirectories: true)
         try! """
         #!/bin/sh
+        echo "$4 $5 $6" >> "$(dirname "$0")/calls"
         case "$4 $5 $6 $7" in
         "session inspect block:b1 --json"|"session inspect session:s1 --json")
           echo '{"session_id":"session:s1","label":"calm-cove","active_window_id":"window:w1","windows":[
@@ -90,12 +91,22 @@ struct SessionAppChecks {
         let rexUnknown = SessionAppResolver.terminal(environment: [
             "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:gone"], tty: nil)
         precondition(rexUnknown?.tab == nil && rexUnknown?.bundleIdentifier == "com.superlogical.rex", "No session found: Rex comes forward")
-        let shownPane = TerminalLocation.RexPane(rex: rex, session: "session:s1", block: "block:b1")
-        precondition(rexPane?.rexPane == shownPane, "A found Rex pane is kept for the on-screen check")
+        let calls = rexBin.appendingPathComponent("calls")
+        func callCount() -> Int { ((try? String(contentsOf: calls, encoding: .utf8)) ?? "").split(separator: "\n").count }
+        let asked = callCount()
+        _ = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:b1"], tty: nil)
+        precondition(callCount() == asked, "A pane's session is asked of the server once")
+        let shownPane = TerminalLocation.RexPane(rex: rex, session: "session:s1", block: "block:b1", label: "calm-cove")
+        precondition(rexPane?.rexPane == shownPane, "A found Rex pane is kept for the on-screen check, with its session's label")
         precondition(SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - calm-cove"), "Its session shown, its pane picked")
-        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff"), "Another session shown")
+        let beforeOther = callCount()
+        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff")
+                     && callCount() == beforeOther, "Another session shown: told by the title alone")
         precondition(!SessionAppResolver.rexShows(.init(rex: rex, session: "session:s1", block: "block:b2"), windowTitle: "x - calm-cove"),
                      "Its session shown, but another tab of it")
+        precondition(!SessionAppResolver.rexShows(.init(rex: rex, session: "session:s1", block: "block:b1"), windowTitle: "x - twilight-bluff"),
+                     "No label known yet: the server's tells another session")
         precondition(SessionAppResolver.rexShows(.init(rex: rex, session: "session:gone", block: "block:b1"), windowTitle: "x - calm-cove"),
                      "The server can't tell: counted as shown, like any terminal in front")
         if CommandLine.arguments.count > 1 {
