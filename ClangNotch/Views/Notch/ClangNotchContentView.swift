@@ -4580,7 +4580,8 @@ struct ClangNotchContentView: View {
             claudeQuestions: claude ? claudeSessions
                 .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
                 .map(\.id) : [],
-            codexQuestions: codex ? codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted() : []
+            codexQuestions: codex ? codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted() : [],
+            chatQuestions: chatQuestions.reversed().map { ("\($0.agent)", $0.sessionId) }
         )
     }
 

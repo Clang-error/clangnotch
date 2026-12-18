@@ -31,7 +31,7 @@ struct AgentsSettingsTab: View {
                               isOn: $settings.showPermissionIndicator)
                     .disabled(!settings.showSourceClaudeCode && !settings.showSourceCodex)
                     .settingsRow("permissionIndicator")
-                ShortcutRecorderRow(title: L("응답 대기 세션으로 가는 단축키", "Shortcut to a waiting session"),
+                ShortcutRecorderRow(title: L("확인 필요 세션으로 이동", "Go to a session that needs you"),
                                     key: $settings.waitingSessionShortcutKey,
                                     modifiers: $settings.waitingSessionShortcutModifiers,
                                     label: $settings.waitingSessionShortcutLabel,
