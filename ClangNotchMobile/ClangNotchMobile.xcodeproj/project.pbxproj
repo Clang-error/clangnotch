@@ -294,7 +294,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하거나 세션에 메시지를 보내기 전에 본인 확인.";
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -326,7 +326,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하거나 세션에 메시지를 보내기 전에 본인 확인.";
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -354,7 +354,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = Widgets.entitlements;
@@ -379,7 +379,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = Widgets.entitlements;
