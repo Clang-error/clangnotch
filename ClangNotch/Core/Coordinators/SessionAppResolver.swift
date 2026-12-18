@@ -120,12 +120,17 @@ enum SessionAppResolver {
     /// path is inside ChatGPT.app.
     static func terminal(pid: pid_t) -> TerminalLocation? {
         guard let environment = processArguments(pid: pid)?.environment else { return nil }
-        let traces = Traces(environment: environment, tty: tty(pid: pid))
+        return terminal(environment: environment, tty: tty(pid: pid))
+    }
+
+    /// The same read from a process's environment and tty, given directly.
+    static func terminal(environment: [String], tty: String?) -> TerminalLocation? {
+        let traces = Traces(environment: environment, tty: tty)
         return tmuxLocation(traces) ?? location(traces)
     }
 
     /// A terminal has to name the tab itself (an id or the tty): Ghostty and Alacritty don't,
-    /// so they stay app-only. Run for real: Rex, Warp, tmux. Written from documentation and
+    /// so they stay app-only. Run for real: Rex, Warp, tmux, Orca. Written from documentation and
     /// never run: iTerm2, kitty, WezTerm, Terminal.
     private static func location(_ traces: Traces) -> TerminalLocation? {
         // macOS sets this for whatever LaunchServices opened, so any terminal app has it.
@@ -142,6 +147,13 @@ enum SessionAppResolver {
                     rex + ["do", "session.select", "session_id=" + session],
                     rex + ["focus", "-s", session, block]
                 ])
+            }
+        case "Orca":
+            // Each Orca terminal carries its handle, and Orca's CLI brings that tab forward.
+            // Orca's chats carry none: the app comes forward.
+            location.bundleIdentifier = "com.stablyai.orca"
+            if let directory = traces["ORCA_CLI_BIN_DIR"], let handle = traces["ORCA_TERMINAL_HANDLE"] {
+                location.tab = .commands([[directory + "/orca", "terminal", "switch", "--terminal", handle]])
             }
         case "Apple_Terminal":
             if let tty = traces.tty {
