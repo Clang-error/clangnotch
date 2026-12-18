@@ -443,6 +443,20 @@ enum OwnerCheck {
         }
     }()
 
+    /// Passed since the app last came forward.
+    @MainActor private static var passedHere = false
+
+    /// Asked once each time the app comes forward (`forget` on leaving).
+    @MainActor static func passesOnce(_ reason: String) async -> Bool {
+        if passedHere { return true }
+        passedHere = await passes(reason)
+        return passedHere
+    }
+
+    @MainActor static func forget() {
+        passedHere = false
+    }
+
     static func passes(_ reason: String) async -> Bool {
         #if DEBUG
         if CommandLine.arguments.contains("-demo") { return true }
