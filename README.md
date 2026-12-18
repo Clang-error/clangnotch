@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero-en.webp" width="100%" alt="Claude's question about tax rounding drops from the notch; after the answer, all 3 tests pass.">
+  <img src="assets/hero-en-1218.webp" width="100%" alt="Claude's question about tax rounding drops from the notch; after the answer, all 3 tests pass.">
 </p>
 
 ## Agents

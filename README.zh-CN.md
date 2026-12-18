@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero-en.webp" width="100%" alt="Claude 关于税额舍入的问题从刘海处向下滑出。回答后，3 项测试全部通过。">
+  <img src="assets/hero-en-1218.webp" width="100%" alt="Claude 关于税额舍入的问题从刘海处向下滑出。回答后，3 项测试全部通过。">
 </p>
 
 ## Agents

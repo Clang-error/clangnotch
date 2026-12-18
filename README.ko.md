@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero-ko.webp" width="100%" alt="세금 반올림을 묻는 Claude의 질문이 노치에 뜨고, 답을 받은 뒤 테스트 3개가 모두 통과합니다.">
+  <img src="assets/hero-ko-1218.webp" width="100%" alt="세금 반올림을 묻는 Claude의 질문이 노치에 뜨고, 답을 받은 뒤 테스트 3개가 모두 통과합니다.">
 </p>
 
 ## 에이전트
