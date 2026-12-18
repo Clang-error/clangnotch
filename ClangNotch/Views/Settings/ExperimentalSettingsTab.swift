@@ -36,7 +36,8 @@ struct ExperimentalSettingsTab: View {
                                         key: $settings.experimentalTypingSoundsShortcutKey,
                                         modifiers: $settings.experimentalTypingSoundsShortcutModifiers,
                                         label: $settings.experimentalTypingSoundsShortcutLabel,
-                                        taken: [(settings.waitingSessionShortcutKey, settings.waitingSessionShortcutModifiers)],
+                                        taken: [(settings.waitingSessionShortcutKey, settings.waitingSessionShortcutModifiers),
+                                                (settings.notchOpenShortcutKey, settings.notchOpenShortcutModifiers)],
                                         register: { TypingSounds.shared.syncShortcut() })
                         .settingsRow("typingShortcut")
                 }

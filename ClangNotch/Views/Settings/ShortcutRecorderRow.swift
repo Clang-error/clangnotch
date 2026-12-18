@@ -8,11 +8,13 @@ private enum RecordedShortcuts {
     static func release() {
         TypingSounds.shared.releaseShortcut()
         WaitingSessionJump.shared.release()
+        NotchOpenShortcut.shared.release()
     }
 
     static func sync() {
         TypingSounds.shared.syncShortcut()
         WaitingSessionJump.shared.sync()
+        NotchOpenShortcut.shared.sync()
     }
 }
 

@@ -79,6 +79,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             SoftwareVolume.shared.syncWithSettings()
             TypingSounds.shared.syncWithSettings()
             WaitingSessionJump.shared.sync()
+            NotchOpenShortcut.shared.sync()
             // Starts following the Accessibility setting, which the key taps above wait on.
             KeyboardLockManager.shared.refreshPermissionStatus()
             UpdateChecker.shared.syncWithSettings()

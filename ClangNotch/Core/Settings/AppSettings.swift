@@ -173,6 +173,10 @@ public final class AppSettings: ObservableObject {
     @AppStorage("waitingSessionShortcutKey") public var waitingSessionShortcutKey: Int = -1
     @AppStorage("waitingSessionShortcutModifiers") public var waitingSessionShortcutModifiers: Int = 0
     @AppStorage("waitingSessionShortcutLabel") public var waitingSessionShortcutLabel: String = ""
+    // The shortcut that opens and closes the notch (`NotchOpenShortcut`), written the same way.
+    @AppStorage("notchOpenShortcutKey") public var notchOpenShortcutKey: Int = -1
+    @AppStorage("notchOpenShortcutModifiers") public var notchOpenShortcutModifiers: Int = 0
+    @AppStorage("notchOpenShortcutLabel") public var notchOpenShortcutLabel: String = ""
     // 0–2, 1 as recorded.
     @AppStorage("experimentalTypingSoundsKeyVolume") public var experimentalTypingSoundsKeyVolume: Double = 1
     @AppStorage("experimentalTypingSoundsMouseVolume") public var experimentalTypingSoundsMouseVolume: Double = 1

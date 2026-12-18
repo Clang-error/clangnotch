@@ -93,6 +93,7 @@ struct SettingsItem: Identifiable {
             // 노치
             SettingsItem("notchOpensOnClick", .notch, W("클릭할 때만 열기", "Open only on click")),
             SettingsItem("keepNotchInFullScreen", .notch, W("전체 화면에서도 표시", "Show in full screen")),
+            SettingsItem("notchOpenShortcut", .notch, W("단축키로 열기", "Open with a shortcut"), ["단축키", "shortcut"]),
             SettingsItem("notchHaptics", .notch, W("열릴 때 햅틱", "Haptic on open"), ["햅틱", "haptic"], shown: { !$0.notchOpensOnClick }),
             tab("speed", W("네트워크", "Network"), ["속도", "speed", "인터넷", "internet"]),
             tab("clipboard", W("클립보드", "Clipboard"), ["복사", "copy"]),

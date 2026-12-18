@@ -20,6 +20,14 @@ struct NotchSettingsTab: View {
                                   isOn: $settings.notchHapticsEnabled)
                         .settingsRow("notchHaptics")
                 }
+                ShortcutRecorderRow(title: L("단축키로 열기", "Open with a shortcut"),
+                                    key: $settings.notchOpenShortcutKey,
+                                    modifiers: $settings.notchOpenShortcutModifiers,
+                                    label: $settings.notchOpenShortcutLabel,
+                                    taken: [(settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers),
+                                            (settings.waitingSessionShortcutKey, settings.waitingSessionShortcutModifiers)],
+                                    register: { NotchOpenShortcut.shared.sync() })
+                    .settingsRow("notchOpenShortcut")
             } header: {
                 Text(L("열기", "Opening"))
             }

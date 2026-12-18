@@ -1251,6 +1251,14 @@ struct ClangNotchContentView: View {
             openSelectedMode()
         }
         .onReceive(NotificationCenter.default.publisher(for: .jumpToWaitingSession)) { _ in jumpToWaitingSession() }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleNotchFromShortcut)) { _ in
+            if notchVM.notchState == .open {
+                notchVM.close()
+                updateInteractiveRegion()
+            } else {
+                openSelectedMode()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .notchSelectTab)) { note in
             guard notchVM.notchState == .open, let index = note.userInfo?["index"] as? Int,
                   visibleModes.indices.contains(index) else { return }

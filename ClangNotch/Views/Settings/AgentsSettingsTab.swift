@@ -35,7 +35,8 @@ struct AgentsSettingsTab: View {
                                     key: $settings.waitingSessionShortcutKey,
                                     modifiers: $settings.waitingSessionShortcutModifiers,
                                     label: $settings.waitingSessionShortcutLabel,
-                                    taken: [(settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers)],
+                                    taken: [(settings.experimentalTypingSoundsShortcutKey, settings.experimentalTypingSoundsShortcutModifiers),
+                                            (settings.notchOpenShortcutKey, settings.notchOpenShortcutModifiers)],
                                     register: { WaitingSessionJump.shared.sync() })
                     .settingsRow("waitingSessionShortcut")
                 SettingToggle(L("채팅 질문 감지", "Detect questions in chat"),
