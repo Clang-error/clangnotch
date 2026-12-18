@@ -104,24 +104,7 @@ struct TranscriptView: View {
         .defaultScrollAnchor(.bottom)
         .scrollPosition(id: $position)
         .modifier(ScrollMotion(moving: $scrolling))
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                stateCapsule
-                if session?.messages == true, session?.state != .asking {
-                    MessageComposer(owner: L("\(title(of: session)) 세션에 보내기", "Send to \(title(of: session))")) { text in
-                        let outcome = await link.sendMessage(sessionID, text: text)
-                        if outcome == .sent {
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.5))
-                                await loadNewest()
-                            }
-                        }
-                        return outcome
-                    }
-                }
-            }
-        }
-        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) { stateCapsule }
         // Only once the list rests with the spinner in view: a page put in above while a fling
         // bounces at the top leaves the spinner in view, and the next would follow at once. Again
         // for each new place: a short page can leave the spinner in view.
@@ -290,10 +273,6 @@ struct TranscriptView: View {
         }
     }
 
-    private func title(of session: MobileSession?) -> String {
-        session?.title ?? session?.project ?? ""
-    }
-
     @ViewBuilder
     private var stateCapsule: some View {
         if let session, session.state != .idle {
@@ -321,79 +300,6 @@ struct TranscriptView: View {
 }
 
 // MARK: - Pieces
-
-/// Types into the session on the Mac (`POST /sessions/message`), after Face ID or Touch ID once
-/// each time the app comes forward. The text stays unless it went in.
-private struct MessageComposer: View {
-    let owner: String
-    let send: (String) async -> MacLink.MessageOutcome
-    @State private var text = ""
-    @State private var sending = false
-    @State private var problem: String?
-
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var fits: Bool { trimmed.utf8.count <= MobileMessageRequest.maxBytes }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let problem {
-                Text(problem)
-                    .font(TextStep.support)
-                    .foregroundStyle(StatePalette.danger)
-                    .padding(.horizontal, 16)
-            }
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField(L("메시지", "Message"), text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .font(.body)
-                    .padding(.leading, 16)
-                    .padding(.vertical, 11)
-                    .onChange(of: text) { problem = fits ? nil : L("너무 김.", "Too long.") }
-                Button { Task { await submit() } } label: {
-                    Group {
-                        if sending {
-                            ProgressView().tint(Color(.systemBackground))
-                        } else {
-                            Image(systemName: "arrow.up").font(.body.weight(.bold))
-                        }
-                    }
-                    .foregroundStyle(Color(.systemBackground))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.primary.opacity(ready ? 0.92 : 0.25)))
-                }
-                .buttonStyle(.plain)
-                .disabled(!ready)
-                .padding(5)
-            }
-            .glassRounded()
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-    }
-
-    private var ready: Bool { !trimmed.isEmpty && fits && !sending }
-
-    private func submit() async {
-        guard ready else { return }
-        let sent = trimmed
-        guard await OwnerCheck.passesOnce(owner) else { return }
-        sending = true
-        problem = nil
-        let outcome = await send(sent)
-        sending = false
-        switch outcome {
-        case .sent:
-            if trimmed == sent { text = "" }
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case .refused:
-            problem = L("지금은 보낼 수 없음.", "Can't send now.")
-        case .unsure:
-            problem = L("보냈는지 확인 못 함.", "Couldn't confirm it was sent.")
-        case .failed:
-            problem = L("보내지 못함.", "Couldn't send.")
-        }
-    }
-}
 
 private struct PromptBubble: View {
     let text: String

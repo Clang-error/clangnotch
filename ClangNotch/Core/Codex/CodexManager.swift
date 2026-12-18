@@ -132,7 +132,7 @@ final class CodexManager: ObservableObject {
     }
 
     /// The CLI inside the app first: it is the one that knows the app's queue.
-    func queueCLI() -> URL? {
+    private func queueCLI() -> URL? {
         FileManager.default.isExecutableFile(atPath: CodexQueue.appCLI.path) ? CodexQueue.appCLI : codexExecutableURL()
     }
 

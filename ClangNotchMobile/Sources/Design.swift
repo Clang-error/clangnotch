@@ -131,18 +131,6 @@ extension View {
         }
     }
 
-    /// The same glass for a box that grows past a capsule's height (the message field).
-    @ViewBuilder
-    func glassRounded(_ radius: CGFloat = 22) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            background(shape.fill(Color.primary.opacity(0.08)))
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
-        }
-    }
-
     /// The picked choice, as the notch's: an ink pill, the text in the background's colour.
     func inkPill(_ picked: Bool) -> some View {
         foregroundStyle(picked ? Color(.systemBackground) : Color.primary.opacity(0.5))

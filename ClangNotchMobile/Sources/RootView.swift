@@ -56,7 +56,6 @@ struct RootView: View {
         }
         .task(id: scenePhase) {
             if scenePhase == .active { link.becameActive() }
-            if scenePhase == .background { OwnerCheck.forget() }
         }
         .task(id: Poll(active: scenePhase == .active, tab: tab)) {
             guard scenePhase == .active else { return }

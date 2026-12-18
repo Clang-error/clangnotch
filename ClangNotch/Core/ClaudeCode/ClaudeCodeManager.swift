@@ -1458,7 +1458,7 @@ final class ClaudeCodeManager: ObservableObject {
         return ok
     }
 
-    func cachedLiveProcessPid(for sessionId: String) -> pid_t? {
+    private func cachedLiveProcessPid(for sessionId: String) -> pid_t? {
         guard availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil else { return nil }
         let conversation = sessionJSONLPaths[sessionId].map {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
@@ -1469,7 +1469,7 @@ final class ClaudeCodeManager: ObservableObject {
         return pid
     }
 
-    func liveProcessPid(for sessionId: String) -> pid_t? {
+    private func liveProcessPid(for sessionId: String) -> pid_t? {
         guard availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil else { return nil }
         let conversation = sessionJSONLPaths[sessionId].map {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent

@@ -148,35 +148,6 @@ final class MacLink {
         return response.status == 200
     }
 
-    enum MessageOutcome {
-        case sent
-        /// The Mac said no: the session asks something, or its pane can't be reached now.
-        case refused
-        /// Sent with no word back, or the reply never came: it may have gone in.
-        case unsure
-        case failed
-    }
-
-    /// `POST /sessions/message`. A Codex app thread can keep the Mac ~20 s before it answers.
-    func sendMessage(_ session: String, text: String) async -> MessageOutcome {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") {
-            try? await Task.sleep(for: .seconds(0.6))
-            return .sent
-        }
-        #endif
-        guard let mac, let token = Keychain.token(),
-              let body = try? MobileWire.encoder.encode(MobileMessageRequest(session: session, text: text)) else { return .failed }
-        guard let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/sessions/message",
-                                                     token: token, body: body, timeout: 30) else { return .unsure }
-        switch response.status {
-        case 200: return .sent
-        case 409: return .refused
-        case 504: return .unsure
-        default: return .failed
-        }
-    }
-
     // MARK: - Scripts
 
     func refreshScripts() async {
@@ -394,7 +365,7 @@ final class MacLink {
             // The Mac demo's made-up projects (DemoDriver), so no real project or host is in a screenshot.
             MobileSession(id: "1", agent: .claude, project: "lumen-web", title: L("다크 모드 토글", "Dark mode toggle"), state: .asking,
                           since: now.addingTimeInterval(-420), lastActivity: now, host: nil,
-                          model: "Opus 5.5", environment: "Terminal", question: Self.demoQuestion, messages: true),
+                          model: "Opus 5.5", environment: "Terminal", question: Self.demoQuestion),
             MobileSession(id: "2", agent: .claude, project: "orbit-api", title: L("인보이스에 지역 세금", "Regional tax on invoices"),
                           state: .working, since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
                             MobileShell(id: "b1", title: "pnpm test billing", isMonitor: false, since: now.addingTimeInterval(-95)),
@@ -413,8 +384,7 @@ final class MacLink {
                           since: now.addingTimeInterval(-75), lastActivity: nil, host: nil,
                           model: "Gemini 4 Neon", environment: "Antigravity"),
             MobileSession(id: "5", agent: .claude, project: "pulse-ios", title: L("온보딩 화면", "Onboarding screens"), state: .idle,
-                          since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil,
-                          model: "Opus 5.5", environment: "Terminal", messages: true),
+                          since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil),
         ], usage: [
             MobileUsage(agent: .claude, plan: "Max 20x", windows: [
                 .init(minutes: 300, usedPercent: 42, resetsAt: now.addingTimeInterval(7_400),
