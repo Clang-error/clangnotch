@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>Download ClangNotch.dmg</strong></a> · macOS 14.2+ · Free and open source (MIT) · Notarized by Apple
+  <a href="https://clang-error.github.io/clangnotch/"><strong>Website</strong></a> · <a href="../../releases/latest"><strong>Download ClangNotch.dmg</strong></a> · macOS 14.2+ · Free and open source (MIT) · Notarized by Apple
 </p>
 
 <p align="center">

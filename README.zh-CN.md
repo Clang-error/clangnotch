@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>下载 ClangNotch.dmg</strong></a> · macOS 14.2+ · 免费开源 (MIT) · 已通过 Apple 公证
+  <a href="https://clang-error.github.io/clangnotch/"><strong>官方网站</strong></a> · <a href="../../releases/latest"><strong>下载 ClangNotch.dmg</strong></a> · macOS 14.2+ · 免费开源 (MIT) · 已通过 Apple 公证
 </p>
 
 <p align="center">

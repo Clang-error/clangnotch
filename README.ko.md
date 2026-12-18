@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>ClangNotch.dmg 받기</strong></a> · macOS 14.2 이상 · 무료 오픈소스(MIT) · Apple 공증
+  <a href="https://clang-error.github.io/clangnotch/"><strong>웹사이트</strong></a> · <a href="../../releases/latest"><strong>ClangNotch.dmg 받기</strong></a> · macOS 14.2 이상 · 무료 오픈소스(MIT) · Apple 공증
 </p>
 
 <p align="center">
