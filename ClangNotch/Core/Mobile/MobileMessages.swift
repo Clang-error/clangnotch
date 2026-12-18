@@ -32,7 +32,7 @@ final class MobileMessages {
         let claude = ClaudeCodeManager.shared
         guard session.remoteHost == nil, claude.appDestination(for: session) == .terminal,
               let pid = claude.cachedLiveProcessPid(for: session.id) else { return false }
-        return pane("pid:\(pid)") { SessionAppResolver.terminalInput(pid: pid) != nil }
+        return pane("pid:\(pid)", retry: 30) { SessionAppResolver.terminalInput(pid: pid) != nil }
     }
 
     func canSend(codex session: CodexSession) -> Bool {
@@ -42,7 +42,8 @@ final class MobileMessages {
             return true
         case .terminal:
             let file = session.jsonlFile, id = session.id, cwd = session.cwd
-            return pane("codex:\(id)") {
+            // Finding the client takes lsof, a process scan and the server's log: a miss waits longer.
+            return pane("codex:\(id)", retry: 300) {
                 SessionAppResolver.codexTerminalInput(file: file, sessionId: id, cwd: cwd) != nil
             }
         default:
@@ -50,8 +51,8 @@ final class MobileMessages {
         }
     }
 
-    private func pane(_ key: String, _ find: @escaping @Sendable () -> Bool) -> Bool {
-        if let look = panes[key], look.found || Date().timeIntervalSince(look.at) < 30 { return look.found }
+    private func pane(_ key: String, retry: TimeInterval, _ find: @escaping @Sendable () -> Bool) -> Bool {
+        if let look = panes[key], look.found || Date().timeIntervalSince(look.at) < retry { return look.found }
         guard looking.insert(key).inserted else { return panes[key]?.found ?? false }
         Task {
             let found = await Task.detached(priority: .utility) { find() }.value
