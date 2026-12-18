@@ -169,6 +169,10 @@ public final class AppSettings: ObservableObject {
     @AppStorage("experimentalTypingSoundsShortcutKey") public var experimentalTypingSoundsShortcutKey: Int = -1
     @AppStorage("experimentalTypingSoundsShortcutModifiers") public var experimentalTypingSoundsShortcutModifiers: Int = 0
     @AppStorage("experimentalTypingSoundsShortcutLabel") public var experimentalTypingSoundsShortcutLabel: String = ""
+    // The shortcut to the next session waiting on you (`WaitingSessionJump`), written the same way.
+    @AppStorage("waitingSessionShortcutKey") public var waitingSessionShortcutKey: Int = -1
+    @AppStorage("waitingSessionShortcutModifiers") public var waitingSessionShortcutModifiers: Int = 0
+    @AppStorage("waitingSessionShortcutLabel") public var waitingSessionShortcutLabel: String = ""
     // 0–2, 1 as recorded.
     @AppStorage("experimentalTypingSoundsKeyVolume") public var experimentalTypingSoundsKeyVolume: Double = 1
     @AppStorage("experimentalTypingSoundsMouseVolume") public var experimentalTypingSoundsMouseVolume: Double = 1

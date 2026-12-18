@@ -27,7 +27,7 @@ final class TypingSounds: ObservableObject {
     let toggled = PassthroughSubject<Bool, Never>()
 
     private var input: TypingSoundInput?
-    private let shortcut = TypingSoundShortcut()
+    private let shortcut = GlobalShortcut(id: 1)
     private var watchingOutput = false
     private var levelWatch: AudioObjectID?
     /// A C callback, not a listener block: a Swift closure is bridged to a new block on every

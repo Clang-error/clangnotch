@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreAudio
 import Foundation
 
@@ -16,7 +17,7 @@ struct TypingSoundChecks {
         return (left, right)
     }
 
-    static func main() {
+    @MainActor static func main() {
         for arrow in 123...126 { precondition(TypingSoundKind.forKey(arrow) == .letter, "arrows sound as letters") }
         precondition(TypingSoundKind.forKey(0) == .letter && TypingSoundKind.forKey(49) == .space, "A, space")
         precondition(TypingSoundKind.forKey(43) == .punctuation, "comma")
@@ -25,14 +26,48 @@ struct TypingSoundChecks {
         precondition(TypingSoundKind.allCases.map(\.fileName) == ["letter", "punctuation", "space", "special", "mouse"],
                      "the file names")
 
-        precondition(TypingSoundShortcut.label(key: 46, modifiers: [.control, .option], characters: "m") == "⌃⌥M",
+        precondition(GlobalShortcut.label(key: 46, modifiers: [.control, .option], characters: "m") == "⌃⌥M",
                      "modifiers in the menus' order, the key in capitals")
-        precondition(TypingSoundShortcut.label(key: 49, modifiers: [.shift, .command], characters: " ") == "⇧⌘Space",
+        precondition(GlobalShortcut.label(key: 49, modifiers: [.shift, .command], characters: " ") == "⇧⌘Space",
                      "a key with a name of its own")
-        precondition(TypingSoundShortcut.modifiers(of: [.control, .capsLock, .function]) == [.control],
+        precondition(GlobalShortcut.modifiers(of: [.control, .capsLock, .function]) == [.control],
                      "caps lock and fn are no part of a shortcut")
-        precondition(!TypingSoundShortcut.isUsable([]) && !TypingSoundShortcut.isUsable([.shift])
-                     && TypingSoundShortcut.isUsable([.shift, .option]), "a letter alone or with shift is typing")
+        precondition(!GlobalShortcut.isUsable([]) && !GlobalShortcut.isUsable([.shift])
+                     && GlobalShortcut.isUsable([.shift, .option]), "a letter alone or with shift is typing")
+        let typing = (key: 46, modifiers: Int(NSEvent.ModifierFlags([.control, .option]).rawValue))
+        precondition(GlobalShortcut.isTaken(key: 46, modifiers: [.control, .option], by: [typing, (-1, 0)]),
+                     "the other shortcut's keys are refused")
+        precondition(!GlobalShortcut.isTaken(key: 46, modifiers: [.control, .command], by: [typing])
+                     && !GlobalShortcut.isTaken(key: 46, modifiers: [.control, .option], by: [(-1, 0)]),
+                     "other modifiers, or an unset shortcut, leave the keys free")
+
+        // Every shortcut's handler sees every hot key: each runs its own and passes on the rest.
+        let all = NSEvent.ModifierFlags([.control, .option, .shift, .command]).rawValue
+        var fired: [String] = []
+        let one = GlobalShortcut(id: 1), two = GlobalShortcut(id: 2)
+        one.pressed = { fired.append("one") }
+        two.pressed = { fired.append("two") }
+        precondition(one.register(key: kVK_F19, modifiers: all) && two.register(key: kVK_F18, modifiers: all),
+                     "two shortcuts register side by side")
+        func press(_ id: UInt32) -> OSStatus {
+            var event: EventRef?
+            CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, EventAttributes(kEventAttributeNone), &event)
+            var hotKey = EventHotKeyID(signature: 0x434E_5453, id: id)
+            SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              MemoryLayout<EventHotKeyID>.size, &hotKey)
+            defer { ReleaseEvent(event) }
+            let status = SendEventToEventTarget(event, GetEventDispatcherTarget())
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            return status
+        }
+        for (id, expected) in [(UInt32(1), ["one"]), (2, ["two"])] {
+            fired = []
+            precondition(press(id) == noErr && fired == expected, "hot key \(id) runs its own shortcut only")
+        }
+        fired = []
+        precondition(press(3) == OSStatus(eventNotHandledErr) && fired.isEmpty, "a hot key of no shortcut is passed on")
+        one.register(key: -1, modifiers: 0)
+        two.register(key: -1, modifiers: 0)
 
         let bluetooth = TypingSoundOutputKind(transport: kAudioDeviceTransportTypeBluetooth, jack: false)
         let jack = TypingSoundOutputKind(transport: kAudioDeviceTransportTypeBuiltIn, jack: true)

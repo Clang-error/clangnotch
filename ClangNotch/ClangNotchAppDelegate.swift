@@ -78,6 +78,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             // 모니터 소리 줄이기 also runs with 볼륨, 밝기 표시 바꾸기 off.
             SoftwareVolume.shared.syncWithSettings()
             TypingSounds.shared.syncWithSettings()
+            WaitingSessionJump.shared.sync()
             // Starts following the Accessibility setting, which the key taps above wait on.
             KeyboardLockManager.shared.refreshPermissionStatus()
             UpdateChecker.shared.syncWithSettings()
