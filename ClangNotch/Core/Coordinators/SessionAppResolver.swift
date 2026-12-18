@@ -196,6 +196,23 @@ enum SessionAppResolver {
         return location.bundleIdentifier == nil && location.tab == nil ? nil : location
     }
 
+    /// The pane a process runs in, for typing into it: only Rex and tmux name theirs to a CLI.
+    /// nil unless the process holds its terminal's foreground: stopped, or behind a program it
+    /// started, its keys would go to something else.
+    static func terminalInput(pid: pid_t) -> TerminalInput? {
+        guard let info = processInfo(pid: pid), info.e_tdev != UInt32.max, info.e_tpgid == info.pbi_pgid,
+              let environment = processArguments(pid: pid)?.environment else { return nil }
+        let traces = Traces(environment: environment, tty: nil)
+        if let pane = traces["TMUX_PANE"], let fields = traces["TMUX"]?.split(separator: ","), fields.count >= 2,
+           let tmux = pid_t(fields[1]).flatMap({ executablePath(pid: $0) }) {
+            return .tmux(executable: tmux, socket: String(fields[0]), pane: pane)
+        }
+        if traces["TERM_PROGRAM"] == "rex", let directory = traces["REX_BIN_DIR"], let block = traces["REX_BLOCK"] {
+            return .rex(executable: directory + "/rex", server: traces["REX_SERVER"], block: block)
+        }
+        return nil
+    }
+
     /// Inside tmux the tty is the pane's and the terminal variables are those of whichever
     /// terminal started the server, so the terminal is taken from a client attached to the
     /// pane's session. With no client attached: an empty location.
@@ -226,13 +243,37 @@ enum SessionAppResolver {
     /// session, else the one that opened its server connection, else the only one in its folder.
     /// With several left, only their app is known, so a click doesn't jump to the wrong tab.
     static func codexTerminal(file: URL, sessionId: String, cwd: String) -> TerminalLocation? {
+        switch codexClient(file: file, sessionId: sessionId, cwd: cwd) {
+        case .one(let client):
+            return terminal(pid: client) ?? TerminalLocation()
+        case .several(let clients):
+            let apps = Set(clients.map { terminal(pid: $0)?.bundleIdentifier })
+            return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
+        case nil:
+            return nil
+        }
+    }
+
+    /// The pane of the terminal client running a Codex thread, when it is known for sure.
+    static func codexTerminalInput(file: URL, sessionId: String, cwd: String) -> TerminalInput? {
+        guard case .one(let client) = codexClient(file: file, sessionId: sessionId, cwd: cwd) else { return nil }
+        return terminalInput(pid: client)
+    }
+
+    private enum CodexClient {
+        case one(pid_t)
+        /// The TUI clients it could be, none told apart.
+        case several([pid_t])
+    }
+
+    private static func codexClient(file: URL, sessionId: String, cwd: String) -> CodexClient? {
         let writers = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
-        if let writer = writers.first(where: isInTerminal) { return terminal(pid: writer) ?? TerminalLocation() }
+        if let writer = writers.first(where: isInTerminal) { return .one(writer) }
 
         let clients = processIDs(named: "codex").filter(isInTerminal)
         if let named = clients.first(where: { processArguments(pid: $0)?.arguments.contains(sessionId) == true }) {
-            return terminal(pid: named) ?? TerminalLocation()
+            return .one(named)
         }
 
         // The TUI creates this empty file with the thread; Desktop and phone threads have none.
@@ -244,12 +285,11 @@ enum SessionAppResolver {
             processDirectory(pid: $0).map { URL(fileURLWithPath: $0).standardizedFileURL.path } == folder
         }
         if let connected = codexConnectionDate(sessionId: sessionId) {
-            if let client = lastStarted(inFolder, before: connected) { return terminal(pid: client) ?? TerminalLocation() }
+            if let client = lastStarted(inFolder, before: connected) { return .one(client) }
         } else if inFolder.count == 1 {
-            return terminal(pid: inFolder[0]) ?? TerminalLocation()
+            return .one(inFolder[0])
         }
-        let apps = Set(inFolder.map { terminal(pid: $0)?.bundleIdentifier })
-        return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
+        return .several(inFolder)
     }
 
     /// Nothing links a thread to a client's pid, but the server's log names the connection each

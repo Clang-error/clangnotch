@@ -187,6 +187,9 @@ struct MobileSession: Codable, Equatable, Identifiable {
     var environment: String?
     /// The question it waits on, as the notch's NEEDS YOU card shows it; nil from an older Mac.
     var question: MobileQuestion?
+    /// The Mac takes a message for it (`POST /sessions/message`): a CLI in a Rex or tmux pane,
+    /// or a Codex app thread. nil from an older Mac.
+    var messages: Bool?
 }
 
 /// A subagent a Claude session runs, as its 서브에이전트 줄.
@@ -307,6 +310,16 @@ struct MobileAnswerRequest: Codable {
     var session: String
     var question: String
     var picks: [[String]]
+}
+
+/// `POST /sessions/message`: text typed on the phone, sent into the session as if typed there.
+/// 200 sent, 409 not now (asking, or its pane can't be reached), 404 gone, 504 sent with no
+/// word back (a Codex app thread).
+struct MobileMessageRequest: Codable {
+    /// UTF-8 bytes, under the Mac's 4 KB request limit with room for the rest.
+    static let maxBytes = 3500
+    var session: String
+    var text: String
 }
 
 struct MobileTranscriptItem: Codable, Equatable, Identifiable {

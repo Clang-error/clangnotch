@@ -208,6 +208,18 @@ final class MobileLink: ObservableObject {
             guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
             pending.send(answers)
             return .status(200)
+        case ("POST", "/sessions/message"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileMessageRequest.self, from: request.body),
+                  !TerminalInput.plain(asked.text).isEmpty,
+                  asked.text.utf8.count <= MobileMessageRequest.maxBytes else { return .status(400) }
+            switch await MobileMessages.shared.send(asked.text, to: asked.session) {
+            case .sent: return .status(200)
+            case .refused: return .status(409)
+            case .unknown: return .status(504)
+            case nil: return .status(404)
+            }
         case ("GET", "/scripts"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -409,7 +421,8 @@ final class MobileLink: ObservableObject {
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
                         : claude.appDestination(for: session)?.label,
-                    question: Self.claudeQuestion(session.id)))
+                    question: Self.claudeQuestion(session.id),
+                    messages: MobileMessages.shared.canSend(claude: session) ? true : nil))
             }
         }
         if settings.showSourceCodex {
@@ -426,7 +439,8 @@ final class MobileLink: ObservableObject {
                     shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label,
-                    question: Self.codexQuestion(session.id)))
+                    question: Self.codexQuestion(session.id),
+                    messages: MobileMessages.shared.canSend(codex: session) ? true : nil))
             }
         }
         if settings.showSourceGemini {

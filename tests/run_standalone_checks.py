@@ -32,6 +32,7 @@ checks = [
     # Defines `debugLog` itself.
     ("SessionAppChecks", ["ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
                           "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
+                          "ClangNotch/Core/Coordinators/TerminalInput.swift",
                           "ClangNotch/Shared/Codex/CodexApprovalReview.swift",
                           "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                           "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
