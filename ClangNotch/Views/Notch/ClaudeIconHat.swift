@@ -3,6 +3,9 @@ import SwiftUI
 /// 아이콘 모자: a small hat on a Claude icon that says what its session is busy with.
 enum ClaudeIconHat: Equatable {
     case hardhat, wizard, tophat, crown, propeller
+    /// An SSH session's badge on the icon's top-right corner: worn instead of any hat, and with
+    /// the hats setting off too.
+    case ssh
 
     /// A turn that has run this long wears the hard hat.
     static let longTurn: TimeInterval = 120
@@ -11,7 +14,9 @@ enum ClaudeIconHat: Equatable {
 
     /// The crown isn't here: it goes on the Done icon; nor is the propeller, which each
     /// subagent's icon copy wears.
-    static func wearing(_ state: ClaudeCodeState, now: Date) -> ClaudeIconHat? {
+    static func wearing(_ state: ClaudeCodeState, remote: Bool, hats: Bool, now: Date) -> ClaudeIconHat? {
+        if remote { return .ssh }
+        guard hats else { return nil }
         if state.subagents.count >= orchestraSubagents { return .wizard }
         if !state.subagents.isEmpty { return .tophat }
         if let start = state.turnStartTime, now.timeIntervalSince(start) >= longTurn { return .hardhat }
@@ -37,6 +42,31 @@ struct ClaudeIconHatView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        Group {
+            if hat == .ssh { sshBadge } else { drawnHat }
+        }
+        .frame(width: iconSize * 2, height: iconSize * 2)
+        .frame(width: iconSize, height: iconSize)
+        .allowsHitTesting(false)
+    }
+
+    private var sshBadge: some View {
+        let unit = iconSize / 12
+        return ZStack {
+            if cutsOut {
+                Circle().fill(.black).frame(width: 7.6 * unit, height: 7.6 * unit).blendMode(.destinationOut)
+            } else {
+                Circle().fill(colorScheme == .dark ? Color.black : Color.white).frame(width: 7.6 * unit, height: 7.6 * unit)
+            }
+            Circle().fill(Color(red: 0x5A / 255, green: 0x5A / 255, blue: 0x64 / 255)).frame(width: 6.2 * unit, height: 6.2 * unit)
+            Image(systemName: "network")
+                .font(.system(size: 4.6 * unit, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .offset(x: 5 * unit, y: -5 * unit)
+    }
+
+    private var drawnHat: some View {
         ZStack {
             if cutsOut {
                 Canvas { context, size in
@@ -63,9 +93,6 @@ struct ClaudeIconHatView: View {
                 }
             }
         }
-        .frame(width: iconSize * 2, height: iconSize * 2)
-        .frame(width: iconSize, height: iconSize)
-        .allowsHitTesting(false)
     }
 
     /// Shapes are in icon points (a 12pt icon), from the middle of the hat's base.
@@ -135,6 +162,8 @@ struct ClaudeIconHatView: View {
                     (box(-3.2, -0.75, 3.2, 0.5, 0.3), rgb(0xD79C12)),
                     (dot(-3.7, -3.3, 0.5), gold), (dot(0, -3.9, 0.5), gold), (dot(3.7, -3.3, 0.5), gold),
                     (dot(0, -0.12, 0.5), rgb(0xE8554D))]
+        case .ssh:
+            return []
         }
     }
 }

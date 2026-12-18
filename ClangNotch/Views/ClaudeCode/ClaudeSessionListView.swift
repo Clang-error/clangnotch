@@ -263,12 +263,13 @@ private struct UnifiedWorkspaceSessionRow: View {
     }
 
     private var claudeHat: ClaudeIconHat? {
+        if group.claude.contains(where: { $0.remoteHost != nil }) { return .ssh }
         guard settings.experimentalClaudeIconHats else { return nil }
         _ = hatClock
         let now = Date()
         return group.claude.compactMap { manager.sessionStates[$0.id] }
             .filter(\.isActive)
-            .compactMap { ClaudeIconHat.wearing($0, now: now) }
+            .compactMap { ClaudeIconHat.wearing($0, remote: false, hats: true, now: now) }
             .first
     }
 

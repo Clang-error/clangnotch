@@ -1441,12 +1441,12 @@ struct ClangNotchContentView: View {
     /// In the order the wing draws its icons: the selected session in front while it works, the
     /// others by turn start so a hat doesn't hop between icons, then the subagents' copies.
     private var claudeWingHats: [ClaudeIconHat?] {
-        guard settings.experimentalClaudeIconHats else { return [] }
         _ = hatClock
         let now = Date()
+        let hats = settings.experimentalClaudeIconHats
         let selected = claudeCodeManager.selectedSession?.id
         let working = claudeSessions
-            .compactMap { session in claudeStates[session.id].map { (id: session.id, state: $0) } }
+            .compactMap { session in claudeStates[session.id].map { (id: session.id, remote: session.remoteHost != nil, state: $0) } }
             .filter { $0.state.isActive }
         let sessions: [ClaudeIconHat?] = working
             .sorted { a, b in
@@ -1454,9 +1454,15 @@ struct ClangNotchContentView: View {
                 let (x, y) = (a.state.turnStartTime ?? .distantPast, b.state.turnStartTime ?? .distantPast)
                 return x != y ? x < y : a.id < b.id
             }
-            .map { ClaudeIconHat.wearing($0.state, now: now) }
-        let subagents = working.reduce(0) { $0 + $1.state.subagents.count }
+            .map { ClaudeIconHat.wearing($0.state, remote: $0.remote, hats: hats, now: now) }
+        let subagents = hats ? working.reduce(0) { $0 + $1.state.subagents.count } : 0
         return Array((sessions + Array(repeating: .propeller, count: subagents)).prefix(ClosedAgentIconStack.maxIcons))
+    }
+
+    /// The Done in the wing is for an SSH session: its badge, not the crown.
+    private var doneIsRemote: Bool {
+        guard let flash = doneFlash, flash.source == .claude, let sessionId = flash.turn?.sessionId else { return false }
+        return claudeSessions.first { $0.id == sessionId }?.remoteHost != nil
     }
 
     private var claudeHardhatDue: Date? {
@@ -1672,7 +1678,8 @@ struct ClangNotchContentView: View {
                     .resizable()
                     .frame(width: part.width, height: part.width)
                     .overlay {
-                        if done, settings.experimentalClaudeIconHats { ClaudeIconHatView(hat: .crown) }
+                        if done, doneIsRemote { ClaudeIconHatView(hat: .ssh) }
+                        else if done, settings.experimentalClaudeIconHats { ClaudeIconHatView(hat: .crown) }
                     }
             case .gemini:
                 Image("GeminiIcon")
