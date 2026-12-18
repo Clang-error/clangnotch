@@ -1743,7 +1743,10 @@ final class ClaudeCodeManager: ObservableObject {
             }
             return
         }
-        let waiting = json["status"] as? String == "waiting" ? json["waitingFor"] as? String ?? "" : nil
+        // "dialog open" is one of Claude Code's own screens (the /resume list) that the user
+        // opened on the host: nothing waits on them.
+        let waitingFor = json["waitingFor"] as? String ?? ""
+        let waiting = json["status"] as? String == "waiting" && waitingFor != "dialog open" ? waitingFor : nil
         let last = remoteRegistry[key]
         debugLog("[ClaudeCode] Remote registry \(key): \(json["status"] as? String ?? "?") waiting=\(waiting ?? "-") was=\(last?.waiting ?? "-")")
         remoteRegistry[key] = (conversation, waiting)
