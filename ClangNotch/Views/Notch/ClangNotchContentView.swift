@@ -4564,8 +4564,8 @@ struct ClangNotchContentView: View {
         guard !DemoMode.isActive else { return false }
         guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
               let destination = sessionDestination(source, sessionId) else { return false }
-        if destination == .terminal, let terminal = sessionTerminal(source, sessionId)?.bundleIdentifier {
-            return terminal == front
+        if destination == .terminal, let terminal = sessionTerminal(source, sessionId), terminal.bundleIdentifier != nil {
+            return terminal.isFrontmost()
         }
         return destination.bundleIdentifiers.contains(front)
     }

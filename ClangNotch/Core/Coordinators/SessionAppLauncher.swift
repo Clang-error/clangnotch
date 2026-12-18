@@ -8,8 +8,34 @@ struct TerminalLocation: Equatable, Sendable {
         case commands([[String]])
     }
 
+    /// A Rex pane, which `SessionAppResolver.rexShows` can tell is on screen.
+    struct RexPane: Equatable, Sendable {
+        let rex: [String]
+        let session: String
+        let block: String
+    }
+
     var bundleIdentifier: String?
     var tab: Tab?
+    var rexPane: RexPane?
+
+    /// In front: the app for most terminals, the pane itself for Rex, whose one window holds
+    /// every session. Only Rex is checked down to the pane; for any other terminal, a window of
+    /// it in front counts, whichever tab it shows. If your terminal can tell which tab or pane is
+    /// on screen (or switch between them), a pull request adding it here is welcome.
+    @MainActor func isFrontmost() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, let bundleIdentifier,
+              app.bundleIdentifier == bundleIdentifier else { return false }
+        guard let rexPane else { return true }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        var window: CFTypeRef?
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID(),
+              AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+              let title = title as? String else { return true }
+        return SessionAppResolver.rexShows(rexPane, windowTitle: title)
+    }
 }
 
 /// The input host takes precedence over the agent's transport (Desktop also reports vscode).

@@ -5,6 +5,7 @@ func debugLog(_ message: @autoclosure () -> String) {}
 @main
 struct SessionAppChecks {
     @MainActor static func main() {
+        DisclaimedLaunch.execIfRequested()
         precondition(SessionAppDestination.codex(originator: "Codex Desktop", source: "vscode") == .codex)
         precondition(SessionAppDestination.codex(originator: "air-plugin:idea", source: "appServer") == .air)
         precondition(SessionAppDestination(bundleIdentifier: "com.jetbrains.intellij") == .intelliJ)
@@ -64,11 +65,44 @@ struct SessionAppChecks {
         precondition(orcaNoCLI?.tab == nil && orcaNoCLI?.bundleIdentifier == "com.stablyai.orca", "No CLI folder: Orca comes forward")
         let orcaChat = SessionAppResolver.terminal(environment: ["__CFBundleIdentifier=com.stablyai.orca"], tty: nil)
         precondition(orcaChat?.tab == nil && orcaChat?.bundleIdentifier == "com.stablyai.orca", "An Orca chat brings the app forward")
+        let rexBin = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: rexBin) }
+        try! FileManager.default.createDirectory(at: rexBin, withIntermediateDirectories: true)
+        try! """
+        #!/bin/sh
+        case "$4 $5 $6 $7" in
+        "session inspect block:b1 --json"|"session inspect session:s1 --json")
+          echo '{"session_id":"session:s1","label":"calm-cove","active_window_id":"window:w1","windows":[
+            {"window_id":"window:w1","focused_block_id":"block:b1"},{"window_id":"window:w2","focused_block_id":"block:b2"}]}' ;;
+        esac
+        """.write(to: rexBin.appendingPathComponent("rex"), atomically: true, encoding: .utf8)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rexBin.appendingPathComponent("rex").path)
+        let rex = [rexBin.path + "/rex", "-S", "unix:///tmp/rex.sock", "--autostart=false"]
+        let rexPane = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:b1"], tty: nil)
+        precondition(rexPane?.tab == .commands([rex + ["do", "session.select", "session_id=session:s1"],
+                                                rex + ["focus", "-s", "session:s1", "block:b1"]])
+                     && rexPane?.bundleIdentifier == "com.superlogical.rex", "Rex without REX_SESSION asks its server for the block's session")
+        let rexNamed = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:b9", "REX_SESSION=session:s9"], tty: nil)
+        precondition(rexNamed?.tab == .commands([rex + ["do", "session.select", "session_id=session:s9"],
+                                                 rex + ["focus", "-s", "session:s9", "block:b9"]]), "A shell that names its session")
+        let rexUnknown = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:gone"], tty: nil)
+        precondition(rexUnknown?.tab == nil && rexUnknown?.bundleIdentifier == "com.superlogical.rex", "No session found: Rex comes forward")
+        let shownPane = TerminalLocation.RexPane(rex: rex, session: "session:s1", block: "block:b1")
+        precondition(rexPane?.rexPane == shownPane, "A found Rex pane is kept for the on-screen check")
+        precondition(SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - calm-cove"), "Its session shown, its pane picked")
+        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff"), "Another session shown")
+        precondition(!SessionAppResolver.rexShows(.init(rex: rex, session: "session:s1", block: "block:b2"), windowTitle: "x - calm-cove"),
+                     "Its session shown, but another tab of it")
+        precondition(SessionAppResolver.rexShows(.init(rex: rex, session: "session:gone", block: "block:b1"), windowTitle: "x - calm-cove"),
+                     "The server can't tell: counted as shown, like any terminal in front")
         if CommandLine.arguments.count > 1 {
             let actual = SessionAppResolver.codexOwner(of: URL(fileURLWithPath: CommandLine.arguments[1]))
             precondition(actual == .terminal, "Resumed terminal session must override old Desktop metadata")
             print("Live transcript owner: Terminal")
         }
-        print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback, Orca tabs")
+        print("PASS: input-host precedence, Desktop vs vscode transport, CLI, editors, unknown-host fallback, Orca and Rex tabs")
     }
 }
