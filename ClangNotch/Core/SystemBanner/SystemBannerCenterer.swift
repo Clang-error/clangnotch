@@ -21,6 +21,10 @@ final class SystemBannerCenterer {
 
     private var watchesDefaultOutput = false
     private var watchedOutput: AudioObjectID?
+    /// The output's level when it last counted as a change. Bluetooth output reports its volume
+    /// again, a step off, whenever a sound on it starts or stops: that isn't the user.
+    private var lastLevel: SystemControlReading?
+    private static let levelJitter = 0.015
     /// C callbacks, not blocks: a Swift closure is bridged to a new block on every call, so
     /// removing it would match nothing.
     private static let defaultOutputChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
@@ -31,7 +35,7 @@ final class SystemBannerCenterer {
         return noErr
     }
     private static let outputLevelChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
-        Task { @MainActor in SystemControlOSD.shared.volumeChangedElsewhere() }
+        Task { @MainActor in SystemBannerCenterer.shared.outputLevelChanged() }
         return noErr
     }
     private static var defaultOutputAddress = AudioObjectPropertyAddress(
@@ -85,6 +89,14 @@ final class SystemBannerCenterer {
         setLevelListeners(on: watchedOutput, add: false)
         setLevelListeners(on: device, add: true)
         watchedOutput = device
+        lastLevel = SystemControlOSD.currentVolumeReading()
+    }
+
+    private func outputLevelChanged() {
+        guard watchedOutput != nil, let level = SystemControlOSD.currentVolumeReading() else { return }
+        if let lastLevel, lastLevel.kind == level.kind, abs(lastLevel.fraction - level.fraction) < Self.levelJitter { return }
+        lastLevel = level
+        SystemControlOSD.shared.volumeChangedElsewhere()
     }
 
     private func unwatchOutput() {
@@ -95,6 +107,7 @@ final class SystemBannerCenterer {
         }
         setLevelListeners(on: watchedOutput, add: false)
         watchedOutput = nil
+        lastLevel = nil
     }
 
     private func setLevelListeners(on device: AudioObjectID?, add: Bool) {
