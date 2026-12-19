@@ -2,41 +2,33 @@ import LocalAuthentication
 import SwiftUI
 import UIKit
 
-/// The Mac's Tray scripts, folder by folder; a script opens to its arguments and its output.
+/// The Mac's Tray scripts, folder by folder; a script opens to its arguments and its output, on a
+/// wide screen in a panel beside the list, as the Tray opens sideways.
 struct ScriptsView: View {
     let link: MacLink
     @State private var path: [ScriptRoute] = Self.firstRoute
     @State private var query = ""
+    @State private var width: CGFloat = 0
+    @State private var opened: String?
+
+    private var wide: Bool { width >= TwoColumns.width }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let all = link.scripts?.scripts {
-                        let scripts = Self.matching(all, query)
-                        if scripts.isEmpty {
-                            Text(all.isEmpty ? L("스크립트 없음", "No scripts") : L("찾은 스크립트 없음", "No matching scripts"))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                        }
-                        ForEach(Self.folders(scripts), id: \.path) { folder in
-                            DesignSection(title: folder.name) {
-                                VStack(spacing: 0) {
-                                    ForEach(Array(folder.scripts.enumerated()), id: \.element.id) { index, script in
-                                        if index > 0 { Hairline().padding(.leading, 46) }
-                                        ScriptRow(script: script) { Task { await link.stopScript(script.id) } }
-                                    }
-                                }
-                                .tile()
-                            }
-                        }
-                    }
-                    FetchedLine(link: link, fetchedAt: \.scriptsFetchedAt)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    list.tabPage()
                 }
-                .tabPage()
+                .frame(width: opened == nil ? nil : 440)
+                if let opened {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(width: 1)
+                        .ignoresSafeArea(edges: .bottom)
+                    ScriptView(link: link, path: opened) { withAnimation(.smooth) { self.opened = nil } }
+                        .id(opened)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
             .background { ScreenWash() }
             .navigationTitle(L("스크립트", "Scripts"))
@@ -45,6 +37,59 @@ struct ScriptsView: View {
             .settingsButton(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
+            // Turned sideways the pushed script becomes the panel, and back.
+            .onChange(of: wide) {
+                if wide, let last = path.last {
+                    opened = last.path
+                    path = []
+                } else if !wide, let opened {
+                    path = [ScriptRoute(path: opened)]
+                    self.opened = nil
+                }
+            }
+        }
+        // Read outside the stack: a pushed script leaves the list unlaid.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let all = link.scripts?.scripts {
+                let scripts = Self.matching(all, query)
+                if scripts.isEmpty {
+                    Text(all.isEmpty ? L("스크립트 없음", "No scripts") : L("찾은 스크립트 없음", "No matching scripts"))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+                ForEach(Self.folders(scripts), id: \.path) { folder in
+                    DesignSection(title: folder.name) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(folder.scripts.enumerated()), id: \.element.id) { index, script in
+                                if index > 0 { Hairline().padding(.leading, 46) }
+                                ScriptRow(script: script, picked: opened == script.id) {
+                                    open(script.id)
+                                } stop: {
+                                    Task { await link.stopScript(script.id) }
+                                }
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .tile()
+                    }
+                }
+            }
+            FetchedLine(link: link, fetchedAt: \.scriptsFetchedAt)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
+        }
+    }
+
+    private func open(_ script: String) {
+        if wide {
+            withAnimation(.smooth) { opened = opened == script ? nil : script }
+        } else {
+            path.append(ScriptRoute(path: script))
         }
     }
 
@@ -87,12 +132,14 @@ struct ScriptRoute: Hashable {
 /// The name and how its last run went, opening the script; 중지 beside it while it runs.
 private struct ScriptRow: View {
     let script: MobileScript
+    let picked: Bool
+    let open: () -> Void
     let stop: () -> Void
 
     var body: some View {
         let running = script.run?.running == true
         HStack(spacing: 0) {
-            NavigationLink(value: ScriptRoute(path: script.id)) {
+            Button(action: open) {
                 HStack(spacing: 12) {
                     Image(systemName: "terminal")
                         .font(.subheadline.weight(.medium))
@@ -127,6 +174,7 @@ private struct ScriptRow: View {
                 .padding(.trailing, 14)
             }
         }
+        .background { if picked { Color.primary.opacity(0.08) } }
     }
 }
 
@@ -179,6 +227,8 @@ private struct RunState: View {
 struct ScriptView: View {
     let link: MacLink
     let path: String
+    /// Set in the side panel, which has its own name row and 닫기.
+    var close: (() -> Void)?
     @State private var detail: MobileScriptDetail?
     @State private var arguments = ""
     @State private var edited = false
@@ -186,12 +236,27 @@ struct ScriptView: View {
     @State private var refused = false
 
     private var script: MobileScript? { link.scripts?.scripts.first { $0.id == path } }
+    private var name: String { script?.name ?? (path as NSString).lastPathComponent }
     private var run: MobileScriptRun? { script?.run ?? detail?.run }
     private var running: Bool { run?.running == true }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if let close {
+                    HStack(spacing: 8) {
+                        Text(name).font(TextStep.title).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button(action: close) {
+                            Image(systemName: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 34, height: 34)
+                                .glassCapsule()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.top, 8)
+                }
                 DesignSection(title: L("인자", "Arguments")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
@@ -237,8 +302,8 @@ struct ScriptView: View {
             .tabPage()
         }
         .scrollDismissesKeyboard(.interactively)
-        .background { ScreenWash() }
-        .navigationTitle(script?.name ?? (path as NSString).lastPathComponent)
+        .background { if close == nil { ScreenWash() } }
+        .navigationTitle(close == nil ? name : L("스크립트", "Scripts"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: RunKey(started: run?.started, running: running)) {
             while !Task.isCancelled {
