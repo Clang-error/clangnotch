@@ -455,25 +455,17 @@ private struct ScrollMotion: ViewModifier {
     }
 }
 
-/// One image on black, pinch to zoom, double tap back to fit.
+/// One image on black: pinch zooms where the fingers are, a zoomed image pans, double tap
+/// zooms in there or back to fit.
 private struct ImageViewer: View {
     let shown: AnswerImages.Shown
     @Environment(\.dismiss) private var dismiss
-    @State private var scale: CGFloat = 1
-    @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            Image(uiImage: shown.image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(max(1, scale * pinch))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .gesture(MagnifyGesture()
-                    .updating($pinch) { value, state, _ in state = value.magnification }
-                    .onEnded { scale = min(max(1, scale * $0.magnification), 6) })
-                .onTapGesture(count: 2) { withAnimation(.smooth(duration: 0.25)) { scale = 1 } }
+            ZoomableImage(image: shown.image)
+                .ignoresSafeArea()
             HStack {
                 Text((shown.path as NSString).lastPathComponent)
                     .font(.footnote.weight(.semibold))
@@ -489,6 +481,69 @@ private struct ImageViewer: View {
             .padding(.horizontal, 16)
         }
         .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct ZoomableImage: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView(image: image) }
+    func updateUIView(_ view: ZoomingImageView, context: Context) {}
+}
+
+private final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
+    private let imageView: UIImageView
+    private var fittedTo: CGSize = .zero
+
+    init(image: UIImage) {
+        imageView = UIImageView(image: image)
+        super.init(frame: .zero)
+        delegate = self
+        maximumZoomScale = 6
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        addSubview(imageView)
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != fittedTo, bounds.width > 0, bounds.height > 0 {
+            fittedTo = bounds.size
+            zoomScale = 1
+            let size = imageView.image?.size ?? .zero
+            let fit = min(bounds.width / max(size.width, 1), bounds.height / max(size.height, 1))
+            imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
+            contentSize = imageView.frame.size
+        }
+        centre()
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+
+    /// The fitted image sits in the middle while it is smaller than the screen.
+    private func centre() {
+        let x = max(0, (bounds.width - contentSize.width) / 2)
+        let y = max(0, (bounds.height - contentSize.height) / 2)
+        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+    }
+
+    @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
+        guard zoomScale == minimumZoomScale else {
+            setZoomScale(minimumZoomScale, animated: true)
+            return
+        }
+        let point = tap.location(in: imageView)
+        let span = CGSize(width: bounds.width / 3, height: bounds.height / 3)
+        zoom(to: CGRect(x: point.x - span.width / 2, y: point.y - span.height / 2,
+                        width: span.width, height: span.height), animated: true)
     }
 }
 
