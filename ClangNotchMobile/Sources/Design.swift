@@ -3,7 +3,7 @@ import SwiftUI
 /// The open notch's look: a colour wash behind translucent tiles, section titles outside the tiles,
 /// choices in one capsule with the picked one an ink pill.
 
-/// From this width (an iPad held sideways) 에이전트 and 스크립트 lay out two columns.
+/// From this width (an iPad held sideways) 스크립트 opens a script beside its list.
 enum TwoColumns {
     static let width: CGFloat = 900
 }
@@ -41,14 +41,6 @@ extension View {
         padding(.horizontal, 16)
             .padding(.bottom, 16)
             .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
-    }
-
-    /// Two columns' page, as an iPad held sideways shows them.
-    func widePage() -> some View {
-        padding(.horizontal, 20)
-            .padding(.bottom, 16)
-            .frame(maxWidth: 1240)
             .frame(maxWidth: .infinity)
     }
 }
