@@ -13,6 +13,12 @@ struct VolumeView: View {
                         if let output = volume.output { OutputSection(link: link, output: output) }
                         if let apps = volume.apps { AppsSection(link: link, apps: apps, call: volume.call) }
                     }
+                    if let error = link.volumeError {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(StatePalette.danger)
+                            .frame(maxWidth: .infinity)
+                    }
                     FetchedLine(link: link, fetchedAt: \.volumeFetchedAt)
                         .font(.footnote)
                         .foregroundStyle(.secondary)

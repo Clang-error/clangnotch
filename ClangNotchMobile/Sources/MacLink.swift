@@ -44,6 +44,8 @@ final class MacLink {
     /// Slider moves not yet sent, the latest per slider and value.
     @ObservationIgnored private var volumeChanges: [String: MobileVolumeChange] = [:]
     @ObservationIgnored private var sendingVolume = false
+    /// The last change the Mac didn't make; cleared by the next one it makes.
+    private(set) var volumeError: String?
     private var activityTag: String?
     var pairError: String?
 
@@ -244,7 +246,8 @@ final class MacLink {
     }
 
     /// Shown at once; sent one at a time, only a slider's latest value, so a drag doesn't queue
-    /// up a request for every point it passes.
+    /// up a request for every point it passes. The Mac answers with what it reads back after the
+    /// change, and that replaces the guess; one it didn't make is read again at once.
     func changeVolume(_ change: MobileVolumeChange) {
         if let id = change.app {
             if let index = volume?.apps?.firstIndex(where: { $0.id == id }) {
@@ -264,20 +267,28 @@ final class MacLink {
         guard !sendingVolume else { return }
         sendingVolume = true
         Task {
+            var missed = false
             while let (key, change) = volumeChanges.first {
                 volumeChanges[key] = nil
                 guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(change) else { break }
                 let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/volume",
                                                     token: token, body: body)
-                if volumeChanges.isEmpty, let reply, reply.status == 200,
-                   let new = try? MobileWire.decoder.decode(MobileVolume.self, from: reply.body) {
+                guard let reply, reply.status == 200,
+                      let new = try? MobileWire.decoder.decode(MobileVolume.self, from: reply.body) else {
+                    missed = true
+                    volumeError = reply == nil ? L("맥에 닿지 않아 바뀌지 않음.", "Can't reach the Mac; nothing changed.")
+                        : L("맥이 바꾸지 못함.", "The Mac couldn't change it.")
+                    continue
+                }
+                volumeError = nil
+                if volumeChanges.isEmpty {
                     volume = new
-                    volumeTag = nil
                     volumeFetchedAt = Date()
                 }
             }
             volumeChanges = [:]
             sendingVolume = false
+            if missed { await refreshVolume() }
         }
     }
 
@@ -785,6 +796,7 @@ final class MacLink {
         volume = nil
         volumeTag = nil
         volumeFetchedAt = nil
+        volumeError = nil
         appIcons = [:]
     }
 }
