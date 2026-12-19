@@ -46,7 +46,13 @@ private struct OutputSection: View {
                 }
                 .buttonStyle(.plain)
             } trailing: {
-                Percent(level: output.level, font: TextStep.figure)
+                if output.muted {
+                    Text(L("음소거", "Muted"))
+                        .font(TextStep.title)
+                        .foregroundStyle(Color.primary.opacity(0.5))
+                } else {
+                    Percent(level: output.level, font: TextStep.figure)
+                }
             }
         }
     }
