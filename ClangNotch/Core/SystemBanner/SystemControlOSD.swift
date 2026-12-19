@@ -177,6 +177,18 @@ final class SystemControlOSD: ObservableObject {
         return Self.volumeReading(fraction: level, muted: false)
     }
 
+    /// Returns the reading after it; nil when neither the device nor `SoftwareVolume` can mute this output.
+    func setMuted(_ on: Bool) -> SystemControlReading? {
+        if let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
+           Self.isSettable(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume) {
+            guard Self.isSettable(device, kAudioDevicePropertyMute) else { return nil }
+            Self.setVolumeProperty(device, kAudioDevicePropertyMute, UInt32(on ? 1 : 0))
+            return Self.currentVolumeReading()
+        }
+        guard let level = SoftwareVolume.shared.setMuted(on) else { return nil }
+        return Self.volumeReading(fraction: level, muted: on)
+    }
+
     static func outputVolumeReading() -> SystemControlReading? {
         if let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
            isSettable(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume) {

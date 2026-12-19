@@ -193,6 +193,11 @@ final class AudioMixerManager: ObservableObject {
         }
     }
 
+    /// The phone's 볼륨 tab reads the list as it is now, as the open tab does.
+    func refreshNow() {
+        if running { refresh() }
+    }
+
     func stop() {
         running = false
         timer?.invalidate(); timer = nil

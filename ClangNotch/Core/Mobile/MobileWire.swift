@@ -85,6 +85,8 @@ struct MobileFeatures: Codable, Equatable {
     var sessionPages: [String]?
     /// The Mac answers `GET /scripts`: its Tray is on. nil from an older Mac.
     var scripts: Bool?
+    /// The Mac answers `GET /volume`; nil from an older Mac.
+    var volume: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -393,6 +395,48 @@ struct MobileScriptDetail: Codable, Equatable {
     var lines: [String]
 
     static let maxBytes = 64 * 1024
+}
+
+/// `GET /volume`: the Mac's output and the apps playing sound, as the notch's 볼륨 tab lists them.
+struct MobileVolume: Codable, Equatable {
+    struct Output: Codable, Equatable {
+        var name: String
+        /// "HDMI" or "DisplayPort": macOS can't turn it down, 모니터 소리 줄이기 does.
+        var port: String?
+        var level: Double
+        var muted: Bool
+    }
+
+    struct App: Codable, Equatable, Identifiable {
+        /// Its process id on the Mac.
+        var id: String
+        /// The process's bundle id; the phone keeps its icon by it.
+        var bundle: String
+        var name: String
+        var level: Double
+        /// Muted for the call (`call`); false otherwise.
+        var muted: Bool
+    }
+
+    /// nil while macOS can't set the output and 모니터 소리 줄이기 is off.
+    var output: Output?
+    /// nil while the notch's 볼륨 tab is off.
+    var apps: [App]?
+    /// A Bluetooth call: an app is on or muted, not turned down.
+    var call: Bool
+}
+
+/// `POST /volume`: one change, answered with `MobileVolume` after it. With `app` it is that app's
+/// (`MobileVolume.App.id`), without it the output's.
+struct MobileVolumeChange: Codable {
+    var app: String?
+    var level: Double?
+    var muted: Bool?
+}
+
+/// `POST /volume/icon`: a PNG of the icon of an app `GET /volume` lists.
+struct MobileVolumeIconRequest: Codable {
+    var app: String
 }
 
 struct MobilePairRequest: Codable {

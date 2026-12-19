@@ -36,6 +36,14 @@ final class MacLink {
     private(set) var scripts: MobileScripts?
     private(set) var scriptsFetchedAt: Date?
     private var scriptsTag: String?
+    private(set) var volume: MobileVolume?
+    private(set) var volumeFetchedAt: Date?
+    private var volumeTag: String?
+    /// The 볼륨 tab's app icons, by `MobileVolume.App.bundle`.
+    private(set) var appIcons: [String: UIImage] = [:]
+    /// Slider moves not yet sent, the latest per slider and value.
+    @ObservationIgnored private var volumeChanges: [String: MobileVolumeChange] = [:]
+    @ObservationIgnored private var sendingVolume = false
     private var activityTag: String?
     var pairError: String?
 
@@ -209,6 +217,77 @@ final class MacLink {
     private func sendScript(_ path: String, _ request: MobileScriptRequest) async -> MacHTTP.Reply? {
         guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(request) else { return nil }
         return try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: path, token: token, body: body)
+    }
+
+    // MARK: - Volume
+
+    func refreshVolume() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { volumeFetchedAt = Date(); return }
+        #endif
+        // While a slider moves, its own replies are newer than this.
+        guard !sendingVolume else { return }
+        switch await fetch("/volume", MobileVolume.self, tag: volume == nil ? nil : volumeTag) {
+        case .changed(let new, let tag):
+            guard !sendingVolume else { return }
+            volume = new
+            volumeTag = tag
+            volumeFetchedAt = Date()
+        case .same:
+            volumeFetchedAt = Date()
+        case .off:
+            volume = nil
+            status?.features?.volume = false
+        case .failed:
+            break
+        }
+    }
+
+    /// Shown at once; sent one at a time, only a slider's latest value, so a drag doesn't queue
+    /// up a request for every point it passes.
+    func changeVolume(_ change: MobileVolumeChange) {
+        if let id = change.app {
+            if let index = volume?.apps?.firstIndex(where: { $0.id == id }) {
+                if let level = change.level { volume?.apps?[index].level = level }
+                if let muted = change.muted { volume?.apps?[index].muted = muted }
+            }
+        } else {
+            if let level = change.level { volume?.output?.level = level; volume?.output?.muted = false }
+            if let muted = change.muted { volume?.output?.muted = muted }
+        }
+        // A change the Mac didn't take must not stay on screen behind a 304.
+        volumeTag = nil
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { return }
+        #endif
+        volumeChanges["\(change.app ?? "")|\(change.level == nil ? "muted" : "level")"] = change
+        guard !sendingVolume else { return }
+        sendingVolume = true
+        Task {
+            while let (key, change) = volumeChanges.first {
+                volumeChanges[key] = nil
+                guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(change) else { break }
+                let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/volume",
+                                                    token: token, body: body)
+                if volumeChanges.isEmpty, let reply, reply.status == 200,
+                   let new = try? MobileWire.decoder.decode(MobileVolume.self, from: reply.body) {
+                    volume = new
+                    volumeTag = nil
+                    volumeFetchedAt = Date()
+                }
+            }
+            volumeChanges = [:]
+            sendingVolume = false
+        }
+    }
+
+    func loadIcon(_ app: MobileVolume.App) async {
+        guard appIcons[app.bundle] == nil, let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileVolumeIconRequest(app: app.id)),
+              let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/volume/icon",
+                                                  token: token, body: body),
+              reply.status == 200, let image = UIImage(data: reply.body) else { return }
+        appIcons[app.bundle] = image
     }
 
     #if DEBUG
@@ -402,7 +481,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true), power: MobilePower(percent: 82, pluggedIn: false))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true), power: MobilePower(percent: 82, pluggedIn: false))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
@@ -434,6 +513,12 @@ final class MacLink {
         batteryFetchedAt = now
         scripts = Self.demoScripts(now)
         scriptsFetchedAt = now
+        volume = MobileVolume(output: .init(name: "LG HDR 4K", port: "HDMI", level: 0.45, muted: false), apps: [
+            .init(id: "1", bundle: "com.apple.Music", name: "Music", level: 1, muted: false),
+            .init(id: "2", bundle: "com.apple.WebKit.GPU", name: "Safari", level: 0.6, muted: false),
+            .init(id: "3", bundle: "com.hnc.Discord.helper.Renderer", name: "Discord", level: 0.35, muted: false),
+        ], call: false)
+        volumeFetchedAt = now
     }
 
     private static func demoScripts(_ now: Date) -> MobileScripts {
@@ -697,6 +782,10 @@ final class MacLink {
         scripts = nil
         scriptsTag = nil
         scriptsFetchedAt = nil
+        volume = nil
+        volumeTag = nil
+        volumeFetchedAt = nil
+        appIcons = [:]
     }
 }
 

@@ -103,19 +103,32 @@ final class SoftwareVolume {
         SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted)
     }
 
+    /// The output this sets: nil while it has its own volume or 모니터 소리 줄이기 is off.
+    private var target: String? {
+        running && AppSettings.shared.enableSoftwareVolume ? Self.uncontrollableOutputUID() : nil
+    }
+
     /// nil while this output has its own volume.
     var current: (level: Double, muted: Bool)? {
-        guard running, let uid = Self.uncontrollableOutputUID() else { return nil }
+        guard let uid = target else { return nil }
         return (levels[uid] ?? 1, muted)
     }
 
     /// nil while this output has its own volume.
     func setLevel(_ level: Double) -> Double? {
-        guard running, let uid = Self.uncontrollableOutputUID() else { return nil }
+        guard let uid = target else { return nil }
         levels[uid] = level
         muted = false
         apply()
         return level
+    }
+
+    /// The level kept under it; nil while this output has its own volume.
+    func setMuted(_ on: Bool) -> Double? {
+        guard let uid = target else { return nil }
+        muted = on
+        apply()
+        return levels[uid] ?? 1
     }
 
     private func startKeyTap() {

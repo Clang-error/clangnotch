@@ -7,7 +7,8 @@ import Network
 /// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
 /// out is what the notch shows, and a session's conversation when the phone opens it
 /// (`MobileTranscriptReader`): no account, no tool output, no whole command. What comes in is
-/// pairing, push tokens, and a pick among a waiting question's own options (`/answer`).
+/// pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
+/// to run, and volume levels (`/volume`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -229,6 +230,22 @@ final class MobileLink: ObservableObject {
                 guard let detail = scriptDetail(asked.path) else { return .status(404) }
                 return Self.reply(detail, ifNoneMatch: nil)
             }
+        case ("GET", "/volume"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            return Self.reply(MobileVolumeControl.read(), ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/volume"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let change = try? JSONDecoder().decode(MobileVolumeChange.self, from: request.body) else { return .status(400) }
+            guard MobileVolumeControl.apply(change) else { return .status(404) }
+            return Self.reply(MobileVolumeControl.read(), ifNoneMatch: nil)
+        case ("POST", "/volume/icon"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileVolumeIconRequest.self, from: request.body) else { return .status(400) }
+            guard let png = MobileVolumeControl.iconPNG(asked.app) else { return .status(404) }
+            return MobileServer.Response(status: 200, body: png, type: "image/png")
         case ("GET", "/battery"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -462,7 +479,7 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
-                                scripts: settings.enableTray),
+                                scripts: settings.enableTray, volume: true),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
