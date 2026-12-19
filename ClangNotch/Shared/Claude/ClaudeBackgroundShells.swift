@@ -111,31 +111,60 @@ enum ClaudeBackgroundShells {
         return notices
     }
 
-    /// Whether these transcript lines start a background shell that no later notification or
-    /// TaskStop ends. A cut first line is skipped.
-    static func leavesShellRunning(_ data: Data) -> Bool {
-        var running = Set<String>()
-        for line in data.split(separator: 0x0A) {
-            guard let text = String(data: line, encoding: .utf8),
-                  text.contains("backgroundTaskId") || text.contains("timeoutMs") || text.contains("<task-notification>")
-                    || text.contains("didn't finish before") || text.contains("Successfully stopped task"),
-                  let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+    /// The shells these transcript lines start that no later notification or TaskStop ends, in the
+    /// order they started, named from their calls when those are in the lines too. A cut first
+    /// line is skipped.
+    static func running(in data: Data) -> [ClaudeBackgroundShell] {
+        let markers = ["backgroundTaskId", "timeoutMs", "<task-notification>", "didn't finish before",
+                       "Successfully stopped task", #""run_in_background":true"#, #""name":"Monitor""#].map { Data($0.utf8) }
+        var calls: [String: ClaudeToolExecution] = [:]
+        var running: [ClaudeBackgroundShell] = []
+        for line in data.split(separator: 0x0A) where markers.contains(where: { line.range(of: $0) != nil }) {
+            guard let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+            let date = (json["timestamp"] as? String).flatMap { timestamps.date(from: $0) } ?? .distantPast
+            let content = (json["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            for block in content where block["type"] as? String == "tool_use" {
+                guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
+                var call = ClaudeToolExecution(id: id, toolName: name, argument: ClaudeToolExecution.argument(from: block["input"]), startTime: date)
+                call.description = (block["input"] as? [String: Any])?["description"] as? String
+                call.command = ClaudeToolExecution.command(from: block["input"])
+                calls[id] = call
+            }
             if let result = json["toolUseResult"] as? [String: Any] {
-                if let id = result["backgroundTaskId"] as? String {
-                    running.insert(id)
-                } else if let id = result["taskId"] as? String, result["timeoutMs"] != nil {
-                    running.insert(id)
+                let block = content.first { $0["type"] as? String == "tool_result" }
+                let call = (block?["tool_use_id"] as? String).flatMap { calls.removeValue(forKey: $0) }
+                    ?? (result["timeoutMs"] != nil ? ClaudeToolExecution(id: "", toolName: "Monitor", argument: nil, startTime: date) : nil)
+                let text = block?["content"] as? String
+                    ?? (block?["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                if let shell = started(by: result, tool: call, resultText: text, at: date), !running.contains(where: { $0.id == shell.id }) {
+                    running.append(shell)
                 } else if let id = stopped(by: result) {
-                    running.remove(id)
+                    running.removeAll { $0.id == id }
                 }
             }
             if let notice = notificationText(in: json) {
-                running.subtract(abandoned(in: notice))
-                for ended in notices(in: notice) where ended.status != nil { running.remove(ended.taskId) }
+                let abandoned = Set(abandoned(in: notice))
+                running.removeAll { abandoned.contains($0.id) }
+                for ended in notices(in: notice) {
+                    guard let index = running.firstIndex(where: { $0.id == ended.taskId }) else { continue }
+                    if ended.status != nil {
+                        running.remove(at: index)
+                    } else if let event = ended.event {
+                        running[index].lastEvent = event
+                        running[index].events = Array((running[index].events + ended.eventLines).suffix(keptEvents))
+                        running[index].lastOutput = date
+                    }
+                }
             }
         }
-        return !running.isEmpty
+        return running
     }
+
+    private static let timestamps: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 
     /// Task ids a new process reports as left unfinished by the one before it ("N background
     /// shell command tasks didn't finish before the previous session ended. Task ids: b…, b…").

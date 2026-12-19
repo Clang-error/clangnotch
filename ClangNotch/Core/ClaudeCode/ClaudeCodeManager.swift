@@ -141,7 +141,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// read again only once the file has changed.
     private var cwdMissByFile: [String: Date] = [:]
     private var lastEntryByFile: [String: (modified: Date, entry: Date, used: Date)] = [:]
-    private var shellsRunningByFile: [String: (modified: Date, running: Bool)] = [:]
+    private var shellsRunningByFile: [String: (modified: Date, shells: [ClaudeBackgroundShell])] = [:]
     private var shellsAskedThisScan = Set<String>()
     /// A session must be this quiet before a missing registry record ends it, so a new or
     /// /clear'd session isn't ended in the moment before its record is rewritten.
@@ -220,7 +220,7 @@ final class ClaudeCodeManager: ObservableObject {
                             || pinned.contains(session.id)
                         let shells = !recent && AppSettings.shared.showClaudeBackgroundShells
                             && (sessionStates[session.id].map { !$0.backgroundShells.isEmpty }
-                                ?? (isLive(sessionId) && leavesShellRunning(jsonlFile, modified: modified)))
+                                ?? (isLive(sessionId) && !runningShells(in: jsonlFile, modified: modified).isEmpty))
                         guard recent || shells else { continue }
                         if shells { keptForShells.insert(session.id) }
 
@@ -856,13 +856,18 @@ final class ClaudeCodeManager: ObservableObject {
         guard let history = SessionFileTail.lastLines(of: file, before: end, bytes: Self.historyTailBytes, keep: 50) else {
             return JSONLLineBuffer()
         }
+        let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        // Shells started before the lines read here, which still run while their process does.
+        if AppSettings.shared.showClaudeBackgroundShells, let modified,
+           liveSessionRecords()?[file.deletingPathExtension().lastPathComponent] != nil {
+            sessionStates[sessionId]?.backgroundShells = runningShells(in: file, modified: modified)
+        }
         isLoadingHistoryBySession[sessionId] = true
         for line in history.lines where !line.isEmpty {
             parseJSONLLineForSession(line, sessionId: sessionId)
         }
         isLoadingHistoryBySession[sessionId] = false
 
-        let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         let lastActivity = sessionStates[sessionId]?.lastUpdateTime
         let isLive = modified.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
             && lastActivity.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
@@ -1825,18 +1830,25 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// Whether a quiet transcript's tail starts a background shell it never sees end. The tail is
     /// the history load's, so what it finds comes back.
-    private func leavesShellRunning(_ file: URL, modified: Date) -> Bool {
+    /// How far back a relaunch looks for shells still running: one started further back in its
+    /// transcript is missed. A turn can write more than the history load's 50 KB.
+    private static let shellSearchBytes: UInt64 = 4 * 1024 * 1024
+
+    private func runningShells(in file: URL, modified: Date) -> [ClaudeBackgroundShell] {
         shellsAskedThisScan.insert(file.path)
-        if let cached = shellsRunningByFile[file.path], cached.modified == modified { return cached.running }
-        var running = false
+        if let cached = shellsRunningByFile[file.path], cached.modified == modified { return cached.shells }
+        var shells: [ClaudeBackgroundShell] = []
         if let handle = try? FileHandle(forReadingFrom: file) {
             let end = handle.seekToEndOfFile()
-            handle.seek(toFileOffset: end > Self.historyTailBytes ? end - Self.historyTailBytes : 0)
-            running = (try? handle.readToEnd()).map(ClaudeBackgroundShells.leavesShellRunning) ?? false
+            handle.seek(toFileOffset: end > Self.shellSearchBytes ? end - Self.shellSearchBytes : 0)
+            if let data = try? handle.readToEnd(),
+               data.range(of: Data("backgroundTaskId".utf8)) != nil || data.range(of: Data("timeoutMs".utf8)) != nil {
+                shells = ClaudeBackgroundShells.running(in: data)
+            }
             try? handle.close()
         }
-        shellsRunningByFile[file.path] = (modified, running)
-        return running
+        shellsRunningByFile[file.path] = (modified, shells)
+        return shells
     }
 
     private func lastEntryDate(of file: URL, modified: Date) -> Date {
