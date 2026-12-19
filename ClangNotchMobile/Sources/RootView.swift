@@ -6,10 +6,41 @@ import SwiftUI
 struct RootView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = Self.firstTab
 
-    enum Tab: Hashable {
+    enum Tab: Hashable, CaseIterable {
         case agents, network, battery, volume, scripts
+
+        var title: String {
+            switch self {
+            case .agents: L("에이전트", "Agents")
+            case .network: L("네트워크", "Network")
+            case .battery: L("배터리", "Battery")
+            case .volume: L("볼륨", "Volume")
+            case .scripts: L("스크립트", "Scripts")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .agents: "sparkles"
+            case .network: "arrow.up.arrow.down"
+            case .battery: "battery.100"
+            case .volume: "speaker.wave.2.fill"
+            case .scripts: "terminal"
+            }
+        }
+
+        func shows(in features: MobileFeatures?) -> Bool {
+            switch self {
+            case .agents: true
+            case .network: features?.network == true
+            case .battery: features?.battery == true
+            case .volume: features?.volume == true
+            case .scripts: features?.scripts == true
+            }
+        }
 
         var every: Duration {
             switch self {
@@ -22,31 +53,25 @@ struct RootView: View {
 
     var body: some View {
         let features = link.status?.features
+        let tabs = Tab.allCases.filter { $0.shows(in: features) }
         Group {
-            if features?.network == true || features?.battery == true || features?.volume == true || features?.scripts == true {
-                TabView(selection: $tab) {
-                    StatusView(link: link)
-                        .tabItem { Label(L("에이전트", "Agents"), systemImage: "sparkles") }
-                        .tag(Tab.agents)
-                    if features?.network == true {
-                        NetworkView(link: link)
-                            .tabItem { Label(L("네트워크", "Network"), systemImage: "arrow.up.arrow.down") }
-                            .tag(Tab.network)
+            if tabs.count > 1 {
+                if sizeClass == .regular {
+                    TabView(selection: $tab) {
+                        ForEach(tabs, id: \.self) { item in
+                            page(item)
+                                .toolbar(.hidden, for: .tabBar)
+                                .tag(item)
+                        }
                     }
-                    if features?.battery == true {
-                        BatteryView(link: link)
-                            .tabItem { Label(L("배터리", "Battery"), systemImage: "battery.100") }
-                            .tag(Tab.battery)
-                    }
-                    if features?.volume == true {
-                        VolumeView(link: link)
-                            .tabItem { Label(L("볼륨", "Volume"), systemImage: "speaker.wave.2.fill") }
-                            .tag(Tab.volume)
-                    }
-                    if features?.scripts == true {
-                        ScriptsView(link: link)
-                            .tabItem { Label(L("스크립트", "Scripts"), systemImage: "terminal") }
-                            .tag(Tab.scripts)
+                    .safeAreaInset(edge: .bottom) { BottomTabBar(tabs: tabs, picked: $tab) }
+                } else {
+                    TabView(selection: $tab) {
+                        ForEach(tabs, id: \.self) { item in
+                            page(item)
+                                .tabItem { Label(item.title, systemImage: item.symbol) }
+                                .tag(item)
+                        }
                     }
                 }
             } else {
@@ -55,10 +80,7 @@ struct RootView: View {
         }
         .onChange(of: features) {
             // Its switch went off on the Mac while it showed.
-            if tab == .network && features?.network != true || tab == .battery && features?.battery != true
-                || tab == .volume && features?.volume != true || tab == .scripts && features?.scripts != true {
-                tab = .agents
-            }
+            if !tab.shows(in: features) { tab = .agents }
         }
         .overlay(alignment: .top) {
             if let notice = link.finishNotice {
@@ -93,6 +115,17 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder
+    private func page(_ item: Tab) -> some View {
+        switch item {
+        case .agents: StatusView(link: link)
+        case .network: NetworkView(link: link)
+        case .battery: BatteryView(link: link)
+        case .volume: VolumeView(link: link)
+        case .scripts: ScriptsView(link: link)
+        }
+    }
+
     /// `-demoTab network`, `battery`, `volume` or `scripts` in a DEBUG build.
     private static var firstTab: Tab {
         #if DEBUG
@@ -113,6 +146,36 @@ struct RootView: View {
     private struct Poll: Equatable {
         let active: Bool
         let tab: Tab
+    }
+}
+
+/// The iPad's tabs: at the bottom in reach of a thumb, where the system puts them at the top.
+private struct BottomTabBar: View {
+    let tabs: [RootView.Tab]
+    @Binding var picked: RootView.Tab
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabs, id: \.self) { item in
+                Button { picked = item } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 19, weight: .medium))
+                            .frame(height: 24)
+                        Text(item.title)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .frame(width: 76, height: 54)
+                    .foregroundStyle(picked == item ? Color.accentColor : Color.primary.opacity(0.75))
+                    .background { if picked == item { Capsule().fill(Color.primary.opacity(0.1)) } }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(5)
+        .glassCapsule()
+        .padding(.bottom, 4)
     }
 }
 
