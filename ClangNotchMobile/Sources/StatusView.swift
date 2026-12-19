@@ -10,31 +10,34 @@ struct StatusView: View {
     @State private var path: [TranscriptRoute] = Self.firstRoute
     /// Questions whose NEEDS YOU card was closed here; the Mac's own card stays.
     @State private var dismissed: Set<String> = []
+    @State private var width: CGFloat = 0
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let status = link.status {
-                        AgentsHeader(sessions: status.sessions)
-                        let agents = Self.agents(status)
-                        if agents.count > 1 {
-                            AgentPageBar(agents: agents, page: $page)
+                if let status = link.status, width >= TwoColumns.width, showsOverview(status) {
+                    wideOverview(status)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let status = link.status {
+                            AgentsHeader(sessions: status.sessions)
+                            let agents = Self.agents(status)
+                            if agents.count > 1 {
+                                AgentPageBar(agents: agents, page: $page)
+                            }
+                            needsYou(status, agent: page.flatMap { agents.contains($0) ? $0 : nil })
+                            if !showsOverview(status), let agent = page {
+                                agentPage(agent, status)
+                            } else {
+                                overview(status)
+                            }
                         }
-                        needsYou(status, agent: page.flatMap { agents.contains($0) ? $0 : nil })
-                        if let agent = page, agents.contains(agent) {
-                            agentPage(agent, status)
-                        } else {
-                            overview(status)
-                        }
+                        fetchedLine
                     }
-                    FetchedLine(link: link, fetchedAt: \.fetchedAt)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+                    .tabPage()
                 }
-                .tabPage()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .background { ScreenWash() }
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
@@ -71,6 +74,46 @@ struct StatusView: View {
         }
         #endif
         return []
+    }
+
+    private var fetchedLine: some View {
+        FetchedLine(link: link, fetchedAt: \.fetchedAt)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.top, 4)
+    }
+
+    /// 전체, unless an agent's page is picked and that agent is still reported.
+    private func showsOverview(_ status: MobileStatus) -> Bool {
+        guard let page else { return true }
+        return !Self.agents(status).contains(page)
+    }
+
+    /// 전체 in two columns: the counts, NEEDS YOU and 한도 on the left, 세션 on the right.
+    private func wideOverview(_ status: MobileStatus) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                AgentsHeader(sessions: status.sessions)
+                let agents = Self.agents(status)
+                if agents.count > 1 {
+                    AgentPageBar(agents: agents, page: $page)
+                }
+                needsYou(status, agent: nil)
+                if !status.usage.isEmpty {
+                    OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                        withAnimation(.smooth) { page = agent }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                SessionsCard(sessions: status.sessions, finishing: link.finishing, activity: link.activity,
+                             pages: Self.sessionPages(status.features), opens: status.features?.transcripts == true)
+                fetchedLine
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .widePage()
     }
 
     /// The agents the Mac reports on: with a limit read or a session listed.
