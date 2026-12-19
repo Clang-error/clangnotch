@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = Self.firstTab
+    @State private var barHidden = false
 
     enum Tab: Hashable, CaseIterable {
         case agents, network, battery, volume, scripts
@@ -64,7 +65,14 @@ struct RootView: View {
                                 .tag(item)
                         }
                     }
-                    .safeAreaInset(edge: .bottom) { BottomTabBar(tabs: tabs, picked: $tab) }
+                    .safeAreaInset(edge: .bottom) {
+                        if !barHidden {
+                            BottomTabBar(tabs: tabs, picked: $tab)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: barHidden)
+                    .environment(\.hidesTabBar, $barHidden)
                 } else {
                     TabView(selection: $tab) {
                         ForEach(tabs, id: \.self) { item in
@@ -147,6 +155,11 @@ struct RootView: View {
         let active: Bool
         let tab: Tab
     }
+}
+
+extension EnvironmentValues {
+    /// Set by a page that hides the tabs, as the iPhone's tab bar hides under a conversation.
+    @Entry var hidesTabBar: Binding<Bool> = .constant(false)
 }
 
 /// The iPad's tabs: at the bottom in reach of a thumb, where the system puts them at the top.

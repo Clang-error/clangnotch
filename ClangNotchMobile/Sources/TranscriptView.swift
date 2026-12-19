@@ -11,6 +11,7 @@ struct TranscriptRoute: Hashable {
 struct TranscriptView: View {
     let link: MacLink
     let sessionID: String
+    @Environment(\.hidesTabBar) private var hidesTabBar
     @State private var items: [MobileTranscriptItem] = []
     @State private var before: Int?
     /// The newest page's own cursor: `before` differs once an earlier page is in.
@@ -58,6 +59,8 @@ struct TranscriptView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        .onAppear { hidesTabBar.wrappedValue = true }
+        .onDisappear { hidesTabBar.wrappedValue = false }
         .task { await loadNewest() }
         // The session asked, was answered or finished: the newest page again. Not while earlier
         // pages are open, unless a question came or went. The Mac can take its question's hook
