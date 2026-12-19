@@ -56,6 +56,8 @@ final class MacLink {
     private static let macKey = "pairedMac"
     @ObservationIgnored private var liveActivity: LiveActivityLink!
     @ObservationIgnored private let images = NSCache<NSString, UIImage>()
+    /// Videos downloaded this run, by session and path.
+    @ObservationIgnored private var videos: [String: URL] = [:]
 
     init() {
         mac = UserDefaults.standard.data(forKey: Self.macKey).flatMap { try? JSONDecoder().decode(Mac.self, from: $0) }
@@ -148,6 +150,41 @@ final class MacLink {
         }
         if let image { images.setObject(image, forKey: key) }
         return image
+    }
+
+    /// A frame of a video the conversation holds, as the Mac picked it; nil when it gave none.
+    func poster(_ session: String, path: String) async -> UIImage? {
+        let key = "poster\n\(session)\n\(path)" as NSString
+        if let kept = images.object(forKey: key) { return kept }
+        var image: UIImage?
+        #if DEBUG
+        if CommandLine.arguments.contains("-demo") { image = Self.demoImage(path) }
+        #endif
+        if image == nil, let response = await media("/video/poster", session, path), response.status == 200 {
+            image = UIImage(data: response.body)
+        }
+        if let image { images.setObject(image, forKey: key) }
+        return image
+    }
+
+    /// The Mac's phone-sized copy of a video, saved to a file to play; nil when it gave none.
+    func video(_ session: String, path: String) async -> URL? {
+        let key = "\(session)\n\(path)"
+        if let kept = videos[key], FileManager.default.fileExists(atPath: kept.path) { return kept }
+        guard let response = await media("/video", session, path, maxReply: 96 << 20, timeout: 180),
+              response.status == 200 else { return nil }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        guard (try? response.body.write(to: file)) != nil else { return nil }
+        videos[key] = file
+        return file
+    }
+
+    private func media(_ route: String, _ session: String, _ path: String,
+                       maxReply: Int = MacHTTP.maxReply, timeout: TimeInterval = MacHTTP.timeout) async -> MacHTTP.Reply? {
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileImageRequest(session: session, path: path)) else { return nil }
+        return try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: route, token: token, body: body,
+                                       maxReply: maxReply, timeout: timeout)
     }
 
     /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
@@ -375,9 +412,12 @@ final class MacLink {
                     ```
                     All 14 tests pass.
                     """), at: at(20)),
-                .init(id: "p3", kind: .prompt, text: L("좋아, PR 올려줘.", "Good, open a PR."), at: at(21)),
+                .init(id: "p3", kind: .prompt, text: L("좋아, PR 올려줘.", "Good, open a PR."), at: at(21),
+                      images: ["#p3.0"]),
                 tool("t7", "Bash", "git push -u origin regional-tax", 21.2), tool("t8", "Bash", "gh pr create", 21.4),
                 .init(id: "a3", kind: .answer, text: L("PR #212를 열었습니다. CI가 도는 중입니다.", "Opened PR #212. CI is running."), at: at(22)),
+                .init(id: "a3.1", kind: .answer, text: L("합계 계산 화면 녹화 12초", "The total, recorded: 12 s"), at: at(22),
+                      videos: ["/Users/demo/orbit-api/docs/total-walkthrough.mp4"]),
             ], before: 2)
         }
         if before == 2 {

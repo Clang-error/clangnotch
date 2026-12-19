@@ -330,12 +330,16 @@ struct MobileTranscriptItem: Codable, Equatable, Identifiable {
     var detail: String?
     var options: [Option]?
     var at: Date?
-    /// An answer's image files, as paths it names that the Mac found; nil from an older Mac.
+    /// Images with an answer or a prompt: the files it names that the Mac found, those an agent
+    /// sent with `SendUserFile`, and `#<line>.<n>` for one pasted into a prompt. nil from an older Mac.
     var images: [String]?
+    /// Video files, found and sent the same way; nil from an older Mac.
+    var videos: [String]?
 }
 
-/// `POST /image`: a JPEG of one of `MobileTranscriptItem.images`. The Mac sends only a path it
-/// listed for that session.
+/// `POST /image`: a JPEG of one of `MobileTranscriptItem.images`. `POST /video/poster` (a JPEG of
+/// an early frame) and `POST /video` (an MP4 sized for the phone) take one of its `videos`. The
+/// Mac sends only what it listed for that session.
 struct MobileImageRequest: Codable {
     var session: String
     var path: String

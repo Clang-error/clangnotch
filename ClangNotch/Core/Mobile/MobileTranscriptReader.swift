@@ -133,43 +133,86 @@ enum MobileTranscriptReader {
 
     private static func answer(_ id: String, _ text: String, cwd: String?, at: Date?) -> MobileTranscriptItem {
         var answer = item(id, .answer, text, at: at)
-        answer.images = imagePaths(in: text, cwd: cwd)
+        answer.images = mediaPaths(in: text, cwd: cwd, imagePatterns, limit: imagesPerItem)
+        answer.videos = mediaPaths(in: text, cwd: cwd, videoPatterns, limit: videosPerItem)
         return answer
     }
 
-    // MARK: Images
+    /// The person's words with the files they name and the images pasted into the line.
+    private static func prompt(_ id: String, _ text: String, pasted: Int, cwd: String?, at: Date?) -> MobileTranscriptItem {
+        var prompt = item(id, .prompt, text, at: at)
+        let named = mediaPaths(in: text, cwd: cwd, imagePatterns, limit: imagesPerItem) ?? []
+        let images = named + (0..<pasted).map { "#\(id).\($0)" }
+        prompt.images = images.isEmpty ? nil : Array(images.prefix(imagesPerItem))
+        prompt.videos = mediaPaths(in: text, cwd: cwd, videoPatterns, limit: videosPerItem)
+        return prompt
+    }
+
+    /// What `SendUserFile` handed the person, with its caption; nil when none of it is an image
+    /// or a video on this Mac.
+    private static func sentFiles(_ id: String, _ input: Any?, at: Date?) -> MobileTranscriptItem? {
+        guard let input = input as? [String: Any], let files = input["files"] as? [String] else { return nil }
+        let found = files.compactMap { resolved($0, cwd: nil) }
+        let images = found.filter { matches($0, imageExtensions) }.prefix(imagesPerItem)
+        let videos = found.filter { matches($0, videoExtensions) }.prefix(videosPerItem)
+        guard !images.isEmpty || !videos.isEmpty else { return nil }
+        var sent = item(id, .answer, (input["caption"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), at: at)
+        sent.images = images.isEmpty ? nil : Array(images)
+        sent.videos = videos.isEmpty ? nil : Array(videos)
+        return sent
+    }
+
+    // MARK: Images and videos
 
     static let imageExtensions = "png|jpe?g|gif|webp|heic"
-    static let imagesPerAnswer = 6
-    /// Inline code first, which may hold spaces; then a bare path, up to where its extension ends.
-    private static let codeSpan = try! NSRegularExpression(
-        pattern: "`([^`\\n]+\\.(?:\(imageExtensions)))`", options: .caseInsensitive)
-    private static let barePath = try! NSRegularExpression(
-        pattern: "[^\\s`'\"()<>\\[\\]{}|,]+?\\.(?:\(imageExtensions))(?![A-Za-z0-9_])", options: .caseInsensitive)
+    static let videoExtensions = "mov|mp4|m4v"
+    static let imagesPerItem = 6
+    static let videosPerItem = 4
+    private static let imagePatterns = patterns(imageExtensions)
+    private static let videoPatterns = patterns(videoExtensions)
 
-    /// The image files an answer names that are on this Mac; a relative path counts from `cwd`.
-    static func imagePaths(in text: String, cwd: String?) -> [String]? {
+    /// A quoted path (`@"…"` as an attached file is written) or inline code, either of which may
+    /// hold spaces; then a bare path, up to where its extension ends.
+    private static func patterns(_ extensions: String) -> [NSRegularExpression] {
+        ["\"([^\"\\n]+\\.(?:\(extensions)))\"",
+         "`([^`\\n]+\\.(?:\(extensions)))`",
+         "([^\\s`'\"()<>\\[\\]{}|,]+?\\.(?:\(extensions)))(?![A-Za-z0-9_])"]
+            .map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+    }
+
+    /// The files of a kind a text names that are on this Mac; a relative path counts from `cwd`.
+    static func mediaPaths(in text: String, cwd: String?, _ patterns: [NSRegularExpression], limit: Int) -> [String]? {
         let whole = NSRange(text.startIndex..., in: text)
-        let named = codeSpan.matches(in: text, range: whole).compactMap { Range($0.range(at: 1), in: text) }
-            + barePath.matches(in: text, range: whole).compactMap { Range($0.range, in: text) }
         var found: [String] = []
-        for range in named {
-            var path = String(text[range])
-            if path.hasPrefix("file://") { path = URL(string: path)?.path ?? path }
-            if path.hasPrefix("~") {
-                path = (path as NSString).expandingTildeInPath
-            } else if !path.hasPrefix("/") {
-                guard let cwd else { continue }
-                path = (cwd as NSString).appendingPathComponent(path)
+        for pattern in patterns {
+            for match in pattern.matches(in: text, range: whole) {
+                guard let range = Range(match.range(at: 1), in: text),
+                      let path = resolved(String(text[range]), cwd: cwd), !found.contains(path) else { continue }
+                found.append(path)
+                if found.count == limit { return found }
             }
-            path = (path as NSString).standardizingPath
-            var folder: ObjCBool = false
-            guard !found.contains(path), FileManager.default.fileExists(atPath: path, isDirectory: &folder), !folder.boolValue
-            else { continue }
-            found.append(path)
-            if found.count == imagesPerAnswer { break }
         }
         return found.isEmpty ? nil : found
+    }
+
+    /// The file a written path means, if it is one on this Mac.
+    private static func resolved(_ written: String, cwd: String?) -> String? {
+        var path = written
+        if path.hasPrefix("file://") { path = URL(string: path)?.path ?? path }
+        if path.hasPrefix("~") {
+            path = (path as NSString).expandingTildeInPath
+        } else if !path.hasPrefix("/") {
+            guard let cwd else { return nil }
+            path = (cwd as NSString).appendingPathComponent(path)
+        }
+        path = (path as NSString).standardizingPath
+        var folder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &folder), !folder.boolValue else { return nil }
+        return path
+    }
+
+    static func matches(_ path: String, _ extensions: String) -> Bool {
+        (path as NSString).pathExtension.range(of: "^(\(extensions))$", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Under the phone's 1 MiB reply with room for the headers.
@@ -178,20 +221,80 @@ enum MobileTranscriptReader {
     /// A JPEG of an image file, scaled for a phone; nil for anything that isn't a readable image.
     static func jpeg(_ path: String) -> Data? {
         let file = URL(fileURLWithPath: path)
-        guard file.pathExtension.range(of: "^(\(imageExtensions))$", options: [.regularExpression, .caseInsensitive]) != nil,
+        guard matches(path, imageExtensions),
               let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true, (values.fileSize ?? .max) <= 64 << 20,
               let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        return jpeg(source)
+    }
+
+    private static func jpeg(_ source: CGImageSource) -> Data? {
         for (side, quality) in [(1600, 0.75), (1100, 0.6), (700, 0.5)] {
             let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                             kCGImageSourceCreateThumbnailWithTransform: true,
                                             kCGImageSourceThumbnailMaxPixelSize: side]
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).flatMap(opaque) else { return nil }
-            let data = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-            guard CGImageDestinationFinalize(destination) else { return nil }
-            if data.length <= imageReplyLimit { return data as Data }
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  let data = jpeg(image, quality: quality) else { return nil }
+            if data.count <= imageReplyLimit { return data }
+        }
+        return nil
+    }
+
+    static func jpeg(_ image: CGImage, quality: Double) -> Data? {
+        guard let image = opaque(image) else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    /// A pasted image (`#<line>.<n>`), read back from its line: Claude Code keeps it as a base64
+    /// block, Codex as a data URL.
+    static func pastedJPEG(_ key: String, in source: Source) -> Data? {
+        let parts = key.dropFirst().split(separator: ".")
+        guard key.hasPrefix("#"), parts.count == 2, let offset = UInt64(parts[0]), let index = Int(parts[1]) else { return nil }
+        let file: URL
+        switch source {
+        case .claude(let url), .codex(let url): file = url
+        case .gemini: return nil
+        }
+        guard let line = line(in: file, at: offset),
+              let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return nil }
+        let blocks = (json["message"] as? [String: Any])?["content"] as? [[String: Any]]
+            ?? (json["payload"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+        let pasted = blocks.compactMap(pastedBase64)
+        guard index < pasted.count, let data = Data(base64Encoded: pasted[index]),
+              let image = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return jpeg(image)
+    }
+
+    /// The base64 of a pasted image block.
+    private static func pastedBase64(_ block: [String: Any]) -> String? {
+        switch block["type"] as? String {
+        case "image":
+            guard let source = block["source"] as? [String: Any], source["type"] as? String == "base64" else { return nil }
+            return source["data"] as? String
+        case "input_image":
+            guard let url = block["image_url"] as? String, url.hasPrefix("data:image/"),
+                  let comma = url.firstIndex(of: ",") else { return nil }
+            return String(url[url.index(after: comma)...])
+        default:
+            return nil
+        }
+    }
+
+    /// The line that starts at `offset`, up to 64 MB.
+    private static func line(in file: URL, at offset: UInt64) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: offset)) != nil else { return nil }
+        var line = Data()
+        while line.count < 64 << 20 {
+            guard let piece = try? handle.read(upToCount: chunk), !piece.isEmpty else { return line.isEmpty ? nil : line }
+            if let newline = piece.firstIndex(of: UInt8(ascii: "\n")) {
+                return line + piece[piece.startIndex..<newline]
+            }
+            line += piece
         }
         return nil
     }
@@ -234,7 +337,8 @@ enum MobileTranscriptReader {
             guard !blocks.contains(where: { $0["type"] as? String == "tool_result" }) else { return [] }
             let text = content as? String
                 ?? blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
-            return ClaudeTurnReader.shownPrompt(text).map { [item(id, .prompt, $0, at: at)] } ?? []
+            return shownPrompt(id, text, shown: ClaudeTurnReader.shownPrompt(text),
+                               pasted: blocks.filter { pastedBase64($0) != nil }.count, cwd: json["cwd"] as? String, at: at)
         case "assistant":
             let blocks = message["content"] as? [[String: Any]] ?? []
             return blocks.enumerated().flatMap { index, block -> [MobileTranscriptItem] in
@@ -246,6 +350,7 @@ enum MobileTranscriptReader {
                     return [answer(blockID, text, cwd: json["cwd"] as? String, at: at)]
                 case "tool_use":
                     guard let name = block["name"] as? String else { return [] }
+                    if name == "SendUserFile", let sent = sentFiles(blockID, block["input"], at: at) { return [sent] }
                     if name == ClaudeTurnReader.questionTool {
                         return questions(ClaudeInputRequest(id: blockID, input: block["input"]).questions, id: blockID, at: at)
                     }
@@ -259,6 +364,14 @@ enum MobileTranscriptReader {
         default:
             return []
         }
+    }
+
+    /// The prompt as the agent's own reader shows it; an image pasted with no words still shows.
+    private static func shownPrompt(_ id: String, _ text: String, shown: String?, pasted: Int,
+                                    cwd: String?, at: Date?) -> [MobileTranscriptItem] {
+        if let shown { return [prompt(id, shown, pasted: pasted, cwd: cwd, at: at)] }
+        guard pasted > 0, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return [prompt(id, "", pasted: pasted, cwd: cwd, at: at)]
     }
 
     /// A prompt typed while the agent worked: Claude Code keeps it as a `queued_command`
@@ -301,7 +414,8 @@ enum MobileTranscriptReader {
             case "user":
                 let text = parts.compactMap { $0["text"] as? String }.joined()
                 if let answer = codexAnswer(text) { return [item(id, .prompt, answer, at: at)] }
-                return CodexTurnReader.shownPrompt(text).map { [item(id, .prompt, $0, at: at)] } ?? []
+                return shownPrompt(id, text, shown: CodexTurnReader.shownPrompt(text),
+                                   pasted: parts.filter { pastedBase64($0) != nil }.count, cwd: nil, at: at)
             case "assistant":
                 let text = parts.compactMap { ["output_text", "text"].contains($0["type"] as? String) ? $0["text"] as? String : nil }
                     .joined().trimmingCharacters(in: .whitespacesAndNewlines)

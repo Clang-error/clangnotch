@@ -213,13 +213,12 @@ struct TranscriptView: View {
         case .item(let item):
             switch item.kind {
             case .prompt:
-                PromptBubble(text: item.text)
+                PromptBubble(item: item, link: link, session: sessionID)
             case .question:
                 let waiting = last && session?.state == .asking
                 QuestionTile(item: item, agent: agent ?? .claude, waiting: waiting)
             default:
-                AnswerLine(text: item.text, agent: agent ?? .claude, marked: !Self.isAnswer(previous),
-                           images: item.images ?? []) { await link.image(sessionID, path: $0) }
+                AnswerLine(item: item, agent: agent ?? .claude, marked: !Self.isAnswer(previous), link: link, session: sessionID)
             }
         case .tools(let tools):
             let id = row.id
@@ -302,32 +301,43 @@ struct TranscriptView: View {
 // MARK: - Pieces
 
 private struct PromptBubble: View {
-    let text: String
+    let item: MobileTranscriptItem
+    let link: MacLink
+    let session: String
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6,
                                            topTrailingRadius: 20, style: .continuous)
-        HStack {
-            Spacer(minLength: 56)
-            Text(text)
-                .font(.body.weight(.medium))
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(shape.fill(scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.75)))
-                .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.9), lineWidth: 1))
+        VStack(alignment: .trailing, spacing: 8) {
+            if item.images != nil || item.videos != nil {
+                MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: true, link: link, session: session)
+                    .padding(.leading, 56)
+            }
+            if !item.text.isEmpty {
+                HStack {
+                    Spacer(minLength: 56)
+                    Text(item.text)
+                        .font(.body.weight(.medium))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(shape.fill(scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.75)))
+                        .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.9), lineWidth: 1))
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
 private struct AnswerLine: View {
-    let text: String
+    let item: MobileTranscriptItem
     let agent: MobileAgent
     /// Only the first of the agent's lines in a row carries the mark.
     let marked: Bool
-    let images: [String]
-    let load: (String) async -> UIImage?
+    let link: MacLink
+    let session: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -335,91 +345,10 @@ private struct AnswerLine: View {
                 .opacity(marked ? 1 : 0)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 10) {
-                MarkdownText(text: text)
-                if !images.isEmpty { AnswerImages(paths: images, load: load) }
-            }
-        }
-    }
-}
-
-/// The image files an answer names: one across the column, several in a row to swipe. A tap
-/// opens one full screen.
-private struct AnswerImages: View {
-    let paths: [String]
-    let load: (String) async -> UIImage?
-    @State private var shown: Shown?
-
-    struct Shown: Identifiable {
-        let path: String
-        let image: UIImage
-        var id: String { path }
-    }
-
-    var body: some View {
-        Group {
-            if paths.count == 1 {
-                Thumbnail(path: paths[0], height: nil, load: load) { shown = $0 }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(paths, id: \.self) { path in
-                            Thumbnail(path: path, height: 150, load: load) { shown = $0 }
-                        }
-                    }
+                if !item.text.isEmpty { MarkdownText(text: item.text) }
+                if item.images != nil || item.videos != nil {
+                    MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: false, link: link, session: session)
                 }
-                .scrollClipDisabled()
-            }
-        }
-        .fullScreenCover(item: $shown) { ImageViewer(shown: $0) }
-    }
-
-    private struct Thumbnail: View {
-        let path: String
-        /// nil: as wide as the column allows, up to `tallest`, and no wider than the image.
-        let height: CGFloat?
-        let load: (String) async -> UIImage?
-        let open: (Shown) -> Void
-        @State private var image: UIImage?
-        @State private var failed = false
-
-        private static let tallest: CGFloat = 300
-        private var name: String { (path as NSString).lastPathComponent }
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-            VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if let image {
-                        Button { open(Shown(path: path, image: image)) } label: {
-                            Image(uiImage: image).resizable().scaledToFit()
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxHeight: height ?? Self.tallest)
-                    } else {
-                        shape.fill(Color.primary.opacity(0.06))
-                            .overlay {
-                                if failed {
-                                    Image(systemName: "photo").foregroundStyle(.tertiary)
-                                } else {
-                                    ProgressView()
-                                }
-                            }
-                            .frame(width: height.map { $0 * 1.4 }, height: height ?? 160)
-                    }
-                }
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
-                .frame(height: height)
-                Text(name)
-                    .supportText()
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: height.map { _ in 220 }, alignment: .leading)
-            }
-            .task(id: path) {
-                image = await load(path)
-                failed = image == nil
             }
         }
     }
@@ -452,98 +381,6 @@ private struct ScrollMotion: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// One image on black: pinch zooms where the fingers are, a zoomed image pans, double tap
-/// zooms in there or back to fit.
-private struct ImageViewer: View {
-    let shown: AnswerImages.Shown
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            ZoomableImage(image: shown.image)
-                .ignoresSafeArea()
-            HStack {
-                Text((shown.path as NSString).lastPathComponent)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 12)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36)
-                }
-                .glassCapsule()
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-        }
-        .environment(\.colorScheme, .dark)
-    }
-}
-
-private struct ZoomableImage: UIViewRepresentable {
-    let image: UIImage
-
-    func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView(image: image) }
-    func updateUIView(_ view: ZoomingImageView, context: Context) {}
-}
-
-private final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
-    private let imageView: UIImageView
-    private var fittedTo: CGSize = .zero
-
-    init(image: UIImage) {
-        imageView = UIImageView(image: image)
-        super.init(frame: .zero)
-        delegate = self
-        maximumZoomScale = 6
-        showsHorizontalScrollIndicator = false
-        showsVerticalScrollIndicator = false
-        contentInsetAdjustmentBehavior = .never
-        addSubview(imageView)
-        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
-        doubleTap.numberOfTapsRequired = 2
-        addGestureRecognizer(doubleTap)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if bounds.size != fittedTo, bounds.width > 0, bounds.height > 0 {
-            fittedTo = bounds.size
-            zoomScale = 1
-            let size = imageView.image?.size ?? .zero
-            let fit = min(bounds.width / max(size.width, 1), bounds.height / max(size.height, 1))
-            imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
-            contentSize = imageView.frame.size
-        }
-        centre()
-    }
-
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
-
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
-
-    /// The fitted image sits in the middle while it is smaller than the screen.
-    private func centre() {
-        let x = max(0, (bounds.width - contentSize.width) / 2)
-        let y = max(0, (bounds.height - contentSize.height) / 2)
-        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
-    }
-
-    @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
-        guard zoomScale == minimumZoomScale else {
-            setZoomScale(minimumZoomScale, animated: true)
-            return
-        }
-        let point = tap.location(in: imageView)
-        let span = CGSize(width: bounds.width / 3, height: bounds.height / 3)
-        zoom(to: CGRect(x: point.x - span.width / 2, y: point.y - span.height / 2,
-                        width: span.width, height: span.height), animated: true)
     }
 }
 

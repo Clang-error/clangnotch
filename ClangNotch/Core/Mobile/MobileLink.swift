@@ -5,8 +5,9 @@ import Network
 
 /// ClangNotch Mobile reads this Mac's sessions and usage over Tailscale (`MobileWire`, `MobileServer`).
 /// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
-/// out is what the notch shows, and a session's conversation when the phone opens it
-/// (`MobileTranscriptReader`): no account, no tool output, no whole command. What comes in is
+/// out is what the notch shows, and a session's conversation when the phone opens it, with the
+/// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`): no account, no
+/// tool output, no whole command. What comes in is
 /// pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
 /// to run, and volume levels (`/volume`).
 @MainActor
@@ -53,8 +54,10 @@ final class MobileLink: ObservableObject {
     private let server = MobileServer()
     private var pathMonitor: NWPathMonitor?
     private var lastSeenSave = Date.distantPast
-    /// The image paths sent with each session's transcript pages: `/image` gives no others.
+    /// The images and videos sent with each session's transcript pages: `/image` and `/video`
+    /// give no others.
     private var listedImages: [String: Set<String>] = [:]
+    private var listedVideos: [String: Set<String>] = [:]
 
     private init() {
         server.onRequest = { request in await MobileLink.shared.answer(request) }
@@ -190,6 +193,7 @@ final class MobileLink: ObservableObject {
             guard var page = read else { return .status(404) }
             if asked.before == nil { page.question = pendingQuestion(asked.session)?.question }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
+            for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
             guard let body = try? MobileWire.encoder.encode(page) else { return .status(500) }
             return MobileServer.Response(status: 200, body: body)
         case ("POST", "/image"):
@@ -197,9 +201,26 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileImageRequest.self, from: request.body) else { return .status(400) }
             guard listedImages[asked.session]?.contains(asked.path) == true else { return .status(404) }
-            let jpeg = await Task.detached(priority: .userInitiated) { MobileTranscriptReader.jpeg(asked.path) }.value
+            let source = asked.path.hasPrefix("#") ? transcriptSource(asked.session) : nil
+            let jpeg = await Task.detached(priority: .userInitiated) {
+                if let source { return MobileTranscriptReader.pastedJPEG(asked.path, in: source) }
+                return MobileTranscriptReader.jpeg(asked.path)
+            }.value
             guard let jpeg else { return .status(404) }
             return MobileServer.Response(status: 200, body: jpeg, type: "image/jpeg")
+        case ("POST", "/video/poster"), ("POST", "/video"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileImageRequest.self, from: request.body) else { return .status(400) }
+            guard listedVideos[asked.session]?.contains(asked.path) == true else { return .status(404) }
+            if request.path == "/video/poster" {
+                guard let jpeg = await Task.detached(priority: .userInitiated, operation: { await MobileVideo.poster(asked.path) }).value
+                else { return .status(404) }
+                return MobileServer.Response(status: 200, body: jpeg, type: "image/jpeg")
+            }
+            guard let movie = await Task.detached(priority: .userInitiated, operation: { await MobileVideo.phoneCopy(asked.path) }).value
+            else { return .status(404) }
+            return MobileServer.Response(status: 200, body: movie, type: "video/mp4")
         case ("POST", "/answer"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)

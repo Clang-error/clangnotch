@@ -14,10 +14,12 @@ enum MacHTTP {
     struct Failure: Error {}
 
     static let timeout: TimeInterval = 5
-    private static let maxReply = 1 << 20
+    static let maxReply = 1 << 20
 
+    /// `maxReply` and `timeout` are raised only for a video, which the Mac converts first.
     static func send(host: String, port: UInt16, method: String, path: String,
-                     token: String? = nil, ifNoneMatch: String? = nil, body: Data? = nil) async throws -> Reply {
+                     token: String? = nil, ifNoneMatch: String? = nil, body: Data? = nil,
+                     maxReply: Int = maxReply, timeout: TimeInterval = timeout) async throws -> Reply {
         guard let port = NWEndpoint.Port(rawValue: port) else { throw Failure() }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
         var head = "\(method) \(path) HTTP/1.1\r\nHost: \(host)\r\nConnection: close\r\n"
