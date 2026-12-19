@@ -112,7 +112,7 @@ struct StatusView: View {
                     }
                 }
             case "sessions":
-                SessionsCard(sessions: status.sessions, activity: link.activity,
+                SessionsCard(sessions: status.sessions, finishing: link.finishing, activity: link.activity,
                              pages: Self.sessionPages(status.features), opens: opens)
             default:
                 EmptyView()
@@ -137,13 +137,16 @@ struct StatusView: View {
         if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty {
             AgentLimits(usage: usage)
         }
-        let busy = status.sessions.filter { $0.agent == agent && $0.state != .idle }
+        let busy = status.sessions.filter { $0.agent == agent && ($0.state != .idle || link.finishing.contains($0.id)) }
         if !busy.isEmpty {
             DesignSection(title: L("세션", "Sessions")) {
                 ForEach(busy) { session in
-                    OpensTranscript(session: session, opens: status.features?.transcripts == true) { SessionTile(session: session) }
+                    OpensTranscript(session: session, opens: status.features?.transcripts == true) {
+                        SessionTile(session: session, done: link.finishing.contains(session.id))
+                    }
                 }
             }
+            .animation(.smooth, value: link.finishing)
         }
         let days = link.activity?.days[agent.rawValue] ?? [:]
         AgentTokens(days: days, reading: link.activity?.reading == true)
@@ -258,30 +261,37 @@ private struct AgentsHeader: View {
 }
 
 /// A session at work: a tile of its own, its outline tracing in the agent's colour, in amber
-/// while it waits for an answer.
+/// while it waits for an answer; green and still for a moment once it is done.
 private struct SessionTile: View {
     let session: MobileSession
+    var done = false
     private static let radius: CGFloat = 20
 
     var body: some View {
-        SessionBlock(session: session)
+        SessionBlock(session: session, done: done)
             .tilePadding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .tile(cornerRadius: Self.radius)
             .overlay {
-                GlowOutline(cornerRadius: Self.radius,
-                            colors: session.state == .asking ? [StatePalette.waiting] : [session.agent.color],
-                            since: session.since)
+                if done {
+                    RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                        .strokeBorder(StatePalette.done.opacity(0.7), lineWidth: 1.5)
+                } else {
+                    GlowOutline(cornerRadius: Self.radius,
+                                colors: session.state == .asking ? [StatePalette.waiting] : [session.agent.color],
+                                since: session.since)
+                }
             }
     }
 }
 
 private struct SessionBlock: View {
     let session: MobileSession
+    var done = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            SessionRow(session: session)
+            SessionRow(session: session, done: done)
             // Two at most; the rest as "+N": six of them pushed the next session under the tab bar.
             let subagents = session.subagentList ?? [], shells = session.shells ?? []
             let shownSubagents = Array(subagents.prefix(2))
@@ -331,6 +341,8 @@ private struct SessionsCard: View {
     }
 
     let sessions: [MobileSession]
+    /// Just done: still among the busy ones, with a check, for a moment.
+    let finishing: Set<String>
     let activity: MobileActivity?
     let pages: [Page]
     let opens: Bool
@@ -360,11 +372,12 @@ private struct SessionsCard: View {
     }
 
     var body: some View {
-        let busy = sessions.filter { $0.state != .idle }
-        let idle = sessions.filter { $0.state == .idle }
+        let busy = sessions.filter { $0.state != .idle || finishing.contains($0.id) }
+        let idle = sessions.filter { $0.state == .idle && !finishing.contains($0.id) }
         let asking = busy.filter { $0.state == .asking }.count
+        let working = busy.filter { $0.state == .working }.count
         DesignSection(title: L("세션", "Sessions")) {
-            Text(Self.counts(working: busy.count - asking, asking: asking))
+            Text(Self.counts(working: working, asking: asking))
                 .supportText()
                 .lineLimit(1)
             if activity != nil {
@@ -378,7 +391,9 @@ private struct SessionsCard: View {
                     .padding(.horizontal, 4)
             } else {
                 ForEach(busy) { session in
-                    OpensTranscript(session: session, opens: opens) { SessionTile(session: session) }
+                    OpensTranscript(session: session, opens: opens) {
+                        SessionTile(session: session, done: finishing.contains(session.id))
+                    }
                 }
             }
             // At rest: rows on the wash, no tile.
@@ -401,6 +416,7 @@ private struct SessionsCard: View {
                 pageContent(activity)
             }
         }
+        .animation(.smooth, value: finishing)
     }
 
     @ViewBuilder
@@ -416,9 +432,10 @@ private struct SessionsCard: View {
 /// rest one line: the title, the folder, when it last worked.
 private struct SessionRow: View {
     let session: MobileSession
+    var done = false
 
     var body: some View {
-        if session.state == .idle {
+        if session.state == .idle && !done {
             HStack(spacing: 8) {
                 AgentMark(agent: session.agent, size: 15).opacity(0.55)
                 Text(session.title ?? session.project)
@@ -463,7 +480,15 @@ private struct SessionRow: View {
 
     @ViewBuilder
     private var state: some View {
-        if session.state == .asking {
+        if done {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark.circle.fill")
+                Text(L("완료", "Done"))
+            }
+            .fontWeight(.semibold)
+            .foregroundStyle(StatePalette.done)
+            .fixedSize()
+        } else if session.state == .asking {
             Text(L("답 대기", "Waiting"))
                 .fontWeight(.semibold)
                 .foregroundStyle(StatePalette.waiting)

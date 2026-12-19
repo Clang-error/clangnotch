@@ -23,6 +23,10 @@ final class MacLink {
     private(set) var fetchedAt: Date?
     private(set) var fetchError: String?
     private(set) var isPairing = false
+    /// Sessions that just finished their work, by id: shown done for `finishShown`, then at rest.
+    private(set) var finishing: Set<String> = []
+    /// The pill at the top for the latest finishes.
+    private(set) var finishNotice: FinishNotice?
     /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed.
     private var statusTag: String?
     private(set) var network: MobileNetwork?
@@ -530,6 +534,17 @@ final class MacLink {
             .init(id: "3", bundle: "com.hnc.Discord.helper.Renderer", name: "Discord", level: 0.35, muted: false),
         ], call: false)
         volumeFetchedAt = now
+        if CommandLine.arguments.contains("-demoFinish") {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard var new = status, let index = new.sessions.firstIndex(where: { $0.id == "2" }) else { return }
+                new.sessions[index].state = .idle
+                new.sessions[index].lastActivity = Date()
+                fetchedAt = Date()
+                noteFinishes(new)
+                status = new
+            }
+        }
     }
 
     private static func demoScripts(_ now: Date) -> MobileScripts {
@@ -621,6 +636,7 @@ final class MacLink {
         switch await fetch("/status", MobileStatus.self, tag: status == nil ? nil : statusTag) {
         case .changed(let new, let tag):
             if new.usage != status?.usage { Task { await ResetAlerts.schedule(new.usage) } }
+            noteFinishes(new)
             status = new
             liveActivity.reflect(new)
             statusTag = tag
@@ -631,6 +647,35 @@ final class MacLink {
         case .off, .failed:
             break
         }
+    }
+
+    // MARK: - Finishes
+
+    struct FinishNotice: Equatable {
+        let id = UUID()
+        let sessions: [MobileSession]
+    }
+
+    static let finishShown: Duration = .seconds(5)
+
+    /// A session that was at work and now rests. Only between two readings close together: after
+    /// a while away the app would otherwise announce every finish it missed at once.
+    private func noteFinishes(_ new: MobileStatus) {
+        guard let old = status, let fetchedAt, Date().timeIntervalSince(fetchedAt) < 15 else { return }
+        let working = Set(old.sessions.filter { $0.state == .working }.map(\.id))
+        let done = new.sessions.filter { $0.state == .idle && working.contains($0.id) }
+        guard !done.isEmpty else { return }
+        let ids = Set(done.map(\.id))
+        finishing.formUnion(ids)
+        finishNotice = FinishNotice(sessions: done)
+        Task {
+            try? await Task.sleep(for: Self.finishShown)
+            finishing.subtract(ids)
+        }
+    }
+
+    func dismissFinishNotice(_ notice: FinishNotice) {
+        if finishNotice == notice { finishNotice = nil }
     }
 
     // MARK: - The last reading, kept across launches
@@ -784,6 +829,8 @@ final class MacLink {
         statusTag = nil
         fetchedAt = nil
         fetchError = nil
+        finishing = []
+        finishNotice = nil
         network = nil
         networkTag = nil
         networkFetchedAt = nil

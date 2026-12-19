@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Only the tab in front is asked for, and only while the app is: 에이전트 every 3 s, 네트워크
-/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s, 볼륨 and 스크립트 every 3 s.
+/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s, 볼륨 and 스크립트 every 3 s. Behind
+/// another tab the sessions are read every 3 s too, for the pill when one finishes.
 struct RootView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
@@ -59,8 +60,23 @@ struct RootView: View {
                 tab = .agents
             }
         }
+        .overlay(alignment: .top) {
+            if let notice = link.finishNotice {
+                FinishPill(notice: notice) { link.dismissFinishNotice(notice) }
+                    .id(notice.id)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: link.finishNotice)
         .task(id: scenePhase) {
             if scenePhase == .active { link.becameActive() }
+        }
+        .task(id: Poll(active: scenePhase == .active, tab: tab)) {
+            guard scenePhase == .active, tab != .agents else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Tab.agents.every)
+                await link.refresh()
+            }
         }
         .task(id: Poll(active: scenePhase == .active, tab: tab)) {
             guard scenePhase == .active else { return }
@@ -97,5 +113,41 @@ struct RootView: View {
     private struct Poll: Equatable {
         let active: Bool
         let tab: Tab
+    }
+}
+
+/// "작업 완료" at the top, on every tab, for a moment; a tap puts it away.
+private struct FinishPill: View {
+    let notice: MacLink.FinishNotice
+    let dismiss: () -> Void
+
+    var body: some View {
+        let first = notice.sessions[0]
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(StatePalette.done)
+            Text(L("작업 완료", "Done"))
+                .font(TextStep.title)
+            Text(first.title ?? first.project)
+                .font(TextStep.body)
+                .foregroundStyle(Color.primary.opacity(0.7))
+                .lineLimit(1)
+            if notice.sessions.count > 1 {
+                Text(L("외 \(notice.sessions.count - 1)", "+\(notice.sessions.count - 1)"))
+                    .supportText()
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .glassCapsule()
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        .contentShape(Capsule())
+        .onTapGesture(perform: dismiss)
+        .task {
+            try? await Task.sleep(for: .seconds(4))
+            dismiss()
+        }
     }
 }
