@@ -375,6 +375,7 @@ final class AirPodsDropdown: ObservableObject {
         if let opened = openedByCase[address], Date().timeIntervalSince(opened) < 5 { return }
         // The lid shut on the buds while the connection it started was still being made.
         if AirPodsLidWatcher.shared.caseShut(address) { return }
+        if AirPodsLidWatcher.shared.playsElsewhere(address) { return }
         // Missed by the scan: drop it now with the levels last known, and fill in fresh ones below.
         _ = AirPodsArt.device(for: productID, color: knownColors[address])
         _ = AirPodsArt.chargingCase

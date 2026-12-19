@@ -29,6 +29,8 @@ claim = (block("    private func claim(").replace("private func", "func", 1)
 levels_read = block("    private static func levelsRead(").replace("private static", "static", 1)
 ending = block("    private static func ending(").replace("private static", "static", 1)
 lapse = re.search(r"    private static let readLapse.*\n", source).group(0).replace("private ", "", 1)
+routes = re.search(r"    private var routes.*\n", source).group(0).replace("private ", "", 1)
+plays_elsewhere = block("    func playsElsewhere(").replace("Date()", "clock", 1)
 
 harness = """
 import Foundation
@@ -78,7 +80,9 @@ final class Watcher {
     func acts(_ id: UUID, for address: String) -> Bool { true }
     func reevaluate() {}
     func handleHeadphones(_ b: [UInt8], model: UInt16, from id: UUID) {}
-""" + handle + "\n" + tenths + lapse + claim + "\n" + levels_read + "\n" + ending + """
+    /// This Mac's address ends AE 0E 40, as the frames below were traced on it.
+    static let macEnding: [UInt8]? = [0xAE, 0x0E, 0x40]
+""" + routes + plays_elsewhere + "\n" + handle + "\n" + tenths + lapse + claim + "\n" + levels_read + "\n" + ending + """
 }
 
 let pair = UUID()
@@ -105,14 +109,14 @@ func replay(_ steps: [(String, Int)], every: Double = 3) -> [Told] {
 // as the Mac hands our own pair's over: the three levels in percent, their tens the state's
 // tenths (8 → 82 %, A → 100 %, F → FF), then the end of the pair's address or zeros.
 let base = "4C 00 07 19 01 24 20"
-func frame(_ state: String, ending: String = "00 00 00") -> String {
+func frame(_ state: String, ending: String = "00 00 00", route: String = "AE 0E 40") -> String {
     let b = bytes(state)
     let tenths: [UInt8] = [b[1] >> 4, b[1] & 0x0F, b[2] & 0x0F]
     let levels: [String] = tenths.map { tenth in
         if tenth == 0xF { return "FF" }
         return String(format: "%02X", tenth >= 10 ? 100 : Int(tenth) * 10 + 2)
     }
-    return "\\(base) \\(state) 00 0A 0A \\(levels.joined(separator: " ")) AE 0E 40 \\(ending) 16 1C 5B A2 11 24"
+    return "\\(base) \\(state) 00 0A 0A \\(levels.joined(separator: " ")) \\(route) \\(ending) 16 1C 5B A2 11 24"
 }
 // Lid shut, the right bud in the case: the worn left bud's frame. 0x20 is set, but the frame is the
 // left bud's own (its 80 % matched system_profiler's left 82 %; 2026-11-14 00:16 and 00:22).
@@ -147,8 +151,26 @@ AirPodsDropdown.shared.awaits = true
 let named = replay([(walkedUp, 1)])
 precondition(named.count == 1 && !named[0].drops && named[0].side == "R" && named[0].level == 20,
              "The card the connection dropped hears which bud is worn: \\(named)")
+// On a call on the iPhone (C4 33 CC in the tail, 2026-12-20 07:22) the Mac's automatic switching
+// connected in the background: the card that connection dropped folds on the next frame.
+AirPodsDropdown.shared.folds = 0
+let onPhone = frame("02 F2 8F 11", route: "C4 33 CC")
+precondition(replay([(onPhone, 1)]).isEmpty && AirPodsDropdown.shared.folds == 1,
+             "A card a background connection dropped while the pair plays to the iPhone folds")
 AirPodsDropdown.shared.awaits = false
 precondition(replay([(walkedUp, 2)]).isEmpty, "With no such card up the same frames say nothing")
+// Whether a connection drops at all: only a read frame within the minute that names another device.
+let routeWatcher = Watcher()
+func hearsElsewhere(_ hex: String, after: Double) -> Bool {
+    routeWatcher.clock = Date(timeIntervalSince1970: 0)
+    routeWatcher.handle(bytes(hex), from: pair)
+    routeWatcher.clock = Date(timeIntervalSince1970: after)
+    return routeWatcher.playsElsewhere("aa-bb-cc-11-22-33")
+}
+precondition(hearsElsewhere(onPhone, after: 30), "Playing to the iPhone half a minute ago")
+precondition(!hearsElsewhere(onPhone, after: 61), "A route over a minute old says nothing")
+precondition(!hearsElsewhere(walkedUp, after: 1), "Playing to this Mac")
+precondition(!hearsElsewhere(frame("02 F2 8F 11", route: "00 00 00"), after: 1), "No route in the tail")
 
 // Whose frame it is. Another Pro 2 opening beside us (seen 2026-11-14): lid open, one bud out, levels a tenth from ours, so it passes the fingerprint (`matches` stands in
 // as true), and our pair had been quiet for over an hour, so no proof held (`proven` is nil).
@@ -190,7 +212,7 @@ let second = hear(two, [(frame("55 9A B4 31", ending: "44 55 66"), pair, 0), (fr
 precondition(second.map(\\.address) == ["aa-bb-cc-44-55-66", "aa-bb-cc-44-55-66"] && two.readAt["aa-bb-cc-11-22-33"] == nil,
              "The tail's address picks the pair: \\(second)")
 
-print("PASS: a worn bud put back with the lid shut drops nothing; a bud from the case into an ear with the lid shut drops, as the left bud; a card dropped by the connection hears which bud is worn; once our pair's tail has read a stranger's opening drops nothing, and a pair never read or not read for a week is told by fingerprint")
+print("PASS: a worn bud put back with the lid shut drops nothing; a bud from the case into an ear with the lid shut drops, as the left bud; a card dropped by the connection hears which bud is worn, and folds while the pair plays to another device; once our pair's tail has read a stranger's opening drops nothing, and a pair never read or not read for a week is told by fingerprint")
 """
 
 with tempfile.TemporaryDirectory(prefix="clangnotch-airpods-lid-checks-") as folder:

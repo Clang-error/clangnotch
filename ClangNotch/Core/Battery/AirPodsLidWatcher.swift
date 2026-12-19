@@ -226,6 +226,7 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         let leftOut = unheard ? leftTenths != 0xF : leftSpeaking ? thisOut : otherOut
         let rightOut = unheard ? rightTenths != 0xF : leftSpeaking ? otherOut : thisOut
         let now = Date()
+        if let read { routes[read.address] = (Array(b[17...19]), now) }
         let before = sightings[id]
         // A frame after 10 s of silence is a fresh opening even if the closing frames were missed.
         let silent = before.map { now.timeIntervalSince($0.at) > 10 } ?? true
@@ -283,6 +284,11 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         let earsChanged = !silent && inEarCount != wasInEar
         // A card the connection alone dropped was drawn as the pair; this frame says how it is worn.
         let awaited = AirPodsDropdown.shared.awaitsFrame(address: address)
+        if awaited, !opening, playsElsewhere(address) {
+            traceNote("→ fold (plays elsewhere)")
+            AirPodsDropdown.shared.caseClosed(address: address)
+            return
+        }
         guard opening || earsChanged || moved || awaited else { return }
         if awaited { traceNote("→ the connection's card follows") }
         let side = inEarCount == 1 ? (leftOut ? "L" : "R") : nil
@@ -454,6 +460,18 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         owners[address] = id
         heard[address] = Date()
         UserDefaults.standard.set(owners.mapValues(\.uuidString), forKey: Self.ownersKey)
+    }
+
+    /// Bytes 17…19 of a tail that reads: the end of the address of the device the pair plays to.
+    private var routes: [String: (ending: [UInt8], at: Date)] = [:]
+    private static let macEnding = IOBluetoothHostController.default()?.addressAsString().map(ending(of:))
+
+    /// The pair plays to another device. The Mac's automatic switching then connects to it in the
+    /// background every few minutes, without taking the audio.
+    func playsElsewhere(_ address: String) -> Bool {
+        guard let route = routes[address], Date().timeIntervalSince(route.at) <= 60,
+              route.ending != [0, 0, 0], let mac = Self.macEnding, mac.count == 3 else { return false }
+        return route.ending != mac
     }
 
     func caseShut(_ address: String) -> Bool {
