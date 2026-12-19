@@ -6,14 +6,16 @@ import UIKit
 struct ScriptsView: View {
     let link: MacLink
     @State private var path: [ScriptRoute] = Self.firstRoute
+    @State private var query = ""
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let scripts = link.scripts?.scripts {
+                    if let all = link.scripts?.scripts {
+                        let scripts = Self.matching(all, query)
                         if scripts.isEmpty {
-                            Text(L("스크립트 없음", "No scripts"))
+                            Text(all.isEmpty ? L("스크립트 없음", "No scripts") : L("찾은 스크립트 없음", "No matching scripts"))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
                         }
@@ -39,6 +41,7 @@ struct ScriptsView: View {
             .background { ScreenWash() }
             .navigationTitle(L("스크립트", "Scripts"))
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("스크립트 검색", "Search scripts"))
             .settingsButton(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
@@ -54,6 +57,12 @@ struct ScriptsView: View {
         }
         #endif
         return []
+    }
+
+    /// By name, as the Mac's Tray searches.
+    private static func matching(_ scripts: [MobileScript], _ query: String) -> [MobileScript] {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? scripts : scripts.filter { $0.name.localizedCaseInsensitiveContains(text) }
     }
 
     /// In the Mac's order, one section a folder.
