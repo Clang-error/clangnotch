@@ -71,6 +71,8 @@ final class ClaudeFixture {
     let shellFailureMergeWindow: TimeInterval = 60
     // The registry as the scan would read it; nil: unreadable this moment.
     var liveRecords: [String: LiveSessionRecord]? = [:]
+    var shellsAskedThisScan: Set<String> = []
+    var shellsRunningByFile: [String: (modified: Date, shells: [ClaudeBackgroundShell])] = [:]
     func liveSessionRecords() -> [String: LiveSessionRecord]? { liveRecords }
     var seenLiveConversationIds: Set<String> = []
     let idleStatusGrace: TimeInterval = 10
@@ -96,7 +98,9 @@ end = claude.index('\n    ]', start) + len('\n    ]')
 swift += claude[start:end].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static let historyTailBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
-for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents']:
+start = claude.index('    private static let shellSearchBytes:')
+swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
+for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents','runningShells']:
     swift += method(claude, name) + '\n'
 swift += '}\nfinal class CodexFixture {\n' + common + '''
     var state = CodexState()

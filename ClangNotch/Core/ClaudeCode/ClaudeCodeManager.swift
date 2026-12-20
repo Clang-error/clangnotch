@@ -1828,8 +1828,6 @@ final class ClaudeCodeManager: ObservableObject {
         return entry
     }
 
-    /// Whether a quiet transcript's tail starts a background shell it never sees end. The tail is
-    /// the history load's, so what it finds comes back.
     /// How far back a relaunch looks for shells still running: one started further back in its
     /// transcript is missed. A turn can write more than the history load's 50 KB.
     private static let shellSearchBytes: UInt64 = 4 * 1024 * 1024
