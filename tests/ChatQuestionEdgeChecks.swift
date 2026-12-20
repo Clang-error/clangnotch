@@ -33,6 +33,11 @@ struct ChatQuestionEdgeChecks {
         expectNil("> 이걸 고칠까요?\n반영했습니다.")
         expectNil("자세한 건 https://example.com/search?q=notch 에 있습니다.")
 
+        // A table is data: a "?" in its cells is a blank to fill, and a question above it still counts.
+        expectNil("새 퀸을 위의 두 퀸과 각각 비교해요.\n\n| 새 칸 | (1,1)과 | (2,3)과 | 판정 |\n|---|---|---|---|\n| (3,1) | ? / 2 | ? / 1 | ? |\n| (3,4) | ? / 2 | ? / 1 | ? |")
+        expectNil("| 항목 | 값 |\n|---|---|\n| 됐나요? | 네 |")
+        expect("어느 쪽으로 갈까요?\n\n| 안 | 설명 |\n|---|---|\n| A | 빠름 |\n| B | 정말 느림? |", question: "어느 쪽으로 갈까요?")
+
         // Closing politeness is not a question to answer.
         expectNil("더 필요한 게 있으면 말씀해 주실래요?")
         expectNil("Is there anything else you would like me to change?")

@@ -52,17 +52,23 @@ enum ChatQuestionDetector {
         preprocessed = maskingInlineCode(in: preprocessed, into: &codeSpans)
         preprocessed = replacing(urlRegex, in: preprocessed, with: "")
 
+        // A table is data, never the question: each run of its rows stands as one "|" line.
         let rawLines = preprocessed
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+            .reduce(into: [String]()) { lines, line in
+                guard line.hasPrefix("|") else { lines.append(line); return }
+                if lines.last != "|" { lines.append("|") }
+            }
         guard !rawLines.isEmpty else { return nil }
 
         let tailLines = Array(rawLines.suffix(16))
 
-        // 2. Walk backwards from the end: choices, up to two notes, then the question.
+        // 2. Walk backwards from the end: choices, up to two notes or a table, then the question.
         var seenChoicesAfter: [String] = []
         var notesSkipped = 0
+        var tableSkipped = false
         var nonChoiceSteps = 0
         var idx = tailLines.count - 1
         var visited = 0
@@ -71,6 +77,14 @@ enum ChatQuestionDetector {
             let line = tailLines[idx]
             // A blockquote quotes someone else's words.
             if line.hasPrefix(">") { break }
+            if line == "|" {
+                guard !tableSkipped else { break }
+                tableSkipped = true
+                nonChoiceSteps += 1
+                idx -= 1
+                visited += 1
+                continue
+            }
             let cleaned = cleanMarkdown(line)
             let cleanedNoQuote = cleanMarkdown(stripQuotes(line))
 
