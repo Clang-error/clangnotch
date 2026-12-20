@@ -17,7 +17,7 @@ struct BatteryDevice: Identifiable, Equatable, Codable {
     let name: String
     let symbol: String          // SF Symbol (애플 네이티브 기기 아이콘)
     let percent: Int
-    let charging: Bool
+    var charging: Bool
     let live: Bool
     var seenAt: Date
     let parts: [BatteryPart]
@@ -372,7 +372,7 @@ final class BatteryManager: ObservableObject {
     private func merge(_ fresh: [BatteryDevice]) {
         // 연결이 끊긴 기기는 값이 실제로 움직였을 때만 시각을 새로 찍는다: 며칠 묵은 값이
         // 방금 값처럼 보이지 않게.
-        let stamped = keepingCaseLevel(fresh).map { device -> BatteryDevice in
+        let stamped = keepingCaseLevel(onCable(fresh)).map { device -> BatteryDevice in
             guard !device.live, let previous = lastSeen[device.id],
                   previous.percent == device.percent, previous.parts == device.parts
             else { return device }
@@ -408,14 +408,14 @@ final class BatteryManager: ObservableObject {
 
     /// 빠른 수집에 안 잡힌 블루투스 기기는 방금 끊긴 것이다.
     private func mergeFast(_ fresh: [BatteryDevice]) {
-        let fresh = keepingCaseLevel(fresh)
+        let fresh = keepingCaseLevel(onCable(fresh))
         for device in fresh { lastSeen[device.id] = device }
         let freshIDs = Set(fresh.map(\.id))
         let rest = devices.filter { !freshIDs.contains($0.id) }.map { device -> BatteryDevice in
             guard device.kindKey == "bt", device.live else { return device }
             return BatteryDevice(
                 id: device.id, name: device.name, symbol: device.symbol,
-                percent: device.percent, charging: device.charging,
+                percent: device.percent, charging: false,
                 live: false, seenAt: device.seenAt, parts: device.parts
             )
         }
@@ -474,6 +474,18 @@ final class BatteryManager: ObservableObject {
 
     /// 에어팟은 케이스가 닫히면 케이스 잔량 보고를 멈춘다: 마지막 값을 이어 보여준다. 좌우가 따로
     /// 잡히는 이어버드만이다: 케이스 배터리가 없는 에어팟 맥스에 어쩌다 들어온 케이스 값이 영영 남았다.
+    /// 블루투스 잔량엔 충전 여부가 없어 에어팟 맥스의 케이블은 BLE 광고에서 듣는다.
+    private func onCable(_ fresh: [BatteryDevice]) -> [BatteryDevice] {
+        fresh.map { device in
+            guard device.isHeadphones, device.live, let cable = AirPodsLidWatcher.shared.maxOnCable(device.id) else {
+                return device
+            }
+            var device = device
+            device.charging = cable
+            return device
+        }
+    }
+
     private func keepingCaseLevel(_ fresh: [BatteryDevice]) -> [BatteryDevice] {
         fresh.map { device in
             guard device.parts.contains(where: { $0.label == "L" || $0.label == "R" }),

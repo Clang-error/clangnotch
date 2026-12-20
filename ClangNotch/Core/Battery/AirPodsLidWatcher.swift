@@ -536,11 +536,12 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         if was != worn { reevaluate() }
         // Out of the Smart Case a Max stays connected, so no disconnection comes to fold the card.
         if was == true, !worn { AirPodsDropdown.shared.caseClosed(address: address) }
-        // On the cable the case byte's high nibble drops its 0x8 (8F → 0F, back to 8F unplugged).
         // A card that's up follows the cable; plugging in drops nothing by itself.
-        let charging = (b[9] >> 4) & 0x8 == 0
+        let charging = Self.onCable(b, read: read != nil)
         let chargingChanged = maxCharging[address].map { $0 != charging } ?? false
+        let cableChanged = maxCharging[address] != charging
         maxCharging[address] = charging
+        if cableChanged { BatteryManager.shared.refreshFast() }
         guard putOn || chargingChanged else { return }
         let nibbles = [Int(b[8] >> 4), Int(b[8] & 0x0F)].filter { $0 != 0xF }
         let level = nibbles.max().flatMap(tenths)
@@ -550,6 +551,18 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
     }
 
     private var maxCharging: [String: Bool] = [:]
+
+    /// A Max on its cable: the tail's level byte carries 0x80 while charging (26 → A6), while the
+    /// case byte stays 8F. Without a tail that reads, its high nibble dropping 0x8 is all there is.
+    static func onCable(_ b: [UInt8], read: Bool) -> Bool {
+        read ? b[14] != 0xFF && b[14] & 0x80 != 0 : (b[9] >> 4) & 0x8 == 0
+    }
+
+    /// A Max on its cable, by a frame within the last 30 s; nil for buds or without a word.
+    func maxOnCable(_ address: String) -> Bool? {
+        guard let last = said(address), Date().timeIntervalSince(last.at) <= 30 else { return nil }
+        return maxCharging[address]
+    }
 
     /// Plain tenths against BatteryManager's last levels, a tenth either way. 0xF means unknown.
     private func matches(_ address: String, _ left: Int, _ right: Int, _ caseTenths: Int) -> Bool {

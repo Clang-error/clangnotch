@@ -31,6 +31,7 @@ ending = block("    private static func ending(").replace("private static", "sta
 lapse = re.search(r"    private static let readLapse.*\n", source).group(0).replace("private ", "", 1)
 routes = re.search(r"    private var routes.*\n", source).group(0).replace("private ", "", 1)
 plays_elsewhere = block("    func playsElsewhere(").replace("Date()", "clock", 1)
+on_cable = block("    static func onCable(")
 
 harness = """
 import Foundation
@@ -82,7 +83,7 @@ final class Watcher {
     func handleHeadphones(_ b: [UInt8], model: UInt16, from id: UUID) {}
     /// This Mac's address ends AE 0E 40, as the frames below were traced on it.
     static let macEnding: [UInt8]? = [0xAE, 0x0E, 0x40]
-""" + routes + plays_elsewhere + "\n" + handle + "\n" + tenths + lapse + claim + "\n" + levels_read + "\n" + ending + """
+""" + routes + plays_elsewhere + "\n" + on_cable + "\n" + handle + "\n" + tenths + lapse + claim + "\n" + levels_read + "\n" + ending + """
 }
 
 let pair = UUID()
@@ -211,7 +212,22 @@ let second = hear(two, [(frame("55 9A B4 31", ending: "44 55 66"), pair, 0), (fr
                         (frame("55 9A B4 32"), pair, 20)])
 precondition(second.map(\\.address) == ["aa-bb-cc-44-55-66", "aa-bb-cc-44-55-66"] && two.readAt["aa-bb-cc-11-22-33"] == nil,
              "The tail's address picks the pair: \\(second)")
+// A Max on its cable, from traced frames: the tail's level byte carries 0x80 while the case byte
+// stays 8F.
+func maxFrame(_ level: String) -> [UInt8] {
+    "4C 00 07 19 01 2D 20 20 F4 8F 02 12 08 48 \\(level) FF FF C4 33 CC 00 00 00 16 1F D8 72 A4 74"
+        .split(separator: " ").map { UInt8($0, radix: 16)! }
+}
+precondition(Watcher.onCable(maxFrame("B2"), read: true) && Watcher.onCable(maxFrame("E4"), read: true),
+             "A tail level with 0x80 is the cable")
+precondition(!Watcher.onCable(maxFrame("26"), read: true) && !Watcher.onCable(maxFrame("FF"), read: true),
+             "A plain tail level, or none, is off the cable")
+var unread = maxFrame("B2")
+precondition(!Watcher.onCable(unread, read: false), "An unread tail says nothing; 8F is off the cable")
+unread[9] = 0x0F
+precondition(Watcher.onCable(unread, read: false), "Unread, 0F is the cable")
 
+print("PASS: a Max is on its cable when its tail level carries 0x80")
 print("PASS: a worn bud put back with the lid shut drops nothing; a bud from the case into an ear with the lid shut drops, as the left bud; a card dropped by the connection hears which bud is worn, and folds while the pair plays to another device; once our pair's tail has read a stranger's opening drops nothing, and a pair never read or not read for a week is told by fingerprint")
 """
 
