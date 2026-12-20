@@ -25,6 +25,10 @@ final class SystemBannerCenterer {
     /// again, a step off, whenever a sound on it starts or stops: that isn't the user.
     private var lastLevel: SystemControlReading?
     private static let levelJitter = 0.015
+    /// An output just switched to settles its own level: a Max put on read 59 % as it took over,
+    /// then its own 36 % 1.8 s later.
+    private var settlesUntil = Date.distantPast
+    private static let settleSeconds: TimeInterval = 3
     /// C callbacks, not blocks: a Swift closure is bridged to a new block on every call, so
     /// removing it would match nothing.
     private static let defaultOutputChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
@@ -90,12 +94,14 @@ final class SystemBannerCenterer {
         setLevelListeners(on: device, add: true)
         watchedOutput = device
         lastLevel = SystemControlOSD.currentVolumeReading()
+        settlesUntil = Date().addingTimeInterval(Self.settleSeconds)
     }
 
     private func outputLevelChanged() {
         guard watchedOutput != nil, let level = SystemControlOSD.currentVolumeReading() else { return }
         if let lastLevel, lastLevel.kind == level.kind, abs(lastLevel.fraction - level.fraction) < Self.levelJitter { return }
         lastLevel = level
+        guard Date() >= settlesUntil else { return }
         SystemControlOSD.shared.volumeChangedElsewhere()
     }
 
