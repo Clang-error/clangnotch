@@ -12,7 +12,8 @@ enum ResetAlerts {
     ]
 
     static var chosen: [MobileAgent] {
-        keys.filter { UserDefaults.standard.bool(forKey: $0.key) }.map(\.agent)
+        guard LiveActivityPrefs.alertsOn else { return [] }
+        return keys.filter { UserDefaults.standard.bool(forKey: $0.key) }.map(\.agent)
     }
 
     /// Hex; set once iOS hands it over after `register()`.

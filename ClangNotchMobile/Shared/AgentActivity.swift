@@ -55,6 +55,11 @@ enum LiveActivityPrefs {
     static let windowKey = "liveUsageWindow"
     static let extrasKey = "liveShowShells"
     static let alwaysOnKey = "liveAlwaysOn"
+    /// 알림 켜기: off, nothing comes, neither the Live Activity nor 한도 초기화 알림.
+    static let alertsKey = "alertsOn"
+    /// 다이내믹 아일랜드 표시하기: the Live Activity, which iOS shows on the Lock Screen and in the
+    /// island together.
+    static let enabledKey = "liveEnabled"
 
     enum Window: String, CaseIterable, Identifiable {
         /// The 5-hour bar, the week's percent beside it.
@@ -66,5 +71,7 @@ enum LiveActivityPrefs {
 
     static func shows(_ key: String) -> Bool { store.object(forKey: key) as? Bool ?? true }
     static var alwaysOn: Bool { store.bool(forKey: alwaysOnKey) }
+    static var alertsOn: Bool { shows(alertsKey) }
+    static var running: Bool { alertsOn && shows(enabledKey) }
     static var window: Window { Window(rawValue: store.string(forKey: windowKey) ?? "") ?? .both }
 }

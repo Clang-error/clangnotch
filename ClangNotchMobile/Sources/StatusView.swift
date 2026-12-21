@@ -186,7 +186,16 @@ extension View {
 
 private struct SettingsButton: ViewModifier {
     let link: MacLink
-    @State private var showSettings = false
+    @State private var showSettings = Self.demoSettings
+
+    /// `-demoSettings` opens 설정, in a DEBUG build.
+    private static var demoSettings: Bool {
+        #if DEBUG
+        CommandLine.arguments.contains("-demoSettings")
+        #else
+        false
+        #endif
+    }
 
     func body(content: Content) -> some View {
         content
@@ -566,6 +575,8 @@ private struct SettingsSheet: View {
     @AppStorage(LiveActivityPrefs.windowKey, store: LiveActivityPrefs.store) private var liveWindow = LiveActivityPrefs.Window.both
     @AppStorage(LiveActivityPrefs.extrasKey, store: LiveActivityPrefs.store) private var liveExtras = true
     @AppStorage(LiveActivityPrefs.alwaysOnKey, store: LiveActivityPrefs.store) private var liveAlwaysOn = false
+    @AppStorage(LiveActivityPrefs.alertsKey, store: LiveActivityPrefs.store) private var alertsOn = true
+    @AppStorage(LiveActivityPrefs.enabledKey, store: LiveActivityPrefs.store) private var liveEnabled = true
     @AppStorage(ResetAlerts.keys[0].key) private var resetClaude = false
     @AppStorage(ResetAlerts.keys[1].key) private var resetCodex = false
     @AppStorage(ResetAlerts.keys[2].key) private var resetGemini = false
@@ -586,12 +597,26 @@ private struct SettingsSheet: View {
                     Text(L("다시 연결 시 맥에서 새 QR 필요.", "Pairing again takes a new QR from the Mac."))
                 }
                 Section {
-                    Toggle(L("라이브 액티비티 항상 켜 두기", "Keep the Live Activity on"), isOn: $liveAlwaysOn)
-                        .onChange(of: liveAlwaysOn) { link.alwaysOnChanged() }
+                    Toggle(L("알림 켜기", "Notifications"), isOn: $alertsOn)
+                    if alertsOn {
+                        Toggle(L("다이내믹 아일랜드 표시하기", "Show in the Dynamic Island"), isOn: $liveEnabled)
+                            .padding(.leading, 18)
+                        if liveEnabled {
+                            Toggle(L("상시 표시", "Always on"), isOn: $liveAlwaysOn)
+                                .padding(.leading, 36)
+                                .onChange(of: liveAlwaysOn) { link.alwaysOnChanged() }
+                        }
+                    }
+                } header: {
+                    Text(L("알림", "Notifications"))
                 } footer: {
-                    Text(L("일이 없을 시에도 잠금화면에 사용량을 표시. 8시간마다 다시 띄울 시 소리 없는 알림이 한 번 뜰 수 있음.",
-                           "Shows usage on the Lock Screen with nothing running too. Starting it again every 8 hours may show one silent alert."))
+                    if alertsOn, liveEnabled {
+                        Text(L("잠금화면과 다이내믹 아일랜드에 작업 상태를 표시. 상시 표시는 일이 없을 시에도 표시하고, 8시간마다 다시 띄울 시 소리 없는 알림이 한 번 뜰 수 있음.",
+                               "Shows work on the Lock Screen and in the Dynamic Island. Always on shows it with nothing running too; starting it again every 8 hours may show one silent alert."))
+                    }
                 }
+                .onChange(of: [alertsOn, liveEnabled]) { link.alertsChanged() }
+                if alertsOn, liveEnabled {
                 Section {
                     Toggle("Claude", isOn: $liveClaude)
                     Toggle("Codex", isOn: $liveCodex)
@@ -609,6 +634,8 @@ private struct SettingsSheet: View {
                 }
                 .onChange(of: [liveClaude, liveCodex, liveGemini, liveExtras]) { link.redrawLiveActivity() }
                 .onChange(of: liveWindow) { link.redrawLiveActivity() }
+                }
+                if alertsOn {
                 Section {
                     Toggle("Claude", isOn: $resetClaude)
                     Toggle("Codex", isOn: $resetCodex)
@@ -619,6 +646,7 @@ private struct SettingsSheet: View {
                     Text(L("5시간, 주간 한도가 초기화될 시 알림.", "Alerts when a 5-hour or weekly limit resets."))
                 }
                 .onChange(of: [resetClaude, resetCodex, resetGemini]) { link.resetAlertsChanged() }
+                }
                 Section(L("화면", "Display")) {
                     Picker(L("모드", "Appearance"), selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }

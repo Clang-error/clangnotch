@@ -100,6 +100,15 @@ final class MacLink {
         Task { await ResetAlerts.schedule(status?.usage ?? []) }
     }
 
+    /// 알림 켜기 or 다이내믹 아일랜드 표시하기.
+    func alertsChanged() {
+        Task {
+            await liveActivity.runningChanged()
+            await ResetAlerts.schedule(status?.usage ?? [])
+            if let status { liveActivity.reflect(status) }
+        }
+    }
+
     func redrawLiveActivity() {
         liveActivity.redraw()
     }

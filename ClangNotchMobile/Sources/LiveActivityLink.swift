@@ -22,7 +22,7 @@ final class LiveActivityLink {
         watching = true
         if #available(iOS 17.2, *) {
             Task {
-                for await data in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
+                for await data in Activity<AgentActivityAttributes>.pushToStartTokenUpdates where LiveActivityPrefs.running {
                     await send(MobileTokens(pushToStart: Self.hex(data), activity: nil, sandbox: Self.sandbox,
                                             alwaysOn: LiveActivityPrefs.alwaysOn))
                 }
@@ -42,11 +42,17 @@ final class LiveActivityLink {
     func resendTokens() async {
         var tokens = MobileTokens(pushToStart: nil, activity: nil, sandbox: Self.sandbox, alwaysOn: LiveActivityPrefs.alwaysOn,
                                   alert: ResetAlerts.token, resetAlerts: ResetAlerts.chosen)
-        if #available(iOS 17.2, *), let start = Activity<AgentActivityAttributes>.pushToStartToken {
-            tokens.pushToStart = Self.hex(start)
-        }
-        if let current = Activity<AgentActivityAttributes>.activities.last?.pushToken {
-            tokens.activity = Self.hex(current)
+        if !LiveActivityPrefs.running {
+            // Empty: the Mac forgets them and starts nothing.
+            tokens.pushToStart = ""
+            tokens.activity = ""
+        } else {
+            if #available(iOS 17.2, *), let start = Activity<AgentActivityAttributes>.pushToStartToken {
+                tokens.pushToStart = Self.hex(start)
+            }
+            if let current = Activity<AgentActivityAttributes>.activities.last?.pushToken {
+                tokens.activity = Self.hex(current)
+            }
         }
         if await link?.sendTokens(tokens) == true {
             if let start = tokens.pushToStart { sentPushToStart = start }
@@ -65,8 +71,19 @@ final class LiveActivityLink {
                                                 alwaysOn: LiveActivityPrefs.alwaysOn))
     }
 
+    /// 알림 켜기 or 다이내믹 아일랜드 표시하기 changed.
+    func runningChanged() async {
+        if !LiveActivityPrefs.running { endAll() }
+        await resendTokens()
+    }
+
     /// The newest activity is the one: older ones end (a start by push while one was running).
     private func follow(_ activity: Activity<AgentActivityAttributes>) {
+        // Started by a push the Mac sent before it heard the activity was turned off.
+        guard LiveActivityPrefs.running else {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
         for older in Activity<AgentActivityAttributes>.activities where older.id != activity.id {
             Task { await older.end(nil, dismissalPolicy: .immediate) }
         }
@@ -91,7 +108,7 @@ final class LiveActivityLink {
 
     /// The Mac does the same by push; whichever comes first.
     func reflect(_ status: MobileStatus) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard LiveActivityPrefs.running, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         var state = Self.state(status)
         let current = Activity<AgentActivityAttributes>.activities.last
         // The Mac's push brings the Done and takes it off; the app's reading knows nothing of it.
