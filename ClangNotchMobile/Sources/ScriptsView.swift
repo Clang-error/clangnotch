@@ -360,7 +360,8 @@ struct ScriptView: View {
         starting = true
         Task {
             defer { starting = false }
-            guard await OwnerCheck.passes(L("\((path as NSString).lastPathComponent) 실행", "Run \((path as NSString).lastPathComponent)")) else { return }
+            let name = (path as NSString).lastPathComponent
+            if !link.demo { guard await OwnerCheck.passes(L("\(name) 실행", "Run \(name)")) else { return } }
             let before = detail?.lines
             detail?.lines = []
             if !(await link.runScript(path, arguments: arguments)) {
@@ -554,9 +555,6 @@ enum OwnerCheck {
     }()
 
     static func passes(_ reason: String) async -> Bool {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { return true }
-        #endif
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {

@@ -52,6 +52,8 @@ final class MacLink {
     private(set) var volumeError: String?
     private var activityTag: String?
     var pairError: String?
+    /// 데모 보기, or `-demo` in a DEBUG build.
+    private(set) var demo = false
 
     private static let macKey = "pairedMac"
     @ObservationIgnored private var liveActivity: LiveActivityLink!
@@ -70,7 +72,8 @@ final class MacLink {
         liveActivity = LiveActivityLink(link: self)
         #if DEBUG
         if CommandLine.arguments.contains("-demo") {
-            showDemo()
+            startDemo()
+            // The island for screenshots; the 데모 보기 a person opens starts none.
             if let status { liveActivity.reflect(status) }
             return
         }
@@ -128,12 +131,10 @@ final class MacLink {
 
     /// A page of a session's conversation, newest without `before`; nil when the Mac gave none.
     func transcript(_ session: String, before: Int?) async -> MobileTranscript? {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") {
+        if demo {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             return Self.demoTranscript(session, before: before)
         }
-        #endif
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobileTranscriptRequest(session: session, before: before)),
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/transcript",
@@ -147,9 +148,7 @@ final class MacLink {
         let key = "\(session)\n\(path)" as NSString
         if let kept = images.object(forKey: key) { return kept }
         var image: UIImage?
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { image = Self.demoImage(path) }
-        #endif
+        if demo { image = Self.demoImage(path) }
         if image == nil, let mac, let token = Keychain.token(),
            let body = try? MobileWire.encoder.encode(MobileImageRequest(session: session, path: path)),
            let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/image",
@@ -166,9 +165,7 @@ final class MacLink {
         let key = "poster\n\(session)\n\(path)" as NSString
         if let kept = images.object(forKey: key) { return kept }
         var image: UIImage?
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { image = Self.demoImage(path) }
-        #endif
+        if demo { image = Self.demoImage(path) }
         if image == nil, let response = await media("/video/poster", session, path), response.status == 200 {
             image = UIImage(data: response.body)
         }
@@ -198,9 +195,7 @@ final class MacLink {
 
     /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
     func answer(_ session: String, question: String, picks: [[String]]) async -> Bool {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { return true }
-        #endif
+        if demo { return true }
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobileAnswerRequest(session: session, question: question, picks: picks)),
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
@@ -211,9 +206,7 @@ final class MacLink {
     // MARK: - Scripts
 
     func refreshScripts() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { scriptsFetchedAt = Date(); return }
-        #endif
+        if demo { scriptsFetchedAt = Date(); return }
         switch await fetch("/scripts", MobileScripts.self, tag: scripts == nil ? nil : scriptsTag) {
         case .changed(let new, let tag):
             scripts = new
@@ -231,9 +224,7 @@ final class MacLink {
 
     /// The script's options and saved arguments, its run and the run's last lines.
     func scriptDetail(_ path: String) async -> MobileScriptDetail? {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { return Self.demoScriptDetail(path, scripts: scripts) }
-        #endif
+        if demo { return Self.demoScriptDetail(path, scripts: scripts) }
         guard let response = await sendScript("/scripts/output", MobileScriptRequest(path: path)),
               response.status == 200 else { return nil }
         return try? MobileWire.decoder.decode(MobileScriptDetail.self, from: response.body)
@@ -241,27 +232,23 @@ final class MacLink {
 
     /// Whether the Mac started it; it refuses one already running (409) or gone (404).
     func runScript(_ path: String, arguments: String) async -> Bool {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") {
+        if demo {
             demoRun(path, arguments: arguments)
             return true
         }
-        #endif
         let started = await sendScript("/scripts/run", MobileScriptRequest(path: path, arguments: arguments))?.status == 200
         await refreshScripts()
         return started
     }
 
     func stopScript(_ path: String) async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") {
+        if demo {
             if let index = scripts?.scripts.firstIndex(where: { $0.id == path }), scripts?.scripts[index].run?.running == true {
                 scripts?.scripts[index].run?.ended = Date()
                 scripts?.scripts[index].run?.stopped = true
             }
             return
         }
-        #endif
         _ = await sendScript("/scripts/stop", MobileScriptRequest(path: path))
         await refreshScripts()
     }
@@ -274,9 +261,7 @@ final class MacLink {
     // MARK: - Volume
 
     func refreshVolume() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { volumeFetchedAt = Date(); return }
-        #endif
+        if demo { volumeFetchedAt = Date(); return }
         // While a slider moves, its own replies are newer than this.
         guard !sendingVolume else { return }
         switch await fetch("/volume", MobileVolume.self, tag: volume == nil ? nil : volumeTag) {
@@ -310,9 +295,7 @@ final class MacLink {
         }
         // A change the Mac didn't take must not stay on screen behind a 304.
         volumeTag = nil
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { return }
-        #endif
+        if demo { return }
         volumeChanges["\(change.app ?? "")|\(change.level == nil ? "muted" : "level")"] = change
         guard !sendingVolume else { return }
         sendingVolume = true
@@ -351,7 +334,6 @@ final class MacLink {
         appIcons[app.bundle] = image
     }
 
-    #if DEBUG
     /// Three pages for the working demo session (the middle one short), one for the waiting one.
     private static func demoTranscript(_ session: String, before: Int?) -> MobileTranscript {
         let start = Date().addingTimeInterval(-1_400)
@@ -501,6 +483,12 @@ final class MacLink {
         ], today: MobileToday(sessions: 9, seconds: 18_720))
     }
 
+    /// 데모 보기: the made-up sessions, nothing asked of a Mac, until 연결 끊기.
+    func startDemo() {
+        demo = true
+        showDemo()
+    }
+
     private func showDemo() {
         let now = Date()
         mac = Mac(host: "100.64.0.1", port: MobileWire.port, name: "MacBook Pro")
@@ -584,6 +572,7 @@ final class MacLink {
             .init(id: "3", bundle: "com.hnc.Discord.helper.Renderer", name: "Discord", level: 0.35, muted: false),
         ], call: false)
         volumeFetchedAt = now
+        #if DEBUG
         if CommandLine.arguments.contains("-demoFinish") {
             Task {
                 try? await Task.sleep(for: .seconds(3))
@@ -595,6 +584,7 @@ final class MacLink {
                 status = new
             }
         }
+        #endif
     }
 
     private static func demoScripts(_ now: Date) -> MobileScripts {
@@ -671,7 +661,6 @@ final class MacLink {
         scripts?.scripts[index].run = MobileScriptRun(arguments: arguments, started: now, ended: nil, exitCode: nil,
                                                       stopped: false, lastLine: "")
     }
-    #endif
 
     func pair(with url: URL) async {
         // Paired already: a link doesn't replace the Mac. 연결 끊기 first, then pair anew.
@@ -712,9 +701,7 @@ final class MacLink {
     }
 
     func refresh() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { fetchedAt = Date(); return }
-        #endif
+        if demo { fetchedAt = Date(); return }
         switch await fetch("/status", MobileStatus.self, tag: status == nil ? nil : statusTag) {
         case .changed(let new, let tag):
             if new.usage != status?.usage { Task { await ResetAlerts.schedule(new.usage) } }
@@ -799,9 +786,7 @@ final class MacLink {
     }
 
     func refreshNetwork() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { networkFetchedAt = Date(); return }
-        #endif
+        if demo { networkFetchedAt = Date(); return }
         switch await fetch("/network", MobileNetwork.self, tag: network == nil ? nil : networkTag) {
         case .changed(let new, let tag):
             network = new
@@ -818,9 +803,7 @@ final class MacLink {
     }
 
     func refreshActivity() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { activity = Self.demoActivity(); return }
-        #endif
+        if demo { activity = Self.demoActivity(); return }
         switch await fetch("/activity", MobileActivity.self, tag: activity == nil ? nil : activityTag) {
         case .changed(let new, let tag):
             activity = new
@@ -832,9 +815,7 @@ final class MacLink {
     }
 
     func refreshBattery() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("-demo") { batteryFetchedAt = Date(); return }
-        #endif
+        if demo { batteryFetchedAt = Date(); return }
         switch await fetch("/battery", MobileBattery.self, tag: battery == nil ? nil : batteryTag) {
         case .changed(let new, let tag):
             battery = new
@@ -899,6 +880,7 @@ final class MacLink {
     }
 
     func forget() {
+        demo = false
         forgetSnapshot()
         activity = nil
         activityTag = nil

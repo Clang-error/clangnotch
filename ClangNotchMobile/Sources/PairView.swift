@@ -53,6 +53,20 @@ struct PairView: View {
                                "The QR is in ClangNotch on the Mac: Settings → Mobile → Mobile app → Add device."))
                     }
                 }
+
+                Section {
+                    Link(destination: Self.repository) {
+                        HStack {
+                            Text(L("맥에 ClangNotch가 없으신가요?", "No ClangNotch on your Mac?"))
+                                .foregroundStyle(Color.primary)
+                            Spacer()
+                            Text("GitHub")
+                            Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold))
+                        }
+                    }
+                    Button(L("데모 보기", "Try the Demo")) { link.startDemo() }
+                        .disabled(link.isPairing)
+                }
             }
             .headerProminence(.increased)
             .navigationTitle("ClangNotch")
@@ -60,6 +74,8 @@ struct PairView: View {
             .sheet(isPresented: $scanning) { scanner }
         }
     }
+
+    private static let repository = URL(string: "https://github.com/Clang-error/clangnotch")!
 
     private var scanner: some View {
         NavigationStack {
