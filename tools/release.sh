@@ -59,9 +59,10 @@ done
 "$ROOT"/tools/check.sh --all >/dev/null || { "$ROOT"/tools/check.sh --all >&2; exit 1; }
 # UI text that is new or rewritten since the last release goes out only once the user has
 # reviewed it (ui-text-review lives outside the repo, on the maintainer's Mac).
-if [ -x "$HOME/bin/ui-text-review" ]; then
+review_tool="$HOME/04.SideProjects/ClangNotch-Tools/ui-text-review"
+if [ -x "$review_tool" ]; then
     marketing=$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' "$ROOT/ClangNotch.xcodeproj/project.pbxproj" | head -1)
-    "$HOME/bin/ui-text-review" --check "$marketing" || exit 1
+    "$review_tool" --check "$marketing" || exit 1
 fi
 
 work=$(mktemp -d)
