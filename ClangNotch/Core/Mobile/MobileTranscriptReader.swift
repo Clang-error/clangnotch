@@ -412,7 +412,7 @@ enum MobileTranscriptReader {
             let parts = payload["content"] as? [[String: Any]] ?? []
             switch payload["role"] as? String {
             case "user":
-                let text = parts.compactMap { $0["text"] as? String }.joined()
+                let text = parts.compactMap { $0["text"] as? String }.filter { !isImageTag($0) }.joined()
                 if let answer = codexAnswer(text) { return [item(id, .prompt, answer, at: at)] }
                 return shownPrompt(id, text, shown: CodexTurnReader.shownPrompt(text),
                                    pasted: parts.filter { pastedBase64($0) != nil }.count, cwd: nil, at: at)
@@ -438,6 +438,12 @@ enum MobileTranscriptReader {
         default:
             return []
         }
+    }
+
+    /// The Codex app's `<image name=[Image #1] path="…">` and `</image>` parts around a pasted
+    /// image: the image itself is shown, so its path would show it twice.
+    private static func isImageTag(_ text: String) -> Bool {
+        text == "</image>" || text.range(of: #"^<image\b[^>]*>$"#, options: .regularExpression) != nil
     }
 
     /// The picks in a `request_user_input_async` reply, which the Codex app and the notch both
