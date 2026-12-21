@@ -6,6 +6,8 @@ extension Notification.Name {
     static let notchSelectTab = Notification.Name("notchSelectTab")
     /// userInfo["held"]: Bool — ⌘ alone went down or came up while the notch is open.
     static let notchCommandHeld = Notification.Name("notchCommandHeld")
+    /// ⌘F while a tab with a search field is shown.
+    static let notchFind = Notification.Name("notchFind")
 }
 
 /// ⌘1–⌘8 switch tabs while the notch is open. The panel can never become key, so the
@@ -19,6 +21,8 @@ final class NotchTabShortcuts {
     private var runLoopSource: CFRunLoopSource?
     /// The tap runs on the main run loop, so this is only touched on the main thread.
     private var commandHeld = false
+    /// A search field is on screen: ⌘F is the notch's, not the app's in front.
+    var findShown = false
 
     private init() {}
 
@@ -68,8 +72,14 @@ final class NotchTabShortcuts {
                 guard type == .keyDown else { return Unmanaged.passUnretained(event) }
                 // Exactly ⌘ (caps lock / fn / keypad bits ignored); ⌘⇧1, ⌃⌘1 etc. pass through.
                 let modifiers = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
-                guard modifiers == .maskCommand,
-                      let index = NotchTabShortcuts.digitKeyCodes[event.getIntegerValueField(.keyboardEventKeycode)]
+                guard modifiers == .maskCommand else { return Unmanaged.passUnretained(event) }
+                let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+                if keyCode == Int64(kVK_ANSI_F), let refcon,
+                   Unmanaged<NotchTabShortcuts>.fromOpaque(refcon).takeUnretainedValue().findShown {
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: .notchFind, object: nil) }
+                    return nil
+                }
+                guard let index = NotchTabShortcuts.digitKeyCodes[keyCode]
                 else { return Unmanaged.passUnretained(event) }
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: .notchSelectTab, object: nil, userInfo: ["index": index])

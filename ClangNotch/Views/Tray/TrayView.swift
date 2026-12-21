@@ -221,27 +221,52 @@ private struct TrayScriptList: View {
                 TrayFolderChips(manager: manager, dimmed: searching)
                     .padding(.horizontal, 8)
                     .padding(.top, 8)
-                TraySearchField(query: $query)
+                ScrollViewReader { reader in
+                    TraySearchField(query: $query, onStep: { step in
+                        guard let id = select(step) else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo(id) }
+                    }, onSubmit: {
+                        guard let id = manager.selected, listed.contains(where: { $0.id == id }) else { return }
+                        NotificationCenter.default.post(name: .trayEditArguments, object: nil, userInfo: ["id": id])
+                    })
                     .padding(.horizontal, 8)
                     .padding(.top, 6)
                     .padding(.bottom, 2)
-                ScrollView(.vertical) {
-                    VStack(spacing: 3) {
-                        let listed = searching ? manager.scripts(matching: query) : manager.shownScripts + manager.strayRuns
-                        ForEach(listed) { script in
-                            TrayScriptRow(manager: manager, script: script, run: manager.runs[script.id],
-                                          selected: manager.selected == script.id,
-                                          showsFolder: searching && manager.folders.count > 1)
+                    ScrollView(.vertical) {
+                        VStack(spacing: 3) {
+                            ForEach(listed) { script in
+                                TrayScriptRow(manager: manager, script: script, run: manager.runs[script.id],
+                                              selected: manager.selected == script.id,
+                                              showsFolder: searching && manager.folders.count > 1)
+                                    .id(script.id)
+                            }
                         }
+                        .padding(5)
                     }
-                    .padding(5)
+                    .scrollIndicators(.never)
+                    .notchTabScroll()
                 }
-                .scrollIndicators(.never)
-                .notchTabScroll()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .notchTile()
+    }
+
+    private var listed: [TrayScript] { searching ? manager.scripts(matching: query) : manager.shownScripts + manager.strayRuns }
+
+    /// The row `step` away from the selected one, its code shown as a click would; the first or last with none.
+    private func select(_ step: Int) -> TrayScript.ID? {
+        let scripts = listed
+        guard !scripts.isEmpty else { return nil }
+        let index = scripts.firstIndex { $0.id == manager.selected }
+            .map { min(max($0 + step, 0), scripts.count - 1) } ?? (step > 0 ? 0 : scripts.count - 1)
+        let id = scripts[index].id
+        guard id != manager.selected || manager.pane != .code(id) else { return id }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            manager.selected = id
+            manager.pane = .code(id)
+        }
+        return id
     }
 }
 
@@ -274,9 +299,17 @@ private struct TrayFolderChips: View {
     }
 }
 
-/// Narrows the list to the names holding the text, across every folder. Esc clears it.
+extension Notification.Name {
+    /// userInfo["id"]: the script whose arguments field takes the keyboard.
+    static let trayEditArguments = Notification.Name("trayEditArguments")
+}
+
+/// Narrows the list to the names holding the text, across every folder. Esc clears it, ⌘F opens it,
+/// ↑ and ↓ move through the list, Return goes on to the picked script's arguments.
 private struct TraySearchField: View {
     @Binding var query: String
+    let onStep: (Int) -> Void
+    let onSubmit: () -> Void
     @Environment(\.notchTyping) private var notchTyping
     @State private var editing = false
     @FocusState private var focused: Bool
@@ -291,12 +324,17 @@ private struct TraySearchField: View {
                     TextField(L("찾기", "Find"), text: $query)
                         .textFieldStyle(.plain)
                         .focused($focused)
-                        .onSubmit { stopEditing() }
+                        .onSubmit {
+                            stopEditing()
+                            onSubmit()
+                        }
                         .onExitCommand {
                             query = ""
                             stopEditing()
                         }
                         .onChange(of: focused) { _, now in if !now, editing { stopEditing() } }
+                        .onKeyPress(.upArrow) { onStep(-1); return .handled }
+                        .onKeyPress(.downArrow) { onStep(1); return .handled }
                 } else {
                     Text(query.isEmpty ? L("찾기", "Find") : query)
                         .foregroundColor(NotchPalette.ink.opacity(query.isEmpty ? 0.35 : 0.9))
@@ -328,13 +366,20 @@ private struct TraySearchField: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !editing else { return }
-            editing = true
-            notchTyping(true)
-            DispatchQueue.main.async { focused = true }
+        .onTapGesture { startEditing() }
+        .onReceive(NotificationCenter.default.publisher(for: .notchFind)) { _ in startEditing() }
+        .onAppear { NotchTabShortcuts.shared.findShown = true }
+        .onDisappear {
+            NotchTabShortcuts.shared.findShown = false
+            if editing { stopEditing() }
         }
-        .onDisappear { if editing { stopEditing() } }
+    }
+
+    private func startEditing() {
+        guard !editing else { return }
+        editing = true
+        notchTyping(true)
+        DispatchQueue.main.async { focused = true }
     }
 
     private func stopEditing() {
@@ -583,13 +628,19 @@ struct TrayArgumentsEditor: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !editing else { return }
-            draft = text
-            editing = true
-            notchTyping(true)
-            DispatchQueue.main.async { focused = true }
+        .onTapGesture { startEditing() }
+        .onReceive(NotificationCenter.default.publisher(for: .trayEditArguments)) { note in
+            guard !inDropdown, note.userInfo?["id"] as? TrayScript.ID == script.id else { return }
+            startEditing()
         }
+    }
+
+    private func startEditing() {
+        guard !editing else { return }
+        draft = text
+        editing = true
+        notchTyping(true)
+        DispatchQueue.main.async { focused = true }
     }
 
     private func stopEditing() {
