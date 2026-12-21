@@ -555,7 +555,8 @@ final class MacLink {
                 .init(period: $0, bytes: 310_000_000, apps: apps([("Safari", 250_000_000), ("Claude", 60_000_000)]),
                       restCount: 0, restBytes: 0)
             }),
-        ], counting: .wifi)
+        ], counting: .wifi,
+        share: .init(remainingGB: 18.42, totalGB: 30, usedGB: 11.58, fetchedAt: now.addingTimeInterval(-240)))
         networkFetchedAt = now
         battery = MobileBattery(devices: [
             .init(id: "mac", kind: .mac, name: "MacBook", symbol: "macbook", percent: 76, charging: true, minutesLeft: 48),
@@ -619,8 +620,40 @@ final class MacLink {
             ? ["Scanning ~/Pictures/Export", "3,880 files, 41.2 GB", "Copying to nas:/backup/photos",
                "  IMG_4102.HEIC", "  IMG_4103.HEIC", "  IMG_4107.MOV", "1,204 / 3,880 files"]
             : (run.map { [$0.lastLine] } ?? [])
-        return MobileScriptDetail(arguments: run?.arguments ?? "", options: options, run: run, lines: lines)
+        return MobileScriptDetail(arguments: run?.arguments ?? "", options: options, run: run, lines: lines,
+                                  source: Self.demoSource)
     }
+
+    private static let demoSource = """
+        #!/bin/zsh
+        # Copies the photo exports to the NAS.
+        # --dest <host>   where to copy (nas)
+        # --since <age>   only files newer than this (7d)
+        # --dry-run       list only
+        # --verbose       every file
+        set -euo pipefail
+
+        dest=nas since="" dry=0 verbose=0
+        while (( $# )); do
+          case $1 in
+            --dest) dest=$2; shift 2 ;;
+            --since) since=$2; shift 2 ;;
+            --dry-run) dry=1; shift ;;
+            --verbose) verbose=1; shift ;;
+            *) echo "unknown option: $1" >&2; exit 2 ;;
+          esac
+        done
+
+        src=~/Pictures/Export
+        echo "Scanning $src"
+        files=(${(f)"$(find "$src" -type f ${since:+-mtime -${since%d}})"})
+        echo "${#files} files, $(du -sh "$src" | cut -f1)"
+        (( dry )) && { printf '%s\\n' "${files[@]}"; exit 0 }
+
+        echo "Copying to $dest:/backup/photos"
+        flags=(-a); (( verbose )) && flags+=(--progress)
+        rsync $flags "${files[@]}" "$dest:/backup/photos/"
+        """
 
     private func demoRun(_ path: String, arguments: String) {
         guard let index = scripts?.scripts.firstIndex(where: { $0.id == path }) else { return }

@@ -496,7 +496,8 @@ final class MobileLink: ObservableObject {
 
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
-                                network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage,
+                                network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage
+                                    || Self.share() != nil,
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
@@ -504,14 +505,15 @@ final class MobileLink: ObservableObject {
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
-    /// nil with both switches off.
+    /// nil with both switches off and no SKT 공유 데이터 to show.
     private func network() -> MobileNetwork? {
         let settings = AppSettings.shared
         let usage = TetherAppUsage.shared
         let kinds: [(MobileNetwork.Kind, TetherAppUsage.Network)] =
             (settings.experimentalTetherAppUsage ? [(.tether, .tether)] : [])
             + (settings.experimentalWifiAppUsage ? [(.wifi, .wifi)] : [])
-        guard !kinds.isEmpty else { return nil }
+        let share = Self.share()
+        guard !kinds.isEmpty || share != nil else { return nil }
         let records = kinds.map { kind, network in
             MobileNetwork.Record(kind: kind, periods: MobileNetwork.Period.allCases.map { period in
                 let apps = usage.apps(on: network, in: Self.period(period))
@@ -530,7 +532,16 @@ final class MobileLink: ObservableObject {
         case .wifi: .wifi
         case nil: nil
         }
-        return MobileNetwork(records: records, counting: counting)
+        return MobileNetwork(records: records, counting: counting, share: share)
+    }
+
+    /// The notch's rule: SKT 공유 데이터 on and the Mac on one of its iPhone hotspots.
+    private static func share() -> MobileNetwork.Share? {
+        let settings = AppSettings.shared
+        guard settings.enableTWorld, settings.isTetherHotspot(NetworkInfoManager.shared.ssid),
+              let balance = TWorldSession.shared.balance else { return nil }
+        return MobileNetwork.Share(remainingGB: balance.remainingGB, totalGB: balance.totalGB,
+                                   usedGB: balance.usedGB, fetchedAt: balance.fetchedAt)
     }
 
     private static func period(_ period: MobileNetwork.Period) -> TetherAppUsage.Period {
@@ -641,8 +652,14 @@ final class MobileLink: ObservableObject {
         let options = listed ? tray.orderedOptions(for: path).map {
             MobileScriptDetail.Option(name: $0.name, insertion: $0.insertion, help: $0.help)
         } : []
+        let source = listed
+            ? FileHandle(forReadingAtPath: path).flatMap { file in
+                defer { try? file.close() }
+                return (try? file.read(upToCount: MobileScriptDetail.maxBytes)).map { String(decoding: $0, as: UTF8.self) }
+            }
+            : nil
         return MobileScriptDetail(arguments: tray.arguments[path] ?? "", options: options,
-                                  run: run.map(Self.scriptRun), lines: lines)
+                                  run: run.map(Self.scriptRun), lines: lines, source: source)
     }
 
     private static func scriptRun(_ run: TrayRun) -> MobileScriptRun {

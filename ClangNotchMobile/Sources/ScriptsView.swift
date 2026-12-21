@@ -298,6 +298,11 @@ struct ScriptView: View {
                         OutputTile(run: run, lines: detail?.lines ?? [])
                     }
                 }
+                if let source = detail?.source, !source.isEmpty {
+                    DesignSection(title: L("스크립트", "Script")) {
+                        SourceTile(source: source)
+                    }
+                }
             }
             .tabPage()
         }
@@ -447,6 +452,37 @@ private struct OutputTile: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+        .tilePadding()
+        .tile()
+    }
+}
+
+/// The script's text as written: long lines run on sideways rather than wrap, in a box that
+/// scrolls both ways.
+private struct SourceTile: View {
+    let source: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView([.vertical, .horizontal]) {
+                Text(source)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .fixedSize()
+                    .textSelection(.enabled)
+                    .padding(12)
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 380, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.28)))
+            Button {
+                UIPasteboard.general.string = source
+            } label: {
+                Label(L("스크립트 복사", "Copy script"), systemImage: "doc.on.doc")
+                    .font(TextStep.support.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
         }
         .tilePadding()
         .tile()

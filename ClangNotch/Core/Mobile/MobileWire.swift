@@ -120,11 +120,22 @@ struct MobileNetwork: Codable, Equatable {
         var bytes: Int64
     }
 
+    /// SKT 공유 데이터, as the notch's Network tab shows it.
+    struct Share: Codable, Equatable {
+        var remainingGB: Double
+        var totalGB: Double
+        var usedGB: Double
+        var fetchedAt: Date
+    }
+
     static let unattributedID = "unattributed"
     static let shownApps = 15
 
     var records: [Record]
     var counting: Kind?
+    /// While the Mac is on one of its iPhone hotspots with SKT 공유 데이터 on; nil otherwise and
+    /// from an older Mac.
+    var share: Share?
 }
 
 struct MobileBattery: Codable, Equatable {
@@ -397,6 +408,8 @@ struct MobileScriptDetail: Codable, Equatable {
     var run: MobileScriptRun?
     /// The run's last lines, at most `MobileScriptDetail.maxBytes` of them.
     var lines: [String]
+    /// The script's text, its first `MobileScriptDetail.maxBytes`; nil from an older Mac.
+    var source: String?
 
     static let maxBytes = 64 * 1024
 }

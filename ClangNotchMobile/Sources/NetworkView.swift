@@ -11,6 +11,7 @@ struct NetworkView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let network = link.network {
+                        if let share = network.share { shareTile(share) }
                         ForEach(network.records, id: \.kind) { record in
                             if let totals = record.periods.first(where: { $0.period == period }) {
                                 usageTile(record.kind, totals, counting: network.counting == record.kind)
@@ -29,6 +30,45 @@ struct NetworkView: View {
             .settingsButton(link: link)
             .refreshable { await link.refreshNetwork() }
         }
+    }
+
+    /// As the notch's SKT 공유 데이터 card: what is left, of how much, in a bar that turns red
+    /// under a fifth, as the pool's size changes month to month.
+    private func shareTile(_ share: MobileNetwork.Share) -> some View {
+        let fraction = share.totalGB > 0 ? min(max(share.remainingGB / share.totalGB, 0), 1) : 0
+        let tint = fraction <= 0.2 ? StatePalette.danger : Color.primary.opacity(0.85)
+        return VStack(alignment: .leading, spacing: 0) {
+            Label(L("SKT 공유 데이터", "SKT shared data"), systemImage: "personalhotspot").labelText()
+            HStack(alignment: .firstTextBaseline) {
+                Text(L(String(format: "%.2f GB 남음", share.remainingGB), String(format: "%.2f GB left", share.remainingGB)))
+                    .font(TextStep.figure)
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                Spacer(minLength: 6)
+                Text(String(format: "/ %.2f GB", share.totalGB))
+                    .supportText()
+                    .monospacedDigit()
+            }
+            .padding(.top, 4)
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.1))
+                    Capsule().fill(tint).frame(width: max(4, geometry.size.width * fraction))
+                }
+            }
+            .frame(height: 9)
+            .padding(.vertical, 12)
+            HStack(spacing: 4) {
+                Text(L(String(format: "%.2f GB 사용", share.usedGB), String(format: "%.2f GB used", share.usedGB)))
+                Spacer(minLength: 6)
+                Text(share.fetchedAt, style: .time)
+                Text(L("조회", "checked"))
+            }
+            .supportText()
+            .monospacedDigit()
+        }
+        .tilePadding()
+        .tile()
     }
 
     private var periodChoice: Binding<String> {
