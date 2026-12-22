@@ -69,13 +69,13 @@ enum CodexDaemonIPC {
     /// Starts the thread's next turn with `text`, unless it moved on from `lastTurn`. The daemon
     /// has no such condition of its own: a turn begun in between takes the text in (`merged`).
     /// Blocks; call off the main thread.
-    static func startTurn(_ threadId: String, text: String, messageId: String, after lastTurn: String?,
+    static func startTurn(_ threadId: String, text: String, photos: [String] = [], messageId: String, after lastTurn: String?,
                           socketPath: String = controlSocket) -> TurnOutcome {
         guard var socket = open(socketPath) else { return .refused(nil) }
         defer { close(socket.fd) }
         guard let now = state(of: threadId, on: &socket) else { return .refused(nil) }
         guard now.activity == .idle, now.lastTurn == lastTurn else { return .refused(now) }
-        guard let reply = socket.reply("turn/start", ["threadId": threadId, "clientUserMessageId": messageId, "input": input(text)])
+        guard let reply = socket.reply("turn/start", ["threadId": threadId, "clientUserMessageId": messageId, "input": input(text, photos)])
         else { return .unknown }
         guard let id = ((reply["result"] as? [String: Any])?["turn"] as? [String: Any])?["id"] as? String else {
             return reply["error"] == nil ? .unknown : .refused(nil)
@@ -92,7 +92,7 @@ enum CodexDaemonIPC {
     /// A message Codex keeps until the thread's turn is over.
     struct Waiting: Equatable {
         var id: String
-        /// nil when it is more than one text.
+        /// nil when it is more than one text, images aside.
         var text: String?
     }
 
@@ -108,20 +108,20 @@ enum CodexDaemonIPC {
     }
 
     /// Into the queue; with no turn running it starts one at once. Blocks; call off the main thread.
-    static func enqueue(_ threadId: String, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+    static func enqueue(_ threadId: String, text: String, photos: [String] = [], messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
         defer { close(socket.fd) }
         guard socket.holds(threadId) else { return .refused }
-        return add(input(text), messageId: messageId, to: threadId, on: &socket)
+        return add(input(text, photos), messageId: messageId, to: threadId, on: &socket)
     }
 
     /// For a thread the Codex app holds: `sent` once the app took it, `queued` while it waits.
     /// Blocks; call off the main thread.
-    static func enqueueInApp(_ threadId: String, rollout: URL, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+    static func enqueueInApp(_ threadId: String, rollout: URL, text: String, photos: [String] = [], messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
         defer { close(socket.fd) }
         guard let now = state(of: threadId, rollout: rollout, on: &socket), now.activity != .stopped else { return .refused }
-        let outcome = add(input(text), messageId: messageId, to: threadId, on: &socket)
+        let outcome = add(input(text, photos), messageId: messageId, to: threadId, on: &socket)
         guard outcome == .queued, now.activity == .idle else { return outcome }
         // The app looks about every 5 seconds.
         for _ in 0..<80 {
@@ -133,11 +133,11 @@ enum CodexDaemonIPC {
     }
 
     /// Into the running turn, or the queue once that turn is over. Blocks; call off the main thread.
-    static func steer(_ threadId: String, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+    static func steer(_ threadId: String, text: String, photos: [String] = [], messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
         defer { close(socket.fd) }
         guard state(of: threadId, on: &socket)?.activity == .working else { return .refused }
-        return steer(input(text), messageId: messageId, to: threadId, on: &socket)
+        return steer(input(text, photos), messageId: messageId, to: threadId, on: &socket)
     }
 
     /// One waiting message, now. Taken out of the queue first: the other way round it could go twice.
@@ -166,7 +166,7 @@ enum CodexDaemonIPC {
         guard socket.holds(threadId) != inApp, let waiting = queue(of: threadId, on: &socket) else { return .refused }
         guard let entry = waiting.first(where: { $0.id == item }) else { return .gone }
         guard self.text(entry.input) != nil else { return .refused }
-        guard let reply = socket.reply("thread/queue/update", ["threadId": threadId, "queuedSubmissionId": item, "input": input(text)])
+        guard let reply = socket.reply("thread/queue/update", ["threadId": threadId, "queuedSubmissionId": item, "input": entry.input.filter(isImage) + input(text)])
         else { return .unknown }
         return reply["result"] == nil ? .gone : .done
     }
@@ -180,13 +180,16 @@ enum CodexDaemonIPC {
         return result["deleted"] as? Bool == true ? .done : .gone
     }
 
-    private static func input(_ text: String) -> [[String: Any]] {
-        [["type": "text", "text": text, "text_elements": [Any]()]]
+    private static func input(_ text: String, _ photos: [String] = []) -> [[String: Any]] {
+        photos.map { ["type": "localImage", "path": $0] } + [["type": "text", "text": text, "text_elements": [Any]()]]
     }
 
     private static func text(_ input: [[String: Any]]) -> String? {
-        input.count == 1 && input[0]["type"] as? String == "text" ? input[0]["text"] as? String : nil
+        let rest = input.filter { !isImage($0) }
+        return rest.count == 1 && rest[0]["type"] as? String == "text" ? rest[0]["text"] as? String : nil
     }
+
+    private static func isImage(_ part: [String: Any]) -> Bool { ["localImage", "image"].contains(part["type"] as? String) }
 
     private static func add(_ input: [[String: Any]], messageId: String, to threadId: String, on socket: inout Socket) -> QueueOutcome {
         guard let reply = socket.reply("thread/queue/add", ["threadId": threadId, "clientUserMessageId": messageId, "input": input])

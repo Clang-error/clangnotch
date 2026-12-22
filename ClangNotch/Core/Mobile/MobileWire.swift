@@ -89,6 +89,8 @@ struct MobileFeatures: Codable, Equatable {
     var volume: Bool?
     /// The Mac takes messages up to `MobilePromptRequest.maxBytes`; nil from an older Mac.
     var longPrompts: Bool?
+    /// The Mac takes `POST /photo`; nil from an older Mac.
+    var photos: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -347,6 +349,8 @@ struct MobilePromptRequest: Codable {
     var delivery: String?
     /// With `now`: the waiting messages the phone showed, where they go along.
     var along: [String]?
+    /// `MobilePhoto.id`s that go with it.
+    var photos: [String]?
 
     enum Delivery: String {
         /// Once the running step is over.
@@ -361,6 +365,14 @@ struct MobilePromptRequest: Codable {
     static let oldMaxBytes = 4 * 1024
     /// A conversation shows a message's first 30,000 characters: a longer one couldn't be told to be in.
     static let maxCharacters = 30_000
+}
+
+/// The answer to `POST /photo`, whose body is the JPEG itself.
+struct MobilePhoto: Codable {
+    var id: String
+
+    static let most = 6
+    static let maxBytes = 3 << 20
 }
 
 /// `POST /prompt/queue`: about messages that wait. Answered with a `MobilePromptReply`.
@@ -398,6 +410,8 @@ struct MobilePromptReply: Codable, Equatable {
 
     enum Reason: String {
         case empty, characters, command, mention, backslash
+        /// The Mac no longer has one of its photos.
+        case photo
         /// Too tall for the Mac's terminal to show whole.
         case size
         /// The session moved on since the phone read `target`.

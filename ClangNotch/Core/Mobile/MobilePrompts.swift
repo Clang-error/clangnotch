@@ -22,7 +22,7 @@ final class MobilePrompts {
     private var asked: Set<String> = []
     private var codexWatch: AnyCancellable?
 
-    private var isOn: Bool { AppSettings.shared.experimentalMobileLink && AppSettings.shared.mobilePrompts }
+    var isOn: Bool { AppSettings.shared.experimentalMobileLink && AppSettings.shared.mobilePrompts }
 
     func syncWithSettings() {
         syncTerminalHelper()
@@ -112,9 +112,10 @@ final class MobilePrompts {
     func submit(_ request: MobilePromptRequest, from device: UUID) async -> MobilePromptReply {
         guard isOn else { return .init(.refused, .unavailable) }
         return await ledger.submit(request, from: device) {
+            guard let photos = MobilePhotos.files(request.photos ?? [], from: device) else { return .init(.refused, .photo) }
             guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
             let secret = self.secret
-            return await Task.detached(priority: .userInitiated) { Self.send(request, to: route, secret: secret) }.value
+            return await Task.detached(priority: .userInitiated) { Self.send(request, photos: photos, to: route, secret: secret) }.value
         }
     }
 
@@ -323,7 +324,7 @@ final class MobilePrompts {
         }
     }
 
-    private nonisolated static func send(_ request: MobilePromptRequest, to route: Route, secret: String) -> MobilePromptReply {
+    private nonisolated static func send(_ request: MobilePromptRequest, photos: [String], to route: Route, secret: String) -> MobilePromptReply {
         let text = PromptText.prepared(request.text)
         if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
         let delivery = request.delivery.flatMap(MobilePromptRequest.Delivery.init(rawValue:))
@@ -354,7 +355,7 @@ final class MobilePrompts {
                     }
                 },
                 stopped: { stop = ["piece": $0, "pieces": $1, "stopped by": $2] }
-            ).send(text, target: delivery == nil ? request.target : session(of: request.target))
+            ).send(text, photos: photos, target: delivery == nil ? request.target : session(of: request.target))
             var told = terminal.finish(reply)
             // Nothing read is no other screen.
             if told == .init(.refused, .covered), case .nothing = terminal.look(listing: false) { told = .init(.refused, .unavailable) }
@@ -368,14 +369,14 @@ final class MobilePrompts {
                 guard let state = CodexDaemonIPC.threadState(thread) else { return .init(.refused, .unavailable) }
                 if state.activity == .asking { return .init(.refused, .asking) }
                 return reply(delivery == .now && state.activity == .working
-                             ? CodexDaemonIPC.steer(thread, text: text, messageId: request.requestID)
-                             : CodexDaemonIPC.enqueue(thread, text: text, messageId: request.requestID))
+                             ? CodexDaemonIPC.steer(thread, text: text, photos: photos, messageId: request.requestID)
+                             : CodexDaemonIPC.enqueue(thread, text: text, photos: photos, messageId: request.requestID))
             }
             guard let state = CodexDaemonIPC.threadState(thread) else { return .init(.refused, .unavailable) }
             guard target("codex", thread, state.lastTurn ?? "", secret: secret) == request.target else { return .init(.refused, .changed) }
             guard SessionAppResolver.shows(screen, sessionId: thread, untied: untied) else { return .init(.refused, .unavailable) }
             guard !SessionAppResolver.codexOpenedLately(besides: thread) else { return .init(.refused, .covered) }
-            switch CodexDaemonIPC.startTurn(thread, text: text, messageId: request.requestID, after: state.lastTurn) {
+            switch CodexDaemonIPC.startTurn(thread, text: text, photos: photos, messageId: request.requestID, after: state.lastTurn) {
             case .sent: return .init(.sent)
             case .merged: return .init(.merged)
             case .unknown: return .init(.unknown)
@@ -393,7 +394,7 @@ final class MobilePrompts {
             } else {
                 guard target("codex queue", thread, secret: secret) == session(of: request.target) else { return .init(.refused, .changed) }
             }
-            return reply(CodexDaemonIPC.enqueueInApp(thread, rollout: transcript, text: text, messageId: request.requestID))
+            return reply(CodexDaemonIPC.enqueueInApp(thread, rollout: transcript, text: text, photos: photos, messageId: request.requestID))
         }
     }
 

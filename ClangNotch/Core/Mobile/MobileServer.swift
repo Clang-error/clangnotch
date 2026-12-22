@@ -23,9 +23,13 @@ final class MobileServer {
     }
 
     static let maxHeaderBytes = 8 * 1024
+    static let photoPath = "/photo"
     static let maxBodyBytes = MobilePromptRequest.maxBytes
     /// A connection still short of a whole request after this is dropped.
     static let idleLimit: TimeInterval = 10
+    static let photoLimit: TimeInterval = 60
+    /// Bodies are read before the token is checked: anyone could fill the memory with photos.
+    static let photosAtOnce = 4
 
     /// Set before `start`.
     var onRequest: (@MainActor (Request) async -> Response)?
@@ -50,9 +54,11 @@ final class MobileServer {
         let answer = onRequest
         listener.newConnectionHandler = { [weak self] connection in
             guard let self, let answer else { connection.cancel(); return }
-            let handler = MobileConnection(connection: connection, queue: self.queue, answer: answer) { [weak self] handler in
+            let handler = MobileConnection(connection: connection, queue: self.queue, answer: answer, photosComing: { [weak self] in
+                self?.connections.values.count { $0.takesPhoto } ?? 0
+            }, onComplete: { [weak self] handler in
                 self?.connections.removeValue(forKey: ObjectIdentifier(handler))
-            }
+            })
             self.connections[ObjectIdentifier(handler)] = handler
             handler.start()
         }
@@ -71,6 +77,7 @@ final class MobileServer {
         guard let requestLine = lines.first else { return nil }
         let parts = requestLine.split(separator: " ")
         guard parts.count == 3 else { return nil }
+        let most = parts[1] == photoPath ? MobilePhoto.maxBytes : maxBodyBytes
         var bearer: String?
         var ifNoneMatch: String?
         var length = 0
@@ -80,7 +87,7 @@ final class MobileServer {
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             switch name {
             case "content-length":
-                guard let count = Int(value), (0...maxBodyBytes).contains(count) else { return nil }
+                guard let count = Int(value), (0...most).contains(count) else { return nil }
                 length = count
             case "authorization":
                 if value.lowercased().hasPrefix("bearer ") { bearer = String(value.dropFirst(7)) }
@@ -99,6 +106,7 @@ private final class MobileConnection: @unchecked Sendable {
     private let connection: NWConnection
     private let queue: DispatchQueue
     private let answer: @MainActor (MobileServer.Request) async -> MobileServer.Response
+    private let photosComing: () -> Int
     private let onComplete: (MobileConnection) -> Void
     private var buffer = Data()
     private var header: (method: String, path: String, bearer: String?, ifNoneMatch: String?, length: Int)?
@@ -107,16 +115,24 @@ private final class MobileConnection: @unchecked Sendable {
 
     init(connection: NWConnection, queue: DispatchQueue,
          answer: @escaping @MainActor (MobileServer.Request) async -> MobileServer.Response,
+         photosComing: @escaping () -> Int,
          onComplete: @escaping (MobileConnection) -> Void) {
         self.connection = connection
         self.queue = queue
         self.answer = answer
+        self.photosComing = photosComing
         self.onComplete = onComplete
     }
+
+    var takesPhoto: Bool { header?.path == MobileServer.photoPath }
 
     func start() {
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + MobileServer.idleLimit) { [weak self] in
+            guard let self, !self.answered, !self.takesPhoto else { return }
+            self.finish()
+        }
+        queue.asyncAfter(deadline: .now() + MobileServer.photoLimit) { [weak self] in
             guard let self, !self.answered else { return }
             self.finish()
         }
@@ -147,6 +163,10 @@ private final class MobileConnection: @unchecked Sendable {
                 return
             }
             header = parsed
+            guard !takesPhoto || photosComing() <= MobileServer.photosAtOnce else {
+                reply(.status(503))
+                return
+            }
             buffer.removeSubrange(..<end.upperBound)
         }
         guard let header, buffer.count >= header.length else { return }
@@ -195,6 +215,7 @@ private final class MobileConnection: @unchecked Sendable {
         case 403: "Forbidden"
         case 404: "Not Found"
         case 431: "Request Header Fields Too Large"
+        case 503: "Service Unavailable"
         default: "Error"
         }
     }

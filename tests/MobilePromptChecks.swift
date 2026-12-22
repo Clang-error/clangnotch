@@ -65,6 +65,8 @@ final class Fake {
     var records = true
     var becomes = MobilePromptReply.Outcome.sent
     var types = true
+    /// Claude Code turns a photo's path into its mark.
+    var marks = true
     var log: [String] = []
     var pastes: [String] = []
     /// Runs before a step's result is given: "stand", "box", "type", "enter".
@@ -76,15 +78,23 @@ final class Fake {
         before(self, name, counts[name]!)
     }
 
-    func send(_ text: String, target: String = "t") -> MobilePromptReply {
+    func send(_ text: String, photos: [String] = [], target: String = "t") -> MobilePromptReply {
         ClaudePromptTyper(
             standing: { self.step("stand"); return self.standing },
             box: { self.step("box"); return self.screen.look($0) },
             type: { self.typed += 1; if self.types { self.screen.text += $0 }; self.step("type"); return self.types },
-            paste: { self.pastes.append($0); self.screen.text = "[Pasted text #1 +\($0.count { $0 == "\n" }) lines]"; self.screen.footer = "  paste again to expand"; self.step("type"); return true },
-            submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(self.pastes.last ?? self.screen.text); self.screen.text = "" }; return true },
+            paste: {
+                if photos.contains($0) {
+                    self.pastes.append($0)
+                    if self.marks { self.screen.text += "[Image #\(self.pastes.count + 6)] " }
+                    self.step("photo")
+                    return true
+                }
+                self.pastes.append($0); self.screen.text = "[Pasted text #1 +\($0.count { $0 == "\n" }) lines]"; self.screen.footer = "  paste again to expand"; self.step("type"); return true
+            },
+            submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(photos.isEmpty ? self.pastes.last ?? self.screen.text : self.screen.text); self.screen.text = "" }; return true },
             recorded: { self.log.contains($0) ? self.becomes : nil }, pause: { _ in }
-        ).send(text, target: target)
+        ).send(text, photos: photos, target: target)
     }
 }
 
@@ -336,6 +346,18 @@ struct MobilePromptChecks {
         left("The session ended") { fake, step, _ in if step == "type" { fake.standing = .blocked(.unavailable) } }
         left("Another turn came and went") { fake, step, _ in if step == "type" { fake.standing = .ready("t2") } }
         left("A key at the last look") { fake, step, n in if step == "box", n == 3 { fake.screen.text = "hi!" } }
+
+        let photos = Fake()
+        expect(photos.send("look", photos: ["/a.jpg", "/b.jpg"]) == .init(.sent) && photos.pastes == ["/a.jpg", "/b.jpg"]
+            && photos.log == ["[Image #7] [Image #8] look"] && photos.entered == 1, "Photos first, then the words: \(photos.log)")
+        let unread = Fake()
+        unread.marks = false
+        unread.before = { fake, step, _ in if step == "photo" { fake.screen.text = "/a.jpg" } }
+        expect(unread.send("look", photos: ["/a.jpg"]) == .init(.typed, .part) && unread.typed == 0 && unread.entered == 0, "A path that stayed a path is not sent")
+        let between = Fake()
+        between.before = { fake, step, _ in if step == "photo" { fake.standing = .blocked(.asking) } }
+        expect(between.send("look", photos: ["/a.jpg", "/b.jpg"]) == .init(.typed, .part) && between.pastes.count == 1 && between.entered == 0, "A question between two photos")
+        expect(PromptText.unmarked("[Image #7] [Image #8] look [Image #9]") == "look [Image #9]", "Only the marks before the words")
 
         let deaf = Fake()
         deaf.types = false

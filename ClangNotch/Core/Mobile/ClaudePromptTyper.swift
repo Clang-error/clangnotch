@@ -23,28 +23,50 @@ struct ClaudePromptTyper {
     var stopped: (_ piece: Int, _ of: Int, _ why: String) -> Void = { _, _, _ in }
     var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
 
-    func send(_ text: String, target: String) -> MobilePromptReply {
-        if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
+    /// `photos`: files whose pasted paths Claude Code turns into `[Image #n]` marks before the text.
+    func send(_ words: String, photos: [String] = [], target: String) -> MobilePromptReply {
+        if let refusal = PromptText.refusal(words) { return .init(.refused, refusal) }
         if let reason = moved(from: target) { return .init(.refused, reason) }
         guard let before = box(false) else { return .init(.refused, .covered) }
         guard before.isEmpty else { return .init(.refused, .draft) }
         if let reason = moved(from: target) { return .init(.refused, reason) }
 
         // Claude Code marks a paste as one, so only what can't be typed goes in that way.
-        let pieces = before.pieces(text)
+        var pieces = before.pieces(String(repeating: "[Image #1000] ", count: photos.count) + words)
+        guard photos.isEmpty || pieces != nil else { return .init(.refused, .size) }
+        var marks = ""
+        for (index, photo) in photos.enumerated() {
+            guard paste(photo) else {
+                stopped(index + 1, photos.count, "photo write")
+                return index > 0 ? .init(.typed, .part) : .init(box(true)?.isEmpty == false ? .typed : .unknown)
+            }
+            var seen: String?
+            let limit = Date().addingTimeInterval(8)
+            while seen == nil, Date() < limit {
+                pause(0.05)
+                seen = box(false)?.photoMarks(index + 1)
+            }
+            guard let seen, moved(from: target) == nil else {
+                stopped(index + 1, photos.count, "photo")
+                return .init(.typed, .part)
+            }
+            marks = seen
+        }
+        let text = marks + words
+        if !photos.isEmpty { pieces = pieces.map { [String($0[0].dropFirst("[Image #1000] ".count * photos.count))] + $0.dropFirst() } }
         let shows: (String) -> Bool = { done in
             // "paste again to expand" stands in the mode's place.
             guard let box = box(pieces == nil || PromptText.endsInMention(done)) else { return false }
             return pieces == nil ? box.holdsPaste(of: done) : box.ends(done)
         }
-        var done = ""
+        var done = marks
         let writes = pieces ?? [text]
         for (index, piece) in writes.enumerated() {
             done += piece
             // Only a part of it stands there: to be told apart from the whole, which could be submitted.
             func stop(_ why: String, wrote: Bool = true) -> MobilePromptReply {
                 stopped(index + 1, writes.count, why)
-                if index > 0 && !wrote || done != text { return .init(.typed, .part) }
+                if (index > 0 || !marks.isEmpty) && !wrote || done != text { return .init(.typed, .part) }
                 return .init(wrote || box(true)?.isEmpty == false ? .typed : .unknown)
             }
             // Not known to be in: it may still come, or never.

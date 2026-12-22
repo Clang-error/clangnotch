@@ -37,6 +37,11 @@ enum PromptText {
             .trimmingCharacters(in: .newlines)
     }
 
+    /// Without the marks Claude Code puts before the text for the photos that came with it.
+    static func unmarked(_ text: String) -> String {
+        text.replacingOccurrences(of: #"^(\[Image #[0-9]+\] ?)+"#, with: "", options: .regularExpression)
+    }
+
     static func refusal(_ text: String) -> MobilePromptReply.Reason? {
         if text.isEmpty { return .empty }
         if text.count > MobilePromptRequest.maxCharacters { return .size }
@@ -106,6 +111,15 @@ struct ClaudeComposer: Equatable {
         self.columns = columns
         // In its full-screen mode Claude Code shows no more of the text than this, and scrolls the rest.
         room = min(height - 3 - footer.count, max(3, height / 2 - 5))
+    }
+
+    /// The box holds this many photos' marks and nothing else: the marks, with the space Claude Code
+    /// puts after each.
+    func photoMarks(_ count: Int) -> String? {
+        guard !cut, !placeholder else { return nil }
+        let marks = rows.joined(separator: " ").split(separator: "]").map { $0.trimmingCharacters(in: .whitespaces) + "]" }
+        guard marks.count == count, marks.allSatisfy({ $0.range(of: #"^\[Image #[0-9]+\]$"#, options: .regularExpression) != nil }) else { return nil }
+        return marks.map { $0 + " " }.joined()
     }
 
     /// The box holds all of `text` and nothing else. A row ends at a line's end, at one space or

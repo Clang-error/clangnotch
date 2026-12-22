@@ -59,6 +59,7 @@ final class MobileLink: ObservableObject {
     /// give no others.
     private var listedImages: [String: Set<String>] = [:]
     private var listedVideos: [String: Set<String>] = [:]
+    private var givenTranscripts: [String: MobileTranscriptReader.Source] = [:]
 
     private init() {
         server.onRequest = { request in await MobileLink.shared.answer(request) }
@@ -189,7 +190,7 @@ final class MobileLink: ObservableObject {
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
-            guard let source = transcriptSource(asked.session) else { return .status(404) }
+            guard let source = openTranscript(asked.session) else { return .status(404) }
             // Before the page: what it lets the phone send to is never newer than what it shows.
             let reading = asked.before == nil ? await MobilePrompts.shared.state(asked.session, within: .seconds(1.5)) : nil
             let read = await Task.detached(priority: .userInitiated) {
@@ -209,7 +210,7 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileImageRequest.self, from: request.body) else { return .status(400) }
             guard listedImages[asked.session]?.contains(asked.path) == true else { return .status(404) }
-            let source = asked.path.hasPrefix("#") ? transcriptSource(asked.session) : nil
+            let source = asked.path.hasPrefix("#") ? openTranscript(asked.session) : nil
             let jpeg = await Task.detached(priority: .userInitiated) {
                 if let source { return MobileTranscriptReader.pastedJPEG(asked.path, in: source) }
                 return MobileTranscriptReader.jpeg(asked.path)
@@ -250,6 +251,12 @@ final class MobileLink: ObservableObject {
             guard let asked = try? JSONDecoder().decode(MobilePromptRequest.self, from: request.body),
                   !asked.requestID.isEmpty else { return .status(400) }
             return Self.reply(await MobilePrompts.shared.submit(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("POST", MobileServer.photoPath):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard MobilePrompts.shared.isOn else { return .status(404) }
+            guard let id = MobilePhotos.keep(request.body, from: devices[index].id) else { return .status(400) }
+            return Self.reply(MobilePhoto(id: id), ifNoneMatch: nil)
         case ("POST", "/prompt/queue"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -423,6 +430,22 @@ final class MobileLink: ObservableObject {
         }, readOnly: readOnly ? true : nil)
     }
 
+    /// A resting session leaves the list after `SessionRetention`, while its conversation can still be
+    /// open on a phone: what was given once stays readable.
+    private func openTranscript(_ id: String) -> MobileTranscriptReader.Source? {
+        if let source = transcriptSource(id) {
+            givenTranscripts[id] = source
+            return source
+        }
+        let (agent, rest) = Self.split(id), settings = AppSettings.shared
+        let shows = switch agent {
+        case "claude": settings.showSourceClaudeCode
+        case "codex": settings.showSourceCodex
+        default: settings.showSourceGemini
+        }
+        return shows && !HiddenSessions.contains(rest) ? givenTranscripts[id] : nil
+    }
+
     /// The file of a session `status()` lists or 기록 holds, by its `MobileSession.id`: a path never
     /// comes from the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
     private func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
@@ -539,7 +562,7 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
-                                scripts: settings.enableTray, volume: true, longPrompts: true),
+                                scripts: settings.enableTray, volume: true, longPrompts: true, photos: true),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 
