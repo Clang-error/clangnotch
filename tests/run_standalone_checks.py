@@ -27,6 +27,8 @@ GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index(
 
 checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift"], L),
+    ("AudioMixerChecks", ["ClangNotch/Core/AudioTap/AudioMixerManager.swift", "ClangNotch/Core/AudioTap/AudioTap.swift"],
+     DEMO + "@MainActor final class SoftwareVolume { static let shared = SoftwareVolume(); let multiplier: Float = 1; func apply() {} }\n"),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.

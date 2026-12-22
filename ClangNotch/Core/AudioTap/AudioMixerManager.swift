@@ -209,6 +209,8 @@ final class AudioMixerManager: ObservableObject {
     func start() {
         guard !DemoMode.isActive else { return }
         running = true
+        // Volumes once saved without a bundle id applied to every program that has none.
+        savedGains[""] = nil
         watchDevices()
         refresh()
         scheduleRefresh()
@@ -455,7 +457,7 @@ final class AudioMixerManager: ObservableObject {
         for (obj, pid) in outputting {
             livePids.insert(pid)
             let running = NSRunningApplication(processIdentifier: pid)
-            let bundleID = Self.strProp(obj, kAudioProcessPropertyBundleID) ?? (running?.bundleIdentifier ?? "?")
+            let bundleID = Self.bundleID(of: obj, pid: pid, running: running)
             let (name, icon) = Self.appInfo(bundleID: bundleID, helper: running)
             let gain = saved[bundleID] ?? 1.0
             list.append(AudioApp(pid: pid, processObjectID: obj, bundleID: bundleID,
@@ -476,13 +478,29 @@ final class AudioMixerManager: ObservableObject {
         reconcile()
     }
 
+    private static let processPrefix = "process:"
+
+    private static func bundleID(of process: AudioObjectID, pid: pid_t, running: NSRunningApplication?) -> String {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let path = proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
+        return identity(bundleIDs: [strProp(process, kAudioProcessPropertyBundleID), running?.bundleIdentifier], path: path)
+    }
+
+    /// Core Audio answers "" for a program without a bundle: those go by their executable.
+    static func identity(bundleIDs: [String?], path: String?) -> String {
+        bundleIDs.lazy.compactMap { $0 }.first { !$0.isEmpty } ?? path.map { processPrefix + $0 } ?? "?"
+    }
+
     private static func shortName(_ bundleID: String) -> String {
         bundleID.split(separator: ".").last.map(String.init) ?? bundleID
     }
 
     /// Audio comes from helper processes (com.hnc.Discord.helper.Renderer, com.apple.WebKit.GPU):
     /// resolves the main app for its name and icon.
-    private static func appInfo(bundleID: String, helper: NSRunningApplication?) -> (String, NSImage?) {
+    static func appInfo(bundleID: String, helper: NSRunningApplication?) -> (String, NSImage?) {
+        if bundleID.hasPrefix(processPrefix) {
+            return (helper?.localizedName ?? URL(fileURLWithPath: bundleID).lastPathComponent, helper?.icon)
+        }
         var mainID = bundleID
         for marker in [".helper", ".Helper"] {
             if let r = bundleID.range(of: marker) { mainID = String(bundleID[..<r.lowerBound]); break }
@@ -551,7 +569,7 @@ final class AudioMixerManager: ObservableObject {
             guard boolProp(obj, kAudioProcessPropertyIsRunningInput),
                   let pid = pidProp(obj), pid != selfPID else { continue }
             let running = NSRunningApplication(processIdentifier: pid)
-            let bundleID = strProp(obj, kAudioProcessPropertyBundleID) ?? (running?.bundleIdentifier ?? "")
+            let bundleID = bundleID(of: obj, pid: pid, running: running)
             return appInfo(bundleID: bundleID, helper: running).0
         }
         return nil
