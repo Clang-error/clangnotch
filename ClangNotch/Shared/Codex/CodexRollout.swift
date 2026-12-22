@@ -368,7 +368,8 @@ struct CodexTurnReader {
             prompt = prompt[heading.upperBound...].drop { $0 != "\n" }
         }
         let shown = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        return shown.isEmpty || shown.hasPrefix("<") || shown.hasPrefix("#") ? nil : shown
+        let context = ["<", "# AGENTS.md", "# Files mentioned by the user", "# Context from my IDE"]
+        return shown.isEmpty || context.contains(where: shown.hasPrefix) ? nil : shown
     }
 
     private func take(answers text: String, into state: inout CodexState) {

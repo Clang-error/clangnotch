@@ -669,6 +669,8 @@ swift += '''}
         precondition(notchReply.contains(#""questionItemId":"[\\"request_user_input_async\\",\\"notch-q\\",0]""#) && notchReply.contains("a/b"), "The id is the app's JSON.stringify form, and slashes stay as typed")
         x.parseResponseItem(["type":"message", "role":"user", "content":[["type":"input_text", "text":notchReply]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the notch sends through the Codex app must dismiss the dropdown")
+        precondition(CodexTurnReader.shownPrompt("## 제목\\n본문") == "## 제목\\n본문", "Pasted Markdown is the person's")
+        precondition(CodexTurnReader.shownPrompt("# AGENTS.md instructions for /x") == nil && CodexTurnReader.shownPrompt("<environment_context>") == nil, "Codex's own context is not")
         x.parseResponseItem(["type":"function_call", "call_id":"hook-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         x.parseResponseItem(["type":"function_call_output", "call_id":"hook-q", "output":#"{"accepted":true}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         x.parseResponseItem(["type":"function_call", "call_id":"sleep-1", "name":"sleep", "arguments":#"{"duration_ms":60000}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())

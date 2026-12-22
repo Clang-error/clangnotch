@@ -3,6 +3,15 @@ import Foundation
 @main
 struct ClaudeTranscriptEdgeChecks {
     static func main() {
+        let paste = "\n\n<pasted_content id=\"2e77\">\n첫 줄\n\n  <b>둘</b>\n</pasted_content id=\"2e77\">\n"
+        let shown = ClaudeTurnReader.shownPrompt
+        precondition(shown(paste) == "첫 줄\n\n  <b>둘</b>", "a paste is the person's words, without its tag: \(shown(paste) ?? "nil")")
+        precondition(shown("이거 봐" + paste + "\n고쳐 줘") == "이거 봐\n\n첫 줄\n\n  <b>둘</b>\n\n고쳐 줘", "words around a paste")
+        precondition(shown(paste + paste.replacingOccurrences(of: "2e77", with: "a1"))?.contains("pasted_content") == false, "two pastes")
+        precondition(shown(paste.replacingOccurrences(of: "첫 줄", with: "<html> [Request interrupted")) != nil, "whatever the paste says")
+        precondition(shown("<system-reminder>x</system-reminder>" + paste) == nil && shown("<command-name>/x</command-name>") == nil, "Claude Code's own tag")
+        precondition(shown("[Request interrupted by user]") == nil && shown(" \n") == nil && shown("안녕 ") == "안녕", "as before")
+
         // One transcript line.
         for broken in ["", "{\"type\":", "[]", "7", "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"te"] {
             precondition(ClaudeLine(broken) == nil, "not a line: \(broken)")

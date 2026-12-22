@@ -19,7 +19,7 @@ enum MobileTranscriptReader {
     static let scanLimit = 24 << 20
     /// The page's text, well under the phone's 1 MiB reply.
     static let textLimit = 240_000
-    static let itemTextLimit = 8_000
+    static let itemTextLimit = 30_000
     private static let chunk = 256 << 10
 
     /// nil when the file can't be read.

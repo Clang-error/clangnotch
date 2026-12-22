@@ -190,12 +190,21 @@ struct ClaudeTurnReader {
         return .tokens(max(tokens - before, 0), model: message["model"] as? String)
     }
 
-    /// A prompt worth showing: not empty, not a tag Claude Code adds, not its own caveat or an interruption.
+    /// A prompt worth showing: not empty, not a tag Claude Code adds, not its own caveat or an
+    /// interruption. Pasted text counts as the person's whatever it says, without the tag around it.
     static func shownPrompt(_ raw: String) -> String? {
-        let prompt = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hidden = prompt.isEmpty || prompt.hasPrefix("<") || prompt.hasPrefix("Caveat:") || prompt.contains("[Request interrupted")
-        return hidden ? nil : prompt
+        let whole = NSRange(raw.startIndex..., in: raw)
+        let typed = pasted.stringByReplacingMatches(in: raw, range: whole, withTemplate: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.hasPrefix("<"), !typed.hasPrefix("Caveat:"), !typed.contains("[Request interrupted") else { return nil }
+        let prompt = pasted.stringByReplacingMatches(in: raw, range: whole, withTemplate: "$2")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return prompt.isEmpty ? nil : prompt
     }
+
+    /// Claude Code puts a long paste between tags that carry the same id.
+    private static let pasted = try! NSRegularExpression(
+        pattern: #"<pasted_content id="(\w+)">\n?(.*?)\n?</pasted_content id="\1">"#, options: .dotMatchesLineSeparators)
 }
 
 extension ClaudeCodeState {
