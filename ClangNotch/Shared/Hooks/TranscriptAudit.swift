@@ -273,7 +273,7 @@ enum TranscriptAudit {
             + "|" + from(#"(?<![\w./~-])(?:cp|mv|install|ln)\b"#) + #"\s['"]?(?=[^\s;&|]*?"# + targets + #")[^\s;&|)]*['"]?\s*(?=$|[;&|)\n]))"#
     }
     private static func writesAgentConfig(_ targets: String) -> NSRegularExpression {
-        compile(writes(to: targets) + "|" + from(#"\bcd\s"#) + #"\.(?:claude|codex|gemini|ssh)[/\\]?['"]?\s*&&(?:(?!\bcd\s)[^\n])*?"# + writes(to: agentConfigNames))
+        compile(writes(to: targets) + "|" + from(#"\bcd\s"#) + #"\.(?:claude|codex|gemini(?:[/\\](?:config|antigravity-cli))?|ssh)[/\\]?['"]?\s*&&(?:(?!\bcd\s)[^\n])*?"# + writes(to: agentConfigNames))
     }
     private static let agentConfigWriteRegex = writesAgentConfig(agentConfigTargets)
     private static let criticalAgentConfigWriteRegex = writesAgentConfig(criticalAgentConfigTargets)
@@ -291,7 +291,7 @@ enum TranscriptAudit {
         return words.isEmpty || words.contains { ["-e", "-r", "-"].contains($0) || !$0.hasPrefix("-") }
     }
     private static let secretWriteOrKeychainRegex = compile(
-        #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=(?:(?!\bsecurity\s)[^\n;&|])*?\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
+        #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=(?:(?!\bsecurity\s+find-)[^\n;&|])*?\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b|\.gnupg\b|\.netrc\b|\.config[/\\]gh[/\\]hosts\.yml\b|\.codex[/\\]auth\.json\b|Library[/\\]Keychains\b|\.ssh[/\\]id_[*?\[{](?!\.pub\b)|"#
         + shellRedirectPrefix + #"(?:\.ssh[/\\](?!config\b)|\.env(?:\.(?:local|production|development))?\b|\.npmrc\b)"#
     )
 
@@ -321,7 +321,7 @@ enum TranscriptAudit {
         + "|" + from(#"\b(?:nc|ncat|netcat)\b"#) + #"\s-[a-zA-Z]*[ec]\s+\S*(?:sh|cmd(?:\.exe)?)\b"#
         + "|" + from(#"\bsh\s+-i\b"#, #"[^\n;]"#) + #"\|\s*(?:nc|ncat|netcat|openssl\s+s_client)\b"#
         + "|" + from(#"\bztcp\b"#, #"[^\n]"#) + from(#"\bzsh\b"#) + #"[<>]&\s*\$"#
-        + "|" + from(#"(?:\bsocket\.socket\b|\bTCPSocket\b|\bsocket\(S,|\[socket\s)"#, #"[^\n]"#) + #"(?:\bdup2\b|pty\.spawn|/bin/(?:ba|z)?sh\b|\bSTDIN\b|\bpopen\b|\bexec\b)"#,
+        + "|" + #"(?:\bsocket\.socket\b|\bTCPSocket\b|\bsocket\(S,|\[socket\s)[^\n]{0,400}?(?:\bdup2\b|pty\.spawn|/bin/(?:ba|z)?sh\b|\bSTDIN\b|\bpopen\b|\bexec\b)"#,
         caseInsensitive: false
     )
     private static let systemTamperRegex = compile(
@@ -822,8 +822,7 @@ enum TranscriptAudit {
         guard command.isDownload, let program = command.programName else { return [] }
         let words = command.program.args.map(\.text)
         let namesItsFile = words.contains { word in
-            word.hasPrefix("--output-document") || word.hasPrefix("--remote-name")
-                || word.hasPrefix("-") && !word.hasPrefix("--") && word.contains("O")
+            word.hasPrefix("--output-document") || word.hasPrefix("--remote-name") || shortOptions(in: word, of: program).contains("O")
         }
         guard namesItsFile == (program == "curl") else { return [] }
         return operands(of: program, words).compactMap { address in
@@ -858,7 +857,7 @@ enum TranscriptAudit {
 
     static func extractPaths(fromApplyPatch text: String) -> [String] {
         var body = text
-        if !body.contains("\n") {
+        if !body.contains(where: \.isNewline) {
             body = body.replacingOccurrences(of: "\\\\", with: "\u{0}")
                 .replacingOccurrences(of: "\\n", with: "\n")
                 .replacingOccurrences(of: "\\t", with: "\t")
@@ -867,7 +866,7 @@ enum TranscriptAudit {
         }
         let prefixes = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
         var paths: [String] = []
-        for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
+        for raw in body.split(whereSeparator: \.isNewline) {
             let line = String(raw).trimmingCharacters(in: .whitespaces)
             for prefix in prefixes where line.hasPrefix(prefix) {
                 let path = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
@@ -1507,7 +1506,7 @@ enum TranscriptAudit {
         }.joined(separator: "\n")
     }
 
-    /// The hosts a command names, and whether `curl` or `nc` is also given one that can't be told (`$URL`).
+    /// The hosts a command names, and whether a `curl` or `nc` that sends is also given one that can't be told (`$URL`).
     private static func extractShellHosts(from text: String, commands: [ArraySlice<String>]) -> (hosts: [String], hasUnknown: Bool) {
         let whole = text as NSString
         var hosts = [urlRegex, deviceHostRegex].flatMap { regex in
@@ -1523,7 +1522,9 @@ enum TranscriptAudit {
                 for address in addresses where !address.contains("://") {
                     if let colon = address.firstIndex(of: ":") { others.insert(String(address[..<colon])) }
                 }
-            case "curl", "wget": sentTo.formUnion(addresses)
+            case "curl" where matches(externalSendRegex, in: words.joined(separator: " ")):
+                sentTo.formUnion(addresses.filter { !isArgumentList($0) })
+            case "curl", "wget": others.formUnion(addresses)
             case "nc", "ncat", "netcat": sentTo.formUnion(addresses.prefix(1))
             default: others.formUnion(addresses.prefix(1))
             }
@@ -1531,6 +1532,19 @@ enum TranscriptAudit {
         hosts += others.compactMap { hostName(host(inAddress: $0)) }
         let named = sentTo.compactMap { hostName(host(inAddress: $0)) }
         return (hosts + named, named.count < sentTo.count)
+    }
+
+    /// `"$@"`, `"${options[@]}"`: whatever else the command was given, options for the most part.
+    private static func isArgumentList(_ word: String) -> Bool {
+        ["$@", "$*", "${@", "${*"].contains(where: word.hasPrefix) || word.hasSuffix("[@]}") || word.hasSuffix("[*]}")
+    }
+
+    /// The letters of `-sXPOST` that are options: one that takes a value ends them.
+    private static func shortOptions(in word: String, of command: String) -> Substring {
+        guard word.hasPrefix("-"), !word.hasPrefix("--") else { return "" }
+        let letters = word.dropFirst()
+        let valued = valueOptions[command, default: []]
+        return letters.firstIndex { valued.contains("-\($0)") }.map { letters[...$0] } ?? letters
     }
 
     /// A command's words that are neither options nor their values.
@@ -1545,9 +1559,10 @@ enum TranscriptAudit {
                 found.append(word)
             } else if word.hasPrefix("--") {
                 isValue = valued.contains(word)
-            } else if let option = word.dropFirst().firstIndex(where: { valued.contains("-\($0)") }) {
+            } else {
                 // `-sXPOST` holds its value, `-sX POST` takes the next word.
-                isValue = word.index(after: option) == word.endIndex
+                let options = shortOptions(in: word, of: command)
+                isValue = options.endIndex == word.endIndex && options.last.map { valued.contains("-\($0)") } == true
             }
         }
         return found
@@ -1615,16 +1630,9 @@ enum TranscriptAudit {
     }
 
     private static func extractURLHost(from urlString: String) -> String? {
-        if let host = URL(string: urlString)?.host {
-            return host.lowercased()
-        }
-        let range = NSRange(location: 0, length: (urlString as NSString).length)
-        if let hit = urlRegex.firstMatch(in: urlString, range: range),
-           hit.numberOfRanges > 1,
-           let r = Range(hit.range(at: 1), in: urlString) {
-            return host(inAddress: String(urlString[r]))
-        }
-        return nil
+        guard urlString.contains("://") else { return nil }
+        let host = host(inAddress: urlString.trimmingCharacters(in: .whitespacesAndNewlines))
+        return host.isEmpty ? nil : host
     }
 
     private static func stripPort(_ host: String) -> String {
