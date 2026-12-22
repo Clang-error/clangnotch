@@ -3829,6 +3829,8 @@ struct ClangNotchContentView: View {
             onHandOffToTerminal: alert.isPreExecution && alert.canHandOffToTerminal ? { handOffSecurityAlertToTerminal(alert) } : nil,
             onIgnoreForProject: ignoreAction(for: alert)
         )
+        // Each alert starts unread, in the place of the one before.
+        .id(alert.id)
     }
 
     private func handOffSecurityAlertToTerminal(_ alert: SecurityAuditCenter.Alert) {

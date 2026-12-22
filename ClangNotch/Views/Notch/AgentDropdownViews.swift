@@ -428,8 +428,9 @@ struct ChatQuestionDropdownView: View {
     let onCollapse: () -> Void
     /// 알림도 지우기: drops the notice as well.
     let onClear: () -> Void
-    /// 확인 was pressed: the open button narrows and the two ways to close take its place.
-    @State private var confirming = false
+    /// The question 확인 was pressed for: the open button narrows and the two ways to close take
+    /// its place. Another question can come in the same place.
+    @State private var confirmingID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -472,7 +473,7 @@ struct ChatQuestionDropdownView: View {
             HStack(spacing: 8) {
                 PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
                     .newHighlight(delay: 0.25)
-                if confirming {
+                if confirmingID == item.id {
                     HStack(spacing: 8) {
                         PeekBarButton(title: L("알림도 지우기", "Clear notice too"), style: .ghost, action: onClear)
                         PeekBarButton(title: L("창만 닫기", "Close only"), style: .ghost, action: onCollapse)
@@ -481,12 +482,12 @@ struct ChatQuestionDropdownView: View {
                     // Folds back to 확인 when the cursor leaves without a choice, as the 닫기 알약.
                     .onHover { inside in
                         guard !inside else { return }
-                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchCloseAnimation) { confirming = false }
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchCloseAnimation) { confirmingID = nil }
                     }
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                 } else {
                     PeekBarButton(title: L("확인", "OK"), style: .ghost) {
-                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchOpenSpring) { confirming = true }
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchOpenSpring) { confirmingID = item.id }
                     }
                     .frame(minWidth: 96)
                     .fixedSize(horizontal: true, vertical: false)
@@ -584,7 +585,7 @@ struct SecurityAlertPeekHeader: View {
     }
 }
 
-/// Where the bottom of expanded `SecurityEvidenceBox` text sits in its scroll box.
+/// How far below its scroll box the end of expanded `SecurityEvidenceBox` text is.
 private struct SecurityEndKey: PreferenceKey {
     static let space = "securityEvidenceText"
     static let defaultValue: CGFloat = .infinity
@@ -593,7 +594,8 @@ private struct SecurityEndKey: PreferenceKey {
 
 /// Shared expandable monospace evidence box for security alerts (dropdown + SECURITY ALERT card).
 private struct SecurityEvidenceBox: View {
-    let text: String
+    let text: PermissionText
+    let copyText: String
     let accent: Color
     let railWidth: CGFloat
     let fontSize: CGFloat
@@ -607,10 +609,8 @@ private struct SecurityEvidenceBox: View {
     let onToggle: () -> Void
     @State private var copied = false
 
-    private var lines: [String] { text.components(separatedBy: "\n") }
-    private var canExpand: Bool {
-        !isTooLong && (lines.count > collapsedLines || text.count > (collapsedLines == 2 ? 70 : 130))
-    }
+    private var lines: [String] { text.lines }
+    private var canExpand: Bool { !isTooLong && !text.isWhole }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -619,9 +619,17 @@ private struct SecurityEvidenceBox: View {
                 .frame(width: railWidth)
 
             VStack(alignment: .leading, spacing: 5) {
-                if expanded && !isTooLong {
+                if text.isWhole && !isTooLong {
+                    // No line limit: nothing of the command may be hidden. Blank runs are folded, or
+                    // they could push the rest past the dropdown's height limit.
+                    Text(lines.joined(separator: "\n"))
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .foregroundColor(NotchPalette.ink.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if expanded && !isTooLong {
                     ScrollView(.vertical) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
                             if lines.count > 1 {
                                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                                     HStack(alignment: .top, spacing: 6) {
@@ -635,7 +643,7 @@ private struct SecurityEvidenceBox: View {
                                     .font(.system(size: fontSize, design: .monospaced))
                                 }
                             } else {
-                                Text(text)
+                                Text(text.full)
                                     .font(.system(size: fontSize, design: .monospaced))
                                     .foregroundColor(NotchPalette.ink.opacity(0.9))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -643,8 +651,11 @@ private struct SecurityEvidenceBox: View {
                             if trackScrollEnd {
                                 Color.clear.frame(height: 1)
                                     .background(GeometryReader { proxy in
+                                        // The box as laid out: the dropdown's height limit can leave
+                                        // it less than `expandedMaxHeight`.
+                                        let box = proxy.bounds(of: .named(SecurityEndKey.space))
                                         Color.clear.preference(key: SecurityEndKey.self,
-                                                               value: proxy.frame(in: .named(SecurityEndKey.space)).maxY)
+                                                               value: box.map { proxy.size.height - $0.maxY } ?? .infinity)
                                     })
                             }
                         }
@@ -654,11 +665,11 @@ private struct SecurityEvidenceBox: View {
                     .scrollIndicators(.never)
                     .coordinateSpace(name: SecurityEndKey.space)
                     .frame(maxHeight: expandedMaxHeight)
-                    .onPreferenceChange(SecurityEndKey.self) { bottom in
-                        if trackScrollEnd, bottom <= expandedMaxHeight + 1 { onReachEnd?() }
+                    .onPreferenceChange(SecurityEndKey.self) { below in
+                        if trackScrollEnd, below <= 1 { onReachEnd?() }
                     }
                 } else {
-                    Text(text)
+                    Text(lines.prefix(collapsedLines).joined(separator: "\n"))
                         .font(.system(size: fontSize, design: .monospaced))
                         .foregroundColor(NotchPalette.ink.opacity(0.88))
                         .lineLimit(collapsedLines)
@@ -679,8 +690,8 @@ private struct SecurityEvidenceBox: View {
                         Button(action: onToggle) {
                             Text(expanded
                                  ? L("접기", "Collapse")
-                                 : L("… \(lines.count > 1 ? "\(lines.count)줄" : "\(text.count)자") 전체 보기",
-                                     "… Show all \(lines.count > 1 ? "\(lines.count) lines" : "\(text.count) chars")"))
+                                 : L("… \(lines.count > 1 ? "\(lines.count)줄" : "\(text.full.count)자") 전체 보기",
+                                     "… Show all \(lines.count > 1 ? "\(lines.count) lines" : "\(text.full.count) chars")"))
                                 .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .semibold))
                                 .foregroundColor(collapsedLines == 2 ? accent : NotchPalette.ink.opacity(0.7))
                         }
@@ -689,7 +700,7 @@ private struct SecurityEvidenceBox: View {
                     Spacer(minLength: 0)
                     Button {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(text, forType: .string)
+                        NSPasteboard.general.setString(copyText, forType: .string)
                         copied = true
                         Task {
                             try? await Task.sleep(for: .seconds(1.5))
@@ -737,6 +748,9 @@ struct SecurityAlertDropdownView: View {
     var onIgnoreForProject: ((Bool) -> Void)? = nil
     @ObservedObject private var settings = AppSettings.shared
     @State private var seenEnd = false
+    /// A click meant for the alert before this one can land on this one's buttons.
+    @State private var shownAt = Date()
+    private var isPastClickGuard: Bool { Date().timeIntervalSince(shownAt) >= PermissionDropdownView.clickGuard }
 
     private var sortedSignals: [AuditSignal] {
         alert.signals.sorted { $0.severity > $1.severity }
@@ -801,7 +815,7 @@ struct SecurityAlertDropdownView: View {
                     Spacer(minLength: 0)
                     if let onIgnoreForProject {
                         let ignoreLocked = alert.isPreExecution && !canAllow
-                        Button { onIgnoreForProject(hasReadToEnd) } label: {
+                        Button { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
                             Text(L("이 프로젝트에서 무시", "Ignore in project"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
@@ -814,7 +828,8 @@ struct SecurityAlertDropdownView: View {
 
 
                 SecurityEvidenceBox(
-                    text: alert.target,
+                    text: evidenceText,
+                    copyText: alert.target,
                     accent: accent,
                     railWidth: 3,
                     fontSize: 11.5,
@@ -850,7 +865,7 @@ struct SecurityAlertDropdownView: View {
                         .newHighlight(delay: 0.25)
                     if canAllow {
                         PeekBarButton(title: L("이번만 허용", "Allow once"), style: .ghost) {
-                            onAllowOnce(hasReadToEnd)
+                            if isPastClickGuard { onAllowOnce(hasReadToEnd) }
                         }
                         .fixedSize(horizontal: true, vertical: false)
                     } else if let reason = allowDecision.lockedReason {
@@ -897,8 +912,6 @@ struct SecurityAlertDropdownView: View {
             .popIn(delay: 0.07)
         }
         .padding(.top, 8)
-        .onChange(of: alert.id) { _, _ in seenEnd = false }
-        .id(alert.id)
     }
 }
 
@@ -918,6 +931,9 @@ struct SecurityAlertCardView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var expanded = false
     @State private var seenEnd = false
+    /// A click meant for the alert before this one can land on this one's buttons.
+    @State private var shownAt = Date()
+    private var isPastClickGuard: Bool { Date().timeIntervalSince(shownAt) >= PermissionDropdownView.clickGuard }
 
     private var sortedSignals: [AuditSignal] {
         alert.signals.sorted { $0.severity > $1.severity }
@@ -997,7 +1013,7 @@ struct SecurityAlertCardView: View {
                 Spacer(minLength: 0)
                 if let onIgnoreForProject {
                     let ignoreLocked = alert.isPreExecution && !canAllow
-                    Button { onIgnoreForProject(hasReadToEnd) } label: {
+                    Button { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
                         Text(L("무시", "Ignore"))
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
@@ -1014,7 +1030,8 @@ struct SecurityAlertCardView: View {
                 .lineLimit(2)
 
             SecurityEvidenceBox(
-                text: alert.target,
+                text: evidenceText,
+                copyText: alert.target,
                 accent: accent,
                 railWidth: 2.5,
                 fontSize: 11,
@@ -1045,7 +1062,7 @@ struct SecurityAlertCardView: View {
                     .buttonStyle(NotchHoverButtonStyle())
 
                     if canAllow {
-                        Button { onAllowOnce(hasReadToEnd) } label: {
+                        Button { if isPastClickGuard { onAllowOnce(hasReadToEnd) } } label: {
                             Text(L("이번만 허용", "Allow once"))
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(NotchPalette.ink.opacity(0.85))
