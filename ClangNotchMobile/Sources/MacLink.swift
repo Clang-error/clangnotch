@@ -1128,8 +1128,15 @@ final class MacLink {
     private func fetch<Value: Decodable>(_ path: String, _ type: Value.Type, tag: String?) async -> Fetched<Value> {
         guard let mac, let token = Keychain.token() else { return .failed }
         do {
-            let response = try await MacHTTP.send(host: mac.host, port: mac.port, method: "GET", path: path,
-                                                  token: token, ifNoneMatch: tag)
+            let ask = { try await MacHTTP.send(host: mac.host, port: mac.port, method: "GET", path: path, token: token, ifNoneMatch: tag) }
+            let response: MacHTTP.Reply
+            do {
+                response = try await ask()
+            } catch where fetchError == nil && status != nil {
+                // One miss is a busy Mac or its app starting again, not a lost connection.
+                try? await Task.sleep(for: .seconds(2))
+                response = try await ask()
+            }
             switch response.status {
             case 200:
                 let value = try MobileWire.decoder.decode(Value.self, from: response.body)
