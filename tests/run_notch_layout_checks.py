@@ -49,11 +49,8 @@ struct DismissPill: View {
     // Nothing else holds the dropdown here, so restoring it means closing it.
     func restorePeek() { notchVM.close() }
 '''
-# The go button the 질문 드롭다운 shares with the 완료 드롭다운: the real one, for its height.
 dropdowns = (root / "ClangNotch/Views/Notch/AgentDropdownViews.swift").read_text()
-button_start = dropdowns.index("struct DropdownButton: View {")
-questions = dropdowns[button_start:dropdowns.index("\n}\n", button_start) + 3] + "\n" + questions
-# The question's go button: the real one too.
+# The question's go button: the real one, for its height.
 if "struct PeekBarButton: View {" in dropdowns:
     bar_start = dropdowns.index("struct PeekBarButton: View {")
     questions = dropdowns[bar_start:dropdowns.index("\n}\n", bar_start) + 3] + "\n" + questions

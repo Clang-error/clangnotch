@@ -2101,7 +2101,7 @@ struct ClangNotchContentView: View {
         }
         // The dot at rest; at work the working agents' icons, 12 pt with 2 between.
         let working = overviewWorkingAgents.count
-        let lead = working == 0 ? StatusDotView.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
+        let lead = working == 0 ? StatusDot.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
         var parts: [CGFloat] = [compact ? 6 + lead + 6 : 10 + lead + 6 + text(overviewStatusText) + 10]
         for (_, count) in overviewSessionCounts { parts.append(12 + 4 + text("\(count)")) }
         // The bubble's symbol is about 15 pt wide at this size.
@@ -2118,7 +2118,7 @@ struct ClangNotchContentView: View {
             let agents = overviewWorkingAgents
             HStack(spacing: 6) {
                 if agents.isEmpty {
-                    StatusDot(active: false, tones: overviewGlow.tones)
+                    StatusDot()
                 } else {
                     HStack(spacing: 2) {
                         ForEach(agents, id: \.self) { agent in
@@ -2192,10 +2192,6 @@ struct ClangNotchContentView: View {
         case .codex: Image("ChatGPTIcon").resizable().foregroundColor(onFill ? NotchPalette.inkInverse : NotchPalette.ink)
         case .gemini: Image("GeminiIcon").resizable()
         }
-    }
-
-    private var overviewGlow: GlowSweepText {
-        GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [workTone(.claude)])
     }
 
     /// The page picked, or 전체 once its agent is turned off.
@@ -2733,10 +2729,6 @@ struct ClangNotchContentView: View {
             accent: NotchPalette.waiting,
             openTitle: askingSessionOpenTitle,
             onOpen: { goToAskingSession() },
-            dismissOpen: $questionDismissOpen,
-            // Collapses only, like the 질문 드롭다운; Answer and the NEEDS YOU 카드 stay.
-            onDismiss: { dismissQuestionNotice() },
-            onClear: { clearQuestionNotice() },
             onPick: nextStepAnswer(for: request, sessionId: sessionId)
         )
     }
@@ -4027,7 +4019,7 @@ struct ClangNotchContentView: View {
 
     private func plainPermissionDropdown(_ item: PermissionRequestItem, expanded: Bool?) -> some View {
         PermissionDropdownView(
-            item: item, position: 1, total: permissionCenter.queue.count, accent: NotchPalette.waiting,
+            item: item,
             inTerminal: item.sessionId.flatMap { sessionDestination(DoneFlash.Source(item.agent), $0) }?.isTerminal ?? true,
             expanded: expanded ?? (expandedPermission == item.id),
             onExpand: {
@@ -4221,7 +4213,6 @@ struct ClangNotchContentView: View {
             TrayDoneDropdownView(end: end, onShow: { showScriptOutput(end) }, onDismiss: { dismissDoneNotice() })
         case .agent(let done):
             DoneDropdownView(
-                agent: done.source.agent,
                 projectName: done.projectName, turn: done.turn,
                 accent: done.failure == nil ? NotchPalette.done : Self.shellFailureRed,
                 openTitle: openTitle(done.source, done.turn.sessionId),

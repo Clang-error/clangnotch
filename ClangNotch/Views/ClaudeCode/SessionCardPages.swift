@@ -438,12 +438,6 @@ struct SessionCardPages<Sessions: View>: View {
         }
         .buttonStyle(NotchPressButtonStyle())
     }
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(NotchPalette.ink.opacity(0.4))
-    }
 }
 
 enum SessionCardPage: String, CaseIterable, Identifiable {
