@@ -106,6 +106,7 @@ struct CodexInputRequest: Identifiable, Equatable {
     let questions: [AgentInputQuestion]
     var isAsync = false
     var answeredQuestionIndices: Set<Int> = []
+    var askedAt = Date.distantPast
 }
 
 // MARK: - Usage Limits

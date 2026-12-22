@@ -41,8 +41,10 @@ final class CodexManager: ObservableObject {
 
     @Published private(set) var lastCompletedTurn: CompletedTurn?
 
+    /// Oldest first: the first one is on screen being answered, and a later one waits behind it.
     var pendingInputRequests: [CodexInputRequest] {
         sessionStates.values.compactMap(\.pendingInputRequest)
+            .sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
     }
 
     /// Remembered so a history reload can't bring a dismissed question back.

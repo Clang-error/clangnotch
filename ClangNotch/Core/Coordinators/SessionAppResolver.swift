@@ -200,13 +200,13 @@ enum SessionAppResolver {
         return location.bundleIdentifier == nil && location.tab == nil ? nil : location
     }
 
-    /// The Rex session that holds `block`, and its label, asked of its server once: every
-    /// finished turn looks its terminal up again, on the main thread.
-    private static func rexSession(_ rex: [String], block: String) -> (id: String, label: String?)? {
+    /// The Rex session that holds `block`, and its label. Kept once known: every finished turn
+    /// looks its terminal up again, on the main thread. `fresh` asks the server all the same.
+    private static func rexSession(_ rex: [String], block: String, fresh: Bool = false) -> (id: String, label: String?)? {
         rexSessionsLock.lock()
         let known = rexSessions[block]
         rexSessionsLock.unlock()
-        if let known { return known }
+        if let known, !fresh { return known }
         let answer = output(rex[0], Array(rex.dropFirst()) + ["session", "inspect", block, "--json"])
         guard let json = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
               let session = json["session_id"] as? String, session.hasPrefix("session:") else { return nil }
@@ -222,12 +222,16 @@ enum SessionAppResolver {
 
     /// Whether the Rex window titled `windowTitle` shows `pane`. The title ends in the session's
     /// label, and the server knows each session's shown tab and the pane picked in it. Unknown
-    /// counts as shown, as a terminal in front does. A title that ends in another label is
-    /// answered without the server.
+    /// counts as shown, as a terminal in front does. A title that ends in another label than the
+    /// pane's kept one is another session's, unless the pane's was renamed or the pane moved.
     static func rexShows(_ pane: TerminalLocation.RexPane, windowTitle: String) -> Bool {
         func names(_ label: String) -> Bool { windowTitle == label || windowTitle.hasSuffix(" - " + label) }
-        if let label = pane.label, !names(label) { return false }
-        let answer = output(pane.rex[0], Array(pane.rex.dropFirst()) + ["session", "inspect", pane.session, "--json"])
+        var sessionId = pane.session
+        if let label = pane.label, !names(label) {
+            guard let now = rexSession(pane.rex, block: pane.block, fresh: true), let label = now.label, names(label) else { return false }
+            sessionId = now.id
+        }
+        let answer = output(pane.rex[0], Array(pane.rex.dropFirst()) + ["session", "inspect", sessionId, "--json"])
         guard let session = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
               let label = session["label"] as? String, let shown = session["active_window_id"] as? String,
               let windows = session["windows"] as? [[String: Any]] else { return true }

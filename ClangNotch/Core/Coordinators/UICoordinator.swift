@@ -198,10 +198,13 @@ public final class UICoordinator: ObservableObject {
         return NSEvent.mouseLocation.y > screen.frame.maxY - 220
     }
 
+    private var typingOwner = TypingOwner()
+
     /// The panel is non-activating, so the app in front stays the active app while the notch
     /// takes the keyboard.
-    func notchTyping(_ on: Bool) {
+    func notchTyping(_ on: Bool, field: UUID) {
         guard let panel = notchPanel else { return }
+        if on { typingOwner.claim(field) } else if !typingOwner.release(field) { return }
         panel.acceptsTyping = on
         if on {
             panel.makeKey()
@@ -297,7 +300,7 @@ public final class UICoordinator: ObservableObject {
         notchPanel?.alphaValue = 0
         notchPanel?.ignoresMouseEvents = true
         fileDragCatcher.follow(buttonDown: false, frame: .zero)
-        // A hidden notch has no cursor over it: it closes, and lets go of the keys.
+        // Not followed while hidden: a cursor still there on `show()` counts as coming over it again.
         if cursorOverNotch {
             cursorOverNotch = false
             NotificationCenter.default.post(name: .notchCursorExited, object: nil)

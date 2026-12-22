@@ -80,7 +80,7 @@ enum AgentLimits {
             let claude = ClaudeUsageManager.shared
             // Its five-minute floor holds here too: asked more often, the endpoint answers 429
             // and shuts for half an hour. A reset asks again every two minutes until it may.
-            guard AppSettings.shared.enableClaudeUsage, !claude.isLoading,
+            guard ClaudeUsageManager.isWanted, !claude.isLoading,
                   Date().timeIntervalSince(claude.lastRequest) >= ClaudeUsageManager.minInterval else { return }
             Task { await claude.fetchUsage(interactive: false) }
         case .codex: CodexManager.shared.refreshRateLimitsNow()

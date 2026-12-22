@@ -271,6 +271,18 @@ struct NotchLayoutChecks {
         claudeQuestion.dismissQuestionNotice()
         check(!claudeQuestion.showQuestionNotice && claudeQuestion.notchVM.notchState == .closed)
         check(claudeQuestion.claudeInputRequest == claudeInput, "Manual collapse must keep the question pending")
+        // A security alert is down: a question that comes under it leaves the notch its size.
+        let underAlert = CodexQuestionLayoutFixture(notchVM: NotchViewModel())
+        underAlert.showSecurityAlertNotice = true
+        underAlert.notchVM.peek(duration: nil, additionalHeight: 300, width: 520)
+        let alertSize = underAlert.notchVM.notchSize
+        underAlert.triggerClaudeInputNotice(claudeInput)
+        check(underAlert.showQuestionNotice && underAlert.notchVM.notchSize == alertSize, "A question under a security alert must not resize it")
+        underAlert.triggerCodexInputNotice(request("짧은 질문"))
+        check(underAlert.notchVM.notchSize == alertSize, "Codex's question under a security alert must not resize it")
+        underAlert.showSecurityAlertNotice = false
+        underAlert.triggerCodexInputNotice(request("짧은 질문"))
+        check(underAlert.notchVM.notchSize.height == shortHeight, "Once the alert is gone the question takes its own size")
         // 셸 표시: one shell is the terminal alone, from two on its number too.
         check(ClosedShellCount.width(for: 1) < ClosedShellCount.width(for: 2), "One shell: the terminal alone")
         // The wing is sized from this number: one short of the drawn view cut the label beside it.

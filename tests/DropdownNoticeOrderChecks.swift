@@ -47,7 +47,7 @@ struct DropdownNoticeOrderChecks {
         // One notice at a time: what it waits on, and what it holds back.
         //                      waits, holdsDone, keepsTether, holdsHover, next
         let table: [(Flag, Bool, Bool, Bool, Bool, DropdownNotice?)] = [
-            (\.permissionWaiting, false, false, false, false, .permission),
+            (\.permissionWaiting, false, true, true, false, .permission),
             (\.permissionShown, true, true, true, true, nil),
             (\.securityAlertShown, true, true, true, true, .securityAlert),
             (\.questionShown, true, true, true, true, nil),
@@ -69,6 +69,13 @@ struct DropdownNoticeOrderChecks {
             precondition(one.holdsAgainstHover == holdsHover, "row \(index): holdsAgainstHover")
             precondition(one.next == next, "row \(index): next")
         }
+
+        // Which one the dropdown may be sized for.
+        precondition(with([\.questionShown, \.claudeQuestion]).isInFront(.claudeQuestion), "alone, the question sizes it")
+        precondition(!with([\.securityAlertShown, \.questionShown, \.claudeQuestion]).isInFront(.claudeQuestion), "under a security alert it doesn't")
+        precondition(!with([\.questionShown, \.codexQuestion, \.chatQuestionShown]).isInFront(.chatQuestion), "a chat question under a question doesn't")
+        precondition(!with([\.permissionShown, \.questionShown, \.claudeQuestion]).isInFront(.claudeQuestion), "nor one that comes while an answered permission folds away")
+        precondition(with([\.permissionWaiting, \.permissionShown, \.securityAlertShown]).isInFront(.permission), "the permission sizes it over an alert")
 
         // A notice leaving: alone and peeking it folds with the notice still in it; with another
         // notice down it clears and hands the dropdown on; with the panel open it only clears.

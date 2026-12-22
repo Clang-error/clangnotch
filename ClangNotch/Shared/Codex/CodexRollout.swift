@@ -330,7 +330,8 @@ struct CodexTurnReader {
             }
             let asynchronous = name == "request_user_input_async"
             if asynchronous || name == "request_user_input", !context.dismissed.contains(id),
-               let request = CodexInputRequest(id: id, input: input, isAsync: asynchronous) {
+               var request = CodexInputRequest(id: id, input: input, isAsync: asynchronous) {
+                request.askedAt = at
                 state.pendingInputRequest = request
             }
         case .result(let id, let output):

@@ -311,6 +311,7 @@ private struct TraySearchField: View {
     let onStep: (Int) -> Void
     let onSubmit: () -> Void
     @Environment(\.notchTyping) private var notchTyping
+    @State private var typingID = UUID()
     @State private var editing = false
     @FocusState private var focused: Bool
 
@@ -378,14 +379,14 @@ private struct TraySearchField: View {
     private func startEditing() {
         guard !editing else { return }
         editing = true
-        notchTyping(true)
+        notchTyping(true, typingID)
         DispatchQueue.main.async { focused = true }
     }
 
     private func stopEditing() {
         editing = false
         focused = false
-        notchTyping(false)
+        notchTyping(false, typingID)
     }
 }
 
@@ -555,6 +556,7 @@ struct TrayArgumentsEditor: View {
     var inDropdown = false
     @State private var allChips = false
     @Environment(\.notchTyping) private var notchTyping
+    @State private var typingID = UUID()
     @State private var editing = false
     @FocusState private var focused: Bool
     @State private var width: CGFloat = 0
@@ -638,7 +640,7 @@ struct TrayArgumentsEditor: View {
     private func startEditing() {
         guard !editing else { return }
         editing = true
-        notchTyping(true)
+        notchTyping(true, typingID)
         DispatchQueue.main.async { focused = true }
     }
 
@@ -646,7 +648,7 @@ struct TrayArgumentsEditor: View {
         manager.setArguments(text, for: script.id)
         editing = false
         focused = false
-        notchTyping(false)
+        notchTyping(false, typingID)
     }
 
     @ViewBuilder private var options: some View {
