@@ -15,6 +15,7 @@ struct ClaudePromptTyper {
     var box: (Bool) -> ClaudeComposer?
     /// In one write, which the terminal's own keys can't get into.
     var type: (String) -> Bool
+    var paste: (String) -> Bool
     var submit: () -> Bool
     /// What the session's transcript says became of the message.
     var recorded: (String) -> MobilePromptReply.Outcome?
@@ -25,27 +26,37 @@ struct ClaudePromptTyper {
         if let reason = moved(from: target) { return .init(.refused, reason) }
         guard let before = box(false) else { return .init(.refused, .covered) }
         guard before.isEmpty else { return .init(.refused, .draft) }
-        guard before.fits(text) else { return .init(.refused, .size) }
         if let reason = moved(from: target) { return .init(.refused, reason) }
 
-        // Not known to be in: it may still come, or never.
-        let listing = PromptText.endsInMention(text)
-        guard type(text) else { return .init(box(listing)?.isEmpty == false ? .typed : .unknown) }
-        var shown = false
-        // A long session's screen can take a second to come.
-        let limit = Date().addingTimeInterval(8)
-        for _ in 0..<40 where !shown && Date() < limit {
-            pause(0.05)
-            shown = box(listing)?.holds(text) == true
+        // Claude Code marks a paste as one, so only what can't be typed goes in that way.
+        let pieces = before.pieces(text)
+        let shows: (String) -> Bool = { done in
+            // "paste again to expand" stands in the mode's place.
+            guard let box = box(pieces == nil || PromptText.endsInMention(done)) else { return false }
+            return pieces == nil ? box.holdsPaste(of: done) : box.ends(done)
         }
-        guard shown, moved(from: target) == nil, box(listing)?.holds(text) == true else { return .init(.typed) }
+        var done = ""
+        for piece in pieces ?? [text] {
+            done += piece
+            // Not known to be in: it may still come, or never.
+            guard pieces == nil ? paste(piece) : type(piece) else { return .init(box(true)?.isEmpty == false ? .typed : .unknown) }
+            var shown = false
+            // A long session's screen can take a second to come.
+            let limit = Date().addingTimeInterval(8)
+            for _ in 0..<40 where !shown && Date() < limit {
+                pause(0.05)
+                shown = shows(done)
+            }
+            guard shown, moved(from: target) == nil else { return .init(.typed) }
+        }
+        guard shows(text) else { return .init(.typed) }
 
         let pressed = submit()
         for _ in 0..<50 {
             if let outcome = recorded(text) { return .init(outcome) }
             pause(0.1)
         }
-        return .init(!pressed && moved(from: target) == nil && box(listing)?.holds(text) == true ? .typed : .unknown)
+        return .init(!pressed && moved(from: target) == nil && shows(text) ? .typed : .unknown)
     }
 
     private func moved(from target: String) -> MobilePromptReply.Reason? {

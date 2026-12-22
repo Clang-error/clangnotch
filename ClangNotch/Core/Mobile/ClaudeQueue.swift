@@ -30,7 +30,7 @@ struct ClaudeQueue: Equatable {
             let place = offset + line.startIndex - data.startIndex
             switch entry["type"] as? String {
             case "queue-operation":
-                let text = entry["content"] as? String
+                let text = (entry["content"] as? String).map(PromptText.unpasted)
                 switch entry["operation"] as? String {
                 // One that starts with a tag is the harness's own notice.
                 case "enqueue":
@@ -70,7 +70,7 @@ struct ClaudeQueue: Equatable {
             content = attachment["prompt"]
         default: return nil
         }
-        if let text = content as? String { return text }
-        return (content as? [[String: Any]])?.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+        if let text = content as? String { return PromptText.unpasted(text) }
+        return ((content as? [[String: Any]])?.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")).map(PromptText.unpasted)
     }
 }

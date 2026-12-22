@@ -539,7 +539,7 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
-                                scripts: settings.enableTray, volume: true),
+                                scripts: settings.enableTray, volume: true, longPrompts: true),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
     }
 

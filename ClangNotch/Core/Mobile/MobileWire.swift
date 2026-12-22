@@ -87,6 +87,8 @@ struct MobileFeatures: Codable, Equatable {
     var scripts: Bool?
     /// The Mac answers `GET /volume`; nil from an older Mac.
     var volume: Bool?
+    /// The Mac takes messages up to `MobilePromptRequest.maxBytes`; nil from an older Mac.
+    var longPrompts: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -354,7 +356,11 @@ struct MobilePromptRequest: Codable {
     }
 
     /// The Mac's limit for a request's body.
-    static let maxBytes = 4 * 1024
+    static let maxBytes = 256 * 1024
+    /// A Mac whose `MobileFeatures.longPrompts` is nil.
+    static let oldMaxBytes = 4 * 1024
+    /// A conversation shows a message's first 30,000 characters: a longer one couldn't be told to be in.
+    static let maxCharacters = 30_000
 }
 
 /// `POST /prompt/queue`: about messages that wait. Answered with a `MobilePromptReply`.

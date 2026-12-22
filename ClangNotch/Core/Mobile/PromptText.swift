@@ -29,8 +29,17 @@ enum PromptText {
         scalar.value == 0x200D || (0xE0020...0xE007F).contains(scalar.value)
     }
 
+    /// As Claude Code keeps a pasted text: the text itself, without the tags put around it.
+    static func unpasted(_ text: String) -> String {
+        guard text.contains("<pasted_content id=") else { return text }
+        return text.replacingOccurrences(of: #"\n*<pasted_content id="([0-9a-z]+)">\n([\s\S]*?)\n</pasted_content id="\1">"#,
+                                         with: "\n$2", options: .regularExpression)
+            .trimmingCharacters(in: .newlines)
+    }
+
     static func refusal(_ text: String) -> MobilePromptReply.Reason? {
         if text.isEmpty { return .empty }
+        if text.count > MobilePromptRequest.maxCharacters { return .size }
         for scalar in text.unicodeScalars where scalar != "\n" && scalar != " " {
             switch scalar.properties.generalCategory {
             case .control, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return .characters
@@ -55,13 +64,15 @@ enum PromptText {
 struct ClaudeComposer: Equatable {
     /// The text rows, without the two columns before them and the spaces after them.
     var rows: [String]
+    /// Its first rows are off the screen.
+    var cut = false
     /// Only the dim suggestion.
     var placeholder: Bool
     var columns: Int
     /// Screen rows left for the text with everything around it as it is.
     var room: Int
 
-    var isEmpty: Bool { placeholder || rows == [""] }
+    var isEmpty: Bool { !cut && (placeholder || rows == [""]) }
 
     /// nil unless the whole box is on screen with the main prompt's footer under it: a menu, the
     /// transcript view, an external editor or a file list has another. `listing` lets any footer
@@ -73,17 +84,23 @@ struct ClaudeComposer: Equatable {
         // Someone who moved into the text is there; this also proves the rows are lined up. A status
         // line can draw rules of its own under the box.
         let bottom = cursor
-        guard screen.indices.contains(bottom), screen[bottom].text.hasPrefix(Self.rule),
-              let top = screen[..<bottom].lastIndex(where: { Self.isTop($0.text, columns: columns) }),
-              bottom > top + 1, screen[top + 1].text.first == "❯" else { return nil }
+        guard screen.indices.contains(bottom), bottom > 0, screen[bottom].text.hasPrefix(Self.rule) else { return nil }
+        let top = screen[..<bottom].lastIndex { Self.isTop($0.text, columns: columns) }
+        if let top {
+            guard bottom > top + 1, screen[top + 1].text.first == "❯" else { return nil }
+        } else {
+            // Only the rule over it is off the screen, or some of its rows too.
+            cut = screen[0].text.first != "❯"
+            guard screen[(cut ? 0 : 1)..<bottom].allSatisfy({ $0.text.prefix(2).allSatisfy { $0 == " " } }) else { return nil }
+        }
         let footer = screen[(bottom + 1)...].reversed().drop { $0.text.allSatisfy(\.isWhitespace) }
         // A custom status line stands over the mode's row, notices under it. The status line alone
         // proves nothing: it stays in the shell mode and the prompt search too.
         guard listing || footer.filter({ Self.isMode($0.text) }).count == 1 else { return nil }
-        let box = screen[(top + 1)..<bottom]
+        let box = screen[(top.map { $0 + 1 } ?? 0)..<bottom]
         self.rows = box.map { line in String(String(line.text.dropFirst(2)).reversed().drop { $0 == " " }.reversed()) }
         let written = box.flatMap(\.cells).dropFirst().filter { !$0.character.isWhitespace }
-        placeholder = !written.isEmpty && box.count == 1 && written.allSatisfy(\.dim)
+        placeholder = !cut && !written.isEmpty && box.count == 1 && written.allSatisfy(\.dim)
         self.columns = columns
         room = height - 3 - footer.count
     }
@@ -91,8 +108,24 @@ struct ClaudeComposer: Equatable {
     /// The box holds all of `text` and nothing else. A row ends at a line's end, at one space or
     /// inside a long word; what the screen can't tell apart from something else is a no.
     func holds(_ text: String) -> Bool {
-        guard !placeholder else { return false }
-        var rest = text[...]
+        guard !placeholder, !cut else { return false }
+        return Self.matches(rows, text[...], columns: columns)
+    }
+
+    /// `holds`, or what shows of a box too tall for the screen is the end of `text`.
+    func ends(_ text: String) -> Bool {
+        guard cut else { return holds(text) }
+        var start = text.endIndex
+        for _ in 0..<(rows.count * columns) where start > text.startIndex {
+            start = text.index(before: start)
+            guard start == text.startIndex || rows[0].isEmpty || text[start] == rows[0].first else { continue }
+            if start > text.startIndex, Self.matches(rows, text[start...], columns: columns) { return true }
+        }
+        return false
+    }
+
+    private static func matches(_ rows: [String], _ text: Substring, columns: Int) -> Bool {
+        var rest = text
         for (index, row) in rows.enumerated() {
             guard rest.starts(with: row) else { return false }
             rest = rest.dropFirst(row.count)
@@ -110,10 +143,43 @@ struct ClaudeComposer: Equatable {
         return false
     }
 
-    /// Whether `text` would show whole and readable once typed, before typing it.
-    func fits(_ text: String) -> Bool {
-        let layout = Self.layout(text, width: columns - 4)
-        return columns >= 16 && !layout.hidesSpaces && Self.layout(text, width: columns - 7).rows <= room
+    /// The writes `text` is typed in: each short enough to be read as keys, not as a paste, and to
+    /// show whole. nil where typing takes too long or the screen couldn't tell it was right.
+    func pieces(_ text: String) -> [String]? {
+        guard columns >= 16, room > 2, text.utf8.count <= Self.typedBytes, !Self.layout(text, width: columns - 4).hidesSpaces else { return nil }
+        var pieces: [String] = []
+        var rest = text[...]
+        while !rest.isEmpty {
+            var end = rest.startIndex
+            var size = 0
+            for index in rest.indices {
+                size += rest[index].utf8.count
+                guard size <= Self.keysAtOnce else { break }
+                // What ends in a space can't be checked.
+                if rest[index] != " ", rest[index] != "\n" { end = rest.index(after: index) }
+            }
+            while end > rest.startIndex, Self.layout(String(rest[..<end]), width: columns - 7).rows > room - 1 {
+                let half = rest.index(rest.startIndex, offsetBy: rest.distance(from: rest.startIndex, to: end) / 2)
+                end = rest[..<half].lastIndex { $0 != " " && $0 != "\n" }.map { rest.index(after: $0) } ?? rest.startIndex
+            }
+            guard end > rest.startIndex else { return nil }
+            pieces.append(String(rest[..<end]))
+            rest = rest[end...]
+        }
+        return pieces
+    }
+
+    /// The terminal hands over 1,024 bytes at a time; more at once is taken for a paste.
+    private static let keysAtOnce = 600
+    /// About 20 seconds of typing.
+    private static let typedBytes = 16 * 1024
+
+    /// The box holds `text` as one paste: folded into a mark with its count of line breaks.
+    func holdsPaste(of text: String) -> Bool {
+        if holds(text) { return true }
+        let breaks = text.count { $0 == "\n" }
+        let count = breaks == 0 ? "" : " \\+\(breaks) lines?"
+        return !cut && rows.count == 1 && rows[0].range(of: "^\\[Pasted text #[0-9]+\(count)\\]$", options: .regularExpression) != nil
     }
 
     /// Claude Code's wrapping: words whole where they fit, longer ones cut at the edge.

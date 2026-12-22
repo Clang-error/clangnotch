@@ -321,7 +321,7 @@ final class MobilePrompts {
                     if case .ready = standing { return .ready(now.place(secret: secret)) }
                     return now.isWorking ? .ready(now.place(secret: secret)) : standing
                 },
-                box: rex.box, type: rex.type, submit: delivery == .now ? rex.sendNow : rex.submit,
+                box: rex.box, type: rex.type, paste: rex.paste, submit: delivery == .now ? rex.sendNow : rex.submit,
                 recorded: { text in
                     switch ClaudeProcess.took(text, transcript: transcript, after: UInt64(start)) {
                     case .queued where delivery == .now: nil
@@ -444,7 +444,7 @@ final class MobilePrompts {
                 // Sent along with others, it stands among them on lines of its own.
                 if let prompt = ClaudeQueue.prompt(entry), "\n\(prompt)\n".contains("\n\(text)\n") { return .sent }
                 if entry["type"] as? String == "queue-operation", entry["operation"] as? String == "enqueue",
-                   entry["content"] as? String == text { outcome = .queued }
+                   (entry["content"] as? String).map(PromptText.unpasted) == text { outcome = .queued }
             }
             return outcome
         }
@@ -499,6 +499,9 @@ struct RexPrompt: Sendable {
     func type(_ text: String) -> Bool {
         call("write", ["data": text])?["bytes_written"] as? Int == text.utf8.count
     }
+
+    /// Nothing in `text` can end it: `PromptText` lets no escape through.
+    func paste(_ text: String) -> Bool { type("\u{1B}[200~" + text + "\u{1B}[201~") }
 
     /// Ctrl+X Return: whole even after a `\` or with a file list open, into the queue during work,
     /// and nothing in a dialog.

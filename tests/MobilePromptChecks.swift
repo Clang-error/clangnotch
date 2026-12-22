@@ -61,6 +61,7 @@ final class Fake {
     var becomes = MobilePromptReply.Outcome.sent
     var types = true
     var log: [String] = []
+    var pastes: [String] = []
     /// Runs before a step's result is given: "stand", "box", "type", "enter".
     var before: (Fake, String, Int) -> Void = { _, _, _ in }
     private var counts: [String: Int] = [:]
@@ -75,7 +76,8 @@ final class Fake {
             standing: { self.step("stand"); return self.standing },
             box: { self.step("box"); return self.screen.look($0) },
             type: { self.typed += 1; if self.types { self.screen.text += $0 }; self.step("type"); return self.types },
-            submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(self.screen.text); self.screen.text = "" }; return true },
+            paste: { self.pastes.append($0); self.screen.text = "[Pasted text #1 +\($0.count { $0 == "\n" }) lines]"; self.screen.footer = "  paste again to expand"; self.step("type"); return true },
+            submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(self.pastes.last ?? self.screen.text); self.screen.text = "" }; return true },
             recorded: { self.log.contains($0) ? self.becomes : nil }, pause: { _ in }
         ).send(text, target: target)
     }
@@ -202,7 +204,17 @@ struct MobilePromptChecks {
         expect(screen.box == nil, "The cursor is elsewhere: someone edits")
         screen = FakeScreen()
         screen.text = Array(repeating: "row", count: 28).joined(separator: "\n")
-        expect(screen.box == nil, "Its top is off the screen, whatever the scrollback holds")
+        expect(screen.box?.holds(screen.text) == true, "Only the rule over it is off")
+        screen.text += "\nrow"
+        expect(screen.box?.cut == true && screen.box?.isEmpty == false && screen.box?.holds(screen.text) == false,
+               "Its top is off the screen, whatever the scrollback holds")
+        let tall = (0..<90).map { "줄 \($0) `코드`" + ($0 % 7 == 0 ? "\n" : "") }.joined(separator: "\n") + " " + long
+        screen.text = tall
+        expect(screen.box?.ends(tall) == true && screen.box?.ends(tall + "z") == false && screen.box?.ends(String(tall.dropLast())) == false, "Its end shows")
+        for wrong in ["줄 80 `코드`", "줄 88 `코드`"] {
+            screen.text = tall.replacingOccurrences(of: wrong, with: wrong + "Z")
+            expect(screen.box?.ends(tall) == false, "A key of the Mac's among what shows: \(wrong)")
+        }
         for footer in ["  + src/main.swift", "  Showing detailed transcript · ctrl+o to toggle", ""] {
             screen = FakeScreen(footer: footer)
             expect(screen.box == nil, "Not the prompt: \(footer)")
@@ -238,9 +250,16 @@ struct MobilePromptChecks {
         expect(screen.box == nil, "Two mode rows: one is a status line's")
         screen = FakeScreen(rows: 12)
         let box = screen.box!
-        expect(box.fits("one\ntwo") && !box.fits(Array(repeating: "row", count: 9).joined(separator: "\n")), "Room")
-        expect(!box.fits(String(repeating: "w", count: 75) + "  tail"), "Two spaces on a row's end can't be told from one")
-        expect(box.fits("a  b"), "Two spaces inside a row can")
+        expect(box.pieces("one\ntwo") == ["one\ntwo"], "At once")
+        for text in [Array(repeating: "row", count: 90).joined(separator: "\n"), String(repeating: "가나다 ", count: 900) + "끝", "a\n\n\nb"] {
+            let pieces = box.pieces(text)
+            expect(pieces?.joined() == text, "Nothing lost")
+            expect(pieces!.allSatisfy { $0.utf8.count <= 600 && ClaudeComposer.layout($0, width: 73).rows < box.room }, "Each shows whole")
+        }
+        expect(box.pieces("a" + String(repeating: "\n", count: 700) + "b") == nil, "A piece can't end in blanks")
+        expect(box.pieces(String(repeating: "w", count: 75) + "  tail") == nil, "Two spaces on a row's end can't be told from one")
+        expect(box.pieces("a  b") != nil, "Two spaces inside a row can")
+        expect(box.pieces(String(repeating: "x", count: 17_000)) == nil, "Too long to type")
     }
 
     static func typer() {
@@ -267,7 +286,22 @@ struct MobilePromptChecks {
         for reason in [MobilePromptReply.Reason.working, .asking, .covered, .unavailable] { refused(reason) { $0.standing = .blocked(reason) } }
         refused(.draft) { $0.screen.text = "mine" }
         refused(.covered) { $0.screen.footer = "  Showing detailed transcript" }
-        refused(.size, Array(repeating: "row", count: 40).joined(separator: "\n")) { _ in }
+        refused(.size, String(repeating: "x", count: 30_001)) { _ in }
+        let tall = (0..<200).map { "- 할 일 \($0) `code`" }.joined(separator: "\n")
+        let long = Fake()
+        expect(long.send(tall) == .init(.sent) && long.typed > 3 && long.entered == 1 && long.log == [tall], "Taller than the screen, as one message")
+        let touched = Fake()
+        touched.before = { fake, step, n in if step == "type", n == 3 { fake.screen.text += "Z" } }
+        expect(touched.send(tall) == .init(.typed) && touched.typed == 3 && touched.entered == 0, "A key of the Mac's stops it there")
+        let moved = Fake()
+        moved.before = { fake, step, n in if step == "type", n == 2 { fake.standing = .blocked(.asking) } }
+        expect(moved.send(tall) == .init(.typed) && moved.typed == 2 && moved.entered == 0, "So does a question")
+        let huge = String(repeating: tall + "\n", count: 5) + "끝"
+        let pasted = Fake()
+        expect(pasted.send(huge) == .init(.sent) && pasted.pastes == [huge] && pasted.typed == 0 && pasted.entered == 1, "Pasted once")
+        let other = Fake()
+        other.before = { fake, step, _ in if step == "type" { fake.screen.text += "Z" } }
+        expect(other.send(huge) == .init(.typed) && other.entered == 0, "A key beside the paste")
         refused(.command, "/clear") { _ in }
         refused(.working) { $0.before = { fake, step, n in if step == "stand", n == 2 { fake.standing = .blocked(.working) } } }
 
@@ -365,6 +399,10 @@ struct MobilePromptChecks {
         expect(left(op("enqueue", "a"), op("enqueue", "b"), op("popAll", "a\nb")).isEmpty, "Back in the Mac's box")
         expect(left(op("enqueue", "ok"), prompt("is it ok now")) == ["ok"], "Inside a sentence is not delivered")
         expect(left(op("enqueue", "a"), op("enqueue", "b"), op("enqueue", "c"), op("dequeue"), prompt("a\nb")) == ["c"], "Together")
+        func wrapped(_ text: String) -> String { "\n\n<pasted_content id=\"abf7\">\n\(text)\n</pasted_content id=\"abf7\">" }
+        expect(left(op("enqueue", wrapped("a\n  b"))) == ["a\n  b"], "A paste waits as its text")
+        expect(left(op("enqueue", wrapped("a")), op("remove", wrapped("a")), delivered(wrapped("a"))).isEmpty, "and goes in as it")
+        expect(PromptText.unpasted("앞\n" + wrapped("a") + "\n뒤") == "앞\na\n뒤" && PromptText.unpasted("<b>") == "<b>", "Among typed words")
         expect(left(op("enqueue", "a"), end) == ["a"] && left(op("enqueue", "a"), end, prompt("else")).isEmpty, "None outlives the turn it waited for")
         expect(left(op("enqueue", "a"), end, op("enqueue", "b"), prompt("a")) == ["b"], "Queued since")
         expect(left(op("enqueue", "<task-notification>x"), op("enqueue")).isEmpty, "Notices are nobody's message")

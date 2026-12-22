@@ -23,7 +23,7 @@ final class MobileServer {
     }
 
     static let maxHeaderBytes = 8 * 1024
-    static let maxBodyBytes = 4 * 1024
+    static let maxBodyBytes = MobilePromptRequest.maxBytes
     /// A connection still short of a whole request after this is dropped.
     static let idleLimit: TimeInterval = 10
 

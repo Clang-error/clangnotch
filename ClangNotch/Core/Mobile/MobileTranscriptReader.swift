@@ -140,6 +140,7 @@ enum MobileTranscriptReader {
 
     /// The person's words with the files they name and the images pasted into the line.
     private static func prompt(_ id: String, _ text: String, pasted: Int, cwd: String?, at: Date?) -> MobileTranscriptItem {
+        let text = PromptText.unpasted(text)
         var prompt = item(id, .prompt, text, at: at)
         let named = mediaPaths(in: text, cwd: cwd, imagePatterns, limit: imagesPerItem) ?? []
         let images = named + (0..<pasted).map { "#\(id).\($0)" }
