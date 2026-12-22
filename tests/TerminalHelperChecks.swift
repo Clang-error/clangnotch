@@ -1,0 +1,30 @@
+import Foundation
+
+func L(_ korean: String, _ english: String) -> String { korean }
+
+/// The app's side of the terminal helper, driven by run_terminal_helper_checks.py.
+@main struct TerminalHelperChecks {
+    static func main() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        switch arguments[0] {
+        case "sync":
+            do {
+                try TerminalHelper.sync(on: arguments[1] == "on", bundled: URL(fileURLWithPath: arguments[2]), app: URL(fileURLWithPath: arguments[3]),
+                                        shellFile: URL(fileURLWithPath: arguments[4]), korean: false)
+                print("done")
+            } catch { print("failed: \(error)") }
+        case "write":
+            // Only if nothing was typed since the look; `late` types with the count from before.
+            guard let link = TerminalLink.to(claude: pid_t(arguments[1])!), let screen = link.screen() else { return print("none") }
+            print(link.write(arguments[2], after: screen.input, holdsKeyboard: false))
+            if arguments.count > 3 { print(link.write(arguments[3], after: screen.input, holdsKeyboard: false)) }
+            print(link.screen()?.vt.contains(arguments[2]) == true ? "shown" : "not shown")
+        case "record":
+            let record = TerminalHelper.record(ofClaude: pid_t(arguments[1])!)
+            print(record.map { "\($0.id) \($0.owner)" } ?? "none")
+        case "note":
+            TerminalDiagnostics.note("message", ["outcome": "refused"])
+        default: fatalError()
+        }
+    }
+}

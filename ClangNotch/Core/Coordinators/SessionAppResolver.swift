@@ -136,7 +136,8 @@ enum SessionAppResolver {
     /// path is inside ChatGPT.app.
     static func terminal(pid: pid_t) -> TerminalLocation? {
         guard let environment = processArguments(pid: pid)?.environment else { return nil }
-        return terminal(environment: environment, tty: tty(pid: pid))
+        // Under the terminal helper its own tty is one the helper made.
+        return terminal(environment: environment, tty: tty(pid: TerminalHelper.record(ofClaude: pid)?.owner ?? pid))
     }
 
     /// The same read from a process's environment and tty, given directly.
@@ -377,34 +378,6 @@ enum SessionAppResolver {
 
     // MARK: - Messages from the phone
 
-    /// The Rex pane whose own program is this Claude Code: only `login` and the `sh -c` that
-    /// started it are above it, so what is typed there reaches no shell once it ends.
-    static func dedicatedRexPane(claude pid: pid_t) -> TerminalLocation.RexPane? {
-        guard var parent = ProcessArguments.parent(of: pid) else { return nil }
-        if executablePath(pid: parent).map({ ["/bin/sh", "/bin/bash"].contains($0) }) == true {
-            guard let arguments = ProcessArguments.of(parent), arguments.count > 2, arguments[1] == "-c", onlyReports(arguments[2]),
-                  let above = ProcessArguments.parent(of: parent) else { return nil }
-            parent = above
-        }
-        guard executablePath(pid: parent) == "/usr/bin/login", let pane = terminal(pid: pid)?.rexPane,
-              rexProgram(pane) == parent else { return nil }
-        return pane
-    }
-
-    /// A script that runs its arguments and then only tells how they ended. Any other may go on
-    /// to something that takes typed text as commands.
-    private static func onlyReports(_ script: String) -> Bool {
-        script.hasPrefix(#""$0" "$@"; s=$?"#) && script.hasSuffix("exit $s")
-            && script.range(of: #"\b(\w*sh|exec|eval|source|env)\b|SHELL|`|\$\("#, options: .regularExpression) == nil
-    }
-
-    private static func rexProgram(_ pane: TerminalLocation.RexPane) -> pid_t? {
-        let answer = output(pane.rex[0], Array(pane.rex.dropFirst())
-                            + ["--timeout", "2s", "block", "call", "-s", pane.session, "-b", pane.block, "process"])
-        let process = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any]
-        return ((process?["child"] as? [String: Any])?["pid"] as? Int).map(pid_t.init)
-    }
-
     /// The Codex TUI in Rex that has a thread open: its process, and its connection to the server.
     struct CodexScreen: Equatable, Sendable {
         let pid: pid_t
@@ -556,7 +529,7 @@ enum SessionAppResolver {
         return "/dev/" + String(cString: name)
     }
 
-    private static func executablePath(pid: pid_t) -> String? {
+    static func executablePath(pid: pid_t) -> String? {
         var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
     }
@@ -598,7 +571,9 @@ enum SessionAppResolver {
         for _ in 0..<24 {
             guard current > 1, let path = executablePath(pid: current) else { break }
             ancestors.append(application(containing: path))
-            guard let parent = ProcessArguments.parent(of: current), parent != current else { break }
+            guard var parent = ProcessArguments.parent(of: current), parent != current else { break }
+            // Its helper was lost and another took over: that one is in the terminal.
+            if parent == 1, current == pid, let owner = TerminalHelper.record(ofClaude: pid)?.owner { parent = owner }
             current = parent
         }
         return editor(among: ancestors)
@@ -617,7 +592,7 @@ enum SessionAppResolver {
         return Bundle(path: appPath)?.bundleIdentifier.flatMap(SessionAppDestination.init(bundleIdentifier:))
     }
 
-    private static func output(_ executable: String, _ arguments: [String]) -> String {
+    static func output(_ executable: String, _ arguments: [String]) -> String {
         let process = Process()
         // tmux comes from another process's pid: not under this app's privacy grants.
         DisclaimedLaunch.configure(process, executable: executable, arguments: arguments)

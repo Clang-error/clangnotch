@@ -406,6 +406,9 @@ struct MobilePromptChecks {
         expect(left(op("enqueue", "a"), end) == ["a"] && left(op("enqueue", "a"), end, prompt("else")).isEmpty, "None outlives the turn it waited for")
         expect(left(op("enqueue", "a"), end, op("enqueue", "b"), prompt("a")) == ["b"], "Queued since")
         expect(left(op("enqueue", "<task-notification>x"), op("enqueue")).isEmpty, "Notices are nobody's message")
+        func origin(_ entry: [String: Any]) -> String? { ClaudeQueue.origin(entry) }
+        expect(origin(["type": "user", "origin": ["kind": "human"]]) == "human" && origin(["type": "user"]) == nil, "Who a prompt came from")
+        expect(origin(["type": "attachment", "attachment": ["type": "queued_command", "origin": ["kind": "peer"]]]) == "peer", "and a queued one")
         let cut = Data((op("enqueue", "a") + "\n" + op("enqueue", "b") + "\n").utf8)
         let part = ClaudeQueue(cut, from: 100)
         expect(part.items.map(\.text) == ["b"] && part.items[0].id == String(100 + op("enqueue", "a").utf8.count + 1), "From inside a line; ids are places in the file")

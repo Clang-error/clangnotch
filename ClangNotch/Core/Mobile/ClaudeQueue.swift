@@ -60,6 +60,12 @@ struct ClaudeQueue: Equatable {
 
     private static let marks = ["\"queue-operation\"", "\"type\":\"user\"", "\"queued_command\"", "\"turn_duration\""].map { Data($0.utf8) }
 
+    /// Who Claude Code says a prompt came from (`human`, `peer`, …); nil where it doesn't.
+    static func origin(_ entry: [String: Any]) -> String? {
+        let holder = entry["type"] as? String == "attachment" ? entry["attachment"] as? [String: Any] : entry
+        return (holder?["origin"] as? [String: Any])?["kind"] as? String
+    }
+
     /// What a `user` line or a message delivered in the middle of a turn says.
     static func prompt(_ entry: [String: Any]) -> String? {
         let content: Any?

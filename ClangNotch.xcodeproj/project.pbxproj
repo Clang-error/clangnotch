@@ -57,6 +57,7 @@
 				4F49B1A72F0C2FB900FAB5C7 /* Resources */,
 				4F9C0E012F2A000000NP0001 /* Now Playing bridge */,
 				4F9C0E012F2A000000EH0001 /* Energy helper */,
+				4F9C0E012F2A000000TH0001 /* Terminal helper */,
 			);
 			buildRules = (
 			);
@@ -157,6 +158,33 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "set -e\nbin=\"$SCRIPT_OUTPUT_FILE_0\"\nplist=\"$SCRIPT_OUTPUT_FILE_1\"\nmkdir -p \"$(dirname \"$bin\")\" \"$(dirname \"$plist\")\"\narchs=\"\"\nfor a in $ARCHS; do archs=\"$archs -arch $a\"; done\n# The helper lets only an app signed by this team call it (EnergyHelper/ClangNotchEnergyHelper.c).\npeer=\n[ \"$CONFIGURATION\" = Release ] && peer=-DRELEASE_PEER\nxcrun clang -O2 $archs -mmacosx-version-min=\"$MACOSX_DEPLOYMENT_TARGET\" -DTEAM_ID=\"\\\"$DEVELOPMENT_TEAM\\\"\" $peer \"$SCRIPT_INPUT_FILE_0\" -o \"$bin\"\ncp \"$SCRIPT_INPUT_FILE_1\" \"$plist\"\nif [ \"$CODE_SIGNING_ALLOWED\" = YES ] && [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ]; then\n  stamp=--timestamp=none\n  [ \"$CONFIGURATION\" = Release ] && stamp=--timestamp\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --identifier com.clangerror.ClangNotch.EnergyHelper --options runtime $stamp \"$bin\"\nfi\n";
+		};
+		4F9C0E012F2A000000TH0001 /* Terminal helper */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/TerminalHelper/build.sh",
+				"$(SRCROOT)/TerminalHelper/common.h",
+				"$(SRCROOT)/TerminalHelper/screen.h",
+				"$(SRCROOT)/TerminalHelper/owner.c",
+				"$(SRCROOT)/TerminalHelper/side.c",
+				"$(SRCROOT)/TerminalHelper/recover.c",
+				"$(SRCROOT)/TerminalHelper/note.c",
+				"$(SRCROOT)/TerminalHelper/trust.c",
+			);
+			name = "Terminal helper";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ClangNotchTerminalHelper",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nbin=\"$SCRIPT_OUTPUT_FILE_0\"\nmkdir -p \"$(dirname \"$bin\")\"\narchs=\"\"\nfor a in $ARCHS; do archs=\"$archs -arch $a\"; done\n# It talks only to an app signed by this team (TerminalHelper/trust.c).\npeer=\n[ \"$CONFIGURATION\" = Release ] && peer=-DRELEASE_PEER\nsh \"$SCRIPT_INPUT_FILE_0\" \"$bin\" $archs -mmacosx-version-min=\"$MACOSX_DEPLOYMENT_TARGET\" -DTEAM_ID=\"\\\"$DEVELOPMENT_TEAM\\\"\" $peer\nif [ \"$CODE_SIGNING_ALLOWED\" = YES ] && [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ]; then\n  stamp=--timestamp=none\n  [ \"$CONFIGURATION\" = Release ] && stamp=--timestamp\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --identifier com.clangerror.ClangNotch.TerminalHelper --options runtime $stamp \"$bin\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

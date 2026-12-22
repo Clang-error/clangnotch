@@ -57,7 +57,7 @@ checks = [
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.
     ("SessionAppChecks", ["ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
-                          "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
+                          "ClangNotch/Core/Coordinators/SessionAppResolver.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
                           "ClangNotch/Shared/Codex/CodexApprovalReview.swift",
                           "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                           "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
@@ -65,7 +65,7 @@ checks = [
     ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift",
                                    "ClangNotch/Core/Coordinators/KnownTerminals.swift",
                                    "ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
-                                   "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
+                                   "ClangNotch/Core/Coordinators/SessionAppResolver.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
                                    "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                    "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
                                    "ClangNotch/Core/Helpers/DisclaimedLaunch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift"],

@@ -33,6 +33,16 @@ check_energy_helper() {
         || { echo "Energy helper: launchd plist missing" >&2; return 1; }
 }
 
+# The terminal helper answers only an app of this team, and the app only this helper.
+check_terminal_helper() {
+    local helper="$1/Contents/MacOS/ClangNotchTerminalHelper" details
+    codesign --verify --strict -R "=anchor apple generic and certificate leaf[subject.OU] = \"$2\" and identifier \"com.clangerror.ClangNotch.TerminalHelper\"" "$helper" \
+        || { echo "Terminal helper: not signed with this team's Developer ID" >&2; return 1; }
+    details=$(codesign -dv "$helper" 2>&1)
+    [[ $details == *"flags="*"(runtime)"* ]] \
+        || { echo "Terminal helper: no hardened runtime" >&2; return 1; }
+}
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${NOTARY_PROFILE:-clangnotch}"
 OUT="${OUT:-$HOME/Desktop/ClangNotch/ClangNotch.dmg}"
@@ -112,6 +122,7 @@ xcodebuild -exportArchive -archivePath "$work/ClangNotch.xcarchive" -exportPath 
     -exportOptionsPlist "$work/export.plist" -allowProvisioningUpdates -quiet
 app="$work/export/ClangNotch.app"
 check_energy_helper "$app" "$team"
+check_terminal_helper "$app" "$team"
 
 ditto -c -k --keepParent "$app" "$work/ClangNotch.zip"
 notarize "$work/ClangNotch.zip"

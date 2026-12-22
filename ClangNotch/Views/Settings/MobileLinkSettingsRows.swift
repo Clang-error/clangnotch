@@ -21,6 +21,22 @@ struct MobileSettingsTab: View {
                                   isOn: $settings.mobilePrompts)
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
                         .settingsRow("mobilePrompts")
+                    if settings.mobilePrompts {
+                        SettingToggle(L("모든 터미널에서 메시지 받기", "Messages in every terminal"),
+                                      L("Claude Code를 Rex뿐 아니라 어느 터미널에서 실행해도 전송. ~/.zshrc에 한 줄을 추가하고, 새로 연 zsh 탭부터 적용. 끄면 추가한 줄을 지움.",
+                                        "Sends to Claude Code in any terminal, not only Rex. Adds a line to ~/.zshrc and applies to new zsh tabs. Turning it off removes the line."),
+                                      isOn: $settings.terminalHelper)
+                            .onChange(of: settings.terminalHelper) { _, _ in MobilePrompts.shared.syncWithSettings() }
+                            .settingsRow("terminalHelper")
+                        if settings.terminalHelper {
+                            LabeledContent(L("진단 기록", "Diagnostics")) {
+                                Button(L("Finder에서 보기", "Show in Finder")) {
+                                    let file = TerminalDiagnostics.file
+                                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.fileExists(atPath: file.path) ? file : TerminalHelper.folder])
+                                }
+                            }
+                        }
+                    }
                     MobileLinkSettingsRows()
                 }
             }
