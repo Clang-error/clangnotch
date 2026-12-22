@@ -7,7 +7,8 @@ extension Notification.Name {
 
 /// A two-finger sideways swipe on the open notch turns its tabs. Read from the app's own scroll
 /// events, since SwiftUI has no trackpad swipe on macOS; only events over the notch's window
-/// count, and vertical scrolling passes through.
+/// count, and vertical scrolling passes through, as does a gesture begun over something that
+/// scrolls sideways.
 @MainActor
 final class NotchTabSwipe {
     static let shared = NotchTabSwipe()
@@ -15,6 +16,8 @@ final class NotchTabSwipe {
     private var monitor: Any?
     private var travel: CGFloat = 0
     private var turned = false
+    /// Settled when the gesture begins, so it keeps one meaning to the end of its coasting.
+    private var scrolls = false
 
     private init() {}
 
@@ -26,7 +29,14 @@ final class NotchTabSwipe {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             guard let self, event.hasPreciseScrollingDeltas, event.window is NotchPanel else { return event }
-            if event.phase == .began { travel = 0; turned = false }
+            if event.phase == .began {
+                travel = 0
+                turned = false
+                let content = event.window?.contentView
+                let point = content?.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+                scrolls = Self.scrollsSideways(content?.hitTest(point))
+            }
+            if scrolls { return event }
             let sideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             // The coasting after a swipe turns nothing more.
             guard event.momentumPhase.isEmpty else { return sideways ? nil : event }
@@ -38,6 +48,14 @@ final class NotchTabSwipe {
                                                 userInfo: ["step": travel < 0 ? 1 : -1])
             }
             return nil
+        }
+    }
+
+    /// `view` or one around it is a scroller with more to show sideways.
+    static func scrollsSideways(_ view: NSView?) -> Bool {
+        sequence(first: view, next: { $0?.superview }).prefix { $0 != nil }.contains { view in
+            guard let scroll = view as? NSScrollView, let document = scroll.documentView else { return false }
+            return document.frame.width > scroll.contentView.bounds.width + 1
         }
     }
 

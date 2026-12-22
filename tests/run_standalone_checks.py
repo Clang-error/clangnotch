@@ -66,6 +66,8 @@ checks = [
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("SessionWaitChecks", ["ClangNotch/Views/ClaudeCode/SessionWait.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                            "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+    ("NotchTabSwipeChecks", ["ClangNotch/Views/Notch/NotchTabSwipe.swift"],
+     "import AppKit\nfinal class NotchPanel: NSWindow {}\n"),
     ("BackgroundShellChecks", ["ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("HookHTTPServerChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift"], ""),
