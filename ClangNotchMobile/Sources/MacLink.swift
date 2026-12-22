@@ -395,7 +395,7 @@ final class MacLink {
         if session == "5", let blocked = demoArgument("-demoPrompt") { return MobilePromptState(blocked: blocked == "none" ? nil : blocked) }
         #endif
         return switch session {
-        case "5": MobilePromptState(target: "demo")
+        case "5", "codex:8": MobilePromptState(target: "demo")
         case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
         default: nil
         }

@@ -165,7 +165,7 @@ struct TranscriptView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     stateCapsule
-                    if let prompt, session != nil, session?.state != .asking {
+                    if let prompt, session?.state != .asking {
                         MessageBox(link: link, session: sessionID, prompt: prompt, writing: $writing) {
                             send($0)
                         }

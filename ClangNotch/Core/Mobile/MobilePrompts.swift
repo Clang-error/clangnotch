@@ -122,11 +122,16 @@ final class MobilePrompts {
         switch parts[0] {
         case "claude" where settings.showSourceClaudeCode:
             let claude = ClaudeCodeManager.shared
-            guard let session = claude.availableSessions.first(where: { $0.id == parts[1] }), session.remoteHost == nil,
-                  let conversation = session.conversation, let file = claude.transcript(of: session) else { return nil }
+            guard let session = claude.availableSessions.first(where: { $0.id == parts[1] }) else {
+                guard let left = left(id), let conversation = left.conversation else { return nil }
+                return .claude(conversation: conversation, transcript: left.transcript)
+            }
+            guard session.remoteHost == nil, let conversation = session.conversation,
+                  let file = claude.transcript(of: session) else { return nil }
             return .claude(conversation: conversation, transcript: file)
         case "codex" where settings.showSourceCodex:
-            guard let session = CodexManager.shared.availableSessions.first(where: { $0.id == parts[1] }) else { return nil }
+            guard let session = CodexManager.shared.availableSessions.first(where: { $0.id == parts[1] })
+                    ?? left(id).flatMap({ CodexSession.fromRollout($0.transcript) }) else { return nil }
             guard let screen = await codexScreen(session.id, cwd: session.cwd) else {
                 return session.remoteHost == nil ? .codexApp(thread: session.id, transcript: session.jsonlFile) : nil
             }
@@ -155,6 +160,13 @@ final class MobilePrompts {
         codexScreens[thread] = screen ?? known
         guard let screen, screen.opened >= codexOpenings["\(screen.server) \(screen.connection)"] ?? 0 else { return nil }
         return screen
+    }
+
+    /// One that rested past 세션 유지 시간 and left the list. The agent can still have it open.
+    private func left(_ id: String) -> (conversation: String?, transcript: URL)? {
+        guard let finish = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id }),
+              let path = finish.transcript else { return nil }
+        return (finish.conversationId, URL(fileURLWithPath: path))
     }
 
     private func untied(besides thread: String) -> [String] {
