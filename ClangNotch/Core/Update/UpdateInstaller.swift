@@ -48,29 +48,36 @@ enum UpdateInstaller {
         return team
     }
 
-    /// Blocking work; call it off the main thread.
+    /// The image staged before stays until the new one has checked out. Blocking work, one at a
+    /// time; call it off the main thread.
     static func prepare(from asset: URL, version: String, team: String, allowOlder: Bool = false) async throws {
         let fm = FileManager.default
         detachLeftovers()
-        try? fm.removeItem(at: stagingFolder)
         try fm.createDirectory(at: stagingFolder, withIntermediateDirectories: true)
+        for name in try fm.contentsOfDirectory(atPath: stagingFolder.path) where name != stagedImage.lastPathComponent {
+            try? fm.removeItem(at: stagingFolder.appendingPathComponent(name))
+        }
 
         let (download, response) = try await URLSession.shared.download(from: asset)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw Failure(description: "download answered \((response as? HTTPURLResponse)?.statusCode ?? -1)")
         }
-        try fm.moveItem(at: download, to: stagedImage)
+        let incoming = stagingFolder.appendingPathComponent("Incoming.dmg")
+        try fm.moveItem(at: download, to: incoming)
         do {
-            try withStagedApp { try verify($0, version: version, team: team, allowOlder: allowOlder) }
+            try withApp(in: incoming) { try verify($0, version: version, team: team, allowOlder: allowOlder) }
         } catch {
-            try? fm.removeItem(at: stagedImage)
+            try? fm.removeItem(at: incoming)
             throw error
+        }
+        guard rename(incoming.path, stagedImage.path) == 0 else {
+            throw Failure(description: "couldn't keep the download (\(errno))")
         }
     }
 
     static func hasStagedUpdate(version: String, team: String) -> Bool {
         FileManager.default.fileExists(atPath: stagedImage.path)
-            && (try? withStagedApp { try verify($0, version: version, team: team) }) != nil
+            && (try? withApp(in: stagedImage) { try verify($0, version: version, team: team) }) != nil
     }
 
     /// Throws with nothing replaced. Returns false when the app was replaced but the relaunch
@@ -93,7 +100,7 @@ enum UpdateInstaller {
         let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
         defer { try? fm.removeItem(at: scratch) }
         let incoming = scratch.appendingPathComponent("ClangNotch.app")
-        try withStagedApp { _ = try run("/usr/bin/ditto", [$0.path, incoming.path]) }
+        try withApp(in: stagedImage) { _ = try run("/usr/bin/ditto", [$0.path, incoming.path]) }
         try verify(incoming, version: version, team: team, allowOlder: allowOlder)
         _ = try fm.replaceItemAt(target, withItemAt: incoming)
         try? fm.removeItem(at: stagingFolder)
@@ -138,9 +145,9 @@ enum UpdateInstaller {
 
     // MARK: - Disk images
 
-    private static func withStagedApp<T>(_ body: (URL) throws -> T) throws -> T {
+    private static func withApp<T>(in image: URL, _ body: (URL) throws -> T) throws -> T {
         let mount = stagingFolder.appendingPathComponent("mount-\(UUID().uuidString)")
-        let device = try attach(stagedImage, at: mount)
+        let device = try attach(image, at: mount)
         defer { detach(device) }
         return try body(mount.appendingPathComponent("ClangNotch.app"))
     }
