@@ -29,6 +29,8 @@ struct AppGeneralSettingsTab: View {
                 SettingToggle(L("로그인 시 실행", "Launch at login"), isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, newValue in
                         LoginItem.setEnabled(newValue)
+                        // The system can refuse or hold a registration: show what it did.
+                        launchAtLogin = LoginItem.isEnabled
                     }
                     .settingsRow("launchAtLogin")
             } header: {
@@ -69,8 +71,8 @@ struct AppGeneralSettingsTab: View {
 
             Section {
                 SettingToggle(L("배터리 절약 모드", "Battery saver mode"),
-                              L("배터리 사용 시 글로우 효과를 줄이고 날개와 드롭다운을 유리 대신 단색으로 표시.",
-                                "On battery: less glow, and the wings and dropdowns drawn solid instead of glass."),
+                              L("배터리 사용 시 글로우 효과를 줄이고 닫힌 노치와 날개를 유리 대신 단색으로 표시.",
+                                "On battery: less glow, and the closed notch and wings drawn solid instead of glass."),
                               isOn: $settings.batterySaverEnabled)
                     .settingsRow("batterySaver")
                 LabeledContent(L("튜토리얼", "Tutorial")) {

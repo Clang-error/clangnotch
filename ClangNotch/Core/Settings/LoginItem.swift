@@ -21,5 +21,9 @@ enum LoginItem {
         } catch {
             debugLog("LoginItem toggle failed: \(error)")
         }
+        // Turned off in System Settings, it can only be allowed there.
+        if enabled, SMAppService.mainApp.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
     }
 }

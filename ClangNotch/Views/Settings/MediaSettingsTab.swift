@@ -64,7 +64,7 @@ struct MediaSettingsTab: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.leading, 16)
-                .disabled(!settings.centerSystemBanners)
+                .disabled(!settings.centerSystemBanners && !settings.enableSoftwareVolume)
                 .settingsRow("osdPosition")
                 // Its own switch: with the HUD switch off it keeps the volume key tap up while the output is one macOS can't turn down.
                 SettingToggle(L("볼륨 조절이 안 되는 모니터 소리 줄이기", "Volume for monitors without volume control"),
