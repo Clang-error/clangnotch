@@ -97,7 +97,7 @@ enum AuditSignal: String, CaseIterable, Equatable {
 }
 
 struct AuditFinding: Equatable {
-    let signals: [AuditSignal]
+    var signals: [AuditSignal]
     let toolName: String
     let target: String
     let targetBasename: String?
