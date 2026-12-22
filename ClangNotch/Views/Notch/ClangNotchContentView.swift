@@ -892,6 +892,7 @@ struct ClangNotchContentView: View {
                 .onChange(of: settings.showSourceClaudeCode) { _, _ in
                     ClaudeCodeManager.shared.syncHooks()
                     ClaudeUsageManager.shared.syncWithSettings()
+                    RemoteClaudeManager.shared.sync()
                 }
                 .onChange(of: settings.showSourceCodex) { _, enabled in
                     codexManager.setTrackingEnabled(enabled)

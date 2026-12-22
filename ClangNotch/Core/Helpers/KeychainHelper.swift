@@ -1,6 +1,8 @@
 import Foundation
 import Security
 
+/// Never on the main actor: when the app's signature changes macOS puts up an approval dialog and
+/// the call blocks until it is answered, and the notch can cover that dialog, so the app freezes.
 enum KeychainHelper {
     private static let service = Bundle.main.bundleIdentifier ?? "com.clangerror.ClangNotch"
 
@@ -11,7 +13,7 @@ enum KeychainHelper {
     }
 
     /// Replaces rather than updates: an item an older build of this self-signed app wrote can
-    /// make an update ask for keychain approval (see `ClaudeUsageManager.loadMirroredToken`).
+    /// make an update ask for keychain approval.
     @discardableResult
     static func save(key: String, value: String) -> Bool {
         delete(key: key)

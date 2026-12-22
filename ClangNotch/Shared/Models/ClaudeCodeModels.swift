@@ -52,8 +52,7 @@ struct ClaudeToolExecution: Identifiable, Equatable {
     var change: ToolChange?
     /// A shell command whole (`argument` keeps its first 50 characters).
     var command: String?
-    /// What a permission request for this call shows (`PermissionText.detail`), whole.
-    var requestDetail: String?
+    var call: ClaudeToolCall?
 
     /// An MCP tool without its "mcp__<server>__" prefix; `toolName` stays whole for the logic.
     var displayName: String {
@@ -81,6 +80,26 @@ struct ClaudeToolExecution: Identifiable, Equatable {
 
     static func command(from input: Any?) -> String? {
         ((input as? [String: Any])?["command"] as? String).map { String($0.prefix(4000)) }
+    }
+}
+
+/// A tool call as a permission hook and the transcript both tell it. The hook has no id for the
+/// call, so name and input are what it is known by.
+struct ClaudeToolCall: Equatable {
+    private let name: String
+    /// Each input field's value, hashed: a Write's holds a whole file.
+    private let fields: [String: Int]
+
+    init(name: String, input: Any?) {
+        self.name = name
+        fields = (input as? [String: Any] ?? [:]).compactMapValues { value in
+            (try? JSONSerialization.data(withJSONObject: [value], options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self).hashValue }
+        }
+    }
+
+    /// The hook's input can carry defaults the transcript's leaves out: the fields both have decide.
+    func isSame(as other: ClaudeToolCall) -> Bool {
+        name == other.name && fields.allSatisfy { key, value in other.fields[key].map { $0 == value } ?? true }
     }
 }
 
@@ -294,7 +313,18 @@ struct ClaudeCodeState: Equatable {
         if !pendingInputRequests.contains(where: { $0.id == box.id }) { pendingInputRequests.append(box) }
     }
 
-    var needsPermission: Bool = false
+    var needsPermission: Bool = false {
+        didSet {
+            guard !needsPermission else { return }
+            promptedCalls = []
+            promptSeenWaiting = false
+        }
+    }
+    /// The calls permission prompts are open for: only their results end the wait. Empty when no
+    /// hook named one, or it is a subagent's, whose results aren't in this transcript.
+    var promptedCalls: [ClaudeToolCall] = []
+    /// Claude Code's registry has said `waiting` since the prompt opened, so its leaving that ends the wait.
+    var promptSeenWaiting = false
 
     var isThinking: Bool = false
 

@@ -68,6 +68,9 @@ final class HookReceiver {
         case .permissionHook:
             if let reply = request.reply {
                 EventLog.note("hook", "permission")
+                if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+                    ClaudeCodeManager.shared.notePermissionPrompt(json)
+                }
                 PermissionRequestCenter.shared.receive(request.body, reply: reply)
             }
         case .nextStepHook:
@@ -97,7 +100,7 @@ final class HookReceiver {
         let settings = AppSettings.shared
         guard let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
               let host = json["clangnotch_host"] as? String,
-              settings.remoteClaudeEnabled, SSHHost.list(settings.remoteClaudeHosts).contains(host) else {
+              settings.showSourceClaudeCode, settings.remoteClaudeEnabled, SSHHost.list(settings.remoteClaudeHosts).contains(host) else {
             request.reply?.send(nil)
             return
         }

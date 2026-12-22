@@ -4,23 +4,19 @@ import Foundation
 /// is open. With no status line of the user's, ours prints nothing and keeps agy's own line
 /// (`stack_with_default`); a user's keeps running after ours, with the same stdin.
 enum GeminiStatusLine {
-    static let marker = ": ClangNotch statusline;"
-
     static var settingsFile: URL? {
         let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".gemini/antigravity-cli")
         guard FileManager.default.fileExists(atPath: root.path) else { return nil }
         return root.appendingPathComponent("settings.json")
     }
 
+    private static func post(socket: String) -> String {
+        HookSocket.curl("/gemini-status", socket: socket, maxTime: 1)
+    }
+
     static func command(socket: String) -> String {
-        "\(marker) \(HookSocket.curl("/gemini-status", socket: socket, maxTime: 1)) >/dev/null 2>&1"
+        "\(StatuslineWrap.marker) \(post(socket: socket)) >/dev/null 2>&1"
     }
-
-    static func prefix(socket: String) -> String {
-        "\(marker) input=$(cat); printf '%s' \"$input\" | \(HookSocket.curl("/gemini-status", socket: socket, maxTime: 1)) >/dev/null 2>&1 & printf '%s' \"$input\" | "
-    }
-
-    private static let wrapJoint = "& printf '%s' \"$input\" | "
 
     /// For the limits when no TUI is open: `--settings` puts ours alone for this run and saves
     /// nothing; the limits come about 2.5 s after the start, before any prompt, so no quota is
@@ -39,10 +35,10 @@ enum GeminiStatusLine {
                 return
             }
             guard statusLine["type"] as? String == "command", let current = statusLine["command"] as? String else { return }
-            switch userCommand(in: current) {
+            switch StatuslineWrap.userCommand(in: current) {
             case .some(nil): statusLine["command"] = command(socket: socket)
-            case .some(let user?): statusLine["command"] = prefix(socket: socket) + user
-            case nil: statusLine["command"] = prefix(socket: socket) + current
+            case .some(let user?): statusLine["command"] = StatuslineWrap.wrap(user, post: post(socket: socket))
+            case nil: statusLine["command"] = StatuslineWrap.wrap(current, post: post(socket: socket))
             }
             settings["statusLine"] = statusLine
         }
@@ -53,7 +49,7 @@ enum GeminiStatusLine {
         try update(file) { settings in
             guard var statusLine = settings["statusLine"] as? [String: Any],
                   let current = statusLine["command"] as? String,
-                  let user = userCommand(in: current) else { return }
+                  let user = StatuslineWrap.userCommand(in: current) else { return }
             if let user {
                 statusLine["command"] = user
                 settings["statusLine"] = statusLine
@@ -61,13 +57,6 @@ enum GeminiStatusLine {
                 settings.removeValue(forKey: "statusLine")
             }
         }
-    }
-
-    /// nil: not ours. `.some(nil)`: ours alone. `.some(command)`: ours in front of the user's.
-    private static func userCommand(in command: String) -> String?? {
-        guard command.hasPrefix(marker) else { return nil }
-        if let joint = command.range(of: wrapJoint) { return .some(String(command[joint.upperBound...])) }
-        return .some(nil)
     }
 
     private static func update(_ file: URL, _ change: (inout [String: Any]) -> Void) throws {

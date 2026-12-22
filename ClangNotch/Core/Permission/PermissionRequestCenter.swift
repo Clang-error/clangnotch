@@ -12,8 +12,7 @@ struct PermissionRequestItem: Identifiable, Equatable {
     let projectName: String
     let toolName: String
     let text: PermissionText
-    /// `text` before it is made fit to show: the hook names no call id, so this finds the call.
-    let detail: String
+    let call: ClaudeToolCall
     /// Any of them keeps 허용 off in the notch.
     let risks: [PermissionRisk]
     /// What the pre-run check would hold the call for, besides `risks`.
@@ -180,7 +179,7 @@ final class PermissionRequestCenter: ObservableObject {
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: toolName,
             text: PermissionText(detail),
-            detail: detail,
+            call: ClaudeToolCall(name: toolName, input: json["tool_input"]),
             risks: risks,
             extraRiskReasons: extraRiskReasons,
             receivedAt: Date()
@@ -294,7 +293,7 @@ final class PermissionRequestCenter: ObservableObject {
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: SessionOffer.toolName,
             text: PermissionText(""),
-            detail: PermissionText.detail(of: input, toolName: SessionOffer.toolName),
+            call: ClaudeToolCall(name: SessionOffer.toolName, input: input),
             risks: [],
             receivedAt: Date(),
             offerTitle: title
@@ -508,7 +507,7 @@ final class PermissionRequestCenter: ObservableObject {
             guard let sessionId = item.sessionId,
                   let recent = states[sessionId]?.recentTools else { continue }
             let landed = recent.contains {
-                $0.toolName == item.toolName && $0.requestDetail == item.detail && ($0.endTime ?? .distantPast) >= item.receivedAt
+                $0.call?.isSame(as: item.call) == true && ($0.endTime ?? .distantPast) >= item.receivedAt
             }
             if landed { decide(item.id, .terminal) }
         }

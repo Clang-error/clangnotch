@@ -103,7 +103,6 @@ final class ClaudeCodeManager: ObservableObject {
     /// The only tool whose in-flight presence is a wait on the user. Any other tool looks the same
     /// in the JSONL blocked or slow, so those are left to the `permission_prompt` Notification hook.
     private let questionToolName = ClaudeTurnReader.questionTool
-    private let wrapUpToolName = ClaudeTurnReader.wrapUpTool
     /// A question found during history load still waits only if the transcript was written this recently.
     private let questionWaitStaleAfter: TimeInterval = 300
     /// A message line older than this is history, not activity: Claude Code re-appends old
@@ -178,6 +177,7 @@ final class ClaudeCodeManager: ObservableObject {
         debugLog("[ClaudeCode] Scanning for sessions...")
 
         clearEndedSessions()
+        followPermissionPrompts()
         let recentThreshold = Date().addingTimeInterval(-SessionRetention.keepSeconds)
         let pinned = SessionRetention.pinned
         var listedFiles = Set<String>()
@@ -815,7 +815,7 @@ final class ClaudeCodeManager: ObservableObject {
             let end = handle.seekToEndOfFile()
             sessionJSONLPaths[session.id] = jsonlFile.path
             let unfinished = loadRecentHistoryForSession(from: jsonlFile, sessionId: session.id, upTo: end)
-            sessionTails[session.id] = SessionFileTail(handle: handle, position: end, buffer: unfinished, label: "claude." + session.id)
+            sessionTails[session.id] = SessionFileTail(handle: handle, position: end, buffer: unfinished, label: "claude." + session.id, file: jsonlFile)
             linesAhead[session.id] = ClaudeLinesAhead()
             if sessionStates[session.id]?.title == nil {
                 sessionStates[session.id]?.title = Self.latestTitle(in: jsonlFile)
@@ -824,13 +824,16 @@ final class ClaudeCodeManager: ObservableObject {
             return
         }
 
-        let sessionId = session.id
+        watchTranscript(jsonlFile.path, sessionId: session.id)
+        readNewSessionDataForSession(sessionId: session.id)
+    }
+
+    private func watchTranscript(_ path: String, sessionId: String) {
         guard let tail = sessionTails[sessionId], let ahead = linesAhead[sessionId],
-              let watch = FileWatch(path: jsonlFile.path, events: [.write, .extend], queue: tail.queue, onChange: { [weak self] in
+              let watch = FileWatch(path: path, events: [.write, .extend, .rename, .delete], queue: tail.queue, onChange: { [weak self] in
                   Self.readAhead(tail, into: ahead, sessionId: sessionId, for: self)
               }) else { return }
-        sessionWatchers[session.id] = watch
-        readNewSessionDataForSession(sessionId: session.id)
+        sessionWatchers[sessionId] = watch
     }
 
     private func stopWatchingSession(id sessionId: String) {
@@ -919,11 +922,12 @@ final class ClaudeCodeManager: ObservableObject {
     private func readNewSessionDataForSession(sessionId: String, from expected: SessionFileTail? = nil) {
         guard let tail = sessionTails[sessionId], expected.map({ $0 === tail }) ?? true else { return }
         let ahead = linesAhead[sessionId]
-        let taken = tail.queue.sync { () -> (lines: [ClaudeLine], grew: Bool) in
+        let taken = tail.queue.sync { () -> (lines: [ClaudeLine], grew: Bool, replaced: Bool) in
             let read = tail.readNew()
             defer { ahead?.lines = []; ahead?.grew = false }
-            return ((ahead?.lines ?? []) + read.lines.compactMap(ClaudeLine.init), (ahead?.grew ?? false) || read.grew)
+            return ((ahead?.lines ?? []) + read.lines.compactMap(ClaudeLine.init), (ahead?.grew ?? false) || read.grew, tail.tookReplacement())
         }
+        if taken.replaced, let path = sessionJSONLPaths[sessionId] { watchTranscript(path, sessionId: sessionId) }
         guard taken.grew else { return }
         for line in taken.lines {
             applyLine(line, sessionId: sessionId)
@@ -964,11 +968,12 @@ final class ClaudeCodeManager: ObservableObject {
         for sessionId in sessionStates.keys {
             guard var sessionState = sessionStates[sessionId] else { continue }
             // A remote session has no JSONL to reveal an Esc-interrupted turn (which sends
-            // neither PostToolUse nor Stop), so its tools and prompts time out too.
+            // neither PostToolUse nor Stop), so its tools and approval flag time out too. A
+            // question waits for its answer, or for the registry to say it is over.
             guard !sessionState.isAwaitingInput else { continue }
             let isRemote = sessionState.entrypoint == .ssh
             guard isRemote || (!sessionState.needsPermission && sessionState.activeTools.isEmpty),
-                  sessionState.isActive || sessionState.needsPermission || sessionState.isAwaitingInput else { continue }
+                  sessionState.isActive || sessionState.needsPermission else { continue }
             let lastActivity = sessionState.lastUpdateTime ?? sessionState.turnStartTime ?? .distantPast
             let remaining = turnSafetyTimeout - now.timeIntervalSince(lastActivity)
             if remaining > 0 {
@@ -981,7 +986,6 @@ final class ClaudeCodeManager: ObservableObject {
             sessionState.showStagedWrapUp()
             if isRemote {
                 sessionState.activeTools.removeAll()
-                sessionState.pendingInputRequests.removeAll()
                 sessionState.needsPermission = false
             }
             sessionStates[sessionId] = sessionState
@@ -1172,7 +1176,8 @@ final class ClaudeCodeManager: ObservableObject {
             session: sessionId, now: now, at: lineDate, replaying: isLoadingHistoryBySession[sessionId] == true,
             source: source, toolResult: toolResult, answeredByHook: completedQuestionHookIDs[sessionId] ?? [],
             dismissed: dismissedInputRequestIDs,
-            nextStepWaitsForHook: AppSettings.shared.experimentalClaudeNextStepAnswers))
+            nextStepWaitsForHook: AppSettings.shared.experimentalClaudeNextStepAnswers,
+            promptOpen: sessionState.needsPermission && registryRecord(of: sessionId)?.isWaiting == true))
         turnReaders[sessionId] = reader
         var permissionRefreshes = 0
         for effect in effects {
@@ -1216,6 +1221,40 @@ final class ClaudeCodeManager: ObservableObject {
         syncStateIfSelected(sessionId)
         for _ in 0..<permissionRefreshes { updateSessionsNeedingPermission() }
         objectWillChange.send()
+    }
+
+    /// A `PermissionRequest` hook: the call its prompt asks about, so another tool's result can't end the wait.
+    func notePermissionPrompt(_ json: [String: Any]) {
+        guard let path = json["transcript_path"] as? String, let toolName = json["tool_name"] as? String,
+              toolName != questionToolName else { return }
+        catchUp(transcript: path)
+        guard let sessionId = sessionId(forTranscript: path) else { return }
+        if json["agent_id"] == nil {
+            sessionStates[sessionId]?.promptedCalls.append(ClaudeToolCall(name: toolName, input: json["tool_input"]))
+        } else {
+            sessionStates[sessionId]?.promptedCalls = []
+        }
+        syncStateIfSelected(sessionId)
+    }
+
+    /// The registry says `waiting` while a prompt is open, whoever asked: once it has, its leaving
+    /// that ends the wait, however long the approved tool then runs.
+    private func followPermissionPrompts() {
+        for (sessionId, state) in sessionStates where state.needsPermission {
+            guard let record = registryRecord(of: sessionId) else { continue }
+            if record.isWaiting {
+                guard !state.promptSeenWaiting else { continue }
+                sessionStates[sessionId]?.promptSeenWaiting = true
+                syncStateIfSelected(sessionId)
+            } else if state.promptSeenWaiting {
+                clearPermissionCheckForSession(sessionId: sessionId)
+            }
+        }
+    }
+
+    private func registryRecord(of sessionId: String) -> LiveSessionRecord? {
+        guard let path = sessionJSONLPaths[sessionId] else { return nil }
+        return liveSessionRecords()?[URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]
     }
 
     func dismissPermission(sessionId: String) {
@@ -1288,6 +1327,7 @@ final class ClaudeCodeManager: ObservableObject {
         debugLog("[ClaudeCode] [\(Date())] Notification hook: session \(sessionId.prefix(8))... needs permission (\(notificationType))")
         sessionState.needsPermission = true
         sessionStates[sessionId] = sessionState
+        followPermissionPrompts()
         syncStateIfSelected(sessionId)
         updateSessionsNeedingPermission()
         objectWillChange.send()
@@ -1401,6 +1441,8 @@ final class ClaudeCodeManager: ObservableObject {
         let entrypoint: ClaudeEntrypoint?
         let hostSessionId: String?
         var processPid: Int = 0
+        /// A prompt or question is open.
+        var isWaiting = false
     }
 
     /// From Claude Code's registry (`~/.claude/sessions/<pid>.json`). nil when the registry doesn't
@@ -1437,7 +1479,8 @@ final class ClaudeCodeManager: ObservableObject {
                 statusChangedAt: (record["statusUpdatedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 entrypoint: entrypoint == .unknown ? nil : entrypoint,
                 hostSessionId: record["hostSessionId"] as? String,
-                processPid: pid
+                processPid: pid,
+                isWaiting: status == "waiting"
             )
         }
         for (conversationId, job) in jobs {
@@ -1568,10 +1611,14 @@ final class ClaudeCodeManager: ObservableObject {
 
         let now = Date()
         // Any event after a prompt means the user answered it (a denied permission never
-        // sends PostToolUse, so this can't wait for the tool's own end).
+        // sends PostToolUse, so this can't wait for the tool's own end). Not another tool's
+        // event while the host's registry still says `waiting`: `Resumed` comes after that.
         if event != "Notification" {
             sessionState.pendingInputRequests.removeAll { $0.id == "notification" }
-            sessionState.needsPermission = false
+            let isToolEvent = ["PreToolUse", "PostToolUse", "PostToolUseFailure"].contains(event)
+            if !isToolEvent || !remoteRegistry.values.contains(where: { $0.conversation == conversationId && $0.waiting != nil }) {
+                sessionState.needsPermission = false
+            }
         }
 
         switch event {
@@ -1607,7 +1654,7 @@ final class ClaudeCodeManager: ObservableObject {
                 var tool = sessionState.activeTools.remove(at: index)
                 sessionState.pendingInputRequests.removeAll { $0.id == tool.id }
                 tool.endTime = now
-                if event == "PostToolUse" { logChange(tool.change?.counted(by: json["tool_response"]), sessionId: session.id) }
+                if event == "PostToolUse" { logChange(Self.remoteChange(of: tool, json), sessionId: session.id) }
                 sessionState.recentTools.insert(tool, at: 0)
                 if sessionState.recentTools.count > 10 { sessionState.recentTools.removeLast() }
             }
@@ -1671,6 +1718,15 @@ final class ClaudeCodeManager: ObservableObject {
         resetIdleTimer()
     }
 
+    /// The hook script sends a tool's input cut short, and the lines it changed counted on the host.
+    private static func remoteChange(of tool: ClaudeToolExecution, _ json: [String: Any]) -> ToolChange? {
+        guard let counts = json["clangnotch_change"] as? [String: Int], let added = counts["added"], let removed = counts["removed"] else {
+            return tool.change
+        }
+        let file = (json["tool_input"] as? [String: Any])?["file_path"] as? String
+        return ToolChange(file: tool.change?.file ?? file ?? "", lines: tool.change?.lines ?? [], added: added, removed: removed)
+    }
+
     private var remoteTranscriptTurns: [String: String] = [:]
     private var remoteTranscriptTools: [String: Set<String>] = [:]
 
@@ -1681,7 +1737,7 @@ final class ClaudeCodeManager: ObservableObject {
     func handleRemoteTranscript(host: String, file: String, lines: Data, skew: TimeInterval, history: Bool) {
         let fileConversation = file.hasSuffix(".jsonl") ? String(file.dropLast(6)) : file
         for line in lines.split(separator: 0x0A) {
-            guard let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+            guard let json = JSONLLine.object(Data(line)),
                   json["isSidechain"] as? Bool != true,
                   let type = json["type"] as? String, type == "user" || type == "assistant",
                   let message = json["message"] as? [String: Any],
@@ -1708,7 +1764,7 @@ final class ClaudeCodeManager: ObservableObject {
                 for result in results {
                     send("PostToolUse", ["tool_use_id": result["tool_use_id"] as? String ?? ""])
                 }
-                if texts.contains(where: { $0.contains("[Request interrupted") }) {
+                if texts.contains(where: ClaudeTurnReader.isInterruption) {
                     send("Interrupted")
                 } else if results.isEmpty, let prompt = texts.first(where: { ClaudeTurnReader.shownPrompt($0) != nil }) {
                     remoteTranscriptTools[conversation] = nil
@@ -1721,9 +1777,7 @@ final class ClaudeCodeManager: ObservableObject {
                     send("PreToolUse", ["tool_name": block["name"] as? String ?? "Tool", "tool_use_id": id,
                                         "tool_input": block["input"] ?? [String: Any]()])
                 }
-                if texts.contains(where: { $0.contains("[Request interrupted") }) {
-                    send("Interrupted")
-                } else if message["stop_reason"] as? String == "end_turn", !texts.isEmpty,
+                if message["stop_reason"] as? String == "end_turn", !texts.isEmpty,
                           let id = message["id"] as? String, remoteTranscriptTurns[conversation] != id {
                     remoteTranscriptTurns[conversation] = id
                     send("Stop", ["last_assistant_message": texts.joined(separator: "\n")])
@@ -1799,19 +1853,28 @@ final class ClaudeCodeManager: ObservableObject {
     private func extractCwd(from jsonlFile: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: jsonlFile) else { return nil }
         defer { try? handle.close() }
-        let data = handle.readData(ofLength: 32_768)
-        // Decode leniently: the 32 KB cut can split a multi-byte character, and a strict
-        // decode would then fail and lose the path.
-        let text = String(decoding: data, as: UTF8.self)
-        guard let start = text.range(of: "\"cwd\":\"") else { return nil }
-        let rest = text[start.upperBound...]
-        guard let end = rest.firstIndex(of: "\"") else { return nil }
-        let path = String(rest[..<end])
-        return path.isEmpty ? nil : path
+        // `cwd` comes after a line's message, and the first message can be a paste or a picture.
+        let marker = Data(#""cwd":""#.utf8)
+        var head = Data()
+        var searched = 0
+        while head.count < Self.cwdSearchBytes, let chunk = try? handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            head.append(chunk)
+            guard let key = head.range(of: marker, in: searched..<head.count) else {
+                searched = max(0, head.count - marker.count)
+                continue
+            }
+            guard let end = head[key.upperBound...].firstIndex(of: UInt8(ascii: "\"")) else {
+                searched = key.lowerBound
+                continue
+            }
+            let path = String(decoding: head[key.upperBound..<end], as: UTF8.self)
+            return path.isEmpty ? nil : path
+        }
+        return nil
     }
 
-    /// `.distantPast` when there's no JSONL (an IDE lock with no Claude history), so real
-    /// sessions win the limited slots over an empty editor window.
+    private static let cwdSearchBytes = 16 * 1024 * 1024
+
     /// Where a local session's transcript is: its folder under ~/.claude/projects, named by its conversation.
     func transcript(of session: ClaudeSession) -> URL? {
         session.conversation.map { projectsDir.appendingPathComponent(session.projectKey).appendingPathComponent($0 + ".jsonl") }

@@ -71,10 +71,6 @@ enum SensitiveFiles {
         return try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
-    static func hasGuardHook(in data: Data?, socket: String = HookSocket.path) -> Bool {
-        guardHookPlace(in: data, socket: socket) != nil
-    }
-
     /// Where among `PreToolUse`'s groups the pre-run check's hook is, as ClangNotch writes it;
     /// nil when it is missing or hooks are off. Codex trusts a hook by this place.
     static func guardHookPlace(in data: Data?, socket: String = HookSocket.path) -> Int? {

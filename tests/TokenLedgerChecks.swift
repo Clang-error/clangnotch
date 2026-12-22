@@ -55,6 +55,51 @@ struct TokenLedgerChecks {
         _ = TokenLedgerReader.read(.claude, path: a, key: a, into: &book, seen: &seen, calendar: utc)
         precondition(book.days["2026-12-03"]!.total == 373 && book.marks[a]!.offset == Int64(first.utf8.count + 1))
 
+        // Usage that grows as the message streams, also between two reads and past a rewrite.
+        let c = folder + "/c.jsonl"
+        var streamed = TokenLedger.Book()
+        func growing(_ output: Int, _ time: String = "2026-12-05T23:59:59.000Z") -> String {
+            claude("msg_g", request: "req_g", time: time, input: 7, output: output, read: 100)
+        }
+        func readC() { _ = TokenLedgerReader.read(.claude, path: c, key: c, into: &streamed, seen: &seen, calendar: utc) }
+        write(c, [growing(3), growing(40)])
+        readC()
+        precondition(streamed.days["2026-12-05"] == .init(input: 7, output: 40, cacheRead: 100), "\(streamed.days)")
+        append(c, growing(90, "2026-12-06T00:00:01.000Z") + "\n" + growing(60) + "\n")
+        readC()
+        precondition(streamed.days["2026-12-05"]!.output == 90 && streamed.days["2026-12-06"] == nil, "What it grew by, on the message's day")
+        write(c, [growing(95)])
+        readC()
+        precondition(streamed.days["2026-12-05"] == .init(input: 7, output: 95, cacheRead: 100))
+        let d = folder + "/d.jsonl"
+        write(d, [growing(3), growing(95)])
+        _ = TokenLedgerReader.read(.claude, path: d, key: d, into: &streamed, seen: &seen, calendar: utc)
+        precondition(streamed.days["2026-12-05"]!.output == 95, "Carried into another file it adds nothing")
+        let stored = try! JSONDecoder().decode(TokenLedger.Book.self, from: JSONEncoder().encode(streamed))
+        precondition(stored == streamed && stored.marks[c]?.last?.count.output == 95)
+        precondition((try! JSONDecoder().decode(TokenLedger.Mark.self, from: Data(#"{"offset":5}"#.utf8))).last == nil, "An older mark still reads")
+
+        // A ledger of version 1, which counted a message at its first usage, and one whose file is gone.
+        var old = TokenLedger(version: 1)
+        var oldSeen = TokenLedgerReader.Seen()
+        let gone = claude("msg_gone", request: "req_gone", time: "2026-11-01T10:00:00.000Z", input: 0, output: 9)
+        let planned = #"{"type":"PLANNER_RESPONSE","step_index":1,"created_at":"2026-12-05T10:00:00Z","input_tokens":4,"output_tokens":1}"#
+        let steps = folder + "/steps.jsonl"
+        write(d, [gone, growing(3)])
+        write(steps, [planned])
+        _ = TokenLedgerReader.read(.claude, path: d, key: d, into: &old.claude, seen: &oldSeen, calendar: utc)
+        _ = TokenLedgerReader.read(.gemini, path: steps, key: "talk", into: &old.gemini, seen: &oldSeen, calendar: utc)
+        write(d, [growing(3), growing(95)])
+        TokenLedgerReader.readClaude([d], into: &old, seen: &oldSeen, calendar: utc)
+        precondition(old.version == TokenLedger.version && old.claude.days["2026-12-05"] == .init(input: 7, output: 95, cacheRead: 100), "Counted anew")
+        precondition(old.claude.days["2026-11-01"]!.output == 9, "A day whose files are gone stays")
+        write(c, [gone, growing(95)])
+        old.gemini.marks["talk"]!.offset += 1
+        TokenLedgerReader.readClaude([d, c], into: &old, seen: &oldSeen, calendar: utc)
+        _ = TokenLedgerReader.read(.gemini, path: steps, key: "talk", into: &old.gemini, seen: &oldSeen, calendar: utc)
+        precondition(old.claude.days["2026-11-01"]!.output == 9 && old.claude.days["2026-12-05"]!.output == 95 && old.gemini.days["2026-12-05"]!.total == 5,
+                     "What was counted before the recount isn't counted twice: \(old.claude.days) \(old.gemini.days)")
+
         // Local days.
         let seoul = DayKeys(timeZone: TimeZone(identifier: "Asia/Seoul")!)
         precondition(seoul.day(iso: "2026-12-03T23:30:00.000Z") == "2026-12-04")

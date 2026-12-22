@@ -7,6 +7,7 @@ import Foundation
 ///   message is written once per content block, and resumed or forked sessions carry earlier
 ///   messages into new files: counted once by `message.id` + `requestId` across all files
 ///   (measured 2026-12-04: half the usage lines repeat one, a third of messages are in several files).
+///   A message's usage can grow from line to line as it streams: what it grew by is added.
 /// - Codex: each thread's `tokens_used` in `state_5.sqlite` (its rollout's last `total_tokens`,
 ///   cached input included), spread over the days its turns started (`thread_history_1.sqlite`);
 ///   a thread with no turns on the day it was last updated. Most rollouts are zstd-compressed
@@ -15,7 +16,8 @@ import Foundation
 ///   out), once per conversation and step.
 /// - A day is the local calendar day of the line's own time.
 struct TokenLedger: Codable, Equatable {
-    static let version = 1
+    /// 1 counted a message at its first usage only.
+    static let version = 2
 
     struct Count: Codable, Equatable {
         var input: Int64 = 0
@@ -32,6 +34,12 @@ struct TokenLedger: Codable, Equatable {
             lhs.cacheRead += rhs.cacheRead
             lhs.cacheWrite += rhs.cacheWrite
         }
+
+        /// How far each part passes `other`'s; one that doesn't adds nothing.
+        func larger(than other: Count) -> Count {
+            Count(input: max(input - other.input, 0), output: max(output - other.output, 0),
+                  cacheRead: max(cacheRead - other.cacheRead, 0), cacheWrite: max(cacheWrite - other.cacheWrite, 0))
+        }
     }
 
     struct Mark: Codable, Equatable {
@@ -40,6 +48,14 @@ struct TokenLedger: Codable, Equatable {
         /// Codex: the thread's tokens and how they were spread, replaced as the thread grows.
         var tokens: Int64?
         var days: [String: Int64]?
+        /// Claude: the last message counted, which can still grow in the lines after `offset`.
+        var last: Message?
+    }
+
+    struct Message: Codable, Equatable {
+        let key: UInt64
+        let day: String
+        var count: Count
     }
 
     struct Book: Codable, Equatable {
@@ -47,6 +63,11 @@ struct TokenLedger: Codable, Equatable {
         var days: [String: Count] = [:]
         /// By path (Claude, Gemini) or thread id (Codex).
         var marks: [String: Mark] = [:]
+
+        /// After counting anew: a day some of whose transcripts are gone by now keeps what it had.
+        mutating func keepLarger(_ before: [String: Count]) {
+            days.merge(before) { $0.total >= $1.total ? $0 : $1 }
+        }
     }
 
     var version = TokenLedger.version
@@ -74,7 +95,7 @@ enum TokenLedgerReader {
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()).map(Int64.init) ?? 0
         if size == mark.offset { return false }
-        if size < mark.offset { mark = TokenLedger.Mark() }
+        if size < mark.offset { mark = TokenLedger.Mark(last: mark.last) }
         try? handle.seek(toOffset: UInt64(mark.offset))
 
         let needle = Array((agent == .claude ? #""usage":{"# : #""PLANNER_RESPONSE""#).utf8)
@@ -94,7 +115,7 @@ enum TokenLedgerReader {
                     let line = UnsafeBufferPointer(start: base + start, count: end - start)
                     if contains(line, needle) {
                         switch agent {
-                        case .claude: addClaude(line, book: &book, seen: &seen, calendar: calendar)
+                        case .claude: addClaude(line, last: &mark.last, book: &book, seen: &seen, calendar: calendar)
                         case .gemini: addGemini(line, conversation: key, book: &book, seen: &seen, calendar: calendar)
                         }
                     }
@@ -111,10 +132,26 @@ enum TokenLedgerReader {
         return true
     }
 
+    /// Adds what `paths` grew by. An older version's ledger is counted again from the transcripts
+    /// still there; the messages it had seen stay seen, since a file can carry one whose own is gone.
+    static func readClaude(_ paths: [String], into ledger: inout TokenLedger, seen: inout Seen, calendar: DayKeys) {
+        let before = ledger.version < TokenLedger.version ? ledger.claude.days : nil
+        var earlier = Seen()
+        if before != nil {
+            ledger.claude = TokenLedger.Book()
+            ledger.version = TokenLedger.version
+            swap(&earlier, &seen)
+        }
+        for path in paths { _ = read(.claude, path: path, key: path, into: &ledger.claude, seen: &seen, calendar: calendar) }
+        guard let before else { return }
+        ledger.claude.keepLarger(before)
+        seen.formUnion(earlier)
+    }
+
     // MARK: Lines
 
-    static func addClaude(_ line: UnsafeBufferPointer<UInt8>, book: inout TokenLedger.Book, seen: inout Seen,
-                          calendar: DayKeys) {
+    static func addClaude(_ line: UnsafeBufferPointer<UInt8>, last: inout TokenLedger.Message?,
+                          book: inout TokenLedger.Book, seen: inout Seen, calendar: DayKeys) {
         guard contains(line, Array(#""type":"assistant""#.utf8)),
               let usageAt = lastIndex(of: Array(#""usage":{"#.utf8), in: line),
               let usage = object(in: line, from: usageAt + 8),
@@ -122,13 +159,22 @@ enum TokenLedgerReader {
               let time = string(after: #""timestamp":""#, in: line),
               let day = calendar.day(iso: time) else { return }
         let request = string(after: #""requestId":""#, in: line) ?? ""
-        guard seen.insert(hash(id + ":" + request)).inserted else { return }
+        let key = hash(id + ":" + request)
+        let isNew = seen.insert(key).inserted
+        guard isNew || last?.key == key else { return }
         var count = TokenLedger.Count()
         count.input = number(usage["input_tokens"])
         count.output = number(usage["output_tokens"])
         count.cacheRead = number(usage["cache_read_input_tokens"])
         count.cacheWrite = number(usage["cache_creation_input_tokens"])
+        if !isNew, let known = last {
+            let grown = count.larger(than: known.count)
+            book.days[known.day, default: .init()] += grown
+            last?.count += grown
+            return
+        }
         book.days[day, default: .init()] += count
+        last = TokenLedger.Message(key: key, day: day, count: count)
     }
 
     static func addGemini(_ line: UnsafeBufferPointer<UInt8>, conversation: String, book: inout TokenLedger.Book,

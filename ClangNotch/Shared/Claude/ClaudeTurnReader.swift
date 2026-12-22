@@ -21,12 +21,14 @@ struct ClaudeTurnReader {
         var dismissed: Set<String> = []
         /// The next-step box waits a moment for the Stop hook that lights its buttons.
         var nextStepWaitsForHook = false
+        /// The registry says a prompt is open right now.
+        var promptOpen = false
     }
 
     enum Effect {
         case tokens(Int, model: String?)
         case change(ToolChange)
-        /// A tool's result came: a permission prompt for it is over. `wasAsking`: the session showed one.
+        /// A permission prompt is over: its tool's result came, or the turn ended. `wasAsking`: the session showed one.
         case permissionAnswered(wasAsking: Bool)
         case holdNextStep
         /// The turn's answer is out. Whether it is announced now or waits on subagents and shells
@@ -61,7 +63,10 @@ struct ClaudeTurnReader {
             case "thinking":
                 state.isThinking = true
             case "text":
-                if (block["text"] as? String)?.contains("[Request interrupted by user") == true { state.dropTurn() }
+                if role == "user", let text = block["text"] as? String, Self.isInterruption(text) {
+                    if state.needsPermission { effects.append(.permissionAnswered(wasAsking: true)) }
+                    state.dropTurn()
+                }
             case "tool_use":
                 state.isThinking = false
                 start(block, in: &state, context)
@@ -127,7 +132,7 @@ struct ClaudeTurnReader {
         tool.description = (input as? [String: Any])?["description"] as? String
         tool.change = ToolChange.claude(toolName: name, input: input)
         tool.command = ClaudeToolExecution.command(from: input)
-        tool.requestDetail = (input as? [String: Any]).map { PermissionText.detail(of: $0, toolName: name) }
+        tool.call = ClaudeToolCall(name: name, input: input)
         state.activeTools.append(tool)
         if name == Self.questionTool, !context.dismissed.contains(id) {
             state.pendingInputRequests.append(ClaudeInputRequest(id: id, input: input))
@@ -136,8 +141,14 @@ struct ClaudeTurnReader {
 
     private func finish(_ id: String, failed: Bool, in state: inout ClaudeCodeState, _ context: Context, _ effects: inout [Effect]) {
         state.pendingInputRequests.removeAll { $0.id == id && !$0.isWrapUp }
-        effects.append(.permissionAnswered(wasAsking: state.needsPermission))
-        state.needsPermission = false
+        let call = state.activeTools.first { $0.id == id }?.call
+        // Tools run side by side, and several can ask at once: another one's result leaves the prompt open.
+        let named = !state.promptedCalls.isEmpty
+        if let answered = state.promptedCalls.firstIndex(where: { call?.isSame(as: $0) == true }) { state.promptedCalls.remove(at: answered) }
+        if named ? state.promptedCalls.isEmpty : !context.promptOpen {
+            effects.append(.permissionAnswered(wasAsking: state.needsPermission))
+            state.needsPermission = false
+        }
         if let index = state.activeTools.firstIndex(where: { $0.id == id }) {
             var done = state.activeTools.remove(at: index)
             done.endTime = max(context.at ?? context.now, done.startTime)
@@ -159,6 +170,10 @@ struct ClaudeTurnReader {
         state.turnStartTime = nil
         state.peerTurn = false
         guard spoke else { return }
+        if stop == "end_turn", !state.promptedCalls.isEmpty {
+            effects.append(.permissionAnswered(wasAsking: state.needsPermission))
+            state.needsPermission = false
+        }
         // As the app does, a turn that ends well checks off its plan.
         if stop == "end_turn", state.todosArePlan {
             for index in state.todos.indices { state.todos[index].status = .completed }
@@ -191,13 +206,19 @@ struct ClaudeTurnReader {
         return .tokens(max(tokens - before, 0), model: message["model"] as? String)
     }
 
+    /// The user line Claude Code writes when the person stops a turn. The words anywhere else are
+    /// someone quoting it.
+    static func isInterruption(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[Request interrupted by user")
+    }
+
     /// A prompt worth showing: not empty, not a tag Claude Code adds, not its own caveat or an
     /// interruption. Pasted text counts as the person's whatever it says, without the tag around it.
     static func shownPrompt(_ raw: String) -> String? {
         let whole = NSRange(raw.startIndex..., in: raw)
         let typed = pasted.stringByReplacingMatches(in: raw, range: whole, withTemplate: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.hasPrefix("<"), !typed.hasPrefix("Caveat:"), !typed.contains("[Request interrupted") else { return nil }
+        guard !typed.hasPrefix("<"), !typed.hasPrefix("Caveat:"), !isInterruption(typed) else { return nil }
         let prompt = pasted.stringByReplacingMatches(in: raw, range: whole, withTemplate: "$2")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return prompt.isEmpty ? nil : prompt
@@ -216,6 +237,7 @@ extension ClaudeCodeState {
         pendingInputRequests.removeAll()
         stagedWrapUp = nil
         turnStartTime = nil
+        needsPermission = false
     }
 
     /// The conversation preview: the person's prompts and the assistant's words, the last 30.
@@ -227,8 +249,7 @@ extension ClaudeCodeState {
             }
         case "assistant":
             let words = ((message["content"] as? [[String: Any]]) ?? []).compactMap { block -> String? in
-                guard block["type"] as? String == "text", let text = block["text"] as? String,
-                      !text.contains("[Request interrupted") else { return nil }
+                guard block["type"] as? String == "text", let text = block["text"] as? String else { return nil }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : trimmed
             }
@@ -315,7 +336,7 @@ struct ClaudeLine {
     let json: [String: Any]
 
     init?(_ text: String) {
-        guard let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
+        guard let json = JSONLLine.object(Data(text.utf8)) else { return nil }
         self.json = json
         let type = json["type"] as? String
         let message = json["message"] as? [String: Any]

@@ -9,10 +9,10 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 
 def method(source, name):
-    prefix = '    private func ' if '    private func ' + name + '(' in source else '    func '
+    prefix = next(p for p in ('    private func ', '    private static func ', '    func ') if p + name + '(' in source)
     start = source.index(prefix + name + '(')
     end = source.index('\n    }', start) + len('\n    }')
-    return source[start:end].replace('private func', 'func', 1)
+    return source[start:end].replace('private ', '', 1)
 
 def formatter(source, name):
     start = source.index('    private static let ' + name + ':')
@@ -81,12 +81,14 @@ final class ClaudeFixture {
     var runningSubagents: [ClaudeSubagent] = []
     func subagents(inTranscriptAt: String, waitingOn: [ClaudeToolExecution]) -> [ClaudeSubagent] { runningSubagents }
     let questionToolName = "AskUserQuestion"
-    let wrapUpToolName = "mcp__ccd_turn__wrap_up"
+    var remoteRegistry: [String: (conversation: String, waiting: String?)] = [:]
+    var changes: [ToolChange?] = []
+    func watchTranscript(_ path: String, sessionId: String) {}
     let questionWaitStaleAfter: TimeInterval = 300
     let staleLineAfter: TimeInterval = 120
     let turnSafetyTimeout: TimeInterval = 300
     func holdsWrapUpForStopHook(_ sessionId: String) -> Bool { false }
-    func logChange(_ change: ToolChange?, sessionId: String) {}
+    func logChange(_ change: ToolChange?, sessionId: String) { changes.append(change) }
     func auditClaudeMessage(_ message: [String: Any], sessionId: String) {}
     func logSubagentChanges(transcript: String) {}
     func updateSessionsNeedingPermission() {}
@@ -101,7 +103,12 @@ start = claude.index('    private static let historyTailBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static let shellSearchBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
-for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents','runningShells']:
+start = claude.index('    private static let cwdSearchBytes')
+swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
+swift += method(claude, 'remoteChange') + '\n'
+swift += 'var remoteTranscriptTurns: [String: String] = [:]\nvar remoteTranscriptTools: [String: Set<String>] = [:]\n'
+for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents','runningShells',
+             'notePermissionPrompt','followPermissionPrompts','registryRecord','handleRemoteTranscript','extractCwd']:
     swift += method(claude, name) + '\n'
 swift += '}\nfinal class CodexFixture {\n' + common + '''
     var state = CodexState()
@@ -614,6 +621,86 @@ swift += '''}
         remote.handleRemoteHook(host: "fixture", json: ["session_id":"remote", "hook_event_name":"Stop"])
         precondition(remote.sessionStates[remoteId]?.isAwaitingInput == false)
 
+        // An SSH host's approval while another tool there finishes.
+        func remoteEvent(_ event: String, _ fields: [String: Any] = [:], id: String = "remote") {
+            remote.handleRemoteHook(host: "fixture", json: fields.merging(["session_id": id, "hook_event_name": event]) { $1 })
+        }
+        remote.remoteRegistry["fixture/1.json"] = ("remote", "permission")
+        remoteEvent("PreToolUse", ["tool_use_id": "ra", "tool_name": "WebFetch"])
+        remoteEvent("Notification", ["notification_type": "permission_prompt"])
+        remoteEvent("PostToolUse", ["tool_use_id": "ra", "tool_name": "WebFetch"])
+        precondition(remote.sessionStates[remoteId]?.needsPermission == true, "Another tool's end leaves an SSH approval open")
+        remote.remoteRegistry["fixture/1.json"] = ("remote", nil)
+        remoteEvent("Resumed")
+        precondition(remote.sessionStates[remoteId]?.needsPermission == false)
+        remoteEvent("Notification", ["notification_type": "permission_prompt"])
+        remote.sessionStates[remoteId]?.lastUpdateTime = Date(timeIntervalSinceNow: -600)
+        remote.markAllSessionsIdle()
+        precondition(remote.sessionStates[remoteId]?.needsPermission == false && remote.sessionStates[remoteId]?.isActive == false, "A silent SSH approval times out")
+        // Its changed lines come counted, its answer with the Stop.
+        remote.changes = []
+        remoteEvent("PreToolUse", ["tool_use_id": "rw", "tool_name": "Write", "tool_input": ["file_path": "/x/a.txt", "content": "one"]])
+        remoteEvent("PostToolUse", ["tool_use_id": "rw", "tool_name": "Write", "tool_input": ["file_path": "/x/a.txt"], "clangnotch_change": ["added": 300, "removed": 2]])
+        remoteEvent("PreToolUse", ["tool_use_id": "rm", "tool_name": "MultiEdit", "tool_input": ["file_path": "/x/b.txt"]])
+        remoteEvent("PostToolUse", ["tool_use_id": "rm", "tool_name": "MultiEdit", "tool_input": ["file_path": "/x/b.txt"], "clangnotch_change": ["added": 4, "removed": 5]])
+        precondition(remote.changes.map { $0?.added } == [300, 4] && remote.changes.map { $0?.removed } == [2, 5] && remote.changes[1]?.file == "/x/b.txt",
+                     "Lines counted on the host: \\(remote.changes)")
+        remoteEvent("Stop", ["last_assistant_message": "다 됐어요. 올릴까요?"])
+        precondition(remote.lastCompletedTurn?.answer == "다 됐어요. 올릴까요?")
+
+        // A host read by transcript: an answer that quotes the interruption line is an answer.
+        let readHost = ClaudeFixture()
+        func hostLine(_ type: String, _ message: [String: Any]) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["type": type, "sessionId": "read", "cwd": "/x", "timestamp": ISO8601DateFormatter().string(from: Date()), "message": message]) + Data([0x0A])
+        }
+        let quoting = "\\"[Request interrupted by user]\\" 줄을 읽습니다."
+        let hostLines = hostLine("user", ["role": "user", "content": "고쳐 줘"])
+            + hostLine("assistant", ["id": "h1", "role": "assistant", "stop_reason": "end_turn", "content": [["type": "text", "text": quoting]]])
+        readHost.handleRemoteTranscript(host: "h", file: "read.jsonl", lines: hostLines, skew: 0, history: false)
+        precondition(readHost.lastCompletedTurn?.answer == quoting, "Quoted, the words end no turn early")
+        readHost.lastCompletedTurn = nil
+        readHost.handleRemoteTranscript(host: "h", file: "read.jsonl", lines: hostLine("user", ["role": "user", "content": "계속"])
+            + hostLine("user", ["role": "user", "content": [["type": "text", "text": "[Request interrupted by user]"]]]), skew: 0, history: false)
+        let readId = readHost.remoteSessions["read"]!.id
+        precondition(readHost.sessionStates[readId]?.isActive == false && readHost.lastCompletedTurn == nil, "Claude Code's own line does")
+
+        // Two tools side by side, one waiting on a permission prompt.
+        func prompted(_ hook: [String: Any]?) -> ClaudeFixture {
+            let f = ClaudeFixture()
+            f.parseMessageForSession(["role": "assistant", "content": ["a", "b"].map { ["type": "tool_use", "id": $0, "name": "WebFetch", "input": ["url": "https://\\($0).example"]] as [String: Any] }], sessionId: "s")
+            if let hook { f.notePermissionPrompt(hook.merging(["transcript_path": "/test.jsonl"]) { $1 }) }
+            f.handleNotificationHook(transcriptPath: "/test.jsonl", notificationType: "permission_prompt")
+            return f
+        }
+        func finish(_ id: String, _ f: ClaudeFixture) {
+            f.parseMessageForSession(["role": "user", "content": [["type": "tool_result", "tool_use_id": id]]], sessionId: "s")
+        }
+        func registry(_ status: String) -> [String: ClaudeFixture.LiveSessionRecord] {
+            ["test": .init(terminalPid: 1, isIdle: status == "idle", waitsOnShells: false, statusChangedAt: Date(), entrypoint: nil, hostSessionId: nil, isWaiting: status == "waiting")]
+        }
+        let askB: [String: Any] = ["tool_name": "WebFetch", "tool_input": ["url": "https://b.example"]]
+        let hooked = prompted(askB)
+        finish("a", hooked)
+        precondition(hooked.state.needsPermission, "Another tool's result leaves the prompt open")
+        finish("b", hooked)
+        precondition(!hooked.state.needsPermission)
+        // A subagent's prompt: nothing in this transcript answers it, the registry does.
+        let background = prompted(askB.merging(["agent_id": "x"]) { $1 })
+        precondition(background.state.promptedCalls.isEmpty)
+        background.liveRecords = registry("waiting")
+        finish("a", background)
+        precondition(background.state.needsPermission, "The registry still says waiting")
+        background.followPermissionPrompts()
+        background.liveRecords = registry("busy")
+        background.followPermissionPrompts()
+        precondition(!background.state.needsPermission && background.state.hasActiveTools, "Leaving it ends the prompt while the tool still runs")
+        let untold = prompted(askB)
+        untold.liveRecords = registry("busy")
+        untold.followPermissionPrompts()
+        precondition(untold.state.needsPermission, "A host whose registry never says waiting isn't read as answered")
+        untold.dismissPermission(sessionId: "s")
+        precondition(!untold.state.needsPermission && untold.state.promptedCalls.isEmpty)
+
         let x = CodexFixture()
         var xs = CodexState()
         x.parseResponseItem(["type":"reasoning"], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
@@ -974,6 +1061,17 @@ swift += '''}
             precondition(f.sessionStates["s"]?.activeTools.map(\\.id) == ["t2"], "A read for a stopped session is not applied")
         }
 
+        // `cwd` behind a pasted picture, and at every place a 64 KB read can cut it.
+        do {
+            let file = folder.appendingPathComponent("cwd.jsonl")
+            for size in Array((65_536 - 60)...65_536) + [10, 5_000_000] {
+                try Data((#"{"message":"\\#(String(repeating: "x", count: size))","cwd":"/Users/me/my-앱","x":1}"# + "\\n" + #"{"cwd":"/Users/me/later"}"#).utf8).write(to: file)
+                precondition(ClaudeFixture().extractCwd(from: file) == "/Users/me/my-앱", "cwd after \\(size) bytes")
+            }
+            try Data(#"{"message":"no folder"}"#.utf8).write(to: file)
+            precondition(ClaudeFixture().extractCwd(from: file) == nil)
+        }
+
         // Usage limits when the rollout's last 256 KB start inside a Korean character.
         do {
             let rollout = FileManager.default.temporaryDirectory.appendingPathComponent("limits-\\(UUID().uuidString).jsonl")
@@ -1078,13 +1176,13 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
                     str(root/'ClangNotch/Shared/Models/ClaudeCodeModels.swift'),
                     str(root/'ClangNotch/Shared/Models/CodexModels.swift'),
                     str(root/'ClangNotch/Shared/Models/JSONLLineBuffer.swift'),
+                    str(root/'ClangNotch/Shared/Models/JSONLLine.swift'),
                     str(root/'ClangNotch/Shared/Models/SessionFileTail.swift'),
                     str(root/'ClangNotch/Shared/Codex/CodexActivityScan.swift'),
                     str(root/'ClangNotch/Shared/Codex/CodexScan.swift'),
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
                     str(root/'ClangNotch/Shared/Codex/CodexRollout.swift'),
                     str(root/'ClangNotch/Shared/Claude/ClaudeTurnReader.swift'),
-                    str(root/'ClangNotch/Shared/Hooks/PermissionText.swift'),
                     str(root/'ClangNotch/Core/Settings/SessionRetention.swift'),
                     str(root/'ClangNotch/Core/Settings/ShellWaitTime.swift'),
                     str(root/'ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift'),

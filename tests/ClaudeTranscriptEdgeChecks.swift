@@ -16,6 +16,12 @@ struct ClaudeTranscriptEdgeChecks {
         for broken in ["", "{\"type\":", "[]", "7", "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"te"] {
             precondition(ClaudeLine(broken) == nil, "not a line: \(broken)")
         }
+        func said(_ escaped: String) -> String? { ClaudeLine(#"{"type":"user","message":{"content":""# + escaped + #""}}"#)?.message?["content"] as? String }
+        precondition(said(#"cut \ud83d here"#) == "cut \u{FFFD} here" && said(#"\ude00x\uD83D"#) == "\u{FFFD}x\u{FFFD}", "half an emoji doesn't lose the line")
+        precondition(said(#"\ud83d\ude00 \ud83d"#) == "😀 \u{FFFD}", "a whole one beside it stays")
+        precondition(said(#"\\ud83d \ud83d"#) == #"\ud83d "# + "\u{FFFD}", "an escaped backslash is text")
+        precondition(ClaudeLine(#"{"a":"\ud83d"#) == nil, "a broken line is still broken")
+
         func kind(_ text: String) -> ClaudeLine.Kind? { ClaudeLine(text)?.kind }
         guard case .entry = kind(#"{"type":"future-kind","extra":{"x":1}}"#) else { preconditionFailure("a type it doesn't know is an entry") }
         guard case .entry = kind(#"{"type":"ai-title"}"#) else { preconditionFailure("a title line with no title is an entry") }
@@ -116,6 +122,58 @@ struct ClaudeTranscriptEdgeChecks {
         _ = reader.read(message: assistant("msg_4", [toolUse("toolu_2")]), into: &state, context(8))
         _ = reader.read(message: ["role": "user", "content": [text("[Request interrupted by user]")]], into: &state, context(9))
         precondition(state.activeTools.isEmpty && state.turnStartTime == nil && !state.isThinking, "an interruption drops the turn")
+        // The same words quoted.
+        let quote = "The line is `[Request interrupted by user]`, written as a user message."
+        var quoting = ClaudeTurnReader()
+        var quoted = ClaudeCodeState()
+        _ = quoting.read(message: assistant("w1", [toolUse("toolu_w", ClaudeTurnReader.wrapUpTool, ["ask": "다음은?", "recap": "끝"])]), into: &quoted, context(0))
+        effects = quoting.read(message: assistant("w2", [text(quote)], stop: "end_turn"), into: &quoted, context(8))
+        precondition(endings(effects).first?.elapsed == 8 && quoted.pendingInputRequests.map(\.id) == ["toolu_w"], "an answer quoting the words ends like any other")
+        precondition(quoted.recentMessages.last?.text == quote, "and shows in the preview")
+        _ = quoting.read(message: ["role": "user", "content": [text("왜 \"[Request interrupted by user]\"가 나와?")]], into: &quoted, context(9))
+        precondition(quoted.turnStartTime != nil, "a question about them starts a turn")
+        precondition(ClaudeTurnReader.isInterruption(" [Request interrupted by user for tool use]\n"), "Claude Code's own line")
+
+        // A permission prompt while tools run side by side.
+        let siteA = toolUse("web_a", "WebFetch", ["url": "https://a.example", "prompt": "read"])
+        let siteB = toolUse("web_b", "WebFetch", ["url": "https://b.example", "prompt": "read"])
+        func prompting(_ calls: [ClaudeToolCall]) -> (ClaudeTurnReader, ClaudeCodeState) {
+            var reader = ClaudeTurnReader()
+            var state = ClaudeCodeState()
+            _ = reader.read(message: assistant("p1", [siteA, siteB]), into: &state, context(0))
+            state.promptedCalls = calls
+            state.needsPermission = true
+            return (reader, state)
+        }
+        let callB = ClaudeToolCall(name: "WebFetch", input: ["prompt": "read", "url": "https://b.example", "timeout": 5])
+        var (prompt, waiting) = prompting([callB])
+        effects = prompt.read(message: result("web_a"), into: &waiting, context(1))
+        precondition(waiting.needsPermission && answered(effects) == 0 && waiting.activeTools.map(\.id) == ["web_b"], "another tool's result leaves the prompt open")
+        effects = prompt.read(message: result("web_b", error: true), into: &waiting, context(2))
+        precondition(!waiting.needsPermission && answered(effects) == 1 && waiting.promptedCalls.isEmpty, "its own result ends it")
+        for order in [["web_a", "web_b"], ["web_b", "web_a"]] {
+            (prompt, waiting) = prompting([callB, ClaudeToolCall(name: "WebFetch", input: ["prompt": "read", "url": "https://a.example"])])
+            _ = prompt.read(message: result(order[0]), into: &waiting, context(1))
+            precondition(waiting.needsPermission, "two prompts open: \(order[0])'s answer leaves the other")
+            _ = prompt.read(message: result(order[1]), into: &waiting, context(2))
+            precondition(!waiting.needsPermission, "both answered")
+        }
+        (prompt, waiting) = prompting([callB])
+        effects = prompt.read(message: assistant("p2", [text("끝")], stop: "end_turn"), into: &waiting, context(1))
+        precondition(!waiting.needsPermission && answered(effects) == 1, "the turn's end ends it")
+        (prompt, waiting) = prompting([callB])
+        effects = prompt.read(message: ["role": "user", "content": [text("[Request interrupted by user for tool use]")]], into: &waiting, context(1))
+        precondition(!waiting.needsPermission && answered(effects) == 1, "so does an interruption")
+        (prompt, waiting) = prompting([])
+        var open = context(1)
+        open.promptOpen = true
+        _ = prompt.read(message: result("web_a"), into: &waiting, open)
+        precondition(waiting.needsPermission, "a prompt no hook named waits while the registry says so")
+        _ = prompt.read(message: result("web_b"), into: &waiting, context(2))
+        precondition(!waiting.needsPermission, "and ends with the next result once it doesn't")
+        precondition(!ClaudeToolCall(name: "Bash", input: ["command": "a"]).isSame(as: ClaudeToolCall(name: "Bash", input: ["command": "b"]))
+            && !ClaudeToolCall(name: "Read", input: ["x": 1]).isSame(as: ClaudeToolCall(name: "Write", input: ["x": 1])), "other calls")
+
         var quiet = ClaudeCodeState()
         var quietReader = ClaudeTurnReader()
         _ = quietReader.read(message: ["role": "user", "content": "<command-name>/clear</command-name>"], into: &quiet, context(0))

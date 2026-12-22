@@ -18,6 +18,20 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 L = "func L(_ korean: String, _ english: String) -> String { korean }\n"
 DEMO = "enum DemoMode { static let isActive = false }\n"
+KEYCHAIN = """enum KeychainHelper {
+    @discardableResult static func save(key: String, value: String) -> Bool { false }
+    @discardableResult static func delete(key: String) -> Bool { false }
+    static func exists(key: String) -> Bool { true }
+}
+"""
+USAGE_SETTINGS = """final class AppSettings {
+    static let shared = AppSettings()
+    var showSourceClaudeCode = true
+    var enableClaudeUsage = true
+    var claudeUsageRefreshMode = "smart"
+    var claudeUsageRefreshInterval = 300
+}
+"""
 LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 
 # `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
@@ -52,13 +66,14 @@ checks = [
     ("ClaudeNotificationHookChecks", ["ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("GeminiChecks", ["ClangNotch/Shared/Gemini/GeminiHooks.swift", "ClangNotch/Shared/Gemini/GeminiTranscript.swift",
                       "ClangNotch/Shared/Gemini/GeminiTurns.swift", "ClangNotch/Shared/Gemini/GeminiStatusLine.swift",
+                      "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
                       "ClangNotch/Shared/Models/GeminiModels.swift", "ClangNotch/Shared/Models/ModelName.swift",
                       "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                       "ClangNotch/Shared/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
      + "enum MobileAgent { case claude, codex, gemini }\nenum NotchPalette { static let waiting = Color.yellow }\n"),
     ("AgentHookRemovalChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift",
                                 "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
-                                "ClangNotch/Shared/Claude/StatuslineBridge.swift",
+                                "ClangNotch/Shared/Claude/StatuslineBridge.swift", "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
                                 "ClangNotch/Shared/Hooks/PermissionHooks.swift",
                                 "ClangNotch/Shared/Hooks/SecurityGuardHooks.swift",
                                 "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
@@ -73,6 +88,9 @@ checks = [
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),
     ("ClaudeUsageChecks", ["ClangNotch/Shared/Usage/ClaudeUsageData.swift", "ClangNotch/Models/ClaudeUsageModels.swift"], L),
+    ("ClaudeTokenChecks", ["ClangNotch/Core/ClaudeCode/ClaudeUsageManager.swift", "ClangNotch/Shared/Usage/ClaudeUsageData.swift",
+                           "ClangNotch/Models/ClaudeUsageModels.swift"], L + DEMO + KEYCHAIN + USAGE_SETTINGS),
+    ("SessionFileTailChecks", ["ClangNotch/Shared/Models/SessionFileTail.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ToolTextChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
@@ -120,7 +138,7 @@ checks = [
     ("TranscriptAuditChecks", ["ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
-    ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift",
+    ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift", "ClangNotch/Shared/Models/JSONLLine.swift",
                                    "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                    "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
@@ -177,7 +195,7 @@ checks = [
                                     "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
-                                    "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+                                    "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]

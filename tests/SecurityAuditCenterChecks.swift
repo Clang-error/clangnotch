@@ -278,7 +278,7 @@ struct SecurityAuditCenterChecks {
 
         func finish(_ tool: String, _ input: [String: Any]) async throws {
             var done = ClaudeToolExecution(id: UUID().uuidString, toolName: tool, argument: nil, startTime: Date())
-            done.requestDetail = PermissionText.detail(of: input, toolName: tool)
+            done.call = ClaudeToolCall(name: tool, input: input)
             done.endTime = Date()
             var state = ClaudeCodeState()
             state.recentTools = [done]

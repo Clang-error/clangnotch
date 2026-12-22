@@ -270,8 +270,8 @@ struct PermissionDropdownView: View {
         let font = Font.system(size: 11.5, design: .monospaced)
         let ink = NotchPalette.ink.opacity(0.9)
         if text.isWhole {
-            // No line limit: nothing of the command may be hidden.
-            Text(text.full)
+            // No line limit: nothing of the command may be hidden. Blank runs are folded, so they can't push its end out.
+            Text(text.lines.joined(separator: "\n"))
                 .font(font)
                 .foregroundColor(ink)
                 .fixedSize(horizontal: false, vertical: true)

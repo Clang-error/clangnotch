@@ -56,16 +56,14 @@ final class TokenLedgerStore: ObservableObject {
     // MARK: Reading (off main)
 
     nonisolated private static func update(claude: Bool, codex: Bool, gemini: Bool) -> TokenLedger {
-        // A ledger begun anew (none yet, unreadable, an older version) counts every message again:
+        // A ledger begun anew (none yet, or unreadable) counts every message again:
         // the old seen ids would have it skip them all.
         var (ledger, fresh) = load()
         var seen = fresh ? [] : loadSeen()
         let calendar = DayKeys()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if claude {
-            for path in files(under: home + "/.claude/projects") {
-                _ = TokenLedgerReader.read(.claude, path: path, key: path, into: &ledger.claude, seen: &seen, calendar: calendar)
-            }
+            TokenLedgerReader.readClaude(files(under: home + "/.claude/projects"), into: &ledger, seen: &seen, calendar: calendar)
         }
         if gemini {
             for host in ["antigravity", "antigravity-cli"] {
@@ -132,7 +130,7 @@ final class TokenLedgerStore: ObservableObject {
     nonisolated private static func load() -> (TokenLedger, fresh: Bool) {
         guard let data = try? Data(contentsOf: ledgerURL),
               let ledger = try? JSONDecoder().decode(TokenLedger.self, from: data),
-              ledger.version == TokenLedger.version else { return (TokenLedger(), true) }
+              ledger.version <= TokenLedger.version else { return (TokenLedger(), true) }
         return (ledger, false)
     }
 

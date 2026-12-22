@@ -44,14 +44,6 @@ struct ClaudeUsageData: Equatable {
         var formattedPercentage: String {
             "\(Int(percentage < 100 ? min(percentage.rounded(), 99) : percentage.rounded()))%"
         }
-
-        var usageLevel: UsageLevel {
-            switch percentage {
-            case 0..<50: return .low
-            case 50..<80: return .medium
-            default: return .high
-            }
-        }
     }
 }
 
@@ -117,12 +109,4 @@ extension ClaudeUsageData {
         return parser
     }()
     nonisolated(unsafe) private static let withoutFraction = ISO8601DateFormatter()
-}
-
-// MARK: - Usage Level
-
-enum UsageLevel {
-    case low      // 0-50%: green
-    case medium   // 50-80%: orange
-    case high     // 80-100%: red
 }

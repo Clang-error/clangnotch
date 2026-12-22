@@ -34,7 +34,7 @@ final class RemoteClaudeManager: ObservableObject {
     /// `asking` is the host the user just added: its questions (trust it? password?) may open a window.
     func sync(asking: String? = nil) {
         let settings = AppSettings.shared
-        let wanted = settings.remoteClaudeEnabled ? SSHHost.list(settings.remoteClaudeHosts) : []
+        let wanted = settings.showSourceClaudeCode && settings.remoteClaudeEnabled ? SSHHost.list(settings.remoteClaudeHosts) : []
         for host in hosts where !wanted.contains(host) { stop(host) }
         for host in wanted where !hosts.contains(host) {
             guard SSHHost.isValid(host) else {
@@ -336,10 +336,20 @@ final class RemoteClaudeManager: ObservableObject {
           curl -s -m 600 --unix-socket "$HOME/.claude/clangnotch.sock" -X POST http://localhost/permission-hook -H 'Content-Type: application/json' --data-binary "$body" 2>/dev/null
           exit 0
         fi
+        # The answer's start names it and its end can ask something. Changed lines are counted here:
+        # the change itself can be larger than a command line may be.
         if command -v jq >/dev/null 2>&1; then
-          body=$(printf '%s' "$payload" | jq -c --arg host "$host" '{session_id, hook_event_name, cwd, tool_name, tool_use_id, notification_type, is_interrupt,
+          body=$(printf '%s' "$payload" | jq -c --arg host "$host" 'def changed: (.tool_response | if type == "object" then . else {} end) as $r
+            | if ($r.structuredPatch | type) == "array" and (($r.structuredPatch | length) > 0 or $r.type != "create")
+              then [$r.structuredPatch[] | objects | .lines | arrays | .[] | strings] | {added: (map(select(startswith("+"))) | length), removed: (map(select(startswith("-"))) | length)}
+              elif .tool_name == "Write" and (.tool_input | type) == "object" and (.tool_input.content | type) == "string"
+              then {added: (.tool_input.content | if . == "" then 0 else split("\n") | length end), removed: 0}
+              else null end;
+            {session_id, hook_event_name, cwd, tool_name, tool_use_id, notification_type, is_interrupt,
             prompt: ((.prompt // "") | .[0:300]),
             tool_input: (if .tool_name == "AskUserQuestion" then .tool_input elif (.tool_input | type) == "object" then (.tool_input | with_entries(select(.value | type == "string") | .value |= .[0:200])) else null end),
+            last_assistant_message: (if (.last_assistant_message | type) == "string" then (.last_assistant_message | if length > 8000 then .[0:1000] + "\n...\n" + .[-7000:] else . end) else null end),
+            clangnotch_change: (if .hook_event_name == "PostToolUse" and (.tool_name == "Edit" or .tool_name == "Write" or .tool_name == "MultiEdit") then changed else null end),
             clangnotch_host: $host}') || exit 0
         else
           body=$(printf '%s' "$payload" | python3 -c '
@@ -349,6 +359,18 @@ final class RemoteClaudeManager: ObservableObject {
         o["prompt"] = (d.get("prompt") or "")[:300]
         t = d.get("tool_input")
         o["tool_input"] = t if d.get("tool_name") == "AskUserQuestion" else ({k: v[:200] for k, v in t.items() if isinstance(v, str)} if isinstance(t, dict) else None)
+        m = d.get("last_assistant_message")
+        if isinstance(m, str): o["last_assistant_message"] = m if len(m) <= 8000 else m[:1000] + "\n...\n" + m[-7000:]
+        if d.get("hook_event_name") == "PostToolUse" and d.get("tool_name") in ("Edit", "Write", "MultiEdit"):
+            r = d.get("tool_response")
+            r = r if isinstance(r, dict) else {}
+            p = r.get("structuredPatch")
+            c = t.get("content") if isinstance(t, dict) else None
+            if isinstance(p, list) and (p or r.get("type") != "create"):
+                lines = [l for h in p if isinstance(h, dict) for l in h.get("lines") or [] if isinstance(l, str)]
+                o["clangnotch_change"] = {"added": sum(l[:1] == "+" for l in lines), "removed": sum(l[:1] == "-" for l in lines)}
+            elif d["tool_name"] == "Write" and isinstance(c, str):
+                o["clangnotch_change"] = {"added": len(c.split("\n")) if c else 0, "removed": 0}
         o["clangnotch_host"] = sys.argv[1]
         print(json.dumps(o))  # allow-print
         ' "$host") || exit 0
