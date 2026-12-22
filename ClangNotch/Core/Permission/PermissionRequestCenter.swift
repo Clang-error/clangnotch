@@ -186,13 +186,17 @@ final class PermissionRequestCenter: ObservableObject {
         )
         queue.append(item)
         replies[item.id] = reply
+        MobileApprovals.shared.hold(.init(
+            id: item.id.uuidString, kind: .request, agent: agent, sessionId: sessionId, project: item.projectName, tool: toolName,
+            reasons: item.riskReasons, text: item.text, canHandOff: true, folder: cwd, at: item.receivedAt,
+            expires: item.receivedAt.addingTimeInterval(Self.waitLimit)))
         reply.setOnClose { [weak self] in
             Task { @MainActor in self?.remove(item.id) }
         }
         timeouts[item.id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.waitLimit))
             guard !Task.isCancelled else { return }
-            self?.decide(item.id, .terminal)
+            self?.decide(item.id, .terminal, told: .expired)
         }
         if agent == .claude { watchTranscripts() }
     }
@@ -228,7 +232,7 @@ final class PermissionRequestCenter: ObservableObject {
         releaseNextStep(sessionId)
     }
 
-    func decide(_ id: UUID, _ decision: Decision, hasReadToEnd: Bool = false) {
+    func decide(_ id: UUID, _ decision: Decision, hasReadToEnd: Bool = false, told result: MobileApprovalSettled.Result = .mac) {
         if let title = queue.first(where: { $0.id == id })?.offerTitle {
             if decision != .deny, let transcript = offerTranscripts[id] {
                 offerFollowUps.append(SessionOffer.FollowUp(transcript: transcript, title: title, newSession: decision == .allow))
@@ -256,7 +260,8 @@ final class PermissionRequestCenter: ObservableObject {
         if decision == .allow, let item = queue.first(where: { $0.id == id }), item.offerTitle == nil {
             SecurityAuditCenter.shared.recordUserApproval(agent: item.agent, sessionId: item.sessionId, text: item.text.full)
         }
-        replies[id]?.send(body)
+        let taken = replies[id]?.send(body) == true
+        MobileApprovals.shared.settle(id.uuidString, !taken ? .ended : decision == .allow ? .allowed : decision == .deny ? .denied : result)
         remove(id)
     }
 
@@ -265,6 +270,7 @@ final class PermissionRequestCenter: ObservableObject {
         replies.removeValue(forKey: id)
         offerTranscripts.removeValue(forKey: id)
         queue.removeAll { $0.id == id }
+        MobileApprovals.shared.settle(id.uuidString, .ended)
         stopWatchingIfIdle()
     }
 
@@ -509,7 +515,7 @@ final class PermissionRequestCenter: ObservableObject {
             let landed = recent.contains {
                 $0.call?.isSame(as: item.call) == true && ($0.endTime ?? .distantPast) >= item.receivedAt
             }
-            if landed { decide(item.id, .terminal) }
+            if landed { decide(item.id, .terminal, told: .answered) }
         }
     }
 }

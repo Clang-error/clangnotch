@@ -30,6 +30,15 @@ final class MacLink {
     }
     /// Counts the times the Mac, or the network, came back.
     private(set) var reconnects = 0
+    /// How far the Mac's clock is ahead of this phone's.
+    @ObservationIgnored private var clockAhead: TimeInterval = 0
+    /// The approval whose sheet shows.
+    var openApproval: MobileApproval?
+    /// Just settled: their cards say how, for a moment.
+    private(set) var overApprovals: [String: MobileApprovalSettled] = [:]
+    private var leavingApprovals: [MobileApproval] = []
+    private static let closedWarningsKey = "closedWarnings"
+    private var closedWarnings = UserDefaults.standard.stringArray(forKey: closedWarningsKey) ?? []
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var networkThere = true
     private(set) var isPairing = false
@@ -246,6 +255,32 @@ final class MacLink {
               let body = try? MobileWire.encoder.encode(MobileImageRequest(session: session, path: path)) else { return nil }
         return try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: route, token: token, body: body,
                                        maxReply: maxReply, timeout: timeout)
+    }
+
+    var approvals: [MobileApproval] {
+        let listed = status?.approvals ?? []
+        return listed.filter { !closedWarnings.contains($0.id) } + leavingApprovals.filter { old in !listed.contains { $0.id == old.id } }
+    }
+
+    func deadline(of approval: MobileApproval) -> Date? { approval.expires?.addingTimeInterval(-clockAhead) }
+
+    func closeWarning(_ id: String) {
+        closedWarnings = Array(([id] + closedWarnings).prefix(60))
+        UserDefaults.standard.set(closedWarnings, forKey: Self.closedWarningsKey)
+    }
+
+    private func noteSettled(_ new: MobileStatus) {
+        guard let fetchedAt, Date().timeIntervalSince(fetchedAt) < 15 else { return }
+        let gone = (status?.approvals ?? []).filter { old in old.kind != .warning && new.approvals?.contains { $0.id == old.id } != true }
+        leavingApprovals += gone
+        for approval in gone {
+            Task {
+                if let settled = await look(approval.id)?.settled { overApprovals[approval.id] = settled }
+                try? await Task.sleep(for: .seconds(6))
+                leavingApprovals.removeAll { $0.id == approval.id }
+                overApprovals[approval.id] = nil
+            }
+        }
     }
 
     /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
@@ -946,6 +981,8 @@ final class MacLink {
         volumeReadAt = now
         #if DEBUG
         // `-demoDraft <text>`, for the message box; `-demoWaiting <n>`, for the queue.
+        status?.approvals = Self.demoApprovals(now)
+        if status?.approvals?.count == 1 { openApproval = status?.approvals?.first }
         if let text = Self.demoArgument("-demoDraft") {
             for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
         }
@@ -1086,6 +1123,8 @@ final class MacLink {
         case .changed(let new, let tag):
             if new.usage != status?.usage { Task { await ResetAlerts.schedule(new.usage) } }
             noteFinishes(new)
+            noteSettled(new)
+            clockAhead = new.sentAt.timeIntervalSinceNow
             status = new
             liveActivity.reflect(new)
             statusTag = tag
@@ -1146,6 +1185,12 @@ final class MacLink {
 
     private func saveSnapshot() {
         guard let url = Self.snapshotURL else { return }
+        // An approval lives half a minute: none is worth showing at the next launch.
+        var status = status, statusTag = statusTag
+        if status?.approvals?.isEmpty == false {
+            status?.approvals = nil
+            statusTag = nil
+        }
         let snapshot = Snapshot(status: status, statusTag: statusTag, fetchedAt: fetchedAt,
                                 activity: activity, activityTag: activityTag)
         try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)

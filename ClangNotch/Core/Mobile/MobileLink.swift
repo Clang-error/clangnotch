@@ -239,6 +239,19 @@ final class MobileLink: ObservableObject {
             guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
             pending.send(answers)
             return .status(200)
+        case ("POST", "/approval"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileApprovalLook.self, from: request.body) else { return .status(400) }
+            guard let reply = MobileApprovals.shared.look(asked.id, from: devices[index].id) else { return .status(404) }
+            return Self.reply(reply, ifNoneMatch: nil)
+        case ("POST", "/approval/decide"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileApprovalRequest.self, from: request.body) else { return .status(400) }
+            guard let decided = MobileApprovals.shared.decide(asked, from: devices[index].id, named: devices[index].name)
+            else { return .status(404) }
+            return Self.reply(decided, ifNoneMatch: nil)
         case ("POST", "/prompt/state"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -544,6 +557,12 @@ final class MobileLink: ObservableObject {
             }
         }
 
+        let waiting = MobileApprovals.shared.waiting
+        for index in sessions.indices where waiting.contains(sessions[index].id) {
+            sessions[index].state = .asking
+            sessions[index].lastActivity = nil
+        }
+
         // A fixed order, so the same sessions read the same (304).
         func rank(_ state: MobileSession.State) -> Int {
             switch state { case .asking: 0; case .working: 1; case .idle: 2 }
@@ -563,7 +582,8 @@ final class MobileLink: ObservableObject {
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
                                 scripts: settings.enableTray, volume: true, longPrompts: true, photos: true),
-                            power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) })
+                            power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) },
+                            approvals: MobileApprovals.shared.list())
     }
 
     /// nil with both switches off and no SKT 공유 데이터 to show.
@@ -638,7 +658,8 @@ final class MobileLink: ObservableObject {
                                 opens: transcriptSource(entry.sessionKey) != nil)
         }
         return MobileActivity(days: days, reading: store.isReading, finished: finished,
-                              today: MobileToday(sessions: today.sessions, seconds: today.seconds))
+                              today: MobileToday(sessions: today.sessions, seconds: today.seconds),
+                              approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil)
     }
 
     private func battery() -> MobileBattery? {

@@ -127,6 +127,7 @@ final class MobileLiveActivity {
             CodexManager.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             GeminiManager.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             PermissionRequestCenter.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            SecurityAuditCenter.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         watch = Publishers.MergeMany(changes)
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
@@ -305,7 +306,7 @@ final class MobileLiveActivity {
                          fiveAt: landing(five), weekAt: landing(week))
         }
         return State(claude: count(.claude), codex: count(.codex), gemini: count(.gemini),
-                     asking: status.sessions.filter { $0.state == .asking }.count,
+                     asking: status.asking,
                      since: busy.compactMap(\.since).min().map { Int($0.timeIntervalSince1970) },
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },

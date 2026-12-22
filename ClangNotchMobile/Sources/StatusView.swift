@@ -119,6 +119,7 @@ struct StatusView: View {
             guard let question = session.question, !dismissed.contains(question.id) else { return false }
             return agent == nil || session.agent == agent
         }
+        ForEach(link.approvals.filter { agent == nil || $0.agent == agent }) { ApprovalCard(link: link, approval: $0) }
         ForEach(waiting) { session in
             if let question = session.question {
                 NeedsYouCard(link: link, session: session, question: question,
@@ -408,7 +409,7 @@ private struct SessionsCard: View {
     }
 
     /// 기록 only with a finish in it, as on the notch.
-    private var shown: [Page] { pages.filter { $0 != .finished || activity?.finished?.isEmpty == false } }
+    private var shown: [Page] { pages.filter { $0 != .finished || activity.map(HistoryEntry.all)?.isEmpty == false } }
 
     private var page: Page { Page(rawValue: stored).flatMap { shown.contains($0) ? $0 : nil } ?? shown[0] }
 
@@ -473,7 +474,7 @@ private struct SessionsCard: View {
     private func pageContent(_ activity: MobileActivity) -> some View {
         switch page {
         case .today: SummaryPage(activity: activity, all: span == "all")
-        case .finished: HistoryPage(finished: activity.finished ?? [], sessions: sessions, opens: opens)
+        case .finished: HistoryPage(entries: HistoryEntry.all(activity), sessions: sessions, opens: opens)
         }
     }
 }

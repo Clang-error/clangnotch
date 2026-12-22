@@ -66,6 +66,8 @@ struct MobileStatus: Codable, Equatable {
     var features: MobileFeatures?
     /// The Mac's own battery; nil on a Mac without one, or from an older Mac.
     var power: MobilePower?
+    /// nil while the Mac's 명령 승인 switch is off, or from an older Mac.
+    var approvals: [MobileApproval]?
 }
 
 struct MobilePower: Codable, Equatable {
@@ -656,6 +658,8 @@ struct MobileActivity: Codable, Equatable {
     var finished: [MobileFinish]?
     /// Today's sessions and time at work; nil from an older Mac.
     var today: MobileToday?
+    /// What became of the approvals, newest first; nil while the Mac's switch is off, or from an older Mac.
+    var approvals: [MobileApprovalRecord]?
 }
 
 /// A session that finished its work (`AgentActivityLog.Finish`).
@@ -674,6 +678,125 @@ struct MobileFinish: Codable, Equatable, Identifiable {
 struct MobileToday: Codable, Equatable {
     var sessions: Int
     var seconds: Double
+}
+
+extension MobileStatus {
+    /// Sessions that wait for the person, and approvals of ones the list doesn't show.
+    var asking: Int {
+        let listed = Set(sessions.map(\.id))
+        return sessions.filter { $0.state == .asking }.count
+            + (approvals ?? []).filter { $0.kind != .warning && $0.session.map(listed.contains) != true }.count
+    }
+}
+
+/// A command an agent wants to run (`request`), one held before it ran (`hold`), or a warning about
+/// one that already ran. Its text comes only in `MobileApprovalDetail`: a list never shows it.
+struct MobileApproval: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable { case request, hold, warning }
+
+    var id: String
+    var kind: Kind
+    /// As `MobileSession.id`; nil for a session the Mac can't tell.
+    var session: String?
+    var agent: MobileAgent
+    var title: String
+    var project: String
+    var tool: String
+    /// Why it is dangerous; empty for an ordinary request.
+    var reasons: [String]
+    var at: Date
+    /// By the Mac's clock; nil for a warning.
+    var expires: Date?
+}
+
+struct MobileApprovalDetail: Codable, Equatable {
+    enum Allow: String, Codable {
+        case plain
+        /// Only with the person confirmed by the device (Face ID).
+        case confirmed
+        case locked
+    }
+    enum Locked: String, Codable { case flagged, tooLong, noText }
+
+    var approval: MobileApproval
+    var text: String
+    /// Only the start of it.
+    var cut: Bool
+    var folder: String?
+    /// Goes back with the decision: the Mac takes none for anything but what was shown.
+    var digest: String
+    var allow: Allow
+    var locked: Locked?
+    /// The agent's own prompt on the Mac can take over.
+    var handsOff: Bool
+    /// Seconds, so the two clocks need not agree.
+    var left: Double?
+    /// Runs once the time is up, by the Mac's setting.
+    var runsAfterwards: Bool?
+    /// A warning: the answer didn't mention it.
+    var unreported: Bool?
+}
+
+struct MobileApprovalSettled: Codable, Equatable {
+    enum Result: String, Codable {
+        case allowed, denied
+        /// Handed to the agent's own prompt on the Mac.
+        case mac
+        case expired
+        /// Ran when the time was up.
+        case expiredRan
+        /// Answered in the agent's own prompt.
+        case answered
+        /// The agent no longer waits.
+        case ended
+        /// The Mac's switch went off; the request may still wait there. Said by the phone itself.
+        case off
+    }
+    var result: Result
+    /// The phone that decided; nil for the Mac.
+    var device: String?
+    var mine: Bool?
+    var at: Date
+}
+
+/// `POST /approval`
+struct MobileApprovalLook: Codable { var id: String }
+
+struct MobileApprovalReply: Codable {
+    var detail: MobileApprovalDetail?
+    var settled: MobileApprovalSettled?
+}
+
+/// `POST /approval/decide`
+struct MobileApprovalRequest: Codable {
+    enum Decision: String, Codable { case allow, deny, mac }
+
+    var id: String
+    var digest: String
+    var decision: Decision
+    /// Shown to its end.
+    var read: Bool?
+    /// The device confirmed the person.
+    var confirmed: Bool?
+}
+
+struct MobileApprovalDecided: Codable {
+    enum Outcome: String, Codable { case done, gone, changed, locked }
+
+    var outcome: Outcome
+    var settled: MobileApprovalSettled?
+}
+
+/// Which kind, what came of it, on which device and when. Never what the command was.
+struct MobileApprovalRecord: Codable, Equatable, Identifiable {
+    var id: String
+    var kind: MobileApproval.Kind
+    var session: String?
+    var agent: MobileAgent
+    var title: String
+    var result: MobileApprovalSettled.Result
+    var device: String?
+    var at: Date
 }
 
 /// 한도 초기화 알림, one per window and the same from both ends: the Mac pushes it once its

@@ -819,9 +819,15 @@ final class SecurityAuditCenter: ObservableObject {
             newlyStaged: newlyStaged,
             finding: finding
         )
+        MobileApprovals.shared.hold(.init(
+            id: alertId, kind: .hold, agent: agent, sessionId: sessionId, project: projectName ?? "", tool: finding.toolName,
+            reasons: finding.signals.sorted { $0.severity > $1.severity }.map(\.summary), text: PermissionText(finding.target),
+            tooLong: finding.signals.contains(.tooLongToCheck), canHandOff: canHandOff, folder: cwd, at: now,
+            expires: now.addingTimeInterval(waitLimit), runsAfterwards: AppSettings.shared.preToolGuardTimeoutAllows))
         reply.setOnClose { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, let held = self.preExecutionReplies.removeValue(forKey: alertId) else { return }
+                MobileApprovals.shared.settle(alertId, .ended)
                 held.timeout.cancel()
                 AuditLogStore.shared.updateOutcome(id: alertId, outcome: "aborted")
                 self.alerts.removeAll { $0.id == alertId }
@@ -888,24 +894,27 @@ final class SecurityAuditCenter: ObservableObject {
             }
             preExecutionReplies.removeValue(forKey: id)
             held.timeout.cancel()
+            let taken: Bool
 
             switch decision {
             case .allow:
                 track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
                 recordUserApproval(agent: held.agent, sessionId: held.sessionId, text: held.approvedText)
                 if !timedOut && held.agent == .claude {
-                    held.reply.send(SecurityGuardHooks.allow(reason: "Allowed once in ClangNotch."))
+                    taken = held.reply.send(SecurityGuardHooks.allow(reason: "Allowed once in ClangNotch."))
                 } else if !timedOut && held.agent == .codex {
                     recordFollowUp(&guardApprovedFollowUps, held: held)
-                    held.reply.send(nil)
+                    taken = held.reply.send(nil)
                 } else {
-                    held.reply.send(nil)
+                    taken = held.reply.send(nil)
                 }
+                MobileApprovals.shared.settle(id, !taken ? .ended : timedOut ? .expiredRan : .allowed)
                 AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out_allowed" : "allowed")
             case .terminal:
                 track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
                 recordFollowUp(&guardTerminalHandoffs, held: held)
-                held.reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: confirm in terminal."))
+                taken = held.reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: confirm in terminal."))
+                MobileApprovals.shared.settle(id, taken ? .mac : .ended)
                 AuditLogStore.shared.updateOutcome(id: id, outcome: "handed_off")
             case .block:
                 let norm = PermissionText.visible(held.approvedText).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -913,7 +922,8 @@ final class SecurityAuditCenter: ObservableObject {
                     deniedRecently.append((agent: held.agent, sessionId: held.sessionId, text: norm, at: Date()))
                 }
                 let denyReason = reason ?? "Blocked by ClangNotch Security Guard."
-                held.reply.send(SecurityGuardHooks.deny(reason: denyReason))
+                taken = held.reply.send(SecurityGuardHooks.deny(reason: denyReason))
+                MobileApprovals.shared.settle(id, !taken ? .ended : timedOut ? .expired : .denied)
                 AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out" : "blocked")
             }
         }
@@ -1003,9 +1013,10 @@ final class SecurityAuditCenter: ObservableObject {
     func clearAll() {
         for (id, held) in preExecutionReplies {
             held.timeout.cancel()
-            held.reply.send(SecurityGuardHooks.deny(reason: "Cleared from ClangNotch Security Guard."))
+            let taken = held.reply.send(SecurityGuardHooks.deny(reason: "Cleared from ClangNotch Security Guard."))
             AuditLogStore.shared.updateOutcome(id: id, outcome: "blocked")
             preExecutionReplies.removeValue(forKey: id)
+            MobileApprovals.shared.settle(id, taken ? .denied : .ended)
         }
         alerts.removeAll()
         turnAlertIDs.removeAll()

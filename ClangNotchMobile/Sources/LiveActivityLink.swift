@@ -165,7 +165,7 @@ final class LiveActivityLink {
         }
         let since = busy.compactMap(\.since).min()
         return .init(claude: count(.claude), codex: count(.codex), gemini: count(.gemini),
-                     asking: status.sessions.filter { $0.state == .asking }.count,
+                     asking: status.asking,
                      since: since.map { Int($0.timeIntervalSince1970) },
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },

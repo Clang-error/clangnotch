@@ -99,6 +99,7 @@ struct RootView: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: link.finishNotice)
+        .sheet(item: Binding { link.openApproval } set: { link.openApproval = $0 }) { ApprovalSheet(link: link, approval: $0) }
         .task(id: scenePhase) {
             if scenePhase == .active { link.becameActive() }
         }

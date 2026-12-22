@@ -612,6 +612,20 @@ enum OwnerCheck {
         }
     }()
 
+    static let name: String = {
+        switch symbol {
+        case "faceid": "Face ID"
+        case "touchid": "Touch ID"
+        case "opticid": "Optic ID"
+        default: L("암호", "Passcode")
+        }
+    }()
+
+    /// Without a passcode nobody can be confirmed.
+    static func confirms(_ reason: String) async -> Bool {
+        (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
+    }
+
     static func passes(_ reason: String) async -> Bool {
         let context = LAContext()
         var error: NSError?

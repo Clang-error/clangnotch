@@ -75,19 +75,25 @@ struct DashboardView: View {
 
     private func cards(_ status: MobileStatus) -> some View {
         let sessions = DashboardCard.ordered(status.sessions, finishing: link.finishing)
-        let opens = status.features?.transcripts == true
+        let opens = status.features?.transcripts == true, listed = Set(sessions.map(\.id))
+        let loose = link.approvals.filter { approval in approval.kind == .warning || approval.session.map(listed.contains) != true }
         return DesignSection(title: L("세션", "Sessions")) {
             Text("\(sessions.count)").supportText().monospacedDigit()
         } content: {
-            if sessions.isEmpty {
+            if sessions.isEmpty, loose.isEmpty {
                 Text(L("일하는 세션 없음", "Nothing running")).bodyText().padding(.horizontal, 4)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+                ForEach(loose) { ApprovalCard(link: link, approval: $0) }
                 ForEach(sessions) { session in
+                    let approval = link.approvals.first { $0.session == session.id && $0.kind != .warning && link.overApprovals[$0.id] == nil }
                     let card = DashboardCard(session: session, done: link.finishing.contains(session.id),
                                              finish: link.activity?.finished?.first { $0.session == session.id },
-                                             opens: opens && session.hasTranscript)
-                    if opens, session.hasTranscript {
+                                             opens: opens && session.hasTranscript, approval: approval,
+                                             deadline: approval.flatMap(link.deadline))
+                    if let approval {
+                        Button { link.openApproval = approval } label: { card }.buttonStyle(.plain)
+                    } else if opens, session.hasTranscript {
                         NavigationLink(value: AgentsRoute.conversation(session.id)) { card }.buttonStyle(.plain)
                     } else {
                         card
@@ -104,6 +110,8 @@ private struct DashboardCard: View {
     let done: Bool
     let finish: MobileFinish?
     let opens: Bool
+    var approval: MobileApproval?
+    var deadline: Date?
     private static let radius: CGFloat = 20
 
     /// Waiting on the person, at work, then the finished ones, latest first.
@@ -115,8 +123,9 @@ private struct DashboardCard: View {
             }
     }
 
-    private var asking: Bool { session.state == .asking }
+    private var asking: Bool { approval != nil || session.state == .asking }
     private var working: Bool { session.state == .working }
+    private var tint: Color { approval?.tint ?? StatePalette.waiting }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -142,7 +151,7 @@ private struct DashboardCard: View {
         .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
         .background {
             if asking {
-                LinearGradient(colors: [StatePalette.waiting.opacity(0.22), StatePalette.waiting.opacity(0.04)],
+                LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
             }
@@ -151,7 +160,7 @@ private struct DashboardCard: View {
         .overlay {
             if asking {
                 RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                    .strokeBorder(StatePalette.waiting.opacity(0.7), lineWidth: 1.5)
+                    .strokeBorder(tint.opacity(0.7), lineWidth: 1.5)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
@@ -160,6 +169,7 @@ private struct DashboardCard: View {
 
     /// The question, what runs now, or what came of it; else where the session is.
     private var line: String {
+        if let approval { return approval.line }
         if asking, let question = session.question?.parts.first { return question.text }
         if working {
             if let subagent = session.subagentList?.first {
@@ -176,7 +186,9 @@ private struct DashboardCard: View {
     @ViewBuilder
     private var state: some View {
         Group {
-            if asking {
+            if let approval {
+                Label(approval.heading, systemImage: approval.symbol).foregroundStyle(tint)
+            } else if asking {
                 Label(L("응답 대기", "Waiting"), systemImage: "questionmark.circle.fill").foregroundStyle(StatePalette.waiting)
             } else if working {
                 Label(L("작업 중", "Working"), systemImage: "waveform").foregroundStyle(Color.primary.opacity(0.7))
@@ -191,18 +203,21 @@ private struct DashboardCard: View {
 
     @ViewBuilder
     private var footer: some View {
-        if asking, session.question != nil, opens {
+        if asking, approval != nil || session.question != nil && opens {
             HStack(spacing: 5) {
-                Text(session.question?.readOnly == true ? L("질문 보기", "See Question") : L("답변하기", "Answer"))
+                Text(approval != nil ? L("내용 확인", "Review") : session.question?.readOnly == true ? L("질문 보기", "See Question") : L("답변하기", "Answer"))
                 Image(systemName: "chevron.right").font(.caption2.weight(.bold))
             }
             .font(TextStep.body.weight(.semibold))
             .foregroundStyle(.black)
             .padding(.horizontal, 14)
             .frame(height: 34)
-            .background(Capsule().fill(StatePalette.waiting))
+            .background(Capsule().fill(tint))
         }
-        if asking || working, let since = session.since {
+        if let deadline {
+            Spacer(minLength: 0)
+            SecondsLeft(deadline: deadline).font(TextStep.figure).foregroundStyle(tint)
+        } else if asking || working, let since = session.since {
             if asking { Spacer(minLength: 0) }
             Text(since, style: .timer)
                 .font(asking ? TextStep.support : TextStep.figure)

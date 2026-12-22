@@ -37,6 +37,11 @@ struct MobileSettingsTab: View {
                             }
                         }
                     }
+                    SettingToggle(L("모바일 앱에서 명령 승인", "Command approval in the mobile app"),
+                                  L("명령 승인 요청과 보안 경고를 연결된 기기에서 확인하고 허용, 거부.",
+                                    "Shows permission requests and security alerts on a paired device, to allow or deny there."),
+                                  isOn: $settings.mobileApprovals)
+                        .settingsRow("mobileApprovals")
                     MobileLinkSettingsRows()
                 }
             }

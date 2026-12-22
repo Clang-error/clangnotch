@@ -277,6 +277,9 @@ struct TranscriptView: View {
                         }
                         .id(question.id)
                     }
+                    ForEach(link.approvals.filter { $0.session == sessionID && $0.kind != .warning }) {
+                        ApprovalCard(link: link, approval: $0)
+                    }
                     waiting
                 }
                 .scrollTargetLayout()
@@ -1168,7 +1171,7 @@ private struct AnswerLine: View {
 }
 
 /// Whether the view shows in the scroll view.
-private struct InView: ViewModifier {
+struct InView: ViewModifier {
     @Binding var shown: Bool
 
     func body(content: Content) -> some View {

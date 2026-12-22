@@ -293,7 +293,7 @@
 				CODE_SIGN_ENTITLEMENTS = ClangNotchMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하기 전에 본인 확인.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하거나 위험 명령을 허용하기 전에 본인 확인.";
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -325,7 +325,7 @@
 				CODE_SIGN_ENTITLEMENTS = ClangNotchMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_KEY_NSCameraUsageDescription = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하기 전에 본인 확인.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "맥에서 스크립트를 실행하거나 위험 명령을 허용하기 전에 본인 확인.";
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = TMWDQG6WXQ;
 				GENERATE_INFOPLIST_FILE = YES;

@@ -159,6 +159,7 @@ checks = [
                                    "ClangNotch/Core/Permission/SensitiveFileWatch.swift", "ClangNotch/Core/Permission/AgentProcessWatch.swift",
                                    "ClangNotch/Core/Helpers/FileWatch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift",
                                    "ClangNotch/Core/Hooks/HookHTTPServer.swift", "ClangNotch/Shared/Codex/CodexApprovalReview.swift",
+                                   "ClangNotch/Core/Mobile/MobileApprovals.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                    "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
                                    "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                                    *[f"ClangNotch/Shared/Hooks/{name}.swift" for name in (
@@ -184,6 +185,7 @@ checks = [
                             "ClangNotch/Core/Mobile/PromptLedger.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                             "ClangNotch/Core/Mobile/ClaudeQueue.swift", "ClangNotchMobile/Sources/PromptDraft.swift",
                             "ClangNotchMobile/Sources/PassedAnswer.swift"], L),
+    ("ApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobileSyncChecks", ["ClangNotchMobile/Sources/TranscriptSync.swift"], ""),
     ("CodexPromptChecks", ["ClangNotch/Core/Codex/CodexDaemonIPC.swift", "ClangNotch/Core/Codex/CodexAppIPC.swift"], ""),
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift",
