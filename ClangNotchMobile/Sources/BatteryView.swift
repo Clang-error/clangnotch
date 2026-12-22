@@ -2,6 +2,8 @@ import SwiftUI
 
 struct BatteryView: View {
     let link: MacLink
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
@@ -16,7 +18,7 @@ struct BatteryView: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
                         } else {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
                                 ForEach(rest) { DeviceTile(device: $0) }
                             }
                         }
@@ -34,6 +36,8 @@ struct BatteryView: View {
             .refreshable { await link.refreshBattery() }
         }
     }
+
+    private var columns: Int { textSize.isAccessibilitySize ? 1 : sizeClass == .regular ? 3 : 2 }
 
     /// Without this device: the one iPhone or iPad of its model. Two of the same model can't be
     /// told apart (the Mac knows them by UDID, which an app can't read), so both stay.

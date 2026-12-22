@@ -5,6 +5,7 @@ import SwiftUI
 struct NetworkView: View {
     let link: MacLink
     @AppStorage("networkPeriod") private var period = MobileNetwork.Period.today
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
@@ -40,12 +41,12 @@ struct NetworkView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Label(L("SKT 공유 데이터", "SKT shared data"), systemImage: "personalhotspot").labelText()
             HStack(alignment: .firstTextBaseline) {
-                Text(L(String(format: "%.2f GB 남음", share.remainingGB), String(format: "%.2f GB left", share.remainingGB)))
+                Text(L(String(format: "%.2fGB 남음", share.remainingGB), String(format: "%.2f GB left", share.remainingGB)))
                     .font(TextStep.figure)
                     .monospacedDigit()
                     .foregroundStyle(tint)
                 Spacer(minLength: 6)
-                Text(String(format: "/ %.2f GB", share.totalGB))
+                Text(String(format: L("/ %.2fGB", "/ %.2f GB"), share.totalGB))
                     .supportText()
                     .monospacedDigit()
             }
@@ -59,7 +60,7 @@ struct NetworkView: View {
             .frame(height: 9)
             .padding(.vertical, 12)
             HStack(spacing: 4) {
-                Text(L(String(format: "%.2f GB 사용", share.usedGB), String(format: "%.2f GB used", share.usedGB)))
+                Text(L(String(format: "%.2fGB 사용", share.usedGB), String(format: "%.2f GB used", share.usedGB)))
                 Spacer(minLength: 6)
                 Text(share.fetchedAt, style: .time)
                 Text(L("조회", "checked"))
@@ -94,7 +95,7 @@ struct NetworkView: View {
             } else {
                 StackedBar(apps: totals.apps, rest: totals.restBytes)
                     .padding(.vertical, 12)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 9) {
+                LazyVGrid(columns: textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 9) {
                     ForEach(Array(totals.apps.enumerated()), id: \.element.id) { index, app in
                         let unattributed = app.id == MobileNetwork.unattributedID
                         AppCell(name: unattributed ? L("앱으로 나누지 못한 양", "Not by app") : app.name, bytes: app.bytes,

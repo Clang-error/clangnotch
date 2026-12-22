@@ -113,7 +113,7 @@ struct DesignSection<Trailing: View, Content: View>: View {
                     .labelText()
                 trailing
             }
-            .padding(.horizontal, 4)
+            .padding(.leading, 4)
             .frame(minHeight: 30)
             content
         }

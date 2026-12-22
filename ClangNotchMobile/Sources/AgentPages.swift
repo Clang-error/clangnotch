@@ -4,6 +4,7 @@ import SwiftUI
 struct AgentPageBar: View {
     let agents: [MobileAgent]
     @Binding var page: MobileAgent?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 0) {
@@ -23,16 +24,20 @@ struct AgentPageBar: View {
                 } else {
                     Image(systemName: "square.grid.2x2").font(.caption.weight(.semibold))
                 }
-                Text(agent?.name ?? L("전체", "All"))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                // Four names don't fit in the largest text: the picked one keeps its own.
+                if !textSize.isAccessibilitySize || page == agent {
+                    Text(agent?.name ?? L("전체", "All"))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 34)
             .inkPill(page == agent)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(agent?.name ?? L("전체", "All"))
     }
 }
 
@@ -59,7 +64,7 @@ private struct LimitLine: View {
             HStack(spacing: 7) {
                 if let agent {
                     AgentMark(agent: agent, size: 17)
-                    Text(agent.name).font(TextStep.title).padding(.trailing, 2)
+                    Text(agent.name).font(TextStep.title).padding(.trailing, 2).layoutPriority(1)
                     Text(title).supportText()
                 } else {
                     Text(title).font(TextStep.title)
@@ -84,6 +89,7 @@ private struct LimitLine: View {
                 .font(TextStep.hero)
                 .monospacedDigit()
                 .foregroundStyle(alarm ? StatePalette.danger : Color.primary)
+                .fixedSize()
             }
             .lineLimit(1)
             LimitBar(fraction: percent / 100, color: color, projected: full ? nil : window?.pace?.projected, height: 6)
@@ -311,10 +317,12 @@ struct AgentActivity: View {
     }
 
     private func months(_ weeks: [[Date]]) -> some View {
-        HStack(spacing: Self.gap) {
+        // The first week's month gives way when the next begins right beside it.
+        let crowded = weeks.count > 2 && Calendar.current.component(.month, from: weeks[0][0]) != Calendar.current.component(.month, from: weeks[2][0])
+        return HStack(spacing: Self.gap) {
             ForEach(weeks.indices, id: \.self) { column in
                 let month = Calendar.current.component(.month, from: weeks[column][0])
-                let starts = column == 0 || Calendar.current.component(.month, from: weeks[column - 1][0]) != month
+                let starts = column == 0 ? !crowded : Calendar.current.component(.month, from: weeks[column - 1][0]) != month
                 Text(starts && column < weeks.count - 1 ? L("\(month)월", Calendar.current.shortMonthSymbols[month - 1]) : "")
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)

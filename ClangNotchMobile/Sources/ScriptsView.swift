@@ -6,6 +6,7 @@ import UIKit
 /// wide screen in a panel beside the list, as the Tray opens sideways.
 struct ScriptsView: View {
     let link: MacLink
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [ScriptRoute] = Self.firstRoute
     @State private var query = ""
     @State private var width: CGFloat = 0
@@ -17,7 +18,7 @@ struct ScriptsView: View {
         NavigationStack(path: $path) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    if wide { SearchField(text: $query) }
+                    if ownSearch { SearchField(text: $query) }
                     ScrollView {
                         list.tabPage()
                     }
@@ -36,7 +37,7 @@ struct ScriptsView: View {
             .background { ScreenWash() }
             .navigationTitle(L("스크립트", "Scripts"))
             .navigationBarTitleDisplayMode(.inline)
-            .modifier(DrawerSearch(text: $query, on: !wide))
+            .modifier(DrawerSearch(text: $query, on: !ownSearch))
             .settingsButton(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
@@ -54,6 +55,8 @@ struct ScriptsView: View {
         // Read outside the stack: a pushed script leaves the list unlaid.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
+
+    private var ownSearch: Bool { sizeClass == .regular }
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -130,7 +133,7 @@ struct ScriptsView: View {
 
 private let searchPrompt = L("스크립트 검색", "Search scripts")
 
-/// The system's search under the title; on a wide screen it would span the panel too.
+/// The system's search under the title; on an iPad it would span more than the list.
 private struct DrawerSearch: ViewModifier {
     @Binding var text: String
     let on: Bool
@@ -144,7 +147,7 @@ private struct DrawerSearch: ViewModifier {
     }
 }
 
-/// The list's own search on a wide screen, above the rows.
+/// The list's own search on an iPad, above the rows.
 private struct SearchField: View {
     @Binding var text: String
 

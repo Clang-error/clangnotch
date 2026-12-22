@@ -513,7 +513,7 @@ struct TranscriptView: View {
                 HStack(spacing: 5) {
                     if session.state == .asking {
                         Image(systemName: "questionmark.circle")
-                        Text(L("답 대기", "Waiting"))
+                        Text(L("응답 대기", "Waiting"))
                     } else if let since = session.since {
                         Circle().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 7)
                         Text(since, style: .timer).monospacedDigit()
@@ -564,7 +564,7 @@ struct TranscriptView: View {
                 } else {
                     Circle().fill(Color.primary.opacity(0.6)).frame(width: 8, height: 8)
                 }
-                Text(asking ? L("답 대기", "Waiting") : L("작업 중", "Working"))
+                Text(asking ? L("응답 대기", "Waiting") : L("작업 중", "Working"))
                 if let since = session.since {
                     Text(since, style: .timer).monospacedDigit()
                 }

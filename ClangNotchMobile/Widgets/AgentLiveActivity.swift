@@ -382,7 +382,7 @@ private struct AskingTag: View {
     let count: Int
 
     var body: some View {
-        Text(L("답 대기 \(count)", "\(count) waiting"))
+        Text(L("응답 대기 \(count)", "\(count) waiting"))
             .font(.footnote.weight(.semibold))
             .foregroundStyle(StatePalette.waiting)
             .padding(.horizontal, 10)

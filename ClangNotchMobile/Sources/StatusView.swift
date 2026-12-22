@@ -358,12 +358,12 @@ private struct SessionsCard: View {
     @AppStorage("sessionsPage") private var stored = ""
     @AppStorage("summaryTokenSpan") private var span = "week"
 
-    /// "작업 중 2 · 답 대기 1", as the notch's.
+    /// "작업 중 2, 응답 대기 1", as the notch's.
     static func counts(working: Int, asking: Int) -> String {
         var parts: [String] = []
         if working > 0 { parts.append(L("작업 중 \(working)", "\(working) working")) }
-        if asking > 0 { parts.append(L("답 대기 \(asking)", "\(asking) waiting")) }
-        return parts.joined(separator: " · ")
+        if asking > 0 { parts.append(L("응답 대기 \(asking)", "\(asking) waiting")) }
+        return parts.joined(separator: ", ")
     }
 
     /// 기록 only with a finish in it, as on the notch.
@@ -498,7 +498,7 @@ private struct SessionRow: View {
             .foregroundStyle(StatePalette.done)
             .fixedSize()
         } else if session.state == .asking {
-            Text(L("답 대기", "Waiting"))
+            Text(L("응답 대기", "Waiting"))
                 .fontWeight(.semibold)
                 .foregroundStyle(StatePalette.waiting)
                 .padding(.horizontal, 8)
@@ -585,22 +585,16 @@ private struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let mac = link.mac {
-                    Section(L("맥", "Mac")) {
-                        LabeledContent(L("이름", "Name"), value: link.status?.macName ?? mac.name)
-                        LabeledContent(L("주소", "Address"), value: "\(mac.host):\(mac.port)")
-                            .monospacedDigit()
+                Section(L("화면", "Display")) {
+                    Picker(L("모드", "Appearance"), selection: $appearance) {
+                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                     }
-                }
-                Section {
-                    Button(L("연결 끊기", "Unpair"), role: .destructive) { confirmUnpair = true }
-                } footer: {
-                    Text(L("다시 연결 시 맥에서 새 QR 필요.", "Pairing again takes a new QR from the Mac."))
+                    Toggle(L("화면 자동 꺼짐 방지", "Keep screen on"), isOn: $keepsAwake)
                 }
                 Section {
                     Toggle(L("알림 켜기", "Notifications"), isOn: $alertsOn)
                     if alertsOn {
-                        Toggle(L("다이내믹 아일랜드 표시하기", "Show in the Dynamic Island"), isOn: $liveEnabled)
+                        Toggle(Self.hasIsland ? L("다이내믹 아일랜드 표시하기", "Show in the Dynamic Island") : L("잠금화면에 표시하기", "Show on the Lock Screen"), isOn: $liveEnabled)
                             .padding(.leading, 18)
                         if liveEnabled {
                             Toggle(L("상시 표시", "Always on"), isOn: $liveAlwaysOn)
@@ -612,8 +606,10 @@ private struct SettingsSheet: View {
                     Text(L("알림", "Notifications"))
                 } footer: {
                     if alertsOn, liveEnabled {
-                        Text(L("잠금화면과 다이내믹 아일랜드에 작업 상태를 표시. 상시 표시는 일이 없을 시에도 표시하고, 8시간마다 다시 띄울 시 소리 없는 알림이 한 번 뜰 수 있음.",
-                               "Shows work on the Lock Screen and in the Dynamic Island. Always on shows it with nothing running too; starting it again every 8 hours may show one silent alert."))
+                        Text((Self.hasIsland ? L("잠금화면과 다이내믹 아일랜드에 작업 상태를 표시.", "Shows work on the Lock Screen and in the Dynamic Island.")
+                                : L("잠금화면에 작업 상태를 표시.", "Shows work on the Lock Screen."))
+                             + L(" 상시 표시는 일이 없을 시에도 표시하고, 8시간마다 다시 띄울 시 소리 없는 알림이 한 번 뜰 수 있음.",
+                                 " Always on shows it with nothing running too; starting it again every 8 hours may show one silent alert."))
                     }
                 }
                 .onChange(of: [alertsOn, liveEnabled]) { link.alertsChanged() }
@@ -631,7 +627,8 @@ private struct SettingsSheet: View {
                 } header: {
                     Text(L("라이브 액티비티", "Live Activity"))
                 } footer: {
-                    Text(L("잠금화면과 펼친 다이내믹 아일랜드에 보일 사용량.", "The usage on the Lock Screen and the expanded Dynamic Island."))
+                    Text(Self.hasIsland ? L("잠금화면과 펼친 다이내믹 아일랜드에 보일 사용량.", "The usage on the Lock Screen and the expanded Dynamic Island.")
+                         : L("잠금화면에 보일 사용량.", "The usage on the Lock Screen."))
                 }
                 .onChange(of: [liveClaude, liveCodex, liveGemini, liveExtras]) { link.redrawLiveActivity() }
                 .onChange(of: liveWindow) { link.redrawLiveActivity() }
@@ -648,11 +645,17 @@ private struct SettingsSheet: View {
                 }
                 .onChange(of: [resetClaude, resetCodex, resetGemini]) { link.resetAlertsChanged() }
                 }
-                Section(L("화면", "Display")) {
-                    Picker(L("모드", "Appearance"), selection: $appearance) {
-                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                if let mac = link.mac {
+                    Section(L("맥", "Mac")) {
+                        LabeledContent(L("이름", "Name"), value: link.status?.macName ?? mac.name)
+                        LabeledContent(L("주소", "Address"), value: "\(mac.host):\(mac.port)")
+                            .monospacedDigit()
                     }
-                    Toggle(L("화면 자동 꺼짐 방지", "Keep screen on"), isOn: $keepsAwake)
+                }
+                Section {
+                    Button(L("연결 끊기", "Unpair"), role: .destructive) { confirmUnpair = true }
+                } footer: {
+                    Text(L("다시 연결 시 맥에서 새 QR 필요.", "Pairing again takes a new QR from the Mac."))
                 }
                 Section(L("정보", "About")) {
                     LabeledContent(L("버전", "Version"), value: Self.version)
@@ -677,6 +680,9 @@ private struct SettingsSheet: View {
             }
         }
     }
+
+    /// No iPad has one.
+    private static let hasIsland = UIDevice.current.userInterfaceIdiom == .phone
 
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
