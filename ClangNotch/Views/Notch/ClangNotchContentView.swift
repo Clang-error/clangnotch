@@ -990,6 +990,7 @@ struct ClangNotchContentView: View {
                 Task {
                     try? await Task.sleep(for: .milliseconds(400))
                     guard notchVM.notchState == .closed, !foldingPeek, dropdownNotices.next != nil else { return }
+                    resetClosedJellyReveal()
                     restorePeek()
                 }
             }
@@ -3424,10 +3425,12 @@ struct ClangNotchContentView: View {
             // Reading the 완료 드롭다운 holds it; it doesn't turn into the full panel.
             if notchVM.notchState == .peeking && doneNotice != nil {
                 doneNoticeTask?.cancel()
+                doneNoticeTask = nil
                 return
             }
             if notchVM.notchState == .peeking && mediaNotice != nil {
                 mediaNoticeTask?.cancel()
+                mediaNoticeTask = nil
                 watchHousing()
                 return
             }
@@ -4147,9 +4150,11 @@ struct ClangNotchContentView: View {
         guard came else { return }
         if shown {
             mediaNoticeTask?.cancel()
+            mediaNoticeTask = nil
         } else if !notchHovered {
             scheduleMediaNoticeDismiss(after: 1.5)
         }
+        guard dropdownNotices.isInFront(.media) else { return }
         notchVM.resizePeek(to: CGSize(width: mediaNotchWidth, height: notchVM.closedNotchSize.height + mediaDropdownHeight + 12))
     }
 
@@ -4364,8 +4369,9 @@ struct ClangNotchContentView: View {
             if let doneNotice {
                 notchVM.peek(duration: nil, additionalHeight: peekHeight(for: doneDropdown(doneNotice), width: permissionNotchWidth),
                              width: permissionNotchWidth)
-                // The cursor may have stopped its time and left while another notice was on top.
-                if !notchHovered { scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime) }
+                // The cursor may have stopped its time and left while another notice was on top. Time
+                // still running goes on: a notice ending behind this one comes through here too.
+                if doneNoticeTask == nil, !notchHovered { scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime) }
             }
         case .pendingDone:
             guard let pending = pendingDoneNotice else { return }
@@ -4379,7 +4385,7 @@ struct ClangNotchContentView: View {
             notchVM.peek(duration: nil, additionalHeight: mediaDropdownHeight + 12,
                          width: mediaNotchWidth)
             // With the volume row out, the row's going starts it.
-            if !notchHovered, mediaVolumeReading == nil {
+            if mediaNoticeTask == nil, !notchHovered, mediaVolumeReading == nil {
                 scheduleMediaNoticeDismiss(after: Double(settings.foldSecondsMedia) + Self.peekSettleTime)
             }
         case .song:

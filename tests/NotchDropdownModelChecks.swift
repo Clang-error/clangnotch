@@ -30,6 +30,7 @@ struct S: Hashable {
     var hovered = false        // notchHovered
     var doneClock = false      // the Done's time to fold is running
     var mediaClock = false
+    var volumeRow = false      // the player's volume row is out (mediaVolumeReading)
     var sized: DropdownNotice? // the notice the dropdown was last sized for
 }
 
@@ -47,6 +48,8 @@ enum E: String, CaseIterable {
     case tetherTimesOut = "the tethering dropdown's time runs out"
     case mediaStarts = "something starts playing (attached player)"
     case mediaTimesOut = "the player's time runs out"
+    case volumeRowComes = "a volume key brings the player's volume row out"
+    case volumeRowGoes = "the volume row goes"
     case mediaPinned = "you pin the attached player"
     case pinnedCardCloses = "the pinned player is closed"
     case songAnswers = "노래 찾기 answers with the notch not open"
@@ -79,7 +82,7 @@ extension E {
         case .questionArrives, .questionAnswered: .question
         case .turnEnds, .doneTimesOut: .done
         case .tetherStarts, .tetherTimesOut: .tether
-        case .mediaStarts, .mediaTimesOut, .mediaPinned, .pinnedCardCloses: .media
+        case .mediaStarts, .mediaTimesOut, .volumeRowComes, .volumeRowGoes, .mediaPinned, .pinnedCardCloses: .media
         case .songAnswers, .songTimesOut: .song
         case .alertObserved, .alertHeld, .alertEnds, .alertFoldedByHand: .alert
         case .testStarts, .testEnds, .speedTimesOut, .speedSafety: .speed
@@ -258,7 +261,7 @@ func restorePeek(_ s: inout S) {
         if stale { restorePeek(&s) } else { showDoneNotice(&s) }
     case .media:
         peek(&s, for: .media)
-        if !s.hovered { s.mediaClock = true }
+        if !s.hovered, !s.volumeRow { s.mediaClock = true }
     case .song: peek(&s, for: .song)
     case nil: if s.notch == .peeking { fold(&s) }
     }
@@ -298,6 +301,16 @@ func step(_ s0: S, _ e: E) -> S? {
     case .mediaTimesOut:
         guard s.media, s.mediaClock, s.fold != .media else { return nil }
         dismissMedia(&s)
+    case .volumeRowComes:
+        guard s.media, s.notch == .peeking, !s.volumeRow else { return nil }
+        s.volumeRow = true
+        s.mediaClock = false
+        if notices(s).isInFront(.media) { s.sized = .media }
+    case .volumeRowGoes:
+        guard s.media, s.notch == .peeking, s.volumeRow else { return nil }
+        s.volumeRow = false
+        if !s.hovered { s.mediaClock = true }
+        if notices(s).isInFront(.media) { s.sized = .media }
     case .mediaPinned:
         // Its 핀 is on screen only while the player is the dropdown that shows.
         guard s.media, s.fold != .media, s.notch == .peeking, notices(s).next == .media else { return nil }
@@ -348,7 +361,7 @@ func step(_ s0: S, _ e: E) -> S? {
         if s.notch == .peeking {
             if notices(s).waitsOnAnswer { break }
             if s.done { s.doneClock = true; break }
-            if s.media { s.mediaClock = true; break }
+            if s.media { if !s.volumeRow { s.mediaClock = true }; break }
             if notices(s).next == .song || s.showSpeed { break }
         }
         if s.notch != .closed { closeNotch(&s) }
@@ -393,6 +406,7 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.pendingDone, !s.pendingStale else { return nil }
         s.pendingStale = true
     }
+    if !s.media { s.volumeRow = false }
     return s
 }
 
@@ -414,7 +428,7 @@ let rules: [(String, (S) -> Bool)] = [
     ("A Done or player in front with the cursor away has its time running",
      { s in
         guard s.notch == .peeking, !s.hovered else { return true }
-        return drawn(s) == .done ? s.doneClock : drawn(s) == .media ? s.mediaClock : true
+        return drawn(s) == .done ? s.doneClock : drawn(s) == .media ? s.mediaClock || s.volumeRow : true
      }),
     // Behind a Done or the player, their own time running out hands the dropdown on.
     ("노래 찾기's answer is on screen or about to come down",
