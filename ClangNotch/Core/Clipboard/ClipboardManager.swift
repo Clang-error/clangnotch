@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import ImageIO
+import UniformTypeIdentifiers
 
 @MainActor
 final class ClipboardManager: ObservableObject {
@@ -17,6 +18,7 @@ final class ClipboardManager: ObservableObject {
     private var pinsLoaded = false
     private var savePending = false
     private var pinLoad = 0
+    private var missingPinFiles = MissingPinFiles()
     private let maxItems = 20
     private let maxImageBytes = 50 * 1024 * 1024
 
@@ -30,13 +32,22 @@ final class ClipboardManager: ObservableObject {
         .appendingPathComponent("Library/Application Support/ClangNotch/Clipboard", isDirectory: true)
     private nonisolated static var pinList: URL { pinFolder.appendingPathComponent("pins.json") }
 
-    private struct SavedPin: Codable {
+    struct SavedPin: Codable {
         let text: String
         let copiedAt: Date
         var files: [String]?
         /// A file name in `pinFolder`.
         var image: String?
         var imageType: String?
+    }
+
+    /// Saved pins with files that weren't there at the last load (a drive not mounted): written
+    /// back as they were, or the next change to any pin would lose them.
+    struct MissingPinFiles {
+        /// Pins none of whose files were there: no row shows them.
+        var pins: [SavedPin] = []
+        /// Every path of a pin that shows only the files found, by its row.
+        var paths: [ClipboardItem.ID: [String]] = [:]
     }
 
     private init() {
@@ -64,6 +75,7 @@ final class ClipboardManager: ObservableObject {
         items = []
         pinLoad += 1
         pinsLoaded = false
+        missingPinFiles = MissingPinFiles()
         savePending = false
     }
 
@@ -100,6 +112,7 @@ final class ClipboardManager: ObservableObject {
         let text = readText(copiedAt: copiedAt)
         let remote = typeStrings.contains("com.apple.is-remote-clipboard")
         if let type = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains),
+           text.map({ Self.onlyNamesPicture($0.text) }) ?? true,
            let data = pasteboard.data(forType: type), data.count <= maxImageBytes {
             // Decoding a large image took the notch's thread for a moment.
             Task.detached(priority: .userInitiated) {
@@ -144,6 +157,18 @@ final class ClipboardManager: ObservableObject {
         guard let text = pasteboard.string(forType: .string),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return ClipboardItem(text: text, copiedAt: copiedAt)
+    }
+
+    /// A browser puts a copied picture's address beside it, some apps its file name. Any other text
+    /// is the copy itself, and the picture only a rendering of it (a spreadsheet's cells).
+    nonisolated static func onlyNamesPicture(_ text: String) -> Bool {
+        let attachment = CharacterSet(charactersIn: "\u{FFFC}")
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines.union(attachment))
+        if name.isEmpty { return true }
+        guard name.rangeOfCharacter(from: .newlines.union(CharacterSet(charactersIn: "\t"))) == nil else { return false }
+        if name.rangeOfCharacter(from: .whitespaces) == nil, let scheme = URL(string: name)?.scheme?.lowercased(),
+           ["http", "https", "file", "data", "blob"].contains(scheme) { return true }
+        return UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) ?? false
     }
 
     private nonisolated static func filesLabel(_ urls: [URL]) -> String {
@@ -214,6 +239,7 @@ final class ClipboardManager: ObservableObject {
     func remove(_ item: ClipboardItem) {
         deleteImage(item)
         items.removeAll { $0.id == item.id }
+        missingPinFiles.paths[item.id] = nil
         if item.isPinned { savePins() }
     }
 
@@ -227,6 +253,7 @@ final class ClipboardManager: ObservableObject {
             changed.kind = .image(file: moved, type: type, thumbnail: thumbnail)
         }
         items[index] = changed
+        missingPinFiles.paths[item.id] = nil
         savePins()
     }
 
@@ -246,17 +273,7 @@ final class ClipboardManager: ObservableObject {
             savePending = true
             return
         }
-        let pins = items.filter(\.isPinned).map { item -> SavedPin in
-            var pin = SavedPin(text: item.text, copiedAt: item.copiedAt)
-            switch item.kind {
-            case .text: break
-            case .files(let urls): pin.files = urls.map(\.path)
-            case .image(let file, let type, _):
-                pin.image = file.lastPathComponent
-                pin.imageType = type.rawValue
-            }
-            return pin
-        }
+        let pins = Self.savedPins(items, missing: missingPinFiles)
         let files = FileManager.default
         if pins.isEmpty {
             try? files.removeItem(at: Self.pinList)
@@ -267,6 +284,21 @@ final class ClipboardManager: ObservableObject {
         try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.pinList.path)
     }
 
+    static func savedPins(_ items: [ClipboardItem], missing: MissingPinFiles) -> [SavedPin] {
+        let shown = items.filter(\.isPinned).map { item -> SavedPin in
+            var pin = SavedPin(text: item.text, copiedAt: item.copiedAt)
+            switch item.kind {
+            case .text: break
+            case .files(let urls): pin.files = missing.paths[item.id] ?? urls.map(\.path)
+            case .image(let file, let type, _):
+                pin.image = file.lastPathComponent
+                pin.imageType = type.rawValue
+            }
+            return pin
+        }
+        return (shown + missing.pins).sorted { $0.copiedAt > $1.copiedAt }
+    }
+
     /// Off the main thread: each pinned image is read for its thumbnail.
     private func loadPins() {
         guard !DemoMode.isActive else { return }
@@ -274,10 +306,11 @@ final class ClipboardManager: ObservableObject {
         let load = pinLoad
         let started = Date()
         Task.detached(priority: .utility) {
-            let pins = Self.readPins(olderThan: started)
+            let (pins, missing) = Self.readPins(olderThan: started)
             await MainActor.run { [weak self] in
                 guard let self, self.pinLoad == load else { return }
                 self.items += pins
+                self.missingPinFiles = missing
                 self.pinsLoaded = true
                 if self.savePending {
                     self.savePending = false
@@ -288,15 +321,29 @@ final class ClipboardManager: ObservableObject {
     }
 
     /// Images pinned since `olderThan` are not in the list yet and are left alone.
-    private nonisolated static func readPins(olderThan started: Date) -> [ClipboardItem] {
+    private nonisolated static func readPins(olderThan started: Date) -> ([ClipboardItem], MissingPinFiles) {
         let files = FileManager.default
         var saved: [SavedPin] = []
         if let data = try? Data(contentsOf: pinList) {
             // A list that can't be read keeps its images: they may be all the user pinned.
-            guard let list = try? JSONDecoder().decode([SavedPin].self, from: data) else { return [] }
+            guard let list = try? JSONDecoder().decode([SavedPin].self, from: data) else { return ([], MissingPinFiles()) }
             saved = list
         }
         let kept = Set(saved.compactMap(\.image))
+        // Images a pin no longer names (an unpin cut short by a quit).
+        for name in (try? files.contentsOfDirectory(atPath: pinFolder.path)) ?? []
+        where name != pinList.lastPathComponent && !kept.contains(name) {
+            let file = pinFolder.appendingPathComponent(name)
+            guard let created = (try? files.attributesOfItem(atPath: file.path))?[.creationDate] as? Date,
+                  created < started else { continue }
+            try? files.removeItem(at: file)
+        }
+        return restored(saved)
+    }
+
+    nonisolated static func restored(_ saved: [SavedPin]) -> ([ClipboardItem], MissingPinFiles) {
+        let files = FileManager.default
+        var missing = MissingPinFiles()
         let items = saved.compactMap { pin -> ClipboardItem? in
             if let name = pin.image, let type = pin.imageType {
                 let file = pinFolder.appendingPathComponent(name)
@@ -308,20 +355,17 @@ final class ClipboardManager: ObservableObject {
             }
             if let paths = pin.files {
                 let urls = paths.map { URL(fileURLWithPath: $0) }.filter { files.fileExists(atPath: $0.path) }
-                guard !urls.isEmpty else { return nil }
-                return ClipboardItem(text: filesLabel(urls), copiedAt: pin.copiedAt, kind: .files(urls), isPinned: true)
+                guard !urls.isEmpty else {
+                    missing.pins.append(pin)
+                    return nil
+                }
+                let item = ClipboardItem(text: filesLabel(urls), copiedAt: pin.copiedAt, kind: .files(urls), isPinned: true)
+                if urls.count < paths.count { missing.paths[item.id] = paths }
+                return item
             }
             return ClipboardItem(text: pin.text, copiedAt: pin.copiedAt, isPinned: true)
         }
-        // Images a pin no longer names (an unpin cut short by a quit).
-        for name in (try? files.contentsOfDirectory(atPath: pinFolder.path)) ?? []
-        where name != pinList.lastPathComponent && !kept.contains(name) {
-            let file = pinFolder.appendingPathComponent(name)
-            guard let created = (try? files.attributesOfItem(atPath: file.path))?[.creationDate] as? Date,
-                  created < started else { continue }
-            try? files.removeItem(at: file)
-        }
-        return items
+        return (items, missing)
     }
 
     func clearUnpinned() {

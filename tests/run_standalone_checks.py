@@ -29,6 +29,8 @@ checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift"], L),
     ("AudioMixerChecks", ["ClangNotch/Core/AudioTap/AudioMixerManager.swift", "ClangNotch/Core/AudioTap/AudioTap.swift"],
      DEMO + "@MainActor final class SoftwareVolume { static let shared = SoftwareVolume(); let multiplier: Float = 1; func apply() {} }\n"),
+    ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
+     L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.
