@@ -202,8 +202,7 @@ final class MobileLink: ObservableObject {
             }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
             for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
-            guard let body = try? MobileWire.encoder.encode(page) else { return .status(500) }
-            return MobileServer.Response(status: 200, body: body)
+            return Self.reply(page, ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/image"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)

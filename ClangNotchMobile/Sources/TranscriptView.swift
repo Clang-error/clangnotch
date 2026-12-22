@@ -14,18 +14,18 @@ struct TranscriptView: View {
     @Environment(\.hidesTabBar) private var hidesTabBar
     @State private var items: [MobileTranscriptItem] = []
     @State private var before: Int?
-    /// The newest page's own cursor: `before` differs once an earlier page is in.
-    @State private var newestBefore: Int?
     @State private var loaded = false
     @State private var failed = false
     @State private var loadingOlder = false
     /// The spinner above the oldest row shows.
     @State private var olderInView = false
+    /// The end shows: new rows are followed. Off it, they come in without moving what is read.
+    @State private var atEnd = true
     /// A finger or a fling moves the list (iOS 18 on).
     @State private var scrolling = false
     @State private var position: String?
-    /// Newest pages put in since the first: each shows its end.
-    @State private var newestLoads = 0
+    /// Counts the pages whose end is to be shown.
+    @State private var endCue = 0
     private static let end = "end"
     @State private var openTools: Set<String> = []
     /// The question the session waits on, from the newest page, when the Mac can answer it.
@@ -76,27 +76,40 @@ struct TranscriptView: View {
             if CommandLine.arguments.contains("-demoWriting") { writing = true }
             #endif
         }
-        // The session asked, was answered or finished: the newest page again. Not while earlier
-        // pages are open, unless a question came or went. The Mac can take its question's hook
-        // seconds after the session shows it waiting (auto mode judges it first).
+        // The session asked, was answered or finished: the newest page again. The Mac can take its
+        // question's hook seconds after the session shows it waiting (auto mode judges it first).
         .onChange(of: session?.state) { old, new in
             let asking = old == .asking || new == .asking
-            guard asking || before == newestBefore else { return }
             Task {
-                await loadNewest()
+                await loadNewest(showingEnd: asking || atEnd)
                 for _ in 0..<10 where session?.state == .asking && question == nil {
                     try? await Task.sleep(for: .seconds(1.5))
                     await loadNewest()
                 }
             }
         }
+        // What is written during the work changes no state.
+        .task(id: watch) {
+            guard let watch else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: watch)
+                guard !Task.isCancelled else { return }
+                if loaded, !scrolling, !loadingOlder { await loadNewest(showingEnd: atEnd, ifNew: true) }
+            }
+        }
+    }
+
+    private var watch: Duration? {
+        guard phase == .active, let session else { return nil }
+        return session.state == .working ? .seconds(3) : .seconds(10)
     }
 
     private var conversation: some View {
         let rows = Self.rows(Self.dropping(question, from: items))
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                // Not a lazy one: opened at its end, it can stop where it has built no rows.
+                VStack(alignment: .leading, spacing: 12) {
                     if before != nil {
                         ProgressView()
                             .frame(maxWidth: .infinity)
@@ -118,6 +131,7 @@ struct TranscriptView: View {
                 .scrollTargetLayout()
                 .padding(.top, 8)
                 .tabPage()
+                .background(alignment: .bottom) { Color.clear.frame(height: 80).modifier(InView(shown: $atEnd)) }
                 .id(Self.end)
             }
             .defaultScrollAnchor(.bottom)
@@ -125,8 +139,8 @@ struct TranscriptView: View {
             .modifier(ScrollMotion(moving: $scrolling))
             // By the reader, once the new rows are laid out: a scroll position counts neither the
             // message box nor the keyboard, and one still set would hold the old place.
-            .task(id: newestLoads) {
-                guard newestLoads > 0 else { return }
+            .task(id: endCue) {
+                guard endCue > 0 else { return }
                 try? await Task.sleep(for: .seconds(0.05))
                 guard !Task.isCancelled else { return }
                 scroll.scrollTo(Self.end, anchor: .bottom)
@@ -177,7 +191,7 @@ struct TranscriptView: View {
         case .none: prompt = nil
         case .state(let new):
             // Something happened there that isn't on screen: shown first.
-            if let target = new.target, target != shownTarget { await loadNewest() } else { prompt = new }
+            if let target = new.target, target != shownTarget { await loadNewest(showingEnd: atEnd) } else { prompt = new }
         }
     }
 
@@ -189,24 +203,29 @@ struct TranscriptView: View {
 
     // MARK: Loading
 
-    private func loadNewest() async {
-        guard let page = await link.transcript(sessionID, before: nil) else {
+    private func loadNewest(showingEnd: Bool = true, ifNew: Bool = false) async {
+        guard let page = await link.transcript(sessionID, before: nil, ifNew: ifNew) else {
             failed = !loaded
             return
         }
         failed = false
         let first = !loaded
-        items = page.items
-        before = page.before
-        newestBefore = page.before
-        olderInView = false
+        // On to what is there: the earlier pages stay.
+        if let start = page.items.first, let place = items.firstIndex(where: { $0.id == start.id }) {
+            if place == 0 { before = page.before }
+            items = items[..<place] + page.items
+        } else {
+            items = page.items
+            before = page.before
+            olderInView = false
+        }
         question = page.question
         prompt = page.prompt
         if let target = page.prompt?.target { shownTarget = target }
         loaded = true
-        if !first {
+        if !first, showingEnd {
             position = nil
-            newestLoads += 1
+            endCue += 1
         }
     }
 
@@ -236,7 +255,6 @@ struct TranscriptView: View {
         case item(MobileTranscriptItem)
         case tools([MobileTranscriptItem])
 
-        /// A run of tools goes by its last one: a page above can only add to its start.
         var id: String {
             switch self {
             case .item(let item): item.id
@@ -289,10 +307,11 @@ struct TranscriptView: View {
                 AnswerLine(item: item, agent: agent ?? .claude, marked: !Self.isAnswer(previous), link: link, session: sessionID)
             }
         case .tools(let tools):
-            let id = row.id
-            ToolRun(tools: tools, open: openTools.contains(id)) {
+            // By any of its tools: a run grows at both ends.
+            let ids = Set(tools.map(\.id)), open = !openTools.isDisjoint(with: ids)
+            ToolRun(tools: tools, open: open) {
                 withAnimation(.smooth(duration: 0.25)) {
-                    if openTools.contains(id) { openTools.remove(id) } else { openTools.insert(id) }
+                    if open { openTools.subtract(ids) } else { openTools.formUnion(ids) }
                 }
             }
         }
@@ -518,8 +537,7 @@ private struct AnswerLine: View {
     }
 }
 
-/// Whether the view shows in the scroll view: by its own measure on iOS 18, by the lazy stack
-/// building it before.
+/// Whether the view shows in the scroll view.
 private struct InView: ViewModifier {
     @Binding var shown: Bool
 
@@ -530,7 +548,9 @@ private struct InView: ViewModifier {
                 .onDisappear { shown = false }
         } else {
             content
-                .onAppear { shown = true }
+                .onGeometryChange(for: Bool.self) { view in
+                    view.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: view.size)) ?? false
+                } action: { shown = $0 }
                 .onDisappear { shown = false }
         }
     }
@@ -731,7 +751,10 @@ private struct MarkdownText: View {
                 switch block {
                 case .text(let lines):
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Self.line(line) }
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            // Pressed for room, a stack cuts a line short instead of wrapping it.
+                            Self.line(line).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 case .fixed(let code):
                     ScrollView(.horizontal, showsIndicators: false) {

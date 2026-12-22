@@ -133,9 +133,14 @@ final class MacLink {
         return response?.status == 200
     }
 
-    /// A page of a session's conversation, newest without `before`; nil when the Mac gave none.
-    func transcript(_ session: String, before: Int?) async -> MobileTranscript? {
+    /// The newest page last read.
+    @ObservationIgnored private var newestPage: (session: String, tag: String?)?
+
+    /// A page of a session's conversation, newest without `before`; nil when the Mac gave none,
+    /// or with `ifNew` when the newest is still the one last read.
+    func transcript(_ session: String, before: Int?, ifNew: Bool = false) async -> MobileTranscript? {
         if demo {
+            if ifNew { return nil }
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             var page = Self.demoTranscript(session, before: before)
             if before == nil { page.prompt = Self.demoPrompt(session) }
@@ -144,9 +149,13 @@ final class MacLink {
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobileTranscriptRequest(session: session, before: before)),
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/transcript",
-                                                     token: token, body: body),
-              response.status == 200 else { return nil }
-        return try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body)
+                                                     token: token,
+                                                     ifNoneMatch: ifNew && newestPage?.session == session ? newestPage?.tag : nil,
+                                                     body: body),
+              response.status == 200,
+              let page = try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body) else { return nil }
+        if before == nil { newestPage = (session, response.tag) }
+        return page
     }
 
     /// An image an answer names, as the Mac scaled it; nil when it gave none.
