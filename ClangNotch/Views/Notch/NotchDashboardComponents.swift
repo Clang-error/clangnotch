@@ -262,7 +262,7 @@ struct NotchNavigationButton: View {
         .onHover { hovering = $0 }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .interactiveSpring(response: 0.3, dampingFraction: 0.86),
                    value: selected)
-        .accessibilityLabel(mode.title)
+        .accessibilityLabel(mode.label)
         .accessibilityValue(selected ? L("선택됨", "Selected") : "")
         .help(mode.label)
     }
