@@ -32,6 +32,10 @@ struct AppGeneralSettingsTab: View {
                         // The system can refuse or hold a registration: show what it did.
                         launchAtLogin = LoginItem.isEnabled
                     }
+                    // Back from System Settings, where it may have been allowed.
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                        launchAtLogin = LoginItem.isEnabled
+                    }
                     .settingsRow("launchAtLogin")
             } header: {
                 Text(L("시작", "Startup"))
