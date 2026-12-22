@@ -9,7 +9,7 @@ import Network
 /// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`): no account, no
 /// tool output, no whole command. What comes in is
 /// pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
-/// to run, and volume levels (`/volume`).
+/// to run, volume levels and player keys (`/volume`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -266,6 +266,18 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileVolumeIconRequest.self, from: request.body) else { return .status(400) }
             guard let png = MobileVolumeControl.iconPNG(asked.app) else { return .status(404) }
+            return MobileServer.Response(status: 200, body: png, type: "image/png")
+        case ("POST", "/volume/media"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileMediaCommand.self, from: request.body) else { return .status(400) }
+            guard MobileVolumeControl.command(asked) else { return .status(404) }
+            return Self.reply(MobileVolumeControl.read(), ifNoneMatch: nil)
+        case ("POST", "/volume/art"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileMediaArtRequest.self, from: request.body) else { return .status(400) }
+            guard let png = MobileVolumeControl.artPNG(asked.key) else { return .status(404) }
             return MobileServer.Response(status: 200, body: png, type: "image/png")
         case ("GET", "/battery"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }

@@ -10,6 +10,7 @@ struct VolumeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let volume = link.volume {
+                        if let media = volume.media { MediaSection(link: link, media: media) }
                         if let output = volume.output { OutputSection(link: link, output: output) }
                         if let apps = volume.apps { AppsSection(link: link, apps: apps, call: volume.call) }
                     }
@@ -66,6 +67,101 @@ private struct OutputSection: View {
     private var symbol: String {
         if output.muted || output.level == 0 { return "speaker.slash.fill" }
         return output.level < 0.34 ? "speaker.wave.1.fill" : output.level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
+}
+
+/// The Mac's track, paused or not, for as long as its player holds it: play, pause, skip.
+private struct MediaSection: View {
+    let link: MacLink
+    let media: MobileMedia
+
+    var body: some View {
+        DesignSection(title: media.app ?? L("재생 중", "Now Playing")) {
+            VStack(spacing: 14) {
+                HStack(spacing: 14) {
+                    artwork
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(media.title)
+                            .font(TextStep.title)
+                            .lineLimit(2)
+                        if let artist = media.artist, !artist.isEmpty {
+                            Text(artist)
+                                .font(TextStep.body)
+                                .foregroundStyle(Color.primary.opacity(0.8))
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                if let duration = media.duration, duration > 0, media.position != nil {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        progress(MacLink.position(of: media, readAt: link.volumeReadAt, now: context.date) ?? 0, of: duration)
+                    }
+                }
+                HStack(spacing: 44) {
+                    control("backward.fill", size: 22) { link.sendMedia(.prev) }
+                    control(media.playing ? "pause.fill" : "play.fill", size: 32) { link.sendMedia(.toggle) }
+                    control("forward.fill", size: 22) { link.sendMedia(.next) }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(16)
+            .tile()
+            .task(id: media.key) { await link.loadArt(media) }
+        }
+    }
+
+    private var artwork: some View {
+        Group {
+            if let art = link.mediaArt, art.key == media.key {
+                Image(uiImage: art.image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.5))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.primary.opacity(0.1))
+            }
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func progress(_ position: Double, of duration: Double) -> some View {
+        VStack(spacing: 5) {
+            GeometryReader { geometry in
+                Capsule().fill(Color.primary.opacity(0.15))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.75))
+                            .frame(width: geometry.size.width * min(max(position / duration, 0), 1))
+                    }
+            }
+            .frame(height: 4)
+            HStack {
+                Text(Self.clock(position))
+                Spacer()
+                Text("-" + Self.clock(max(duration - position, 0)))
+            }
+            .supportText()
+            .monospacedDigit()
+        }
+    }
+
+    private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 52, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func clock(_ seconds: Double) -> String {
+        let whole = Int(seconds)
+        return whole >= 3600 ? String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
+            : String(format: "%d:%02d", whole / 60, whole % 60)
     }
 }
 

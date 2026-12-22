@@ -45,6 +45,10 @@ final class MacLink {
     private var volumeTag: String?
     /// The 볼륨 tab's app icons, by `MobileVolume.App.bundle`.
     private(set) var appIcons: [String: UIImage] = [:]
+    /// When `volume` was read, for moving its track's position on.
+    private(set) var volumeReadAt: Date?
+    /// The track's artwork, by `MobileMedia.key`: only the latest.
+    private(set) var mediaArt: (key: String, image: UIImage)?
     /// Slider moves not yet sent, the latest per slider and value.
     @ObservationIgnored private var volumeChanges: [String: MobileVolumeChange] = [:]
     @ObservationIgnored private var sendingVolume = false
@@ -268,6 +272,7 @@ final class MacLink {
         case .changed(let new, let tag):
             guard !sendingVolume else { return }
             volume = new
+            volumeReadAt = Date()
             volumeTag = tag
             volumeFetchedAt = Date()
         case .same:
@@ -316,6 +321,7 @@ final class MacLink {
                 volumeError = nil
                 if volumeChanges.isEmpty {
                     volume = new
+                    volumeReadAt = Date()
                     volumeFetchedAt = Date()
                 }
             }
@@ -332,6 +338,53 @@ final class MacLink {
                                                   token: token, body: body),
               reply.status == 200, let image = UIImage(data: reply.body) else { return }
         appIcons[app.bundle] = image
+    }
+
+    /// Flips play and pause at once; the Mac's player takes a moment to say it did, so the track
+    /// is read again after it.
+    func sendMedia(_ command: MobileMediaCommand.Command) {
+        guard var media = volume?.media else { return }
+        if command == .toggle {
+            media.position = Self.position(of: media, readAt: volumeReadAt, now: Date())
+            media.playing.toggle()
+            volume?.media = media
+            volumeReadAt = Date()
+        }
+        volumeTag = nil
+        if demo {
+            if command != .toggle { demoTrack(command == .next ? 1 : -1) }
+            return
+        }
+        Task {
+            guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(MobileMediaCommand(command: command)) else { return }
+            let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/volume/media",
+                                                token: token, body: body)
+            guard let reply, reply.status == 200 else {
+                volumeError = reply == nil ? L("맥에 닿지 않아 바뀌지 않음.", "Can't reach the Mac; nothing changed.")
+                    : L("맥이 바꾸지 못함.", "The Mac couldn't change it.")
+                return
+            }
+            volumeError = nil
+            try? await Task.sleep(for: .milliseconds(700))
+            await refreshVolume()
+        }
+    }
+
+    static func position(of media: MobileMedia, readAt: Date?, now: Date) -> Double? {
+        guard let position = media.position else { return nil }
+        let moved = media.playing ? now.timeIntervalSince(readAt ?? now) : 0
+        return min(position + moved, media.duration ?? .greatestFiniteMagnitude)
+    }
+
+    func loadArt(_ media: MobileMedia) async {
+        guard media.art, mediaArt?.key != media.key else { return }
+        if demo { mediaArt = (media.key, Self.demoArt(media.key)); return }
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileMediaArtRequest(key: media.key)),
+              let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/volume/art",
+                                                  token: token, body: body),
+              reply.status == 200, let image = UIImage(data: reply.body) else { return }
+        mediaArt = (media.key, image)
     }
 
     /// Three pages for the working demo session (the middle one short), one for the waiting one.
@@ -443,6 +496,30 @@ final class MacLink {
                 UIRectFill(CGRect(x: width * (1 + CGFloat(index) * 1.5), y: size.height * (1 - bar) - 60,
                                   width: width, height: size.height * bar))
             }
+        }
+    }
+
+    private static let demoTracks = [
+        MobileMedia(key: "demo-1", title: "Midnight Commit", artist: "The Linters", app: "Music", playing: true,
+                    duration: 214, position: 81, art: true),
+        MobileMedia(key: "demo-2", title: "Merge Conflict Blues", artist: "Rebase Trio", app: "Music", playing: true,
+                    duration: 187, position: 0, art: true),
+    ]
+
+    private func demoTrack(_ step: Int) {
+        guard let current = volume?.media, let index = Self.demoTracks.firstIndex(where: { $0.key == current.key }) else { return }
+        volume?.media = Self.demoTracks[(index + step + Self.demoTracks.count) % Self.demoTracks.count]
+        volumeReadAt = Date()
+    }
+
+    private static func demoArt(_ key: String) -> UIImage {
+        let colors: [UIColor] = key == "demo-1" ? [.systemIndigo, .systemPink] : [.systemTeal, .systemBlue]
+        return UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: nil)!
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 300, y: 300), options: [])
+            let note = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: 110, weight: .semibold))!
+                .withTintColor(.white.withAlphaComponent(0.85), renderingMode: .alwaysOriginal)
+            note.draw(at: CGPoint(x: 150 - note.size.width / 2, y: 150 - note.size.height / 2))
         }
     }
 
@@ -570,8 +647,9 @@ final class MacLink {
             .init(id: "1", bundle: "com.apple.Music", name: "Music", level: 1, muted: false),
             .init(id: "2", bundle: "com.apple.WebKit.GPU", name: "Safari", level: 0.6, muted: false),
             .init(id: "3", bundle: "com.hnc.Discord.helper.Renderer", name: "Discord", level: 0.35, muted: false),
-        ], call: false)
+        ], call: false, media: Self.demoTracks[0])
         volumeFetchedAt = now
+        volumeReadAt = now
         #if DEBUG
         if CommandLine.arguments.contains("-demoFinish") {
             Task {
@@ -909,6 +987,8 @@ final class MacLink {
         volumeFetchedAt = nil
         volumeError = nil
         appIcons = [:]
+        mediaArt = nil
+        volumeReadAt = nil
     }
 }
 

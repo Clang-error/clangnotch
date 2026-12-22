@@ -441,6 +441,37 @@ struct MobileVolume: Codable, Equatable {
     var apps: [App]?
     /// A Bluetooth call: an app is on or muted, not turned down.
     var call: Bool
+    /// What the Mac plays or holds paused; nil while nothing is held, the notch's 미디어 is off,
+    /// or from an older Mac.
+    var media: MobileMedia?
+}
+
+/// The track the notch's 미디어 드롭다운 shows, paused or not, for as long as the Mac's player holds it.
+struct MobileMedia: Codable, Equatable {
+    /// The track, for `POST /volume/art`.
+    var key: String
+    var title: String
+    var artist: String?
+    var app: String?
+    var playing: Bool
+    var duration: Double?
+    /// Where playback was when the Mac answered.
+    var position: Double?
+    /// The Mac has its artwork.
+    var art: Bool
+}
+
+/// `POST /volume/media`: a player key, answered with `MobileVolume` after it.
+struct MobileMediaCommand: Codable {
+    enum Command: String, Codable {
+        case toggle, next, prev
+    }
+    var command: Command
+}
+
+/// `POST /volume/art`: a PNG of the artwork of the track `MobileMedia.key` names, while it is the Mac's.
+struct MobileMediaArtRequest: Codable {
+    var key: String
 }
 
 /// `POST /volume`: one change, answered with `MobileVolume` after it. With `app` it is that app's
