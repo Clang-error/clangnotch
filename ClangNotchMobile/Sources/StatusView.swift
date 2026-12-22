@@ -39,7 +39,7 @@ struct StatusView: View {
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
-            .navigationDestination(for: TranscriptRoute.self) { TranscriptView(link: link, sessionID: $0.session) }
+            .navigationDestination(for: TranscriptRoute.self) { ConversationsView(link: link, session: $0.session) }
             .refreshable { await link.refresh() }
             // 전체 reads it too: the latest finishes, today and the week's tokens.
             .task(id: page) {
@@ -327,7 +327,7 @@ private struct OpensTranscript<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        if opens, !(session.agent == .claude && session.host != nil) {
+        if opens, session.hasTranscript {
             NavigationLink(value: TranscriptRoute(session: session.id)) { content }
                 .buttonStyle(.plain)
         } else {
@@ -568,6 +568,7 @@ private struct SettingsSheet: View {
     let link: MacLink
     @Environment(\.dismiss) private var dismiss
     @State private var confirmUnpair = false
+    @AppStorage(KeepsAwake.key) private var keepsAwake = false
     @AppStorage(Appearance.key) private var appearance = Appearance.auto
     @AppStorage(LiveActivityPrefs.claudeKey, store: LiveActivityPrefs.store) private var liveClaude = true
     @AppStorage(LiveActivityPrefs.codexKey, store: LiveActivityPrefs.store) private var liveCodex = true
@@ -651,6 +652,7 @@ private struct SettingsSheet: View {
                     Picker(L("모드", "Appearance"), selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                     }
+                    Toggle(L("화면 자동 꺼짐 방지", "Keep screen on"), isOn: $keepsAwake)
                 }
                 Section(L("정보", "About")) {
                     LabeledContent(L("버전", "Version"), value: Self.version)
@@ -679,6 +681,11 @@ private struct SettingsSheet: View {
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
+}
+
+extension MobileSession {
+    /// A Claude session over SSH has none on the Mac.
+    var hasTranscript: Bool { !(agent == .claude && host != nil) }
 }
 
 extension MobileAgent {

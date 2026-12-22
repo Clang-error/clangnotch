@@ -16,6 +16,7 @@ struct ClangNotchMobileApp: App {
                 }
             }
             .preferredColorScheme(appearance.scheme)
+            .modifier(KeepsAwake())
             .onOpenURL { url in
                 Task { await link.pair(with: url) }
             }
@@ -28,6 +29,19 @@ struct ClangNotchMobileApp: App {
                 await link.pair(with: url)
             }
             #endif
+        }
+    }
+}
+
+/// While the app is in front only: iOS follows its own auto-lock again once it isn't.
+struct KeepsAwake: ViewModifier {
+    static let key = "keepsScreenOn"
+    @AppStorage(key) private var on = false
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.onChange(of: on && phase == .active, initial: true) { _, awake in
+            UIApplication.shared.isIdleTimerDisabled = awake
         }
     }
 }

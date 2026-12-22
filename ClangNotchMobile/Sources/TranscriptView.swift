@@ -11,7 +11,9 @@ struct TranscriptRoute: Hashable {
 struct TranscriptView: View {
     let link: MacLink
     let sessionID: String
-    @Environment(\.hidesTabBar) private var hidesTabBar
+    /// Set beside other conversations: it carries its own header then.
+    var pane: Pane?
+    let onWriting: (Bool) -> Void
     @State private var items: [MobileTranscriptItem] = []
     @State private var before: Int?
     @State private var loaded = false
@@ -45,6 +47,10 @@ struct TranscriptView: View {
     @FocusState private var writing: Bool
     @Environment(\.scenePhase) private var phase
 
+    struct Pane {
+        let close: () -> Void
+    }
+
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
     /// Opened from 기록 after it left the list.
     private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }
@@ -54,7 +60,8 @@ struct TranscriptView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if let pane { header(pane) }
             // The scroll view starts once the first page is in, so it opens at the bottom.
             if loaded {
                 conversation
@@ -67,17 +74,16 @@ struct TranscriptView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { ScreenWash() }
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(PaneFrame(on: pane != nil))
         .toolbar {
-            ToolbarItem(placement: .principal) { title }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await loadNewest() } } label: { Image(systemName: "arrow.clockwise") }
+            if pane == nil {
+                ToolbarItem(placement: .principal) { title }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await loadNewest() } } label: { Image(systemName: "arrow.clockwise") }
+                }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
-        .onAppear { hidesTabBar.wrappedValue = true }
-        .onDisappear { hidesTabBar.wrappedValue = false }
+        .onChange(of: writing) { onWriting(writing) }
         .task {
             await loadNewest()
             #if DEBUG
@@ -155,6 +161,7 @@ struct TranscriptView: View {
                 scroll.scrollTo(Self.end, anchor: .bottom)
             }
             .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(TapGesture().onEnded { writing = false }, including: writing ? .all : .subviews)
             .confirmationDialog(whole?.title ?? "", isPresented: Binding { whole != nil } set: { if !$0 { whole = nil } },
                                 titleVisibility: .visible, presenting: whole) { asked in
                 Button(L("모두 바로 보내기", "Send All Now")) { sendWhole(asked) }
@@ -164,11 +171,12 @@ struct TranscriptView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
-                    stateCapsule
+                    if pane == nil { stateCapsule }
                     if let prompt, session?.state != .asking {
                         MessageBox(link: link, session: sessionID, prompt: prompt, writing: $writing) {
                             send($0)
                         }
+                        .padding(.bottom, pane == nil ? 0 : 6)
                     }
                 }
             }
@@ -494,6 +502,41 @@ struct TranscriptView: View {
 
     // MARK: Header and state
 
+    private func header(_ pane: Pane) -> some View {
+        HStack(spacing: 6) {
+            if let agent = session?.agent ?? agent { AgentMark(agent: agent, size: 16) }
+            Text(session?.title ?? session?.project ?? finish?.title ?? "")
+                .font(TextStep.title)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let session, session.state != .idle {
+                HStack(spacing: 5) {
+                    if session.state == .asking {
+                        Image(systemName: "questionmark.circle")
+                        Text(L("답 대기", "Waiting"))
+                    } else if let since = session.since {
+                        Circle().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 7)
+                        Text(since, style: .timer).monospacedDigit()
+                    }
+                }
+                .font(TextStep.toggle)
+                .foregroundStyle(session.state == .asking ? StatePalette.waiting : Color.primary.opacity(0.8))
+                .fixedSize()
+            }
+            Button(action: pane.close) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("이 세션 닫기", "Close This Session"))
+        }
+        .padding(.leading, 14)
+        .frame(height: 44)
+    }
+
     private var title: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
@@ -539,6 +582,35 @@ struct TranscriptView: View {
 
 // MARK: - Pieces
 
+private struct PaneFrame: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: on ? 20 : 0, style: .continuous)
+        content
+            // Down to its header alone over a keyboard, whatever the message box needs.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .background { if on { Color.clear.tile() } }
+            .clipShape(shape, style: FillStyle())
+            .contentShape(shape)
+    }
+}
+
+/// Pulling the box down puts the keyboard away, as pulling the conversation does.
+private struct PullsDown: ViewModifier {
+    var writing: FocusState<Bool>.Binding
+    /// The text scrolls inside the box: a pull there reads its start.
+    @State private var full = false
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self) { $0.size.height > UIFont.preferredFont(forTextStyle: .body).lineHeight * 5.5 + 22 } action: { full = $0 }
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
+                if !full, drag.translation.height > 24, drag.translation.height > abs(drag.translation.width) { writing.wrappedValue = false }
+            }, including: writing.wrappedValue ? .all : .subviews)
+    }
+}
+
 /// A message for the session. Only the button sends; Return is a new line. While the agent works a
 /// tap puts it in the agent's queue, and a long press offers to send it into the work.
 private struct MessageBox: View {
@@ -557,7 +629,7 @@ private struct MessageBox: View {
 
     private var draft: PromptDraft { link.draft(session) }
     private var blank: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var fits: Bool { MacLink.fits(draft.text, session: session) }
+    private var fits: Bool { link.fits(draft.text, session: session) }
     private var offline: Bool { link.fetchError != nil }
 
     var body: some View {
@@ -594,6 +666,7 @@ private struct MessageBox: View {
                     .padding(5)
             }
             .glassRounded(22)
+            .modifier(PullsDown(writing: writing))
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: 680)

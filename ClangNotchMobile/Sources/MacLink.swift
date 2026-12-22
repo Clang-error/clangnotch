@@ -234,10 +234,11 @@ final class MacLink {
     }
 
     /// The whole request as the Mac limits it, not the text alone.
-    static func fits(_ text: String, session: String) -> Bool {
+    func fits(_ text: String, session: String) -> Bool {
+        guard text.count <= MobilePromptRequest.maxCharacters else { return false }
         let request = MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString,
                                           target: String(repeating: "0", count: 65), delivery: "queue")
-        return ((try? MobileWire.encoder.encode(request))?.count ?? .max) <= MobilePromptRequest.maxBytes
+        return ((try? MobileWire.encoder.encode(request))?.count ?? .max) <= (status?.features?.longPrompts == true ? MobilePromptRequest.maxBytes : MobilePromptRequest.oldMaxBytes)
     }
 
     #if DEBUG
@@ -296,7 +297,7 @@ final class MacLink {
         do {
             // Typing, checking and hearing back can take the Mac longer than a read does.
             let reply = try await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: path,
-                                               token: token, body: body, timeout: 20)
+                                               token: token, body: body, timeout: 45)
             return PromptDraft.state(status: reply.status, reply: try? MobileWire.decoder.decode(MobilePromptReply.self, from: reply.body))
         } catch {
             return (error as? MacHTTP.Failure)?.sent == true ? .unknown : .failed(.offline)
@@ -806,7 +807,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
