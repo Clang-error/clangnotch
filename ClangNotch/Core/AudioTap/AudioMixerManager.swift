@@ -1,3 +1,4 @@
+import Accelerate
 import CoreAudio
 import AppKit
 import Combine
@@ -70,29 +71,73 @@ final class TapSession {
 
         let box = gainBox
         let s = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { (_, inData, _, outData, _) in
-            let g = box.value
-            let inB = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inData))
-            let outB = UnsafeMutableAudioBufferListPointer(outData)
-            let count = min(inB.count, outB.count)
-            for i in 0..<count {
-                guard let ip = inB[i].mData, let op = outB[i].mData else { continue }
-                let n = min(Int(inB[i].mDataByteSize), Int(outB[i].mDataByteSize)) / MemoryLayout<Float>.size
-                let isp = ip.bindMemory(to: Float.self, capacity: n)
-                let osp = op.bindMemory(to: Float.self, capacity: n)
-                for j in 0..<n { osp[j] = isp[j] * g }
-            }
-            if outB.count > inB.count {
-                for i in inB.count..<outB.count {
-                    if let op = outB[i].mData { memset(op, 0, Int(outB[i].mDataByteSize)) }
-                }
-            }
+            Self.play(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inData)),
+                      to: UnsafeMutableAudioBufferListPointer(outData), gain: box.value)
         }
         guard s == noErr, procID != nil else {
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
             return nil
         }
+        leaveInputsClosed()
         AudioDeviceStart(aggID, procID)
+    }
+
+    /// On the realtime thread. The aggregate lists the output device's own inputs (an audio
+    /// interface's microphone) ahead of the tap, so the tap is the last buffer. Its channels go to
+    /// the output's in order, across buffers when each stream has only some of them; a mono output
+    /// gets their average.
+    static func play(_ input: UnsafeMutableAudioBufferListPointer, to output: UnsafeMutableAudioBufferListPointer, gain: Float) {
+        var outputChannels = 0
+        for i in 0..<output.count {
+            outputChannels += Int(output[i].mNumberChannels)
+            if let data = output[i].mData { memset(data, 0, Int(output[i].mDataByteSize)) }
+        }
+        guard input.count > 0 else { return }
+        let tap = input[input.count - 1]
+        let tapChannels = Int(tap.mNumberChannels)
+        guard let tapData = tap.mData, tapChannels > 0 else { return }
+        let tapSamples = tapData.assumingMemoryBound(to: Float.self)
+        let tapFrames = Int(tap.mDataByteSize) / (MemoryLayout<Float>.size * tapChannels)
+
+        var firstChannel = 0
+        for i in 0..<output.count {
+            let channels = Int(output[i].mNumberChannels)
+            defer { firstChannel += channels }
+            guard let data = output[i].mData, channels > 0 else { continue }
+            let samples = data.assumingMemoryBound(to: Float.self)
+            let frames = min(tapFrames, Int(output[i].mDataByteSize) / (MemoryLayout<Float>.size * channels))
+            if outputChannels == 1 {
+                var share = gain / Float(tapChannels)
+                for channel in 0..<tapChannels {
+                    vDSP_vsma(tapSamples + channel, tapChannels, &share, samples, 1, samples, 1, vDSP_Length(frames))
+                }
+                continue
+            }
+            var gain = gain
+            for channel in 0..<max(0, min(channels, tapChannels - firstChannel)) {
+                vDSP_vsmul(tapSamples + firstChannel + channel, tapChannels, &gain, samples + channel, channels, vDSP_Length(frames))
+            }
+        }
+    }
+
+    /// The output device's own inputs stay off: they would open its microphone.
+    private func leaveInputsClosed() {
+        let streams = AudioTap.objects(aggID, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput).count
+        guard streams > 1, let procID, let isOn = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn) else { return }
+        let flag = MemoryLayout<UInt32>.size
+        let size = isOn + streams * flag
+        let usage = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: MemoryLayout<AudioHardwareIOProcStreamUsage>.alignment)
+        defer { usage.deallocate() }
+        memset(usage, 0, size)
+        let header = usage.assumingMemoryBound(to: AudioHardwareIOProcStreamUsage.self)
+        header.pointee.mIOProc = unsafeBitCast(procID, to: UnsafeMutableRawPointer.self)
+        header.pointee.mNumberStreams = UInt32(streams)
+        usage.storeBytes(of: 1, toByteOffset: isOn + (streams - 1) * flag, as: UInt32.self)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyIOProcStreamUsage,
+                                                 mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectSetPropertyData(aggID, &address, 0, nil, UInt32(size), usage)
+        if status != noErr { AudioTap.log.error("ClangNotchMix: the output's inputs stay open (\(status))") }
     }
 
     func stop() {
