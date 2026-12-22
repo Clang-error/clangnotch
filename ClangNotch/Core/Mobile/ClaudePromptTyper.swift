@@ -32,7 +32,9 @@ struct ClaudePromptTyper {
         let listing = PromptText.endsInMention(text)
         guard type(text) else { return .init(box(listing)?.isEmpty == false ? .typed : .unknown) }
         var shown = false
-        for _ in 0..<40 where !shown {
+        // A long session's screen can take a second to come.
+        let limit = Date().addingTimeInterval(8)
+        for _ in 0..<40 where !shown && Date() < limit {
             pause(0.05)
             shown = box(listing)?.holds(text) == true
         }

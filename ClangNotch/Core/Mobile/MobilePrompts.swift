@@ -174,7 +174,11 @@ final class MobilePrompts {
             var reading = Reading(state: .init(), queue: MobileQueue(items: queue.items, together: true))
             if case .blocked(let reason) = claude.standing(secret: secret), !claude.isWorking {
                 reading.state = .init(blocked: reason.rawValue)
-            } else if let box = RexPrompt(pane: pane).box() {
+            } else if let screen = RexPrompt(pane: pane).screen() {
+                guard let box = ClaudeComposer(vt: screen.vt, rows: screen.rows, columns: screen.columns) else {
+                    reading.state = blocked(.covered)
+                    return reading
+                }
                 if !box.isEmpty {
                     reading.state = blocked(.draft)
                 } else if claude.isWorking {
@@ -183,8 +187,6 @@ final class MobilePrompts {
                 } else if case .ready(let target) = claude.standing(secret: secret) {
                     reading.state = .init(target: target)
                 }
-            } else {
-                reading.state = blocked(.covered)
             }
             return reading
         case .codex(let thread, _, _):
@@ -379,10 +381,45 @@ final class MobilePrompts {
 struct RexPrompt: Sendable {
     let pane: TerminalLocation.RexPane
 
+    struct Screen {
+        let vt: String
+        let rows: Int
+        let columns: Int
+    }
+
     func box(listing: Bool = false) -> ClaudeComposer? {
-        guard let size = call("size"), let rows = size["rows"] as? Int, let columns = size["columns"] as? Int,
-              let vt = call("format", ["format": "vt", "extra_cursor": true])?["content"] as? String else { return nil }
-        return ClaudeComposer(vt: vt, rows: rows, columns: columns, listing: listing)
+        screen().flatMap { ClaudeComposer(vt: $0.vt, rows: $0.rows, columns: $0.columns, listing: listing) }
+    }
+
+    /// nil when Rex didn't answer, which says nothing about what is on the screen.
+    func screen() -> Screen? {
+        for _ in 0..<3 {
+            guard let before = size(), let vt = tail(), let after = size() else { return nil }
+            // Another Rex window on the session, a phone's say, can resize it in between.
+            if before == after { return Screen(vt: vt, rows: before.rows, columns: before.columns) }
+        }
+        return nil
+    }
+
+    private func size() -> (rows: Int, columns: Int)? {
+        guard let size = call("size"), let rows = size["rows"] as? Int, let columns = size["columns"] as? Int else { return nil }
+        return (rows, columns)
+    }
+
+    /// The end of the terminal's text. Rex refuses to send a long session's whole scrollback, and
+    /// has no way to ask for the screen alone.
+    private func tail() -> String? {
+        let most = 983_040
+        guard let start = call("format", ["format": "vt", "extra_cursor": true, "max_bytes": 1]) else { return nil }
+        guard let id = start["id"] as? Int, let total = start["total"] as? Int else { return start["content"] as? String }
+        let from = max(0, total - 131_072)
+        var text = ""
+        while from + text.utf8.count < total {
+            guard let part = call("blob_read", ["id": id, "offset": from + text.utf8.count, "max_bytes": most]),
+                  let data = part["data"] as? String, !data.isEmpty else { return nil }
+            text += data
+        }
+        return text
     }
 
     func type(_ text: String) -> Bool {

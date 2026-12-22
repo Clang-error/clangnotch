@@ -74,7 +74,7 @@ struct ClaudeComposer: Equatable {
         // line can draw rules of its own under the box.
         let bottom = cursor
         guard screen.indices.contains(bottom), screen[bottom].text.hasPrefix(Self.rule),
-              let top = screen[..<bottom].lastIndex(where: { $0.text.hasPrefix(Self.rule) }),
+              let top = screen[..<bottom].lastIndex(where: { Self.isTop($0.text, columns: columns) }),
               bottom > top + 1, screen[top + 1].text.first == "❯" else { return nil }
         let footer = screen[(bottom + 1)...].reversed().drop { $0.text.allSatisfy(\.isWhitespace) }
         // A custom status line stands over the mode's row, notices under it. The status line alone
@@ -113,7 +113,7 @@ struct ClaudeComposer: Equatable {
     /// Whether `text` would show whole and readable once typed, before typing it.
     func fits(_ text: String) -> Bool {
         let layout = Self.layout(text, width: columns - 4)
-        return columns >= 24 && !layout.hidesSpaces && Self.layout(text, width: columns - 7).rows <= room
+        return columns >= 16 && !layout.hidesSpaces && Self.layout(text, width: columns - 7).rows <= room
     }
 
     /// Claude Code's wrapping: words whole where they fit, longer ones cut at the edge.
@@ -163,10 +163,21 @@ struct ClaudeComposer: Equatable {
 
     private static let rule = "────────"
 
+    /// The session's name stands in it, and in a narrow terminal takes nearly all of it.
+    private static func isTop(_ row: String, columns: Int) -> Bool {
+        if row.hasPrefix(rule) { return true }
+        let name = row.drop { $0 == "─" }
+        return name.first == " " && name.dropFirst().first.map { $0 != " " } == true && name.hasSuffix(" ─") && width(row) == columns
+    }
+
     private static func isMode(_ row: String) -> Bool {
         let mode = row.drop { $0 == " " }
-        return (mode.first == "⏵" || mode.first == "⏸")
-            && ["auto mode on", "manual mode on", "plan mode on", "accept edits on", "bypass permissions on"].contains(where: mode.contains)
+        guard mode.first == "⏵" || mode.first == "⏸" else { return false }
+        let shown = String(mode.drop { "⏵⏸ ".contains($0) }.reversed().drop { "… ".contains($0) }.reversed())
+        return ["auto mode on", "manual mode on", "plan mode on", "accept edits on", "bypass permissions on"].contains { full in
+            // Cut at a narrow terminal's edge.
+            shown.contains(full) || shown.count > 5 && full.hasPrefix(shown)
+        }
     }
 
     private struct Cell { let character: Character; let dim: Bool }
