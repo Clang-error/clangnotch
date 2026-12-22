@@ -1214,7 +1214,7 @@ struct ClangNotchContentView: View {
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
-        // ⌘1–⌘7 pick the nth visible tab, but only while open: the tap that supplies them
+        // ⌘1–⌘8 pick the nth visible tab, but only while open: the tap that supplies them
         // is created on open and torn down on close, so nothing is intercepted otherwise.
         .onChange(of: notchVM.notchState) { _, state in
             NotchTabShortcuts.shared.setActive(state == .open)

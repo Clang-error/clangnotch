@@ -196,7 +196,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("notchCustomColor") public var notchCustomColor: String = ""
     /// 노치 바탕: 리퀴드 글래스 (true, the open notch and dropdowns as glass tinted with the notch
     /// colour, macOS 26+, `NotchGlass`) or 틴트 (the notch colour solid). The closed notch and its
-    /// wings stay solid either way.
+    /// wings are glass only with 날개도 유리 (`NotchLook.glassWings`).
     @AppStorage("notchLiquidGlass") public var notchLiquidGlass: Bool = true
     /// 노치 색 per display since 2026-12-06: `[display UUID: NotchLook]` as JSON. A display
     /// without a look of its own wears the four settings above, and the two `notchGlass…` below.
