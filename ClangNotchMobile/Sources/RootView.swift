@@ -29,7 +29,7 @@ struct RootView: View {
             case .network: "arrow.up.arrow.down"
             case .battery: "battery.100"
             case .volume: "speaker.wave.2.fill"
-            case .scripts: "terminal"
+            case .scripts: "applescript.fill"
             }
         }
 

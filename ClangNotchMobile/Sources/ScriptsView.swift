@@ -141,7 +141,7 @@ private struct ScriptRow: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 12) {
-                    Image(systemName: "terminal")
+                    Image(systemName: "applescript")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.primary.opacity(0.7))
                         .frame(width: 22)
