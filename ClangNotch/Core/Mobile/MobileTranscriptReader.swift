@@ -348,6 +348,12 @@ enum MobileTranscriptReader {
                     let text = (block["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty, !text.contains("[Request interrupted") else { return [] }
                     return [answer(blockID, text, cwd: json["cwd"] as? String, at: at)]
+                case "thinking":
+                    // The terminal's Claude Code keeps some of its short lines between tools here and
+                    // leaves its real thinking empty. The desktop app puts long summaries of it here.
+                    let text = (block["thinking"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard json["entrypoint"] as? String == "cli", !text.isEmpty else { return [] }
+                    return [answer(blockID, text, cwd: json["cwd"] as? String, at: at)]
                 case "tool_use":
                     guard let name = block["name"] as? String else { return [] }
                     if name == "SendUserFile", let sent = sentFiles(blockID, block["input"], at: at) { return [sent] }
