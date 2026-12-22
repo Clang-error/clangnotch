@@ -91,7 +91,7 @@ enum SSHHost {
             return Failure(message: L("로그인 실패 — 다시 연결을 눌러 비밀번호 입력", "Login failed — press Reconnect to enter the password"), needsUser: true)
         }
         if text.contains("could not resolve hostname") {
-            return Failure(message: L("호스트 이름을 찾을 수 없습니다", "Can't find a host by that name"), needsUser: true)
+            return Failure(message: L("호스트 이름을 찾을 수 없습니다", "Can't find a host by that name"), needsUser: false)
         }
         if text.contains("connection refused") {
             return Failure(message: L("연결 거부됨 — 그 컴퓨터에서 SSH 서버가 켜져 있는지 확인", "Connection refused — is the SSH server on there?"), needsUser: false)
@@ -492,9 +492,12 @@ enum SSHAskpass {
             func only(_ key: String) -> String? {
                 values[key].flatMap { $0.count == 1 ? $0[0] : nil }
             }
-            let interactive = only("stricthostkeychecking") == "ask"
+            let keyCheck = only("stricthostkeychecking")
+            let interactive = keyCheck == "ask"
             let pinnedHost = only("hostkeyalias").flatMap(SSHAskpass.host(fromAlias:))
+            // Any other value lets ssh send the secret to a host whose key nobody confirmed.
             let pinned = configFile == "/dev/null" && !otherFlags && command.count <= 1
+                && (keyCheck == "yes" || keyCheck == "ask")
                 && values.keys.allSatisfy(allowedOptions.contains)
                 && values.allSatisfy { $0.value.count == 1 || repeatable.contains($0.key) }
                 && only("userknownhostsfile") == "/dev/null" && only("globalknownhostsfile") == "/dev/null"

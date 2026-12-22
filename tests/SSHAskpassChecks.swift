@@ -60,6 +60,13 @@ struct SSHAskpassChecks {
         refused(pinned.map { $0.hasPrefix("KnownHostsCommand=") ? "KnownHostsCommand=/tmp/x %H %t %K" : $0 }, "Only this app as KnownHostsCommand")
         refused(pinned.map { $0 == "UserKnownHostsFile=/dev/null" ? "UserKnownHostsFile=~/.ssh/known_hosts" : $0 }, "Keys only from the keychain")
         refused(pinned.filter { !$0.hasPrefix("HostKeyAlias=") }, "No host without the alias")
+        // With these ssh sends the password to a host whose key it doesn't know, asking nobody.
+        for value in ["no", "accept-new", "off", "NO", "Yes", "false", ""] {
+            refused(pinned.map { $0 == "StrictHostKeyChecking=yes" ? "StrictHostKeyChecking=" + value : $0 }, "An unknown host key must stop ssh: \(value)")
+        }
+        refused(pinned.map { $0 == "StrictHostKeyChecking=yes" ? "ConnectTimeout=10" : $0 }.filter { $0 != "ConnectTimeout=10" }, "The key check is said, not left to a default")
+        refused(["/usr/bin/ssh", "-o", "StrictHostKeyChecking=no"] + pinned.dropFirst(), "No second key check in front")
+        refused(["/usr/bin/ssh", "-o", "stricthostkeychecking no"] + pinned.dropFirst(), "Nor one written with a space")
         let plain = SSHAskpass.Caller.parse(["/usr/bin/ssh"] + SSHHost.options + ["-o", "StrictHostKeyChecking=ask"] + SSHHost.destination(host) + ["sh"])
         precondition(!plain.pinned && plain.interactive && plain.host == host, "Through the config the host is ssh's destination")
         let quiet = SSHAskpass.Caller.parse(["/usr/bin/ssh"] + SSHHost.options + SSHHost.destination("box") + ["sh"])
@@ -71,6 +78,10 @@ struct SSHAskpassChecks {
         precondition(SSHAskpass.promptKind("Verification code: ") == nil, "A one-time code is never saved")
         precondition(SSHAskpass.promptKind("Please type your password here: ") == nil, "A server's own wording gets nothing")
         precondition(SSHAskpass.promptKind("me@box's password:\nme@evil's password:") == nil)
+
+        let offline = SSHHost.failure("ssh: Could not resolve hostname mac.local: nodename nor servname provided, or not known", host: host, arguments: [])
+        precondition(!offline.needsUser, "A name that doesn't resolve is tried again: the network may only be away")
+        precondition(SSHHost.failure("Host key verification failed.", host: host, arguments: []).needsUser)
 
         let key = "AAAAC3NzaC1lZDI1NTE5AAAAIOeM4px1zY4Ab6qpv69QCcOeGvIAkbYVUR9tqzxY8CkY"
         let expected = "SHA256:+LVnJ0LCyu+Ap4SH9BNlopPbdVQZwJIeoNR5WhnTK4I"  // ssh-keygen -l
