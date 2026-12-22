@@ -53,15 +53,21 @@ struct DropdownNotices {
         return nil
     }
 
+    /// Whether `notice` is the one drawn, so the dropdown may take its size. A permission stays
+    /// drawn while it folds away, with nothing left in the queue.
+    func isInFront(_ notice: DropdownNotice) -> Bool {
+        next == notice && (notice == .permission || !permissionShown)
+    }
+
     /// Its dropdown stays down until answered or dismissed.
     var waitsOnAnswer: Bool { permissionShown || securityAlertShown || questionShown || chatQuestionShown }
 
     /// A Done that comes now waits behind these (`pendingDone`) instead of dropping over them.
-    var holdsDoneBack: Bool { waitsOnAnswer || speed || tether }
+    var holdsDoneBack: Bool { permissionWaiting || waitsOnAnswer || speed || tether }
 
     /// Tethering doesn't drop over these, and when it goes while one is down that one owns the
     /// dropdown, so tethering leaves it alone.
-    var keepsTetherOut: Bool { waitsOnAnswer || speed || done }
+    var keepsTetherOut: Bool { permissionWaiting || waitsOnAnswer || speed || done }
 
     /// A dropdown down for one of these stays a dropdown when the cursor rests on it, and stays
     /// down when it leaves: it is being read. Speed and tethering open into the panel.
@@ -75,7 +81,7 @@ struct DropdownNotices {
     /// Only `.permission`, `.done`, `.media` and `.song` leave this way; a question or tethering
     /// goes through its own dismiss.
     func hasNotice(besides leaving: DropdownNotice? = nil) -> Bool {
-        (leaving != .permission && permissionShown) || securityAlertShown || questionShown || chatQuestionShown || speed || tether
+        (leaving != .permission && (permissionWaiting || permissionShown)) || securityAlertShown || questionShown || chatQuestionShown || speed || tether
             || (leaving != .done && done) || pendingDone || (leaving != .media && media)
             || (leaving != .song && song)
     }

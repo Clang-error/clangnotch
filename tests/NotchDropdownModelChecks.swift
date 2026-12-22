@@ -21,7 +21,20 @@ struct S: Hashable {
     var pinnedCard = false     // the player pinned off the notch: its own panel, not a dropdown
     var fold = FoldClear.none  // foldPeek's clear still to run
     var settle = false         // the 400 ms re-drop after the panel closed, still to run
+    var alert = Alert.none     // securityAlertItem
+    var showSec = false
+    var alertFolded = false    // you folded the alert, or went to its session
+    var testRunning = false
+    var showSpeed = false
+    var pendingStale = false   // the waiting Done is over 60 s old
+    var hovered = false        // notchHovered
+    var doneClock = false      // the Done's time to fold is running
+    var mediaClock = false
+    var sized: DropdownNotice? // the notice the dropdown was last sized for
 }
+
+/// A held call waits for an answer and ends blocked without one; an observed one already ran.
+enum Alert: Hashable { case none, observed, held }
 
 enum E: String, CaseIterable {
     case permissionArrives = "a permission request arrives"
@@ -42,17 +55,104 @@ enum E: String, CaseIterable {
     case settleRuns = "the panel's close settles"
     case youOpen = "you hover open"
     case youLeave = "you move away"
+    case youRest = "the cursor comes over the dropdown"
+    case youOpenByShortcut = "you open it by shortcut"
+    case youCloseDirectly = "you close it by button or shortcut, or a full-screen app hides it"
+    case alertObserved = "a security alert comes for a call that ran"
+    case alertHeld = "a security alert holds a call"
+    case alertEnds = "the alert is answered or times out"
+    case alertFoldedByHand = "you fold the alert"
+    case testStarts = "a speed test starts in the panel"
+    case testEnds = "the speed test ends"
+    case speedTimesOut = "the speed dropdown's time runs out"
+    case speedSafety = "the speed dropdown's 90 s run out"
+    case pendingDoneAges = "the waiting Done gets 60 s old"
 }
 
-func peek(_ s: inout S) { if s.notch != .open { s.notch = .peeking } }
-func fold(_ s: inout S) { if s.notch != .closed { s.settle = true }; s.notch = .closed }
-func closeNotch(_ s: inout S) { if s.notch != .closed { s.settle = true }; s.notch = .closed }
+/// What an event belongs to; nil is the cursor, a key or the notch's own timing, in every run.
+enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing }
 
-/// Speed isn't modelled, and a question here is Claude's.
+extension E {
+    var part: Part? {
+        switch self {
+        case .permissionArrives, .permissionAnswered: .permission
+        case .questionArrives, .questionAnswered: .question
+        case .turnEnds, .doneTimesOut: .done
+        case .tetherStarts, .tetherTimesOut: .tether
+        case .mediaStarts, .mediaTimesOut, .mediaPinned, .pinnedCardCloses: .media
+        case .songAnswers, .songTimesOut: .song
+        case .alertObserved, .alertHeld, .alertEnds, .alertFoldedByHand: .alert
+        case .testStarts, .testEnds, .speedTimesOut, .speedSafety: .speed
+        case .pendingDoneAges: .ageing
+        case .foldLands, .settleRuns, .youOpen, .youLeave, .youRest, .youOpenByShortcut, .youCloseDirectly: nil
+        }
+    }
+}
+
+/// All the parts at once make millions of states: the first six together, and every four of all.
+let runs: [[Part]] = {
+    let all = Part.allCases
+    var sets: [[Part]] = [Array(all.prefix(6))]
+    for a in all.indices { for b in all.indices.dropFirst(a + 1) { for c in all.indices.dropFirst(b + 1) {
+        for d in all.indices.dropFirst(c + 1) { sets.append([all[a], all[b], all[c], all[d]]) }
+    } } }
+    return sets
+}()
+
+func peek(_ s: inout S, for notice: DropdownNotice) {
+    if s.notch != .open { s.notch = .peeking; s.sized = notice }
+}
+func fold(_ s: inout S) { collapse(&s) }
+/// The notch reaches closed; `handleSpeedNotchState` hears it, and the tethering dropdown goes.
+func collapse(_ s: inout S) {
+    guard s.notch != .closed else { return }
+    s.settle = true
+    s.notch = .closed
+    s.sized = nil
+    s.tether = false
+    s.showSpeed = s.testRunning && !s.showSpeed
+}
+
+/// closeNotch()
+func closeNotch(_ s: inout S) {
+    if s.alert != .held { s.showSec = false }
+    s.showQ = false
+    s.tether = false
+    collapse(&s)
+}
+
+/// openSelectedMode() and what the view clears on `.open`.
+func open(_ s: inout S) {
+    s.notch = .open
+    s.sized = nil
+    s.song = false
+    s.done = false
+    s.doneClock = false
+    s.media = false
+    s.mediaClock = false
+    s.tether = false
+    s.showSpeed = false
+}
+
+/// A question here is Claude's.
 func notices(_ s: S) -> DropdownNotices {
-    DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm, questionShown: s.showQ,
-                    claudeQuestion: s.question, codexQuestion: false, speed: false, tether: s.tether,
+    DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm,
+                    securityAlertShown: s.showSec && s.alert != .none, questionShown: s.showQ,
+                    claudeQuestion: s.question, codexQuestion: false, speed: s.showSpeed, tether: s.tether,
                     done: s.done, pendingDone: s.pendingDone, media: s.media, song: s.song)
+}
+
+/// What `peekContent` draws.
+func drawn(_ s: S) -> DropdownNotice? {
+    if s.showPerm { return .permission }
+    if s.showSec, s.alert != .none { return .securityAlert }
+    if s.showQ { return .claudeQuestion }
+    if s.showSpeed { return .speed }
+    if s.tether { return .tether }
+    if s.done { return .done }
+    if s.media { return .media }
+    if s.song { return .song }
+    return nil
 }
 
 func exit(_ s: S, _ leaving: DropdownNotice) -> DropdownExit {
@@ -63,7 +163,7 @@ func handlePermissionQueue(_ s: inout S) {
     if s.queue {
         guard s.notch != .open else { return }
         s.showPerm = true
-        peek(&s)
+        peek(&s, for: .permission)
     } else if s.showPerm {
         switch exit(s, .permission) {
         case .foldThenClear: fold(&s); s.fold = .permission
@@ -75,8 +175,24 @@ func handlePermissionQueue(_ s: inout S) {
 
 func showInputNotice(_ s: inout S) {
     s.showQ = true
-    guard !s.showPerm else { return }
-    peek(&s)
+    guard notices(s).isInFront(.claudeQuestion) else { return }
+    peek(&s, for: .claudeQuestion)
+}
+
+func triggerSecurityAlertNotice(_ s: inout S) {
+    s.showSec = true
+    guard notices(s).isInFront(.securityAlert) else { return }
+    peek(&s, for: .securityAlert)
+}
+
+func dismissSecurityAlertNotice(_ s: inout S) {
+    s.showSec = false
+    if s.notch != .open { restorePeek(&s) }
+}
+
+func dismissSpeedNotice(_ s: inout S) {
+    s.showSpeed = false
+    if s.notch != .open { restorePeek(&s) }
 }
 
 func dismissQuestionNotice(_ s: inout S) {
@@ -84,9 +200,14 @@ func dismissQuestionNotice(_ s: inout S) {
     if s.notch != .open { restorePeek(&s) }
 }
 
-func showDoneNotice(_ s: inout S) { s.done = true; peek(&s) }
+func showDoneNotice(_ s: inout S) {
+    s.done = true
+    peek(&s, for: .done)
+    s.doneClock = true
+}
 
 func dismissDoneNotice(_ s: inout S) {
+    s.doneClock = false
     guard s.done else { return }
     switch exit(s, .done) {
     case .foldThenClear: fold(&s); s.fold = .done
@@ -102,6 +223,7 @@ func dismissTetherNotice(_ s: inout S) {
 }
 
 func dismissMedia(_ s: inout S) {
+    s.mediaClock = false
     guard s.media else { return }
     switch exit(s, .media) {
     case .foldThenClear: fold(&s); s.fold = .media
@@ -122,9 +244,22 @@ func dismissSong(_ s: inout S) {
 func restorePeek(_ s: inout S) {
     switch notices(s).next {
     case .permission: handlePermissionQueue(&s)
-    case .claudeQuestion, .codexQuestion, .chatQuestion, .securityAlert: showInputNotice(&s)
-    case .speed, .tether, .done, .media, .song: peek(&s)
-    case .pendingDone: s.pendingDone = false; showDoneNotice(&s)
+    case .securityAlert: triggerSecurityAlertNotice(&s)
+    case .claudeQuestion, .codexQuestion, .chatQuestion: showInputNotice(&s)
+    case .speed: peek(&s, for: .speed)
+    case .tether: peek(&s, for: .tether)
+    case .done:
+        peek(&s, for: .done)
+        if !s.hovered { s.doneClock = true }
+    case .pendingDone:
+        let stale = s.pendingStale
+        s.pendingDone = false
+        s.pendingStale = false
+        if stale { restorePeek(&s) } else { showDoneNotice(&s) }
+    case .media:
+        peek(&s, for: .media)
+        if !s.hovered { s.mediaClock = true }
+    case .song: peek(&s, for: .song)
     case nil: if s.notch == .peeking { fold(&s) }
     }
 }
@@ -148,20 +283,20 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.notch != .open, !s.done, !s.pendingDone else { return nil }
         if notices(s).holdsDoneBack { s.pendingDone = true } else { showDoneNotice(&s) }
     case .doneTimesOut:
-        guard s.done, s.fold != .done else { return nil }
+        guard s.done, s.doneClock, s.fold != .done else { return nil }
         dismissDoneNotice(&s)
     case .tetherStarts:
         guard !s.tether, s.notch == .closed, !notices(s).keepsTetherOut else { return nil }
-        s.tether = true; peek(&s)
+        s.tether = true; peek(&s, for: .tether)
     case .tetherTimesOut:
         guard s.tether else { return nil }
         dismissTetherNotice(&s)
     case .mediaStarts:
         // A pinned player shows the track itself (showMediaNotice returns at once).
         guard !s.pinnedCard, !s.media, s.notch == .closed, s.fold == .none, !notices(s).hasNotice() else { return nil }
-        s.media = true; peek(&s)
+        s.media = true; s.mediaClock = true; peek(&s, for: .media)
     case .mediaTimesOut:
-        guard s.media, s.fold != .media else { return nil }
+        guard s.media, s.mediaClock, s.fold != .media else { return nil }
         dismissMedia(&s)
     case .mediaPinned:
         // Its 핀 is on screen only while the player is the dropdown that shows.
@@ -174,7 +309,7 @@ func step(_ s0: S, _ e: E) -> S? {
     case .songAnswers:
         guard !s.song, s.notch != .open else { return nil }
         s.song = true
-        if s.notch == .closed, s.fold == .none, !notices(s).hasNotice(besides: .song) { peek(&s) }
+        if s.notch == .closed, s.fold == .none, !notices(s).hasNotice(besides: .song) { peek(&s, for: .song) }
     case .songTimesOut:
         guard s.song, s.fold != .song, s.notch == .peeking, notices(s).next == .song else { return nil }
         dismissSong(&s)
@@ -201,33 +336,98 @@ func step(_ s0: S, _ e: E) -> S? {
     case .settleRuns:
         guard s.settle else { return nil }
         s.settle = false
-        if s.notch == .closed, s.fold == .none, s.queue || s.pendingDone { restorePeek(&s) }
+        if s.notch == .closed, s.fold == .none, notices(s).next != nil { restorePeek(&s) }
     case .youOpen:
         guard s.notch != .open else { return nil }
         if s.notch == .peeking, notices(s).holdsAgainstHover { return nil }
-        s.notch = .open
-        // The panel shows the answer.
-        s.song = false
+        s.hovered = true
+        open(&s)
     case .youLeave:
-        guard s.notch == .open || (s.notch == .peeking && !notices(s).holdsAgainstHover) else { return nil }
-        dismissQuestionNotice(&s)
-        s.tether = false
+        guard s.hovered else { return nil }
+        s.hovered = false
+        if s.notch == .peeking {
+            if notices(s).waitsOnAnswer { break }
+            if s.done { s.doneClock = true; break }
+            if s.media { s.mediaClock = true; break }
+            if notices(s).next == .song || s.showSpeed { break }
+        }
+        if s.notch != .closed { closeNotch(&s) }
+    case .youRest:
+        guard s.notch == .peeking, !s.hovered else { return nil }
+        s.hovered = true
+        if notices(s).waitsOnAnswer { break }
+        if s.done { s.doneClock = false; break }
+        if s.media { s.mediaClock = false }
+    case .youOpenByShortcut:
+        guard s.notch != .open else { return nil }
+        open(&s)
+    case .youCloseDirectly:
+        guard s.notch == .open else { return nil }
         closeNotch(&s)
+    case .alertObserved, .alertHeld:
+        guard s.alert == .none else { return nil }
+        s.alert = e == .alertHeld ? .held : .observed
+        triggerSecurityAlertNotice(&s)
+    case .alertEnds:
+        guard s.alert != .none else { return nil }
+        s.alert = .none
+        s.alertFolded = false
+        dismissSecurityAlertNotice(&s)
+    case .alertFoldedByHand:
+        guard s.notch == .peeking, drawn(s) == .securityAlert else { return nil }
+        s.alertFolded = true
+        dismissSecurityAlertNotice(&s)
+    case .testStarts:
+        guard s.notch == .open, !s.testRunning else { return nil }
+        s.testRunning = true
+    case .testEnds:
+        guard s.testRunning else { return nil }
+        s.testRunning = false
+    case .speedTimesOut:
+        guard s.showSpeed, !s.testRunning else { return nil }
+        dismissSpeedNotice(&s)
+    case .speedSafety:
+        guard s.notch == .peeking, s.sized == .speed else { return nil }
+        collapse(&s)
+    case .pendingDoneAges:
+        guard s.pendingDone, !s.pendingStale else { return nil }
+        s.pendingStale = true
     }
     return s
 }
 
 let rules: [(String, (S) -> Bool)] = [
     ("A dropdown that is down always shows a notice",
-     { s in s.notch != .peeking || s.showPerm || s.showQ || s.tether || s.done || s.media || s.song }),
+     { s in s.notch != .peeking || drawn(s) != nil }),
+    ("A dropdown is the size of the notice it shows",
+     // A fold still landing fits it again (`foldPeek` ends in `restorePeek`).
+     { s in s.notch != .peeking || s.fold != .none || s.sized == drawn(s) }),
+    ("A held call comes down until you fold it",
+     { s in s.alert != .held || s.alertFolded || (s.showSec && (s.notch != .closed || s.fold != .none || s.settle)) }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
         let waiting = s.queue || (s.question && s.showQ) || s.pendingDone
         return !waiting || s.notch != .closed || s.fold != .none || s.settle
      }),
+    ("A closed notch that has settled has no notice left set",
+     { s in s.notch != .closed || s.fold != .none || s.settle || notices(s).next == nil }),
+    ("A Done or player in front with the cursor away has its time running",
+     { s in
+        guard s.notch == .peeking, !s.hovered else { return true }
+        return drawn(s) == .done ? s.doneClock : drawn(s) == .media ? s.mediaClock : true
+     }),
     // Behind a Done or the player, their own time running out hands the dropdown on.
     ("노래 찾기's answer is on screen or about to come down",
      { s in !s.song || s.notch != .closed || s.fold != .none || s.settle || s.done || s.media }),
+]
+
+/// What a single event must do: the state before it, the event and the state after.
+let eventRules: [(String, (S, E, S) -> Bool)] = [
+    ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",
+     { _, e, t in ![.youOpen, .youOpenByShortcut].contains(e) || !(t.done || t.media || t.song || t.showSpeed) }),
+    ("However the panel closes, only a held call stays set",
+     { s, e, t in s.notch != .open || ![.youLeave, .youCloseDirectly].contains(e) || !(t.showQ || t.tether || t.showSec && t.alert != .held) }),
+    ("A speed dropdown whose 90 s run out doesn't come straight back", { _, e, t in e != .speedSafety || !t.showSpeed }),
 ]
 
 @main
@@ -236,24 +436,45 @@ struct NotchDropdownModelChecks {
         var parent: [S: (S, E)] = [:]
         var order = [S()]
         var seen: Set<S> = [S()]
-        var i = 0
-        while i < order.count {
-            let s = order[i]; i += 1
-            for e in E.allCases {
-                if let t = step(s, e), seen.insert(t).inserted { parent[t] = (s, e); order.append(t) }
+        var brokenEvents: [String: (S, E)] = [:]
+        for parts in runs {
+            let events = E.allCases.filter { $0.part.map(parts.contains) ?? true }
+            var reached: Set<S> = [S()]
+            var queue = [S()]
+            var i = 0
+            while i < queue.count {
+                let s = queue[i]; i += 1
+                for e in events {
+                    guard let t = step(s, e) else { continue }
+                    for (name, holds) in eventRules where brokenEvents[name] == nil && !holds(s, e, t) { brokenEvents[name] = (s, e) }
+                    guard reached.insert(t).inserted else { continue }
+                    queue.append(t)
+                    if seen.insert(t).inserted { parent[t] = (s, e); order.append(t) }
+                }
             }
         }
         // DROPDOWN_TRANSITIONS=<file>: every transition, sorted, for diffing a refactor that
         // should change none (the state count alone can stay the same while edges move).
         if let out = ProcessInfo.processInfo.environment["DROPDOWN_TRANSITIONS"] {
-            let lines = order.flatMap { s in E.allCases.compactMap { e in step(s, e).map { "\(s) | \(e) -> \($0)" } } }
+            // Only what is set: the whole of each state made the file half a gigabyte.
+            var names: [S: String] = [:]
+            func name(_ s: S) -> String {
+                if let known = names[s] { return known }
+                let set = "\(s)".dropFirst(2).dropLast().components(separatedBy: ", ")
+                    .filter { !$0.hasSuffix(": false") && !$0.hasSuffix(".none") && $0 != "sized: nil" }
+                names[s] = set.joined(separator: " ").replacingOccurrences(of: "\\w+\\.\\w+\\.", with: "", options: .regularExpression)
+                    .replacingOccurrences(of: ": true", with: "")
+                return names[s]!
+            }
+            let lines = order.flatMap { s in E.allCases.compactMap { e in step(s, e).map { "\(name(s)) | \(e) -> \(name($0))" } } }
             try! (lines.sorted().joined(separator: "\n") + "\n").write(toFile: out, atomically: true, encoding: .utf8)
         }
         var broken = false
-        for (name, holds) in rules {
-            guard let bad = order.first(where: { !holds($0) }) else { continue }
+        let breaks = rules.compactMap { name, holds in order.first { !holds($0) }.map { (name, $0, E?.none) } }
+            + brokenEvents.map { ($0.key, $0.value.0, E?($0.value.1)) }
+        for (name, bad, last) in breaks {
             broken = true
-            var path: [String] = []; var cur = bad
+            var path = last.map { [$0.rawValue] } ?? []; var cur = bad
             while let (p, e) = parent[cur] { path.append(e.rawValue); cur = p }
             print("BREAKS: \(name)")
             for (n, e) in path.reversed().enumerated() { print("  \(n + 1). \(e)") }

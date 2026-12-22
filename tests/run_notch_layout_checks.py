@@ -34,6 +34,12 @@ struct DismissPill: View {
     func clearQuestionNotice() {}
     var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
     var showPermissionNotice = false
+    var showSecurityAlertNotice = false
+    var dropdownNotices: DropdownNotices {
+        DropdownNotices(permissionShown: showPermissionNotice, securityAlertShown: showSecurityAlertNotice,
+                        questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
+                        codexQuestion: codexInputRequest != nil)
+    }
     var claudeQuestionAnswer: (([String: Any]) -> Void)? = nil
     var codexQuestionAnswer: (([String: Any]) -> Void)? = nil
     var askingSessionOpenTitle = "Go"
@@ -147,6 +153,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Views/Notch/ClosedAgentIconStack.swift"),
         str(root / "ClangNotch/Views/Notch/ClaudeIconHat.swift"),
         str(root / "ClangNotch/Shared/Notch/ClosedWingLayout.swift"),
+        str(root / "ClangNotch/Shared/Notch/DropdownNotices.swift"),
         str(root / "ClangNotch/Views/Notch/ClosedWingMetrics+Mac.swift"),
         str(root / "tests/ClosedWingFixture.swift"),
         str(root / "ClangNotch/Window/NotchDetector.swift"),
