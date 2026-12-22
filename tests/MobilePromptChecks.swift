@@ -139,6 +139,8 @@ struct MobilePromptChecks {
 
     static func text() {
         expect(PromptText.prepared("  a  \nb \n\n  c\n ") == "a\nb\n\n  c", "Only what no screen shows goes")
+        expect(PromptText.prepared("a\tb\u{A0}c\r\nd\u{200B}\u{FEFF}\u{202E}e\u{2028}f\u{1B}[A\u{3}g👨‍👩‍👧") == "a    b c\nde\nf[Ag👨‍👩‍👧", "Pasted text goes as plain text")
+        expect(PromptText.refusal(PromptText.prepared("\u{200B}/clear")) == .command, "Looked at once plain")
         expect(PromptText.refusal("고쳐 줘 👨‍👩‍👧\n```\nlet a = 1\n```") == nil, "Korean, emoji and code are text")
         for (bad, why) in [("", MobilePromptReply.Reason.empty), ("/clear", .command), ("!ls", .command), ("?", .command), ("EXIT", .command),
                            (":q", .command), ("a\u{1B}[A", .characters), ("a\u{3}", .characters), ("a\tb", .characters), ("a\rb", .characters),

@@ -2,13 +2,31 @@ import Foundation
 
 /// A phone's message, as text that can only be text in an agent's prompt box.
 enum PromptText {
-    /// Without the spaces at the ends of its lines and around it: a prompt box can't show them,
-    /// so they could not be checked after typing.
+    /// Pasted text brings tabs, other spaces and marks no one sees; a prompt box would take them
+    /// for keys or show nothing. Without them, and without the spaces at the ends of its lines and
+    /// around it, which could not be checked after typing.
     static func prepared(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
+        var plain = String.UnicodeScalarView()
+        for scalar in text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case _ where scalar == "\n" || isJoiner(scalar): plain.append(scalar)
+            case _ where scalar == "\t": plain.append(contentsOf: "    ".unicodeScalars)
+            case _ where scalar == "\r": plain.append("\n")
+            case .lineSeparator, .paragraphSeparator: plain.append("\n")
+            case .spaceSeparator: plain.append(" ")
+            case .control, .format: break
+            default: plain.append(scalar)
+            }
+        }
+        return String(plain).split(separator: "\n", omittingEmptySubsequences: false)
             .map { line in String(line.reversed().drop { $0 == " " }.reversed()) }
             .joined(separator: "\n")
             .trimmingCharacters(in: CharacterSet(charactersIn: " \n"))
+    }
+
+    /// Holds an emoji's parts together.
+    private static func isJoiner(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value == 0x200D || (0xE0020...0xE007F).contains(scalar.value)
     }
 
     static func refusal(_ text: String) -> MobilePromptReply.Reason? {
@@ -17,8 +35,7 @@ enum PromptText {
             switch scalar.properties.generalCategory {
             case .control, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return .characters
             case .spaceSeparator: return .characters
-            // Joins an emoji's parts.
-            case .format where scalar.value != 0x200D && !(0xE0020...0xE007F).contains(scalar.value): return .characters
+            case .format where !isJoiner(scalar): return .characters
             default: break
             }
         }
