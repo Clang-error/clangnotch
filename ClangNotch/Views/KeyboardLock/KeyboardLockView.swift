@@ -33,7 +33,7 @@ struct KeyboardLockView: View {
     }
 
     private var permissionPrompt: some View {
-        headerTile(icon: "lock.shield", title: L("\(AccessibilityAccess.name) 권한 필요", "\(AccessibilityAccess.name) access needed"), detail: nil) {
+        headerTile(icon: "lock.shield", title: L("\(AccessibilityAccess.name) 권한 필요", "\(AccessibilityAccess.name) access needed")) {
             Button {
                 manager.requestPermission()
                 if !manager.hasAccessibilityPermission {
@@ -49,8 +49,7 @@ struct KeyboardLockView: View {
     private var lockToggle: some View {
         VStack(spacing: compact ? 8 : 10) {
             headerTile(icon: manager.isLocked ? "lock.fill" : "lock.open",
-                       title: manager.isLocked ? L("키보드 잠김", "Keyboard Locked") : L("키보드 잠금", "Keyboard Lock"),
-                       detail: nil) {
+                       title: manager.isLocked ? L("키보드 잠김", "Keyboard Locked") : L("키보드 잠금", "Keyboard Lock")) {
                 Button {
                     // The lock takes the keys ahead of a running test; end the test first.
                     tester.stop()
@@ -65,23 +64,16 @@ struct KeyboardLockView: View {
         }
     }
 
-    private func headerTile<Action: View>(icon: String, title: String, detail: String?,
+    private func headerTile<Action: View>(icon: String, title: String,
                                           @ViewBuilder action: () -> Action) -> some View {
         HStack(spacing: compact ? 10 : 13) {
             Image(systemName: icon)
                 .font(.system(size: compact ? 15 : 18, weight: .medium))
                 .foregroundColor(NotchPalette.ink)
                 .frame(width: 22, height: compact ? 32 : 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(NotchPalette.ink)
-                if let detail {
-                    Text(detail)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                }
-            }
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(NotchPalette.ink)
             Spacer(minLength: 8)
             action()
         }
