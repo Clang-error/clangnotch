@@ -405,10 +405,6 @@ struct ClangNotchContentView: View {
         settings.showSourceGemini && geminiStates.values.contains { $0.isActive }
     }
 
-    private var hasSimultaneousClaudeCodexActivity: Bool {
-        claudeHasRealActivity && codexHasRealActivity
-    }
-
     private var anyAIActive: Bool {
         claudeActive
             || (settings.showSourceCodex && codexActive)
@@ -432,10 +428,6 @@ struct ClangNotchContentView: View {
         if claudeHasRealActivity { tones.append(workTone(.claude)) }
         if !settings.agentGlowColors && !tones.isEmpty { return [.neutral] }
         return tones.isEmpty ? [currentTone] : tones
-    }
-
-    private var geminiSharesWings: Bool {
-        geminiHasRealActivity && (claudeHasRealActivity || codexHasRealActivity)
     }
 
     private var hasClipboard: Bool {
