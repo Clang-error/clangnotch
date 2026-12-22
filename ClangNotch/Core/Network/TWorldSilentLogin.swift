@@ -67,6 +67,7 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
     typealias Recovered = (cookies: [HTTPCookie], capture: TWorldHeaderCapture.Capture)
     private var continuation: CheckedContinuation<Recovered, Error>?
     private var submitted = false
+    private var reachedSignIn = false
     private var mainFrameStatus = 200
     private var forcedSignIn = false
     /// The hand-off page T world itself redirects to when a session lacks line context.
@@ -90,7 +91,7 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
     private func run() async throws -> Recovered {
         let deadline = Task { [weak self] in
             try await Task.sleep(for: .seconds(45))
-            self?.finish(.failure(TWorldError.loginRequired))
+            self?.fail()
         }
         defer {
             deadline.cancel()
@@ -108,9 +109,35 @@ final class TWorldSilentLogin: NSObject, WKNavigationDelegate {
         continuation.resume(with: result)
     }
 
+    private func fail() {
+        finish(.failure(Self.failure(reachedSignIn: reachedSignIn)))
+    }
+
+    /// Before T ID's page nothing was submitted, so the next refresh may try again.
+    static func failure(reachedSignIn: Bool) -> TWorldError {
+        reachedSignIn ? .loginRequired : .serviceUnavailable
+    }
+
+    /// A redirect or a refused navigation replaces a load without anything having failed.
+    static func isReplacedLoad(_ error: Error) -> Bool {
+        let error = error as NSError
+        let frameLoadInterrupted = 102
+        return error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled
+            || error.domain == "WebKitErrorDomain" && error.code == frameLoadInterrupted
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if !Self.isReplacedLoad(error) { fail() }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if !Self.isReplacedLoad(error) { fail() }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url else { return }
         if url.host == Self.loginHost {
+            reachedSignIn = true
             // One submission per recovery: a wrong password must not be retried into a lockout.
             guard let credentials, !submitted else { return }
             submitted = true

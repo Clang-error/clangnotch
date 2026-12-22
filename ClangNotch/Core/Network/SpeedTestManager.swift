@@ -193,7 +193,7 @@ final class SpeedTestManager: ObservableObject {
 
 /// One timed transfer. The counters are only touched on URLSession's single-width delegate
 /// queue; the lock guards what `stop()` reaches from the cancelling side.
-private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let onProgress: @Sendable (Double) -> Void
     private let lock = NSLock()
     private var session: URLSession!
@@ -223,7 +223,7 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
     }
 
-    /// Mbps for the transfer, or nil if too little moved to mean anything.
+    /// Mbps for the transfer, or nil if the server refused it or too little moved to mean anything.
     /// `endsAtCompletion` stops the clock when the server acknowledges (uploads). Such a transfer
     /// has to finish on its own: hitting `cap` aborts it with no usable measurement.
     func run(request: URLRequest, body: Data?, cap: TimeInterval, endsAtCompletion: Bool = false) async -> Double? {
@@ -310,7 +310,8 @@ private final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         // either completed or isn't a measurement, and gets no 0.3 s floor: on a fast link the
         // 2 MB probe acknowledges in ~0.2 s.
         let elapsed = (endsAtCompletion ? CFAbsoluteTimeGetCurrent() : lastByteAt) - startedAt
-        let usable = startedAt > 0 && bytes > 0
+        let accepted = (task.response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        let usable = accepted && startedAt > 0 && bytes > 0
             && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > 0.3)
         let result: Double? = usable ? Double(bytes) * 8 / elapsed / 1_000_000 : nil
 
