@@ -1027,7 +1027,7 @@ enum LimitsSource {
         let showsPlan: Bool
         switch agent {
         case .claude:
-            // Per-model weekly caps block on their own, as on the Claude card.
+            // Per-model weekly caps block on their own.
             let models: [(String, ClaudeUsageData.LimitData?)] = [("Opus", claude.usageData.opus), ("Sonnet", claude.usageData.sonnet),
                                                                    ("Fable", claude.isMaxPlan ? claude.usageData.fable : nil)]
             for (name, limit) in models {
