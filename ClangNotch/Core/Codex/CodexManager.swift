@@ -34,6 +34,8 @@ final class CodexManager: ObservableObject {
     @Published private(set) var rateLimitReadFailedAt: Date?
     private var primaryRateLimitUpdatedAt = Date.distantPast
     private var secondaryRateLimitUpdatedAt = Date.distantPast
+    /// When a rollout last said the usage was spent; nil while `limitReached` is off or the app-server's.
+    private var outOfUsageAt: Date?
 
     @Published private(set) var sessionStates: [String: CodexState] = [:]
 
@@ -213,6 +215,7 @@ final class CodexManager: ObservableObject {
     /// Each session's reader keeps what its records leave behind between lines.
     private var turnReaders: [String: CodexTurnReader] = [:]
     private var sessionActivityCache: [URL: CodexScan.Activity] = [:]
+    private var limitsRead: [URL: CodexScan.Stamp] = [:]
     /// A pass reads off the main thread; a call during one asks for another after it.
     private var scanning = false
     private var scanAgain = false
@@ -326,7 +329,7 @@ final class CodexManager: ObservableObject {
             repeat {
                 scanAgain = false
                 let generation = scanGeneration
-                guard let input = scanInput() else { break }
+                let input = scanInput()
                 let scan = await Task.detached(priority: .utility) { CodexScan.read(input) }.value
                 guard generation == scanGeneration else { break }
                 applyScan(scan)
@@ -335,12 +338,8 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// What a pass needs from here; nil, with nothing listed, while Codex has no sessions folder.
-    private func scanInput() -> CodexScan.Input? {
-        guard FileManager.default.fileExists(atPath: sessionsDir.path) else {
-            availableSessions = []
-            return nil
-        }
+    /// What a pass needs from here.
+    private func scanInput() -> CodexScan.Input {
         clearEndedSessions()
         let now = Date()
         // A quiet working session or an unanswered question must not expire.
@@ -352,11 +351,12 @@ final class CodexManager: ObservableObject {
         return CodexScan.Input(roots: [.init(url: sessionsDir, isRemote: false), .init(url: remoteSessionsDir, isRemote: true)],
                                now: now, recentAfter: now.addingTimeInterval(-SessionRetention.keepSeconds),
                                retained: retained, pinned: SessionRetention.pinned,
-                               readsRateLimits: !rateLimits.hasData, activity: sessionActivityCache)
+                               readsRateLimits: !rateLimits.hasData, activity: sessionActivityCache, limitsRead: limitsRead)
     }
 
     private func applyScan(_ scan: CodexScan) {
         sessionActivityCache = scan.activity
+        limitsRead = scan.limitsRead
         for event in scan.limitEvents {
             switch event {
             case .limits(let limits, let at): mergeRateLimits(limits, at: at)
@@ -506,11 +506,13 @@ final class CodexManager: ObservableObject {
             state = CodexState()
             sessionStates = [:]
             sessionActivityCache.removeAll()
+            limitsRead.removeAll()
             scanGeneration &+= 1
             lastActivityTime = .distantPast
             rateLimits = CodexRateLimits()
             primaryRateLimitUpdatedAt = .distantPast
             secondaryRateLimitUpdatedAt = .distantPast
+            outOfUsageAt = nil
             nextRateLimitRefreshAt = nil
         }
     }
@@ -826,6 +828,7 @@ final class CodexManager: ObservableObject {
 
         let now = Date()
         rateLimits = direct
+        outOfUsageAt = nil
         rateLimitReadFailedAt = nil
         // A window absent from this authoritative read doesn't exist; stop older JSONL
         // snapshots from bringing it back.
@@ -1076,6 +1079,7 @@ final class CodexManager: ObservableObject {
 
     private func markUsageLimitExceeded(at timestamp: Date) {
         guard timestamp >= primaryRateLimitUpdatedAt else { return }
+        if !rateLimits.limitReached || outOfUsageAt != nil { outOfUsageAt = timestamp }
         rateLimits.limitReached = true
         if let primary = rateLimits.primary {
             rateLimits.primary = CodexRateLimitWindow(
@@ -1108,6 +1112,11 @@ final class CodexManager: ObservableObject {
         if timestamp >= secondaryRateLimitUpdatedAt {
             merged.secondary = incoming.secondary
             secondaryRateLimitUpdatedAt = timestamp
+        }
+        if let spent = outOfUsageAt, timestamp > spent, incoming.hasData,
+           ![incoming.primary, incoming.secondary].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
+            merged.limitReached = false
+            outOfUsageAt = nil
         }
         merged.planType = incoming.planType ?? merged.planType
         rateLimits = merged

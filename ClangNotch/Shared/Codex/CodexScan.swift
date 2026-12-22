@@ -17,10 +17,20 @@ struct CodexScan: Sendable {
         var date: Date?
     }
 
-    /// In the order the rollouts say it, newest line first within each file.
+    struct Stamp: Sendable, Equatable {
+        var modifiedAt: Date
+        var fileSize: UInt64
+    }
+
     enum LimitEvent: Sendable, Equatable {
         case limits(CodexRateLimits, at: Date)
         case outOfUsage(at: Date)
+
+        var at: Date {
+            switch self {
+            case .limits(_, let at), .outOfUsage(let at): at
+            }
+        }
     }
 
     /// What the main thread hands over.
@@ -39,10 +49,14 @@ struct CodexScan: Sendable {
         /// Each rollout's size at the last pass. Windows leaves the modification date of a file
         /// Codex keeps open as it was when opened, so a rollout that grew counts as written now.
         var sizes: [URL: UInt64] = [:]
+        /// Rollouts whose limits an earlier pass gave: read again only once they change.
+        var limitsRead: [URL: Stamp] = [:]
     }
 
     var sessions: [CodexSession] = []
+    /// Oldest first, over every rollout.
     var limitEvents: [LimitEvent] = []
+    var limitsRead: [URL: Stamp] = [:]
     var activity: [URL: Activity] = [:]
     var sizes: [URL: UInt64] = [:]
     /// Rollouts that grew since the last pass.
@@ -69,7 +83,11 @@ struct CodexScan: Sendable {
                     scan.grown.insert(file)
                     modified = max(modified, input.now)
                 }
-                if input.readsRateLimits, !root.isRemote, modified > limitsAfter { limitFiles.append(file) }
+                if input.readsRateLimits, !root.isRemote, modified > limitsAfter {
+                    let stamp = Stamp(modifiedAt: values?.contentModificationDate ?? .distantPast, fileSize: size)
+                    scan.limitsRead[file] = stamp
+                    if input.limitsRead[file] != stamp { limitFiles.append(file) }
+                }
 
                 let name = fileName.dropLast(6)
                 guard input.retained.contains(file)
@@ -86,7 +104,7 @@ struct CodexScan: Sendable {
         scan.activity = scan.activity.filter { $0.value.modifiedAt > input.recentAfter }
         // File modification order is not account-usage order when several tasks are open; the
         // main thread keeps the newest by each line's own time, so every rollout may contribute.
-        scan.limitEvents = limitFiles.flatMap(limitEvents(in:))
+        scan.limitEvents = limitFiles.flatMap(limitEvents(in:)).sorted { $0.at < $1.at }
         return scan
     }
 
@@ -101,14 +119,14 @@ struct CodexScan: Sendable {
         return date
     }
 
-    /// The limits and out-of-usage ends in a rollout's last 256 KB, newest line first. Decoded a
+    /// The limits and out-of-usage ends in a rollout's last 256 KB, in its order. Decoded a
     /// line at a time: the window can start inside a Korean character, and decoding it whole
     /// then failed and dropped every limit in the file.
     static func limitEvents(in file: URL) -> [LimitEvent] {
         guard let lines = SessionFileTail.lastLines(of: file, before: nil, bytes: 256 * 1024, keep: .max)?.lines else { return [] }
 
         var events: [LimitEvent] = []
-        for line in lines.reversed() {
+        for line in lines {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   json["type"] as? String == "event_msg",
                   let payload = json["payload"] as? [String: Any] else { continue }
