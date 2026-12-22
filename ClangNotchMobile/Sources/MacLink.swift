@@ -410,6 +410,7 @@ final class MacLink {
             return switch outcome {
             case "unknown": .unknown
             case "typed": .failed(.typed)
+            case "part": .failed(.part)
             case "offline": .failed(.offline)
             default: .failed(.refused(outcome))
             }

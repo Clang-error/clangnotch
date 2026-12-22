@@ -19,6 +19,8 @@ struct ClaudePromptTyper {
     var submit: () -> Bool
     /// What the session's transcript says became of the message.
     var recorded: (String) -> MobilePromptReply.Outcome?
+    /// Where it stopped before the whole message was seen in the box, without a word of it.
+    var stopped: (_ piece: Int, _ of: Int, _ why: String) -> Void = { _, _, _ in }
     var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
 
     func send(_ text: String, target: String) -> MobilePromptReply {
@@ -36,10 +38,17 @@ struct ClaudePromptTyper {
             return pieces == nil ? box.holdsPaste(of: done) : box.ends(done)
         }
         var done = ""
-        for piece in pieces ?? [text] {
+        let writes = pieces ?? [text]
+        for (index, piece) in writes.enumerated() {
             done += piece
+            // Only a part of it stands there: to be told apart from the whole, which could be submitted.
+            func stop(_ why: String, wrote: Bool = true) -> MobilePromptReply {
+                stopped(index + 1, writes.count, why)
+                if index > 0 && !wrote || done != text { return .init(.typed, .part) }
+                return .init(wrote || box(true)?.isEmpty == false ? .typed : .unknown)
+            }
             // Not known to be in: it may still come, or never.
-            guard pieces == nil ? paste(piece) : type(piece) else { return .init(box(true)?.isEmpty == false ? .typed : .unknown) }
+            guard pieces == nil ? paste(piece) : type(piece) else { return stop("write", wrote: false) }
             var shown = false
             // A long session's screen can take a second to come.
             let limit = Date().addingTimeInterval(8)
@@ -47,7 +56,8 @@ struct ClaudePromptTyper {
                 pause(0.05)
                 shown = shows(done)
             }
-            guard shown, moved(from: target) == nil else { return .init(.typed) }
+            guard shown else { return stop(box(true) == nil ? "unreadable" : "mismatch") }
+            if let reason = moved(from: target) { return stop(reason.rawValue) }
         }
         guard shows(text) else { return .init(.typed) }
 

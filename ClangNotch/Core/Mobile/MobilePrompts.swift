@@ -335,6 +335,7 @@ final class MobilePrompts {
             let began = Date()
             let start = (try? FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? Int) ?? 0
             if delivery == .now, ClaudeQueue.read(transcript).items.map(\.id) != request.along ?? [] { return .init(.refused, .gone) }
+            var stop: [String: Any] = [:]
             let reply = ClaudePromptTyper(
                 standing: {
                     guard let now = ClaudeProcess.running(conversation), now.pid == claude.pid, now.place == place else { return .blocked(.unavailable) }
@@ -351,12 +352,13 @@ final class MobilePrompts {
                     case .queued where delivery == .now: nil
                     case let outcome: outcome
                     }
-                }
+                },
+                stopped: { stop = ["piece": $0, "pieces": $1, "stopped by": $2] }
             ).send(text, target: delivery == nil ? request.target : session(of: request.target))
             var told = terminal.finish(reply)
             // Nothing read is no other screen.
             if told == .init(.refused, .covered), case .nothing = terminal.look(listing: false) { told = .init(.refused, .unavailable) }
-            place.note(told, delivery: delivery, bytes: text.utf8.count, began: began, by: terminal)
+            place.note(told, delivery: delivery, bytes: text.utf8.count, began: began, by: terminal, stop: stop)
             return told
         case .codex(let thread, let screen, let untied):
             if let delivery {
@@ -426,10 +428,11 @@ final class MobilePrompts {
                 }
             }
 
-            func note(_ reply: MobilePromptReply, delivery: MobilePromptRequest.Delivery?, bytes: Int, began: Date, by terminal: any ClaudeTerminal) {
+            func note(_ reply: MobilePromptReply, delivery: MobilePromptRequest.Delivery?, bytes: Int, began: Date, by terminal: any ClaudeTerminal, stop: [String: Any]) {
                 guard isHelper || UserDefaults.standard.bool(forKey: TerminalHelper.settingKey) else { return }
                 var fields: [String: Any] = ["outcome": reply.outcome, "delivery": delivery?.rawValue ?? "turn", "bytes": bytes,
                                              "milliseconds": Int(Date().timeIntervalSince(began) * 1000), "by terminal": isHelper ? "helper" : "rex"]
+                fields.merge(stop) { mine, _ in mine }
                 if let reason = reply.reason { fields["reason"] = reason }
                 if let refusal = (terminal as? HelperPrompt)?.refusal { fields["helper said"] = refusal }
                 if case .helper(let link) = self { fields["id"] = link.id }

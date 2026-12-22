@@ -11,6 +11,8 @@ struct FakeScreen {
     var footer = "  ⏵⏵ auto mode on (shift+tab to cycle)"
     var notices: [String] = []
     var cursorUp = 0
+    /// The full-screen mode: a long text scrolls inside the box.
+    var scrolls = false
     var above = ["Last login", "❯ claude", "────────────────────────────────", "❯ an old draft", "────────────────────────────────"]
 
     static func wrap(_ text: String, _ width: Int) -> [String] {
@@ -38,9 +40,12 @@ struct FakeScreen {
         let rule = "\u{1B}[0m\u{1B}[38;2;136;136;136m" + String(repeating: "─", count: columns) + "\u{1B}[0m"
         var body = Self.wrap(text, columns - 4)
         if text.isEmpty, !ghost.isEmpty { body = ["\u{1B}[0m\u{1B}[2m" + ghost.replacingOccurrences(of: " ", with: "\u{1B}[1C") + "\u{1B}[0m"] }
-        let named = " \(title) ─"
-        var lines = above + [title.isEmpty ? rule : String(repeating: "─", count: columns - ClaudeComposer.width(named)) + named]
-        for (index, row) in body.enumerated() { lines.append((index == 0 ? "❯\u{A0}" : "\u{1B}[2C") + row) }
+        let named = title.isEmpty ? "" : " \(title) ─"
+        let hidden = scrolls ? max(0, body.count - max(3, rows / 2 - 5)) : 0
+        let start = hidden > 0 ? "─── ↑ \(hidden) more " : ""
+        let top = start + String(repeating: "─", count: columns - ClaudeComposer.width(start + named)) + named
+        var lines = above + [title.isEmpty && hidden == 0 ? rule : top]
+        for (index, row) in body.enumerated().dropFirst(hidden) { lines.append((index == 0 ? "❯\u{A0}" : "\u{1B}[2C") + row) }
         let last = lines.count
         lines += [rule] + status + [footer] + notices
         let height = max(rows, lines.count)
@@ -216,6 +221,14 @@ struct MobilePromptChecks {
             screen.text = tall.replacingOccurrences(of: wrong, with: wrong + "Z")
             expect(screen.box?.ends(tall) == false, "A key of the Mac's among what shows: \(wrong)")
         }
+        for (title, columns) in [("", 80), ("이름 붙은 세션", 61), ("이름", 24)] {
+            screen = FakeScreen(columns: columns, title: title, scrolls: true)
+            screen.text = tall
+            expect(screen.box?.cut == true && screen.box?.isEmpty == false && screen.box?.ends(tall) == true && screen.box?.ends(tall + "z") == false,
+                   "Scrolled inside the box: \(title) \(columns)")
+            screen.cursorUp = 1
+            expect(screen.box == nil, "Someone edits a scrolled one")
+        }
         for footer in ["  + src/main.swift", "  Showing detailed transcript · ctrl+o to toggle", ""] {
             screen = FakeScreen(footer: footer)
             expect(screen.box == nil, "Not the prompt: \(footer)")
@@ -226,7 +239,7 @@ struct MobilePromptChecks {
             expect(screen.box?.isEmpty == true, "A status line over the mode: \(lines)")
             screen.text = "안녕\n두 줄"
             expect(screen.box?.holds("안녕\n두 줄") == true, "And with text: \(lines)")
-            expect(screen.box!.room == 30 - 5 - lines.count, "Its rows are taken: \(lines)")
+            expect(screen.box!.room == 10, "What shows in the full-screen mode, where less: \(lines)")
             screen.cursorUp = 1
             expect(screen.box == nil, "Someone edits, under a status line too")
         }
@@ -249,7 +262,7 @@ struct MobilePromptChecks {
         expect(FakeScreen(columns: 18, footer: "  ⏵⏵ something el…").box == nil, "Not a mode")
         screen = FakeScreen(status: ["  ⏵⏵ auto mode on"])
         expect(screen.box == nil, "Two mode rows: one is a status line's")
-        screen = FakeScreen(rows: 12)
+        screen = FakeScreen()
         let box = screen.box!
         expect(box.pieces("one\ntwo") == ["one\ntwo"], "At once")
         for text in [Array(repeating: "row", count: 90).joined(separator: "\n"), String(repeating: "가나다 ", count: 900) + "끝", "a\n\n\nb"] {
@@ -291,12 +304,16 @@ struct MobilePromptChecks {
         let tall = (0..<200).map { "- 할 일 \($0) `code`" }.joined(separator: "\n")
         let long = Fake()
         expect(long.send(tall) == .init(.sent) && long.typed > 3 && long.entered == 1 && long.log == [tall], "Taller than the screen, as one message")
+        let inside = Fake()
+        inside.screen.scrolls = true
+        inside.screen.rows = 24
+        expect(inside.send(tall) == .init(.sent) && inside.entered == 1 && inside.log == [tall], "Scrolled inside the box, as one message")
         let touched = Fake()
         touched.before = { fake, step, n in if step == "type", n == 3 { fake.screen.text += "Z" } }
-        expect(touched.send(tall) == .init(.typed) && touched.typed == 3 && touched.entered == 0, "A key of the Mac's stops it there")
+        expect(touched.send(tall) == .init(.typed, .part) && touched.typed == 3 && touched.entered == 0, "A key of the Mac's stops it there")
         let moved = Fake()
         moved.before = { fake, step, n in if step == "type", n == 2 { fake.standing = .blocked(.asking) } }
-        expect(moved.send(tall) == .init(.typed) && moved.typed == 2 && moved.entered == 0, "So does a question")
+        expect(moved.send(tall) == .init(.typed, .part) && moved.typed == 2 && moved.entered == 0, "So does a question")
         let huge = String(repeating: tall + "\n", count: 5) + "끝"
         let pasted = Fake()
         expect(pasted.send(huge) == .init(.sent) && pasted.pastes == [huge] && pasted.typed == 0 && pasted.entered == 1, "Pasted once")

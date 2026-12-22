@@ -7,6 +7,8 @@ struct PromptDraft: Equatable {
         case refused(String?)
         /// It stands in the Mac's prompt box, not submitted.
         case typed
+        /// Only its beginning does.
+        case part
         case offline
     }
 
@@ -147,7 +149,7 @@ struct PromptDraft: Equatable {
         switch (status == 200 ? reply : nil).flatMap({ MobilePromptReply.Outcome(rawValue: $0.outcome) }) {
         case .sent, .queued, .done, .merged: .taken
         case .refused: .failed(.refused(reply?.reason))
-        case .typed: .failed(.typed)
+        case .typed: .failed(reply?.reason == MobilePromptReply.Reason.part.rawValue ? .part : .typed)
         case .unknown: .unknown
         case nil: (400..<500).contains(status) ? .failed(.refused(nil)) : .unknown
         }

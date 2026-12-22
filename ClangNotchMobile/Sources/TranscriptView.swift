@@ -884,6 +884,7 @@ extension MessageBubble where Actions == EmptyView {
         switch state {
         case .sending, .taken: nil
         case .unknown: L("전송 여부 확인 필요.", "Check whether it was sent.")
+        case .failed(.part): L("일부만 맥 입력칸에 들어감. 맥에서 지운 뒤 다시 보내야 함.", "Only a part is in the Mac's prompt box. Clear it on the Mac, then send again.")
         case .failed(.typed): L("맥 입력칸에 들어갔지만 전송되지 않음. 맥에서 확인 필요.", "It's in the Mac's prompt box, not sent. Check on the Mac.")
         case .failed(.offline): L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent.")
         case .failed(.refused(let reason)): refusal(reason)

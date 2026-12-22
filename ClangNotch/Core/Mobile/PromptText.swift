@@ -64,12 +64,12 @@ enum PromptText {
 struct ClaudeComposer: Equatable {
     /// The text rows, without the two columns before them and the spaces after them.
     var rows: [String]
-    /// Its first rows are off the screen.
+    /// Its first rows are off the screen, or scrolled away inside it.
     var cut = false
     /// Only the dim suggestion.
     var placeholder: Bool
     var columns: Int
-    /// Screen rows left for the text with everything around it as it is.
+    /// Rows of text sure to show at once.
     var room: Int
 
     var isEmpty: Bool { !cut && (placeholder || rows == [""]) }
@@ -86,12 +86,14 @@ struct ClaudeComposer: Equatable {
         let bottom = cursor
         guard screen.indices.contains(bottom), bottom > 0, screen[bottom].text.hasPrefix(Self.rule) else { return nil }
         let top = screen[..<bottom].lastIndex { Self.isTop($0.text, columns: columns) }
-        if let top {
+        let scrolled = top.map { Self.isScrolledTop(screen[$0].text) } ?? false
+        if let top, !scrolled {
             guard bottom > top + 1, screen[top + 1].text.first == "❯" else { return nil }
         } else {
             // Only the rule over it is off the screen, or some of its rows too.
-            cut = screen[0].text.first != "❯"
-            guard screen[(cut ? 0 : 1)..<bottom].allSatisfy({ $0.text.prefix(2).allSatisfy { $0 == " " } }) else { return nil }
+            cut = scrolled || screen[0].text.first != "❯"
+            let first = top.map { $0 + 1 } ?? (cut ? 0 : 1)
+            guard first < bottom, screen[first..<bottom].allSatisfy({ $0.text.prefix(2).allSatisfy { $0 == " " } }) else { return nil }
         }
         let footer = screen[(bottom + 1)...].reversed().drop { $0.text.allSatisfy(\.isWhitespace) }
         // A custom status line stands over the mode's row, notices under it. The status line alone
@@ -102,7 +104,8 @@ struct ClaudeComposer: Equatable {
         let written = box.flatMap(\.cells).dropFirst().filter { !$0.character.isWhitespace }
         placeholder = !cut && !written.isEmpty && box.count == 1 && written.allSatisfy(\.dim)
         self.columns = columns
-        room = height - 3 - footer.count
+        // In its full-screen mode Claude Code shows no more of the text than this, and scrolls the rest.
+        room = min(height - 3 - footer.count, max(3, height / 2 - 5))
     }
 
     /// The box holds all of `text` and nothing else. A row ends at a line's end, at one space or
@@ -163,6 +166,7 @@ struct ClaudeComposer: Equatable {
                 end = rest[..<half].lastIndex { $0 != " " && $0 != "\n" }.map { rest.index(after: $0) } ?? rest.startIndex
             }
             guard end > rest.startIndex else { return nil }
+            guard pieces.count < Self.mostPieces else { return nil }
             pieces.append(String(rest[..<end]))
             rest = rest[end...]
         }
@@ -173,6 +177,7 @@ struct ClaudeComposer: Equatable {
     private static let keysAtOnce = 600
     /// About 20 seconds of typing.
     private static let typedBytes = 16 * 1024
+    private static let mostPieces = 40
 
     /// The box holds `text` as one paste: folded into a mark with its count of line breaks.
     func holdsPaste(of text: String) -> Bool {
@@ -231,9 +236,13 @@ struct ClaudeComposer: Equatable {
 
     /// The session's name stands in it, and in a narrow terminal takes nearly all of it.
     private static func isTop(_ row: String, columns: Int) -> Bool {
-        if row.hasPrefix(rule) { return true }
+        if row.hasPrefix(rule) || isScrolledTop(row) { return true }
         let name = row.drop { $0 == "─" }
         return name.first == " " && name.dropFirst().first.map { $0 != " " } == true && name.hasSuffix(" ─") && width(row) == columns
+    }
+
+    private static func isScrolledTop(_ row: String) -> Bool {
+        row.range(of: "^─── ↑ [0-9]+ more ─", options: .regularExpression) != nil
     }
 
     private static func isMode(_ row: String) -> Bool {

@@ -407,6 +407,8 @@ struct MobilePromptReply: Codable, Equatable {
         /// Another message for it is on its way, or the id came with another message.
         case busy
         case working, asking, draft, covered, stopped
+        /// With `typed`: only the message's beginning is in the box.
+        case part
         /// The switch is off, or the session can't be reached.
         case unavailable
     }
