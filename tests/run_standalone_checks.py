@@ -3,7 +3,8 @@
 
 The checks need one or two names the rest of the app normally provides (`L`, `DemoMode`,
 `debugLog`); those are stood in for here. No network, Keychain or iPad is touched: the T world
-check answers its own requests and the Sidecar check runs without `--live`.
+check answers its own requests, the speed test check talks to a server of its own on the loopback
+interface and the Sidecar check runs without `--live`.
 
   run_standalone_checks.py                        compile and run every check
   run_standalone_checks.py --typecheck FILE...    only type-check the checks that use one of the
@@ -31,6 +32,7 @@ checks = [
      DEMO + "@MainActor final class SoftwareVolume { static let shared = SoftwareVolume(); let multiplier: Float = 1; func apply() {} }\n"),
     ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
+    ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.
