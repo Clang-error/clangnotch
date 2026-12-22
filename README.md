@@ -101,7 +101,7 @@ Each is a tab in the open notch and can be turned off in Settings.
 - SKT (Korea) subscribers only, off by default: shows remaining shared data (통합공유 데이터) from your T world account while tethering
 - Keyboard lock and key test
 
-In the open notch, press ⌘1–⌘7 to switch tabs.
+In the open notch, press ⌘1–⌘8 to switch tabs.
 
 Once enabled, the volume and brightness keys show ClangNotch's slider instead of the system HUD.
 

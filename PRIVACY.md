@@ -59,7 +59,8 @@ These connections go from your Mac straight to each company; the developer recei
 
 - GitHub: checking for and downloading new versions
 - Anthropic: with Claude usage turned on, reading your usage with your Claude sign-in
-- Cloudflare: when you run a speed test in the Speed tab
+- Cloudflare: when you open the Network tab or the network changes while it is open (one empty request, to show the test server), and when you run a speed test
+- Apple (Shazam): when you use the song finder, an audio signature made from the sound is sent to identify the song, and its cover image is downloaded
 - SK Telecom T world: with SKT data turned on, reading your data balance with your T world sign-in
 - Tailscale: the connection between your Mac and iPhone (under Tailscale's privacy policy)
 

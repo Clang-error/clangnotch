@@ -59,7 +59,8 @@ Mac과 아이폰 사이에서는 서버 없이 다음이 오갑니다.
 
 - GitHub: 새 버전 확인과 내려받기
 - Anthropic: Claude 사용량 표시를 켠 경우, 이용자의 Claude 로그인 정보로 사용량 조회
-- Cloudflare: Speed 탭에서 속도 측정을 누른 경우
+- Cloudflare: Network 탭을 열거나 탭을 연 채 네트워크가 바뀐 경우(측정 서버를 표시하기 위한 빈 요청 하나), 속도 측정을 누른 경우
+- Apple(Shazam): 노래 찾기를 쓴 경우, 소리에서 뽑은 음향 지문을 보내 곡을 찾고 앨범 그림을 내려받음
 - SK텔레콤 T world: SKT 데이터 표시를 켠 경우, 이용자의 T world 로그인으로 데이터 잔량 조회
 - Tailscale: Mac과 아이폰의 연결 (Tailscale의 개인정보처리방침에 따름)
 
