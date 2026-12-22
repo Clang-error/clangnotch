@@ -24,9 +24,18 @@ struct TranscriptView: View {
     /// A finger or a fling moves the list (iOS 18 on).
     @State private var scrolling = false
     @State private var position: String?
+    /// Newest pages put in since the first: each shows its end.
+    @State private var newestLoads = 0
+    private static let end = "end"
     @State private var openTools: Set<String> = []
     /// The question the session waits on, from the newest page, when the Mac can answer it.
     @State private var question: MobileQuestion?
+    /// nil where the Mac takes no message for the session.
+    @State private var prompt: MobilePromptState?
+    /// The place in the session the shown conversation reaches; a message goes to no later one.
+    @State private var shownTarget: String?
+    @FocusState private var writing: Bool
+    @Environment(\.scenePhase) private var phase
 
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
     /// Opened from 기록 after it left the list.
@@ -61,7 +70,12 @@ struct TranscriptView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { hidesTabBar.wrappedValue = true }
         .onDisappear { hidesTabBar.wrappedValue = false }
-        .task { await loadNewest() }
+        .task {
+            await loadNewest()
+            #if DEBUG
+            if CommandLine.arguments.contains("-demoWriting") { writing = true }
+            #endif
+        }
         // The session asked, was answered or finished: the newest page again. Not while earlier
         // pages are open, unless a question came or went. The Mac can take its question's hook
         // seconds after the session shows it waiting (auto mode judges it first).
@@ -80,42 +94,90 @@ struct TranscriptView: View {
 
     private var conversation: some View {
         let rows = Self.rows(Self.dropping(question, from: items))
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if before != nil {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .modifier(InView(shown: $olderInView))
-                }
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    view(row, after: index > 0 ? rows[index - 1] : nil, last: index == rows.count - 1)
-                }
-                if let question {
-                    AnswerableQuestion(question: question) { picks in
-                        guard await link.answer(sessionID, question: question.id, picks: picks) else { return false }
-                        await link.refresh()
-                        return true
+        return ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if before != nil {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .modifier(InView(shown: $olderInView))
                     }
-                    .id(question.id)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        view(row, after: index > 0 ? rows[index - 1] : nil, last: index == rows.count - 1)
+                    }
+                    if let question {
+                        AnswerableQuestion(question: question) { picks in
+                            guard await link.answer(sessionID, question: question.id, picks: picks) else { return false }
+                            await link.refresh()
+                            return true
+                        }
+                        .id(question.id)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.top, 8)
+                .tabPage()
+                .id(Self.end)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition(id: $position)
+            .modifier(ScrollMotion(moving: $scrolling))
+            // By the reader, once the new rows are laid out: a scroll position counts neither the
+            // message box nor the keyboard, and one still set would hold the old place.
+            .task(id: newestLoads) {
+                guard newestLoads > 0 else { return }
+                try? await Task.sleep(for: .seconds(0.05))
+                guard !Task.isCancelled else { return }
+                scroll.scrollTo(Self.end, anchor: .bottom)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    stateCapsule
+                    if let prompt, session != nil, session?.state != .asking {
+                        MessageBox(link: link, session: sessionID, prompt: prompt, resting: session?.state == .idle, writing: $writing) { target in
+                            await link.sendPrompt(sessionID, target: target)
+                            await link.refresh()
+                            await loadNewest()
+                        }
+                    }
                 }
             }
-            .scrollTargetLayout()
-            .padding(.top, 8)
-            .tabPage()
+            // What blocks the Mac's prompt box shows in no session state: a draft there, an open menu.
+            .task(id: readsPrompt) {
+                guard readsPrompt else { return }
+                while !Task.isCancelled {
+                    await readPrompt()
+                    try? await Task.sleep(for: .seconds(4))
+                }
+            }
+            // Only once the list rests with the spinner in view: a page put in above while a fling
+            // bounces at the top leaves the spinner in view, and the next would follow at once. Again
+            // for each new place: a short page can leave the spinner in view.
+            .task(id: OlderCue(before: before, inView: olderInView, scrolling: scrolling)) {
+                guard before != nil, olderInView, !scrolling else { return }
+                try? await Task.sleep(for: .seconds(0.3))
+                guard !Task.isCancelled, olderInView, !scrolling else { return }
+                await loadOlder()
+            }
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition(id: $position)
-        .modifier(ScrollMotion(moving: $scrolling))
-        .safeAreaInset(edge: .bottom) { stateCapsule }
-        // Only once the list rests with the spinner in view: a page put in above while a fling
-        // bounces at the top leaves the spinner in view, and the next would follow at once. Again
-        // for each new place: a short page can leave the spinner in view.
-        .task(id: OlderCue(before: before, inView: olderInView, scrolling: scrolling)) {
-            guard before != nil, olderInView, !scrolling else { return }
-            try? await Task.sleep(for: .seconds(0.3))
-            guard !Task.isCancelled, olderInView, !scrolling else { return }
-            await loadOlder()
+    }
+
+    /// While a message is being written, or the page came without a word on it.
+    private var readsPrompt: Bool {
+        phase == .active && (writing || !link.draft(sessionID).text.isEmpty || prompt == MobilePromptState())
+    }
+
+    private func readPrompt() async {
+        let answer = await link.promptState(sessionID)
+        guard !Task.isCancelled else { return }
+        switch answer {
+        case .failed: break
+        case .none: prompt = nil
+        case .state(let new):
+            // Something happened there that isn't on screen: shown first.
+            if let target = new.target, target != shownTarget { await loadNewest() } else { prompt = new }
         }
     }
 
@@ -139,9 +201,12 @@ struct TranscriptView: View {
         newestBefore = page.before
         olderInView = false
         question = page.question
+        prompt = page.prompt
+        if let target = page.prompt?.target { shownTarget = target }
         loaded = true
         if !first {
-            withTransaction(\.scrollTargetAnchor, .bottom) { position = Self.rows(page.items).last?.id }
+            position = nil
+            newestLoads += 1
         }
     }
 
@@ -302,6 +367,102 @@ struct TranscriptView: View {
 }
 
 // MARK: - Pieces
+
+/// A message for the session's next turn. Only the button sends; Return is a new line. The text
+/// stays until the Mac says it went in.
+private struct MessageBox: View {
+    let link: MacLink
+    let session: String
+    let prompt: MobilePromptState
+    /// The session is listed as at rest.
+    let resting: Bool
+    var writing: FocusState<Bool>.Binding
+    let send: (String) async -> Void
+
+    private var draft: PromptDraft { link.draft(session) }
+    private var blank: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var fits: Bool { MacLink.fits(draft.text, session: session) }
+    private var offline: Bool { link.fetchError != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let line {
+                Text(line.text)
+                    .font(TextStep.support)
+                    .foregroundStyle(line.waits ? StatePalette.waiting : Color.primary.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField(L("메시지", "Message"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused(writing)
+                    .padding(.leading, 16)
+                    .padding(.vertical, 11)
+                Button {
+                    guard let target = prompt.target else { return }
+                    Task { await send(target) }
+                } label: {
+                    Group {
+                        if draft.sending {
+                            ProgressView().tint(Color(.systemBackground))
+                        } else {
+                            Image(systemName: "arrow.up").font(.body.weight(.bold))
+                        }
+                    }
+                    .foregroundStyle(Color(.systemBackground))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.primary.opacity(ready || draft.sending ? 0.92 : 0.25)))
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!ready)
+                .accessibilityLabel(L("보내기", "Send"))
+                .padding(5)
+            }
+            .glassRounded(22)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: 680)
+        .padding(.bottom, 6)
+    }
+
+    private var ready: Bool { prompt.target != nil && prompt.target != draft.spent && !blank && fits && !draft.sending && !offline }
+
+    private var line: (text: String, waits: Bool)? {
+        if !fits { return (L("너무 길어서 보낼 수 없음.", "Too long to send."), true) }
+        switch draft.note {
+        case .unknown: return (L("전송 여부를 확인할 수 없어요. 대화를 확인해 주세요.", "Couldn't confirm it was sent. Check the conversation."), true)
+        case .typed: return (L("맥 입력칸에 들어갔지만 전송되지 않음. 맥에서 확인 필요.", "It's in the Mac's prompt box, not sent. Check on the Mac."), true)
+        case .moved: return (L("대화가 더 진행됨. 이미 들어갔는지 확인 필요.", "The conversation moved on. Check whether it's already in."), true)
+        case .merged: return (L("맥에서 먼저 시작된 작업에 함께 들어감.", "Added to work the Mac had just started."), false)
+        case .offline: return (L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent."), true)
+        case .refused(let reason): return (Self.refusal(reason), true)
+        case nil: break
+        }
+        if offline { return (L("맥과 연결이 끊김.", "The Mac can't be reached."), false) }
+        switch prompt.blocked.flatMap(MobilePromptState.Block.init(rawValue:)) {
+        case .draft: return (L("맥 입력칸에 쓰던 글이 있음.", "The Mac's prompt box has unsent text."), false)
+        case .covered: return (L("맥 세션에 다른 화면이 열려 있음.", "Another screen is open on the Mac."), false)
+        case .working where resting && !blank: return (L("맥에서 아직 작업 중.", "Still working on the Mac."), false)
+        default: return nil
+        }
+    }
+
+    private static func refusal(_ reason: String?) -> String {
+        switch reason.flatMap(MobilePromptReply.Reason.init(rawValue:)) {
+        case .changed: L("맥에서 대화가 더 진행돼 보내지 않음.", "Not sent: the conversation moved on at the Mac.")
+        case .command: L("명령어는 보낼 수 없음.", "Commands can't be sent.")
+        case .mention: L("@파일로 끝나는 글은 보낼 수 없음.", "A message can't end with an @file.")
+        case .backslash: L("\\로 끝나는 메시지는 보낼 수 없음.", "A message can't end with \\.")
+        case .characters: L("탭이나 제어 문자가 있어 보낼 수 없음.", "Tabs and special characters can't be sent.")
+        case .size: L("맥 터미널에 다 보이지 않을 만큼 길어 보내지 않음.", "Not sent: too long for the Mac's terminal to show whole.")
+        case .draft: L("맥 입력칸에 쓰던 글이 있어 보내지 않음.", "Not sent: the Mac's prompt box has unsent text.")
+        case .working, .asking, .busy: L("작업 중이라 보내지 않음.", "Not sent: the session is working.")
+        default: L("지금은 보낼 수 없음.", "Can't be sent now.")
+        }
+    }
+}
 
 private struct PromptBubble: View {
     let item: MobileTranscriptItem

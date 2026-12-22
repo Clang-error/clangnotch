@@ -137,7 +137,9 @@ final class MacLink {
     func transcript(_ session: String, before: Int?) async -> MobileTranscript? {
         if demo {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
-            return Self.demoTranscript(session, before: before)
+            var page = Self.demoTranscript(session, before: before)
+            if before == nil { page.prompt = Self.demoPrompt(session) }
+            return page
         }
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobileTranscriptRequest(session: session, before: before)),
@@ -205,6 +207,89 @@ final class MacLink {
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
                                                      token: token, body: body) else { return false }
         return response.status == 200
+    }
+
+    // MARK: - Messages
+
+    private var drafts: [String: PromptDraft] = [:]
+    private func draftKey(_ session: String) -> String { "\(mac?.host ?? "")\n\(session)" }
+
+    func draft(_ session: String) -> PromptDraft { drafts[draftKey(session)] ?? PromptDraft() }
+
+    func write(_ text: String, for session: String) {
+        guard draft(session).text != text else { return }
+        drafts[draftKey(session), default: PromptDraft()].write(text)
+    }
+
+    /// The whole request as the Mac limits it, not the text alone.
+    static func fits(_ text: String, session: String) -> Bool {
+        let request = MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString, target: String(repeating: "0", count: 32))
+        return ((try? MobileWire.encoder.encode(request))?.count ?? .max) <= MobilePromptRequest.maxBytes
+    }
+
+    #if DEBUG
+    static func demoArgument(_ name: String) -> String? {
+        let arguments = CommandLine.arguments
+        return arguments.firstIndex(of: name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    }
+    #endif
+
+    enum PromptAnswer {
+        case state(MobilePromptState)
+        /// The Mac takes no message for the session (any more).
+        case none
+        case failed
+    }
+
+    func promptState(_ session: String) async -> PromptAnswer {
+        let key = draftKey(session)
+        if demo { return Self.demoPrompt(session).map(PromptAnswer.state) ?? .none }
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobilePromptStateRequest(session: session)),
+              let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/prompt/state",
+                                                  token: token, body: body) else { return .failed }
+        if reply.status == 404 { return .none }
+        guard reply.status == 200, let state = try? MobileWire.decoder.decode(MobilePromptState.self, from: reply.body) else { return .failed }
+        drafts[key]?.settle(state)
+        return .state(state)
+    }
+
+    /// Sent once: a lost reply is told as unknown, never sent again by itself.
+    func sendPrompt(_ session: String, target: String) async {
+        let key = draftKey(session)
+        let text = draft(session).text
+        guard !draft(session).sending, let mac, let body = try? MobileWire.encoder.encode(MobilePromptRequest(
+            session: session, text: text, requestID: UUID().uuidString, target: target)) else { return }
+        drafts[key]?.begin(target: target)
+        var note: PromptDraft.Note?
+        if demo {
+            try? await Task.sleep(for: .seconds(0.8))
+        } else {
+            do {
+                guard let token = Keychain.token() else { throw MacHTTP.Failure() }
+                // Typing, checking and hearing back can take the Mac longer than a read does.
+                let reply = try await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/prompt",
+                                                   token: token, body: body, timeout: 20)
+                note = PromptDraft.note(status: reply.status, reply: try? MobileWire.decoder.decode(MobilePromptReply.self, from: reply.body))
+            } catch {
+                note = (error as? MacHTTP.Failure)?.sent == true ? .unknown : .offline
+            }
+        }
+        drafts[key]?.end(sent: text, note: note)
+        // The demo's place never moves on.
+        if demo { drafts[key]?.spent = nil }
+    }
+
+    private static func demoPrompt(_ session: String) -> MobilePromptState? {
+        #if DEBUG
+        // `-demoPrompt draft` (or covered) in a DEBUG build.
+        if session == "5", let blocked = demoArgument("-demoPrompt") { return MobilePromptState(blocked: blocked) }
+        #endif
+        return switch session {
+        case "5": MobilePromptState(target: "demo")
+        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue)
+        default: nil
+        }
     }
 
     // MARK: - Scripts
@@ -651,6 +736,11 @@ final class MacLink {
         volumeFetchedAt = now
         volumeReadAt = now
         #if DEBUG
+        // `-demoDraft <text>` and `-demoNote unknown` (or typed, a refusal's reason), for the message box.
+        if let text = Self.demoArgument("-demoDraft") {
+            let note: PromptDraft.Note? = Self.demoArgument("-demoNote").map { $0 == "unknown" ? .unknown : $0 == "typed" ? .typed : .refused($0) }
+            for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text, sending: Self.demoArgument("-demoNote") == "sending", note: note == .refused("sending") ? nil : note, spent: note == .unknown ? "demo" : nil) }
+        }
         if CommandLine.arguments.contains("-demoFinish") {
             Task {
                 try? await Task.sleep(for: .seconds(3))

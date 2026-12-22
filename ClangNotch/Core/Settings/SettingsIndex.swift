@@ -195,6 +195,7 @@ struct SettingsItem: Identifiable {
 
             // 모바일
             SettingsItem("mobileLink", .mobile, W("모바일 앱 연결", "Mobile app"), ["아이폰", "아이패드", "tailscale", "iphone", "ipad"]),
+            SettingsItem("mobilePrompts", .mobile, W("모바일 앱에서 메시지 보내기", "Messages from the mobile app"), ["아이폰", "아이패드", "claude", "codex", "rex", "iphone", "ipad"], shown: { $0.experimentalMobileLink }),
 
             // 개인정보와 보안
             SettingsItem("securityAudit", .security, W("실행 명령 보안 감시", "Audit executed commands"), ["보안", "경고", "은폐", "감사", "security", "alert", "audit"]),

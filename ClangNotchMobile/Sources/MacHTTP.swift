@@ -11,7 +11,10 @@ enum MacHTTP {
         var tag: String?
     }
 
-    struct Failure: Error {}
+    struct Failure: Error {
+        /// The request may have reached the Mac.
+        var sent = false
+    }
 
     static let timeout: TimeInterval = 5
     static let maxReply = 1 << 20
@@ -32,12 +35,13 @@ enum MacHTTP {
             let queue = DispatchQueue(label: "com.clangerror.ClangNotchMobile.http")
             var finished = false
             var received = Data()
+            var sent = false
             // Every path ends here once, on `queue`.
             func finish(_ result: Result<Reply, Error>) {
                 guard !finished else { return }
                 finished = true
                 connection.cancel()
-                continuation.resume(with: result)
+                continuation.resume(with: result.mapError { _ in Failure(sent: sent) })
             }
             func receive() {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
@@ -52,6 +56,7 @@ enum MacHTTP {
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
+                    sent = true
                     connection.send(content: request, completion: .contentProcessed { error in
                         if error != nil { finish(.failure(Failure())) } else { receive() }
                     })

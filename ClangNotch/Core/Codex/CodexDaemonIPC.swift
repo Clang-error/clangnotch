@@ -7,15 +7,12 @@ import Foundation
 enum CodexDaemonIPC {
     /// `labels` are the picked option labels in question order. Blocks; call off the main thread.
     static func answerQuestion(threadId: String, callId: String, labels: [String],
-                               socketPath: String = NSHomeDirectory() + "/.codex/app-server-control/app-server-control.sock") -> CodexAppIPC.Outcome {
+                               socketPath: String = controlSocket) -> CodexAppIPC.Outcome {
         let fd = CodexAppIPC.connect(to: socketPath, timeout: 5)
         guard fd >= 0 else { return .refused }
         defer { close(fd) }
         var socket = Socket(fd: fd)
-        guard socket.upgrade(),
-              socket.call("initialize", ["clientInfo": ["name": "clangnotch", "title": "ClangNotch", "version": "1"],
-                                         "capabilities": ["experimentalApi": true]]) != nil,
-              socket.send(["method": "initialized"]) else { return .refused }
+        guard socket.greet() else { return .refused }
 
         // Joining a thread the daemon doesn't hold would load a second copy of it from disk.
         guard socket.holds(threadId),
@@ -42,6 +39,87 @@ enum CodexDaemonIPC {
         return settled == nil ? .unknown : .accepted
     }
 
+    static let controlSocket = NSHomeDirectory() + "/.codex/app-server-control/app-server-control.sock"
+
+    struct ThreadState: Equatable {
+        enum Activity { case idle, working, asking }
+        var activity: Activity
+        var lastTurn: String?
+    }
+
+    enum TurnOutcome: Equatable {
+        case sent, merged, unknown
+        case refused(ThreadState?)
+    }
+
+    /// nil when the daemon doesn't hold the thread, or it is no conversation of the user's own.
+    /// Blocks; call off the main thread.
+    static func threadState(_ threadId: String, socketPath: String = controlSocket) -> ThreadState? {
+        guard var socket = open(socketPath) else { return nil }
+        defer { close(socket.fd) }
+        return state(of: threadId, on: &socket)
+    }
+
+    /// Starts the thread's next turn with `text`, unless it moved on from `lastTurn`. The daemon
+    /// has no such condition of its own: a turn begun in between takes the text in (`merged`).
+    /// Blocks; call off the main thread.
+    static func startTurn(_ threadId: String, text: String, messageId: String, after lastTurn: String?,
+                          socketPath: String = controlSocket) -> TurnOutcome {
+        guard var socket = open(socketPath) else { return .refused(nil) }
+        defer { close(socket.fd) }
+        guard let now = state(of: threadId, on: &socket) else { return .refused(nil) }
+        guard now.activity == .idle, now.lastTurn == lastTurn else { return .refused(now) }
+        let input: [String: Any] = ["type": "text", "text": text, "text_elements": [Any]()]
+        guard let reply = socket.reply("turn/start", ["threadId": threadId, "clientUserMessageId": messageId, "input": [input]])
+        else { return .unknown }
+        guard let id = ((reply["result"] as? [String: Any])?["turn"] as? [String: Any])?["id"] as? String else {
+            return reply["error"] == nil ? .unknown : .refused(nil)
+        }
+        for _ in 0..<20 {
+            if let turn = newestTurn(of: threadId, on: &socket), turn.id == id, let first = turn.firstMessage {
+                return first == messageId ? .sent : .merged
+            }
+            usleep(100_000)
+        }
+        return .sent
+    }
+
+    private static func state(of threadId: String, on socket: inout Socket) -> ThreadState? {
+        guard socket.holds(threadId),
+              let thread = socket.call("thread/read", ["threadId": threadId])?["thread"] as? [String: Any],
+              thread["canAcceptDirectInput"] as? Bool == true, thread["ephemeral"] as? Bool == false,
+              thread["threadSource"] as? String == "user",
+              let status = thread["status"] as? [String: Any],
+              // An error before the thread's first message: it has no turns yet.
+              let turns = socket.reply("thread/turns/list", ["threadId": threadId, "limit": 1]) else { return nil }
+        let last = ((turns["result"] as? [String: Any])?["data"] as? [[String: Any]])?.first
+        let activity: ThreadState.Activity
+        switch status["type"] as? String {
+        case "idle": activity = .idle
+        case "active": activity = (status["activeFlags"] as? [String])?.isEmpty == false ? .asking : .working
+        default: return nil
+        }
+        return ThreadState(activity: activity, lastTurn: last?["id"] as? String)
+    }
+
+    private static func newestTurn(of threadId: String, on socket: inout Socket) -> (id: String, firstMessage: String?)? {
+        guard let turn = (socket.call("thread/turns/list", ["threadId": threadId, "limit": 1])?["data"] as? [[String: Any]])?.first,
+              let id = turn["id"] as? String else { return nil }
+        let message = (turn["items"] as? [[String: Any]])?.first { $0["type"] as? String == "userMessage" }
+        return (id, message.map { $0["clientId"] as? String ?? "" })
+    }
+
+    private static func open(_ socketPath: String) -> Socket? {
+        let fd = CodexAppIPC.connect(to: socketPath, timeout: 3)
+        guard fd >= 0 else { return nil }
+        var socket = Socket(fd: fd)
+        guard socket.greet() else {
+            close(fd)
+            return nil
+        }
+        return socket
+    }
+
     private struct Socket {
         let fd: Int32
         private var inbox: [[String: Any]] = []
@@ -49,7 +127,13 @@ enum CodexDaemonIPC {
 
         init(fd: Int32) { self.fd = fd }
 
-        mutating func upgrade() -> Bool {
+        mutating func greet() -> Bool {
+            upgrade() && call("initialize", ["clientInfo": ["name": "clangnotch", "title": "ClangNotch", "version": "1"],
+                                             "capabilities": ["experimentalApi": true]]) != nil
+                && send(["method": "initialized"])
+        }
+
+        private mutating func upgrade() -> Bool {
             let key = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
             let hello = "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 + "Sec-WebSocket-Key: \(key)\r\nSec-WebSocket-Version: 13\r\n\r\n"
@@ -79,11 +163,15 @@ enum CodexDaemonIPC {
         }
 
         mutating func call(_ method: String, _ params: [String: Any]) -> [String: Any]? {
+            reply(method, params)?["result"] as? [String: Any]
+        }
+
+        /// The whole answer, an `error` one too; nil when none came.
+        mutating func reply(_ method: String, _ params: [String: Any]) -> [String: Any]? {
             nextId += 1
             let id = nextId
             guard send(["id": id, "method": method, "params": params]) else { return nil }
-            let response = next(where: { $0["method"] == nil && $0["id"] as? Int == id })
-            return response?["result"] as? [String: Any]
+            return next(where: { $0["method"] == nil && $0["id"] as? Int == id })
         }
 
         mutating func holds(_ threadId: String) -> Bool {

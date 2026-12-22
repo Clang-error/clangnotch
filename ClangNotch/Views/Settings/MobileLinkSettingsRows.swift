@@ -15,6 +15,12 @@ struct MobileSettingsTab: View {
                     .onChange(of: settings.experimentalMobileLink) { _, _ in MobileLink.shared.syncWithSettings() }
                     .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
+                    SettingToggle(L("모바일 앱에서 메시지 보내기", "Messages from the mobile app"),
+                                  L("연결된 기기에서 쓴 메시지를 Rex에서 실행한 Claude Code, Codex 세션으로 전송.",
+                                    "Sends messages written on a paired device to Claude Code and Codex sessions running in Rex."),
+                                  isOn: $settings.mobilePrompts)
+                        .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
+                        .settingsRow("mobilePrompts")
                     MobileLinkSettingsRows()
                 }
             }

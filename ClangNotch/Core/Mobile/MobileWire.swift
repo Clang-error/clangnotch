@@ -285,6 +285,79 @@ struct MobileTranscript: Codable, Equatable {
     /// On the newest page: the question the session waits on, when the Mac can answer it as the
     /// notch does.
     var question: MobileQuestion?
+    /// On the newest page: whether a message can go into the session. nil where the Mac takes
+    /// none for it, with the switch off, or from an older Mac.
+    var prompt: MobilePromptState?
+}
+
+/// Whether the session takes a message now (`POST /prompt/state` reads it again).
+struct MobilePromptState: Codable, Equatable {
+    enum Block: String {
+        case working, asking
+        /// Unsent text in the Mac's own prompt box.
+        case draft
+        /// A menu, the transcript view or an editor covers the prompt box.
+        case covered
+    }
+
+    /// The session's place now, given back with the message: it no longer fits once anything
+    /// happened in the session. nil while blocked.
+    var target: String?
+    /// A `Block`; one this app doesn't know blocks too.
+    var blocked: String?
+}
+
+struct MobilePromptStateRequest: Codable {
+    var session: String
+}
+
+/// `POST /prompt`: a message for the session's next turn. The Mac finds the session's terminal
+/// itself; nothing here names one.
+struct MobilePromptRequest: Codable {
+    var session: String
+    var text: String
+    /// The same id again gets the first one's reply; nothing is sent twice.
+    var requestID: String
+    /// `MobilePromptState.target`.
+    var target: String
+
+    /// The Mac's limit for a request's body.
+    static let maxBytes = 4 * 1024
+}
+
+struct MobilePromptReply: Codable, Equatable {
+    enum Outcome: String {
+        case sent
+        /// Codex took it into a turn that had just begun on the Mac.
+        case merged
+        /// Nothing was typed or sent.
+        case refused
+        /// It stands in the Mac's prompt box, not submitted.
+        case typed
+        /// It may have gone in.
+        case unknown
+    }
+
+    enum Reason: String {
+        case empty, characters, command, mention, backslash
+        /// Too tall for the Mac's terminal to show whole.
+        case size
+        /// The session moved on since the phone read `target`.
+        case changed
+        /// Another message for it is on its way, or the id came with another message.
+        case busy
+        case working, asking, draft, covered
+        /// The switch is off, or the session can't be reached.
+        case unavailable
+    }
+
+    var outcome: String
+    var reason: String?
+
+    init(_ outcome: Outcome, _ reason: Reason? = nil) {
+        self.outcome = outcome.rawValue
+        self.reason = reason?.rawValue
+    }
 }
 
 struct MobileQuestion: Codable, Equatable {

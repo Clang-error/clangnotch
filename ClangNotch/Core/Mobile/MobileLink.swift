@@ -9,7 +9,8 @@ import Network
 /// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`): no account, no
 /// tool output, no whole command. What comes in is
 /// pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
-/// to run, volume levels and player keys (`/volume`).
+/// to run, volume levels and player keys (`/volume`), and with its own switch on a message for a
+/// session (`/prompt`, `MobilePrompts`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -79,10 +80,12 @@ final class MobileLink: ObservableObject {
         pathMonitor = monitor
         listen()
         MobileLiveActivity.shared.start()
+        MobilePrompts.shared.syncWithSettings()
     }
 
     private func stop() {
         MobileLiveActivity.shared.stop()
+        MobilePrompts.shared.syncWithSettings()
         pathMonitor?.cancel()
         pathMonitor = nil
         server.stop()
@@ -187,11 +190,16 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
             guard let source = transcriptSource(asked.session) else { return .status(404) }
+            // Before the page: what it lets the phone send to is never newer than what it shows.
+            let prompt = asked.before == nil ? await MobilePrompts.shared.state(asked.session, within: .seconds(1.5)) : nil
             let read = await Task.detached(priority: .userInitiated) {
                 MobileTranscriptReader.page(source, before: asked.before)
             }.value
             guard var page = read else { return .status(404) }
-            if asked.before == nil { page.question = pendingQuestion(asked.session)?.question }
+            if asked.before == nil {
+                page.question = pendingQuestion(asked.session)?.question
+                page.prompt = prompt
+            }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
             for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
             guard let body = try? MobileWire.encoder.encode(page) else { return .status(500) }
@@ -230,6 +238,18 @@ final class MobileLink: ObservableObject {
             guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
             pending.send(answers)
             return .status(200)
+        case ("POST", "/prompt/state"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobilePromptStateRequest.self, from: request.body) else { return .status(400) }
+            guard let state = await MobilePrompts.shared.state(asked.session) else { return .status(404) }
+            return Self.reply(state, ifNoneMatch: nil)
+        case ("POST", "/prompt"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobilePromptRequest.self, from: request.body),
+                  !asked.requestID.isEmpty else { return .status(400) }
+            return Self.reply(await MobilePrompts.shared.submit(asked, from: devices[index].id), ifNoneMatch: nil)
         case ("GET", "/scripts"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)

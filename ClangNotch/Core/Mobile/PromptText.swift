@@ -1,0 +1,218 @@
+import Foundation
+
+/// A phone's message, as text that can only be text in an agent's prompt box.
+enum PromptText {
+    /// Without the spaces at the ends of its lines and around it: a prompt box can't show them,
+    /// so they could not be checked after typing.
+    static func prepared(_ text: String) -> String {
+        text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in String(line.reversed().drop { $0 == " " }.reversed()) }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \n"))
+    }
+
+    static func refusal(_ text: String) -> MobilePromptReply.Reason? {
+        if text.isEmpty { return .empty }
+        for scalar in text.unicodeScalars where scalar != "\n" && scalar != " " {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return .characters
+            case .spaceSeparator: return .characters
+            // Joins an emoji's parts.
+            case .format where scalar.value != 0x200D && !(0xE0020...0xE007F).contains(scalar.value): return .characters
+            default: break
+            }
+        }
+        // `/` starts a command, `!` a shell command, and these words close Claude Code.
+        if text.hasPrefix("/") || text.hasPrefix("!") || text == "?" { return .command }
+        if ["exit", "quit", ":q", ":q!", ":wq", ":wq!"].contains(text.lowercased()) { return .command }
+        // Return after it is a new line.
+        if text.hasSuffix("\\") { return .backslash }
+        // The file list opens, and Return picks from it.
+        if let last = text.split(whereSeparator: \.isWhitespace).last, last.hasPrefix("@") { return .mention }
+        return nil
+    }
+}
+
+/// Claude Code's prompt box, read from its terminal's visible screen.
+struct ClaudeComposer: Equatable {
+    /// The text rows, without the two columns before them and the spaces after them.
+    var rows: [String]
+    /// Only the dim suggestion.
+    var placeholder: Bool
+    var columns: Int
+    /// Screen rows left for the text with everything around it as it is.
+    var room: Int
+
+    var isEmpty: Bool { placeholder || rows == [""] }
+
+    /// nil unless the whole box is on screen with the main prompt's footer under it: a menu, the
+    /// transcript view, an external editor or a file list has another.
+    init?(vt: String, rows height: Int, columns: Int) {
+        let (lines, cursor) = Self.lines(vt)
+        guard height > 0, let cursor else { return nil }
+        let screen = Array(lines.suffix(height))
+        // Someone who moved into the text is there; this also proves the rows are lined up. A status
+        // line can draw rules of its own under the box.
+        let bottom = cursor
+        guard screen.indices.contains(bottom), screen[bottom].text.hasPrefix(Self.rule),
+              let top = screen[..<bottom].lastIndex(where: { $0.text.hasPrefix(Self.rule) }),
+              bottom > top + 1, screen[top + 1].text.first == "❯" else { return nil }
+        let footer = screen[(bottom + 1)...].reversed().drop { $0.text.allSatisfy(\.isWhitespace) }
+        // A custom status line stands over the mode's row, notices under it. The status line alone
+        // proves nothing: it stays in the shell mode and the prompt search too.
+        guard footer.filter({ Self.isMode($0.text) }).count == 1 else { return nil }
+        let box = screen[(top + 1)..<bottom]
+        self.rows = box.map { line in String(String(line.text.dropFirst(2)).reversed().drop { $0 == " " }.reversed()) }
+        let written = box.flatMap(\.cells).dropFirst().filter { !$0.character.isWhitespace }
+        placeholder = !written.isEmpty && box.count == 1 && written.allSatisfy(\.dim)
+        self.columns = columns
+        room = height - 3 - footer.count
+    }
+
+    /// The box holds all of `text` and nothing else. A row ends at a line's end, at one space or
+    /// inside a long word; what the screen can't tell apart from something else is a no.
+    func holds(_ text: String) -> Bool {
+        guard !placeholder else { return false }
+        var rest = text[...]
+        for (index, row) in rows.enumerated() {
+            guard rest.starts(with: row) else { return false }
+            rest = rest.dropFirst(row.count)
+            if index == rows.count - 1 { return rest.isEmpty }
+            if rest.first == "\n" { rest = rest.dropFirst(); continue }
+            guard !row.isEmpty else { return false }
+            if rest.first == " " {
+                rest = rest.dropFirst()
+                guard let next = rest.first, next != " ", next != "\n" else { return false }
+                // A word that had room beside the row was put on the next one by a line break.
+                let word = String(rest.prefix { $0 != " " && $0 != "\n" })
+                guard Self.width(row) + 1 + Self.width(word) > columns - 8 else { return false }
+            }
+        }
+        return false
+    }
+
+    /// Whether `text` would show whole and readable once typed, before typing it.
+    func fits(_ text: String) -> Bool {
+        let layout = Self.layout(text, width: columns - 4)
+        return columns >= 24 && !layout.hidesSpaces && Self.layout(text, width: columns - 7).rows <= room
+    }
+
+    /// Claude Code's wrapping: words whole where they fit, longer ones cut at the edge.
+    /// `hidesSpaces`: a run of spaces falls on a row's end, where only one can be told.
+    static func layout(_ text: String, width: Int) -> (rows: Int, hidesSpaces: Bool) {
+        guard width > 0 else { return (.max, true) }
+        var rows = 0
+        var hides = false
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            rows += 1
+            var used = 0
+            var rest = line[...]
+            while !rest.isEmpty {
+                let gap = rest.prefix { $0 == " " }.count
+                rest = rest.dropFirst(gap)
+                let word = rest.prefix { $0 != " " }
+                rest = rest.dropFirst(word.count)
+                let size = Self.width(String(word))
+                if used + gap + size <= width {
+                    used += gap + size
+                } else if size > width {
+                    let all = used + gap + size
+                    rows += (all - 1) / width
+                    used = (all - 1) % width + 1
+                    if gap > 1 { hides = true }
+                } else {
+                    if gap > 1 { hides = true }
+                    rows += 1
+                    used = size
+                }
+            }
+        }
+        return (rows, hides)
+    }
+
+    static func width(_ text: String) -> Int {
+        text.reduce(0) { sum, character in
+            let scalars = character.unicodeScalars
+            guard let first = scalars.first else { return sum }
+            let wide = scalars.count > 1 && scalars.contains { $0.value == 0x200D || $0.value == 0xFE0F }
+                || first.properties.isEmojiPresentation
+                || [0x1100...0x115F, 0x2E80...0xA4CF, 0xA960...0xA97F, 0xAC00...0xD7A3, 0xF900...0xFAFF,
+                    0xFE30...0xFE6F, 0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x3FFFD].contains { $0.contains(Int(first.value)) }
+            return sum + (wide ? 2 : 1)
+        }
+    }
+
+    private static let rule = "────────"
+
+    private static func isMode(_ row: String) -> Bool {
+        let mode = row.drop { $0 == " " }
+        return (mode.first == "⏵" || mode.first == "⏸")
+            && ["auto mode on", "manual mode on", "plan mode on", "accept edits on"].contains(where: mode.contains)
+    }
+
+    private struct Cell { let character: Character; let dim: Bool }
+    private struct Line {
+        var cells: [Cell] = []
+        var text: String { String(cells.map(\.character)) }
+    }
+
+    /// The terminal's `vt` format: text, colours, `CSI n C` for blanks, and the cursor's place last.
+    private static func lines(_ vt: String) -> (lines: [Line], cursor: Int?) {
+        var lines = [Line()]
+        var cursor: Int?
+        var dim = false
+        var text = ""
+        func flush() {
+            lines[lines.count - 1].cells += text.map { Cell(character: $0, dim: dim) }
+            text = ""
+        }
+        let scalars = Array(vt.unicodeScalars)
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            index += 1
+            switch scalar {
+            case "\u{1B}":
+                guard index < scalars.count else { break }
+                let kind = scalars[index]
+                index += 1
+                if kind == "[" {
+                    var body = ""
+                    while index < scalars.count, !(0x40...0x7E).contains(scalars[index].value) {
+                        body.unicodeScalars.append(scalars[index])
+                        index += 1
+                    }
+                    guard index < scalars.count else { break }
+                    let final = scalars[index]
+                    index += 1
+                    flush()
+                    switch final {
+                    case "C":
+                        lines[lines.count - 1].cells += Array(repeating: Cell(character: " ", dim: dim), count: min(Int(body) ?? 1, 2000))
+                    case "H":
+                        cursor = body.split(separator: ";").first.flatMap { Int($0) }
+                    case "m":
+                        let codes = body.split(separator: ";", omittingEmptySubsequences: false)
+                        // 38 and 48 carry a colour's numbers with them.
+                        if codes.first == "2" || codes.first == "0" && codes.dropFirst().first == "2" { dim = true }
+                        else if ["", "0", "22"].contains(codes.first.map(String.init) ?? "") { dim = false }
+                    default: break
+                    }
+                } else if kind == "]" || kind == "P" || kind == "_" {
+                    while index < scalars.count, scalars[index] != "\u{07}",
+                          !(scalars[index] == "\\" && scalars[index - 1] == "\u{1B}") { index += 1 }
+                    index += 1
+                } else if kind == "(" || kind == ")" {
+                    index += 1
+                }
+            case "\r": break
+            case "\n":
+                flush()
+                lines.append(Line())
+            default: text.unicodeScalars.append(scalar)
+            }
+        }
+        flush()
+        return (lines, cursor)
+    }
+}

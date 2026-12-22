@@ -296,16 +296,8 @@ enum SessionAppResolver {
     /// time won't do: it comes after any dialog the TUI opens with. nil once the log has
     /// rotated the connection out.
     private static func codexConnectionDate(sessionId: String) -> Date? {
-        guard UUID(uuidString: sessionId) != nil,
-              let names = try? FileManager.default.contentsOfDirectory(atPath: codexDirectory.path),
-              let name = names.filter({ $0.hasPrefix("logs_") && $0.hasSuffix(".sqlite") }).max() else { return nil }
-        func query(_ sql: String) -> String {
-            // `-init /dev/null`: the sqlite3 shell otherwise runs ~/.sqliterc first, and its
-            // `.shell` lines would run as a child of this app.
-            output("/usr/bin/sqlite3", ["-init", "/dev/null", "-readonly", codexDirectory.appendingPathComponent(name).path, sql])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let row = query("""
+        guard UUID(uuidString: sessionId) != nil else { return nil }
+        let row = codexLog("""
             select process_uuid || ' ' || feedback_log_body from logs
             where thread_id = '\(sessionId)' and feedback_log_body like '%app_server.connection_id=%'
             order by ts desc, ts_nanos desc limit 1
@@ -313,13 +305,154 @@ enum SessionAppResolver {
         guard let server = row.split(separator: " ").first,
               let label = row.range(of: #"app_server\.connection_id=\d+"#, options: .regularExpression),
               let connection = row[label].split(separator: "=").last else { return nil }
-        let seconds = query("""
+        let seconds = codexLog("""
             select ts + ts_nanos / 1000000000.0 from logs
             where process_uuid = '\(server.replacingOccurrences(of: "'", with: "''"))'
               and feedback_log_body like 'app-server request: initialize connection_id=ConnectionId(\(connection))%'
             order by ts, ts_nanos limit 1
             """)
         return TimeInterval(seconds).map(Date.init(timeIntervalSince1970:))
+    }
+
+    private static func codexLog(_ sql: String) -> String {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: codexDirectory.path),
+              let name = names.filter({ $0.hasPrefix("logs_") && $0.hasSuffix(".sqlite") }).max() else { return "" }
+        // `-init /dev/null`: the sqlite3 shell otherwise runs ~/.sqliterc first, and its
+        // `.shell` lines would run as a child of this app.
+        return output("/usr/bin/sqlite3", ["-init", "/dev/null", "-readonly", codexDirectory.appendingPathComponent(name).path, sql])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Messages from the phone
+
+    /// The Rex pane whose own program is this Claude Code: only `login` and the `sh -c` that
+    /// started it are above it, so what is typed there reaches no shell once it ends.
+    static func dedicatedRexPane(claude pid: pid_t) -> TerminalLocation.RexPane? {
+        guard var parent = ProcessArguments.parent(of: pid) else { return nil }
+        if executablePath(pid: parent).map({ ["/bin/sh", "/bin/bash"].contains($0) }) == true {
+            guard let arguments = ProcessArguments.of(parent), arguments.count > 2, arguments[1] == "-c", onlyReports(arguments[2]),
+                  let above = ProcessArguments.parent(of: parent) else { return nil }
+            parent = above
+        }
+        guard executablePath(pid: parent) == "/usr/bin/login", let pane = terminal(pid: pid)?.rexPane,
+              rexProgram(pane) == parent else { return nil }
+        return pane
+    }
+
+    /// A script that runs its arguments and then only tells how they ended. Any other may go on
+    /// to something that takes typed text as commands.
+    private static func onlyReports(_ script: String) -> Bool {
+        script.hasPrefix(#""$0" "$@"; s=$?"#) && script.hasSuffix("exit $s")
+            && script.range(of: #"\b(\w*sh|exec|eval|source|env)\b|SHELL|`|\$\("#, options: .regularExpression) == nil
+    }
+
+    private static func rexProgram(_ pane: TerminalLocation.RexPane) -> pid_t? {
+        let answer = output(pane.rex[0], Array(pane.rex.dropFirst())
+                            + ["--timeout", "2s", "block", "call", "-s", pane.session, "-b", pane.block, "process"])
+        let process = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any]
+        return ((process?["child"] as? [String: Any])?["pid"] as? Int).map(pid_t.init)
+    }
+
+    /// The Codex TUI in Rex that has a thread open: its process, and its connection to the server.
+    struct CodexScreen: Equatable, Sendable {
+        let pid: pid_t
+        let started: Date
+        let server: String
+        let connection: Int
+        /// When it opened the thread.
+        let opened: Double
+    }
+
+    /// nil unless the log still tells which TUI opened the thread, and it runs in Rex.
+    static func codexScreen(sessionId: String, cwd: String) -> CodexScreen? {
+        guard UUID(uuidString: sessionId) != nil else { return nil }
+        let folder = URL(fileURLWithPath: cwd).standardizedFileURL.path
+        let clients = processIDs(named: "codex").filter(isInTerminal).filter {
+            processDirectory(pid: $0).map { URL(fileURLWithPath: $0).standardizedFileURL.path } == folder
+        }
+        guard !clients.isEmpty else { return nil }
+        for (server, connection, opened) in codexConnections(of: sessionId) {
+            let first = codexLog("""
+                select min(ts + ts_nanos / 1000000000.0) from logs where process_uuid = '\(server)' and (
+                    feedback_log_body like 'app-server request: initialize connection_id=ConnectionId(\(connection))%'
+                    or feedback_log_body like 'app_server.request{%app_server.connection_id=\(connection) %')
+                """)
+            guard let date = TimeInterval(first).map(Date.init(timeIntervalSince1970:)),
+                  let pid = lastStarted(clients, before: date), let started = startDate(pid: pid),
+                  terminal(pid: pid)?.rexPane != nil else { continue }
+            // A client that had connected by then has its own connection: this one's TUI is gone.
+            let others = codexLog("""
+                select count(*) from logs where process_uuid = '\(server)'
+                  and ts + ts_nanos / 1000000000.0 between \(started.timeIntervalSince1970) and \(date.timeIntervalSince1970)
+                  and feedback_log_body like 'app_server.request{%app_server.client_name="codex-tui"%'
+                  and feedback_log_body not like '%app_server.connection_id=\(connection) %'
+                """)
+            guard others == "0" else { continue }
+            return CodexScreen(pid: pid, started: started, server: server, connection: connection, opened: opened)
+        }
+        return nil
+    }
+
+    /// Whether that TUI still runs, and has neither left the thread nor opened another since.
+    /// `untied`: the other sessions whose opening was never read. The log keeps so few rows of a thread
+    /// that a busy one's opening is gone from it: one of those may be what the TUI shows.
+    static func shows(_ screen: CodexScreen, sessionId: String, untied: [String]) -> Bool {
+        guard UUID(uuidString: sessionId) != nil, startDate(pid: screen.pid) == screen.started else { return false }
+        let untied = untied.filter { UUID(uuidString: $0) != nil }.map { "'\($0)'" }.joined(separator: ",")
+        let after = "process_uuid = '\(screen.server)' and ts + ts_nanos / 1000000000.0 > \(screen.opened + 0.001)"
+        // Anything but a count, as when the log can't be read, is no proof.
+        return codexLog("""
+            select (select count(*) from logs where \(after) and thread_id is not null
+                      and feedback_log_body like 'app_server.request{%app_server.connection_id=\(screen.connection) %'
+                      and \(codexOpens(orLeaves: true))
+                      and (thread_id <> '\(sessionId)' or feedback_log_body like '%otel.name="thread/unsubscribe"%'))
+                 + (select count(*) from logs where \(after) and thread_id in (\(untied)))
+            """) == "0"
+    }
+
+    /// Whether a TUI opened another thread moments ago: the log tells which one some seconds late.
+    static func codexOpenedLately(besides sessionId: String) -> Bool {
+        let folder = codexDirectory.appendingPathComponent("tui-thread-reference-capabilities")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        return files.contains { file in
+            guard file.lastPathComponent != sessionId,
+                  let made = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate else { return false }
+            return Date().timeIntervalSince(made) < 20
+        }
+    }
+
+    /// The connection that opened a thread last, whatever terminal its TUI runs in.
+    static func codexOpening(of sessionId: String) -> (connection: String, at: Double)? {
+        guard UUID(uuidString: sessionId) != nil else { return nil }
+        return codexConnections(of: sessionId).first.map { ("\($0.server) \($0.connection)", $0.opened) }
+    }
+
+    /// The TUI connections that opened a thread, the latest first.
+    private static func codexConnections(of sessionId: String) -> [(server: String, connection: Int, opened: Double)] {
+        let rows = codexLog("""
+            select process_uuid || ' ' || (ts + ts_nanos / 1000000000.0) || ' '
+                || substr(feedback_log_body, instr(feedback_log_body, 'app_server.connection_id=') + 25, 12)
+            from logs where thread_id = '\(sessionId)' and feedback_log_body like '%app_server.client_name="codex-tui"%'
+              and \(codexOpens(orLeaves: false))
+            order by ts desc, ts_nanos desc limit 40
+            """)
+        var found: [(server: String, connection: Int, opened: Double)] = []
+        for row in rows.split(separator: "\n") {
+            let parts = row.split(separator: " ")
+            guard parts.count >= 3, let opened = Double(parts[1]), let connection = Int(parts[2]),
+                  parts[0].allSatisfy({ $0.isLetter || $0.isNumber || ":-".contains($0) }),
+                  !found.contains(where: { $0.server == parts[0] && $0.connection == connection }) else { continue }
+            found.append((String(parts[0]), connection, opened))
+        }
+        return found
+    }
+
+    /// The TUI's own requests that open or leave a thread; a title it has written goes through
+    /// a thread of its own (`temporary-`).
+    private static func codexOpens(orLeaves: Bool) -> String {
+        let names = ["thread/start", "thread/resume", "thread/fork"] + (orLeaves ? ["thread/unsubscribe"] : [])
+        return "(" + names.map { "feedback_log_body like 'app_server.request{%otel.name=\"\($0)\"%'" }.joined(separator: " or ") + ")"
+            + " and feedback_log_body not like '%rpc.request_id=temporary-%'"
     }
 
     /// nil when two started too close together to tell which one it was.
