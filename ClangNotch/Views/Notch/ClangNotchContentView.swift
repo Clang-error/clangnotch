@@ -2358,6 +2358,7 @@ struct ClangNotchContentView: View {
                     }
                 }
                 if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudePermissionSessions.isEmpty {
+                            .id(request.id)
                     NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: {
                         if let session = claudePermissionSessions.first {
                             claudeCodeManager.dismissPermission(sessionId: session.id)
