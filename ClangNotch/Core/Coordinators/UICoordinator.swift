@@ -300,6 +300,11 @@ public final class UICoordinator: ObservableObject {
         notchPanel?.alphaValue = 0
         notchPanel?.ignoresMouseEvents = true
         fileDragCatcher.follow(buttonDown: false, frame: .zero)
+        // Not followed while hidden: a cursor still there on `show()` counts as coming over it again.
+        if cursorOverNotch {
+            cursorOverNotch = false
+            NotificationCenter.default.post(name: .notchCursorExited, object: nil)
+        }
     }
 }
 
