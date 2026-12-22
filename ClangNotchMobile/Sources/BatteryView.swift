@@ -10,7 +10,7 @@ struct BatteryView: View {
                     if let battery = link.battery {
                         let devices = Self.others(battery.devices)
                         let rest = devices.filter { $0.kind != .mac }
-                        ForEach(devices.filter { $0.kind == .mac }) { MacTile(device: $0) }
+                        ForEach(devices.filter { $0.kind == .mac }) { MacTile(device: $0, pluggedIn: link.status?.power?.pluggedIn) }
                         if rest.isEmpty {
                             Text(L("찾은 기기 없음", "No devices found"))
                                 .foregroundStyle(.secondary)
@@ -54,6 +54,19 @@ struct BatteryView: View {
 /// As the notch's battery tab: the Mac large, its level as a bar.
 private struct MacTile: View {
     let device: MobileBattery.Device
+    /// nil from an older Mac.
+    let pluggedIn: Bool?
+
+    /// Whether it charges is always said; macOS takes a while to know the time.
+    private var state: String? {
+        let time = device.timeLeft
+        if device.charging { return [L("충전 중", "Charging"), time].compactMap { $0 }.joined(separator: ", ") }
+        return switch pluggedIn {
+        case true?: L("전원 연결됨, 충전 안 함", "Plugged in, not charging")
+        case false?: [L("배터리 사용 중", "On battery"), time].compactMap { $0 }.joined(separator: ", ")
+        case nil: time
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -72,10 +85,10 @@ private struct MacTile: View {
             LimitBar(fraction: Double(device.percent) / 100, color: device.isLow ? StatePalette.danger : Color.primary.opacity(0.92), height: 8)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
-            if let detail = device.detail {
+            if let state {
                 HStack(spacing: 4) {
                     if device.charging { Image(systemName: "bolt.fill").foregroundStyle(StatePalette.done) }
-                    detail
+                    Text(state)
                 }
                 .bodyText()
                 .lineLimit(1)
@@ -142,7 +155,15 @@ private struct DeviceSymbol: View {
 private extension MobileBattery.Device {
     var isLow: Bool { percent <= 20 && !charging }
 
-    /// The last read for a device out of reach, the parts of AirPods, or the time to full or empty.
+    var timeLeft: String? {
+        minutesLeft.map { minutes in
+            let time = minutes < 60 ? L("\(minutes)분", "\(minutes)m")
+                : L("\(minutes / 60)시간 \(minutes % 60)분", "\(minutes / 60)h \(minutes % 60)m")
+            return charging ? L("완충까지 \(time)", "\(time) to full") : L("\(time) 남음", "\(time) left")
+        }
+    }
+
+    /// The last read for a device out of reach, the parts of AirPods, or that it charges.
     var detail: Text? {
         if let seenAt {
             return Text(L("마지막 값, ", "Last read ")) + Text(seenAt, format: .relative(presentation: .named))
@@ -151,11 +172,6 @@ private extension MobileBattery.Device {
             return Text(parts.map { "\($0.label == "case" ? L("케이스", "Case") : $0.label) \($0.percent)%" }
                 .joined(separator: " · "))
         }
-        if let minutesLeft {
-            let time = minutesLeft < 60 ? L("\(minutesLeft)분", "\(minutesLeft)m")
-                : L("\(minutesLeft / 60)시간 \(minutesLeft % 60)분", "\(minutesLeft / 60)h \(minutesLeft % 60)m")
-            return Text(charging ? L("완충까지 \(time)", "\(time) to full") : L("\(time) 남음", "\(time) left"))
-        }
-        return nil
+        return charging ? Text(L("충전 중", "Charging")) : nil
     }
 }
