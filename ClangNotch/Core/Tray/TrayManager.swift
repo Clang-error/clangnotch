@@ -41,9 +41,6 @@ struct TrayRunEnd: Equatable {
 /// One run of a script and its output, kept until the script runs again.
 @MainActor
 final class TrayRun: ObservableObject {
-    static let maxLines = 2000
-    private static let maxPendingBytes = 16 * 1024
-
     let scriptPath: String
     let name: String
     /// The file names and the typed arguments, for the line under the title.
@@ -52,11 +49,12 @@ final class TrayRun: ObservableObject {
     @Published private(set) var lines: [String] = []
     /// The line still being written (a progress bar redrawn with \r).
     @Published private(set) var partial = ""
+    /// Goes up with every change of the output: `lines.count` stands still once the oldest drop out.
+    @Published private(set) var revision = 0
     @Published private(set) var end: TrayProcess.End?
     private(set) var ended: Date?
     var stoppedByUser = false
     fileprivate var process: TrayProcess?
-    private var pending = Data()
 
     init(scriptPath: String, name: String, commandLine: String) {
         self.scriptPath = scriptPath
@@ -71,42 +69,61 @@ final class TrayRun: ObservableObject {
         ([partial] + lines.reversed()).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
     }
 
-    fileprivate func append(_ data: Data) {
+    fileprivate func show(_ output: TrayOutputLines) {
         guard end == nil else { return }
-        pending.append(data)
-        var added: [String] = []
-        while let newline = pending.firstIndex(of: 0x0A) {
-            added.append(Self.clean(pending[pending.startIndex..<newline]))
-            pending.removeSubrange(pending.startIndex...newline)
-        }
-        if pending.count > Self.maxPendingBytes {
-            added.append(Self.clean(pending))
-            pending.removeAll()
-        }
-        if !added.isEmpty {
-            var all = lines + added
-            if all.count > Self.maxLines { all.removeFirst(all.count - Self.maxLines) }
-            lines = all
-        }
-        let live = Self.clean(pending)
-        if live != partial { partial = live }
+        lines = output.lines
+        partial = output.partial
+        revision += 1
     }
 
     fileprivate func finish(_ end: TrayProcess.End) {
-        if !pending.isEmpty {
-            let last = Self.clean(pending)
-            pending.removeAll()
-            if !last.isEmpty { lines.append(last) }
-        }
-        partial = ""
         ended = Date()
         self.end = end
-        process = nil
+        // What a stopped script left behind may still have its SIGKILL to come.
+        if !stoppedByUser { process = nil }
     }
 
     /// It never started: the reason is its output.
     fileprivate func failedToStart(_ message: String) {
         lines = [message]
+    }
+}
+
+/// A script's output split into lines: the last `maxLines` and the one still being written.
+private struct TrayOutputLines {
+    private static let maxLines = 2000
+    private static let maxPendingBytes = 16 * 1024
+
+    private(set) var lines: [String] = []
+    private(set) var partial = ""
+    private var pending = Data()
+
+    mutating func append(_ data: Data) {
+        pending.append(data)
+        var ranges: [Range<Data.Index>] = []
+        var start = pending.startIndex
+        while let newline = pending[start...].firstIndex(of: 0x0A) {
+            ranges.append(start..<newline)
+            start = newline + 1
+        }
+        if pending.endIndex - start > Self.maxPendingBytes {
+            ranges.append(start..<pending.endIndex)
+            start = pending.endIndex
+        }
+        add(ranges.suffix(Self.maxLines).map { Self.clean(pending[$0]) })
+        pending = Data(pending[start...])
+        partial = Self.clean(pending)
+    }
+
+    mutating func finish() {
+        if !partial.isEmpty { add([partial]) }
+        pending = Data()
+        partial = ""
+    }
+
+    private mutating func add(_ added: [String]) {
+        lines.append(contentsOf: added)
+        if lines.count > Self.maxLines { lines.removeFirst(lines.count - Self.maxLines) }
     }
 
     private static let escapes = try? NSRegularExpression(
@@ -122,16 +139,20 @@ final class TrayRun: ObservableObject {
     }
 }
 
-/// Output collected off the main thread and handed over at most ten times a second: a script that
-/// prints without pause would otherwise queue more main-thread work than the notch can draw.
+/// Output collected and split off the main thread, handed over at most ten times a second: a
+/// script that prints without pause would otherwise queue more main-thread work than the notch
+/// can draw.
 private final class TrayOutputBuffer: @unchecked Sendable {
     private static let maxBytes = 1 << 20
     private let lock = NSLock()
     private var data = Data()
     private var scheduled = false
-    private let deliver: @MainActor (Data) -> Void
+    private let queue = DispatchQueue(label: "ClangNotch tray output", qos: .userInitiated)
+    /// Used on `queue` only.
+    private var output = TrayOutputLines()
+    private let deliver: @MainActor (TrayOutputLines) -> Void
 
-    init(deliver: @escaping @MainActor (Data) -> Void) {
+    init(deliver: @escaping @MainActor (TrayOutputLines) -> Void) {
         self.deliver = deliver
     }
 
@@ -144,16 +165,34 @@ private final class TrayOutputBuffer: @unchecked Sendable {
         scheduled = true
         lock.unlock()
         guard schedule else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in MainActor.assumeIsolated { flush() } }
+        queue.asyncAfter(deadline: .now() + 0.1) { [self] in
+            split()
+            handOver()
+        }
     }
 
-    @MainActor func flush() {
+    /// The rest of the output, then `done`.
+    func finish(_ done: @escaping @MainActor () -> Void) {
+        queue.async { [self] in
+            split()
+            output.finish()
+            handOver()
+            DispatchQueue.main.async { MainActor.assumeIsolated(done) }
+        }
+    }
+
+    private func split() {
         lock.lock()
         let taken = data
         data = Data()
         scheduled = false
         lock.unlock()
-        if !taken.isEmpty { deliver(taken) }
+        if !taken.isEmpty { output.append(taken) }
+    }
+
+    private func handOver() {
+        let output = output
+        DispatchQueue.main.async { [self] in MainActor.assumeIsolated { deliver(output) } }
     }
 }
 
@@ -297,9 +336,11 @@ final class TrayManager: ObservableObject {
 
     private func rescan() {
         let found = folders.flatMap { folder -> [TrayScript] in
-            let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+            // Listing a symlink itself fails, and the entries come back under the resolved folder.
+            let entries = (try? FileManager.default.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: nil,
                                                                          options: [.skipsHiddenFiles])) ?? []
-            return entries.compactMap { url -> TrayScript? in
+            return entries.compactMap { entry -> TrayScript? in
+                let url = folder.appendingPathComponent(entry.lastPathComponent)
                 let target = url.resolvingSymlinksInPath()
                 guard (try? target.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
                 if FileManager.default.isExecutableFile(atPath: target.path) { return TrayScript(url: url, needsShell: false) }
@@ -380,14 +421,20 @@ final class TrayManager: ObservableObject {
         return icon
     }
 
-    /// The tab was turned off, or the app quits: nothing should go on running unseen.
+    /// The tab was turned off: nothing should go on running unseen.
     func stopAll() {
         for path in runs.keys { stop(path) }
     }
 
+    /// The app quits: returns once every script has ended, within about a second.
+    func stopAllForQuit() {
+        TrayProcess.stopNow(runs.values.compactMap(\.process))
+    }
+
     /// Read again only when the file changed.
     func options(for path: String) -> TrayOptionScan {
-        let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        let target = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let modified = (try? FileManager.default.attributesOfItem(atPath: target))?[.modificationDate] as? Date
         if let cached = scans[path], cached.modified == modified { return cached.scan }
         let scan = TrayOptionScanner.scan(file: URL(fileURLWithPath: path))
         scans[path] = (modified, scan)
@@ -408,28 +455,70 @@ final class TrayManager: ObservableObject {
 
     /// Whether the field holds the option, by any of its names.
     func contains(_ option: TrayOption, in text: String) -> Bool {
-        Self.words(text).contains { word in
-            option.allNames.contains { word == $0 || word.hasPrefix($0 + "=") }
-        }
+        Self.words(text).contains { Self.names(option, $0) }
     }
 
     /// Adds the option (with its default value), or takes it out with the value after it.
     func toggle(_ option: TrayOption, for path: String) {
         let text = arguments[path] ?? ""
-        var words = Self.words(text)
-        if let index = words.firstIndex(where: { word in option.allNames.contains { word == $0 || word.hasPrefix($0 + "=") } }) {
-            let joined = words[index].contains("=")
-            words.remove(at: index)
-            if option.takesValue, !joined, index < words.count, !words[index].hasPrefix("-") { words.remove(at: index) }
-            setArguments(words.joined(separator: " "), for: path)
+        let words = Self.words(text)
+        if let index = words.firstIndex(where: { Self.names(option, $0) }) {
+            var next = index + 1
+            if option.takesValue, option.allNames.contains(words[index].value), next < words.count,
+               text[words[next].range.lowerBound] != "-" { next += 1 }
+            // One of the two gaps around it goes too.
+            let removed = next < words.count ? words[index].range.lowerBound..<words[next].range.lowerBound
+                : (index > 0 ? words[index - 1].range.upperBound : text.startIndex)..<text.endIndex
+            setArguments(text.replacingCharacters(in: removed, with: ""), for: path)
         } else {
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             setArguments(trimmed.isEmpty ? option.insertion : trimmed + " " + option.insertion, for: path)
         }
     }
 
-    private static func words(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(String.init)
+    private static func names(_ option: TrayOption, _ word: Word) -> Bool {
+        option.allNames.contains { word.value == $0 || word.value.hasPrefix($0 + "=") }
+    }
+
+    /// A word as the shell reads it: its value without the quotes, and where it stands in the field.
+    private struct Word {
+        var value = ""
+        var range: Range<String.Index>
+    }
+
+    /// The field cut where the shell cuts it, outside quotes. A quote left open runs to the end.
+    private static func words(_ text: String) -> [Word] {
+        var words: [Word] = []
+        var word: Word?
+        var quote: Character?
+        var index = text.startIndex
+        while index < text.endIndex {
+            let c = text[index]
+            let next = text.index(after: index)
+            if quote == nil, c.isWhitespace {
+                if let word { words.append(word) }
+                word = nil
+                index = next
+                continue
+            }
+            var current = word ?? Word(range: index..<index)
+            var end = next
+            if c == quote {
+                quote = nil
+            } else if quote == nil, c == "'" || c == "\"" {
+                quote = c
+            } else if c == "\\", next < text.endIndex, quote == nil || (quote == "\"" && "$`\"\\".contains(text[next])) {
+                current.value.append(text[next])
+                end = text.index(after: next)
+            } else {
+                current.value.append(c)
+            }
+            current.range = current.range.lowerBound..<end
+            word = current
+            index = end
+        }
+        if let word { words.append(word) }
+        return words
     }
 
     // MARK: Running
@@ -529,19 +618,14 @@ final class TrayManager: ObservableObject {
         let launch = script.needsShell ? #"exec /bin/zsh "$0" "$@""# : #"exec "$0" "$@""#
         let command = typed.isEmpty ? launch : launch + " " + typed
         let directory = files.first?.deletingLastPathComponent().path ?? NSHomeDirectory()
-        let output = TrayOutputBuffer { run.append($0) }
+        let output = TrayOutputBuffer { run.show($0) }
         do {
             run.process = try TrayProcess.start(
                 arguments: ["/bin/zsh", "-l", "-c", command, script.url.path] + files.map(\.path),
                 directory: directory,
                 onOutput: { output.add($0) },
                 onFinish: { [weak self] end in
-                    DispatchQueue.main.async {
-                        MainActor.assumeIsolated {
-                            output.flush()
-                            self?.finished(run, end)
-                        }
-                    }
+                    output.finish { self?.finished(run, end) }
                 })
         } catch {
             run.failedToStart(error.localizedDescription)

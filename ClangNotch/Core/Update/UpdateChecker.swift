@@ -58,7 +58,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         }
         let quiet = Self.nothingGoingOn
         defer { wasQuiet = quiet }
-        guard quiet, wasQuiet, !isInstalling else { return }
+        guard quiet, wasQuiet, !isInstalling, offerInstall != .downloading else { return }
         install(automatic: true)
     }
 
@@ -68,9 +68,11 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             || !CodexManager.shared.pendingInputRequests.isEmpty
         let notchClosed = AirPodsDropdown.shared.notchState == .closed
         let windowUp = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
-        // A restart would end these under the user: a song being found, a lock, a card kept out.
+        // A restart would end these under the user: a song being found, a lock, a card kept out,
+        // a script running.
         let inUse = SongFinder.shared.isActive || KeyboardLockManager.shared.isLocked
             || AirPodsDropdown.shared.pinned || AirPodsDropdown.media.pinned
+            || TrayManager.shared.runs.values.contains(where: \.isRunning)
         debugLog("[Update] automatic install look: agents busy \(agents), notch closed \(notchClosed), window up \(windowUp), in use \(inUse)")
         return !agents && notchClosed && !windowUp && !inUse
     }
@@ -144,7 +146,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         availableNotes = (json["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if let notes = availableNotes { WhatsNew.save(notes, for: latest) }
         guard automatic else { return }
-        guard readyVersion != latest, !isDownloading else { return }
+        guard readyVersion != latest, !isDownloading, offerInstall != .downloading else { return }
 
         if let team = UpdateInstaller.runningDeveloperIDTeam(), UpdateInstaller.canReplaceRunningApp(),
            UserDefaults.standard.string(forKey: Self.rejectedKey) != latest,
@@ -331,6 +333,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             let outcome = await Task.detached(priority: .userInitiated) { () -> Result<Bool, Error> in
                 do {
                     try await UpdateInstaller.prepare(from: image, version: offer.version, team: team, allowOlder: back)
+                    // The image that was ready is replaced now.
+                    await MainActor.run { UpdateChecker.shared.readyVersion = nil }
                     return .success(try UpdateInstaller.install(version: offer.version, team: team, allowOlder: back))
                 } catch {
                     return .failure(error)

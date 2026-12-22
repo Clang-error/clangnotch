@@ -85,7 +85,7 @@ function build(input, now) {
         event: "start",
         "content-state": state,
         "attributes-type": "AgentActivityAttributes",
-        attributes: { macName: checkName(input.macName) },
+        attributes: { macName: cleanName(input.macName) },
         alert: { title: "ClangNotch", body: quiet ? L("사용량 표시 중", "Showing usage") : L("에이전트가 일하는 중", "Agents at work") },
         "input-push-token": 1,
         "stale-date": checkStale(input.staleDate, now),
@@ -164,9 +164,19 @@ function int(value, min, max, name) {
   return value;
 }
 
-function checkName(name) {
-  if (typeof name !== "string" || name.length === 0 || name.length > 80 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(name)) throw new Error("BadMacName");
-  return name;
+// The Mac sends its name as it is: control, bidi and invisible characters go, a joiner stays only
+// inside an emoji, and the end is cut at 80 without splitting a character.
+function cleanName(name) {
+  if (typeof name !== "string") throw new Error("BadMacName");
+  const visible = name
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, "")
+    .replace(/(?<!\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]?)\u200d|\u200d(?!\p{Extended_Pictographic})/gu, "");
+  let cut = "";
+  for (const { segment } of new Intl.Segmenter().segment(visible)) {
+    if (cut.length + segment.length > 80) break;
+    cut += segment;
+  }
+  return cut.trim() || "Mac";
 }
 
 function checkStale(value, now) {

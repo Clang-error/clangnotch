@@ -3,7 +3,8 @@ import Foundation
 
 /// One script run through a login shell, in a process group of its own so 중지 reaches what the
 /// script started too. Only stdin, stdout and stderr reach the child: the app's other descriptors
-/// (the hook socket among them) are closed for it.
+/// (the hook socket among them) are closed for it, and macOS charges its privacy requests to
+/// itself: the login shell reads files any program can write, so it gets none of the app's grants.
 final class TrayProcess: @unchecked Sendable {
     enum End: Equatable {
         case exited(Int32)
@@ -21,7 +22,8 @@ final class TrayProcess: @unchecked Sendable {
     private var stopping = false
     private var killed = false
     private let reader: FileHandle
-    private let onFinish: @Sendable (End) -> Void
+    /// Let go once called: it holds the run, which keeps a stopped process.
+    private var onFinish: (@Sendable (End) -> Void)?
 
     private init(pid: pid_t, reader: FileHandle, onFinish: @escaping @Sendable (End) -> Void) {
         self.pid = pid
@@ -65,6 +67,11 @@ final class TrayProcess: @unchecked Sendable {
         var none = sigset_t()
         sigemptyset(&none)
         posix_spawnattr_setsigmask(&attributes, &none)
+        guard DisclaimedLaunch.disclaim(&attributes) else {
+            close(fds[0])
+            close(fds[1])
+            throw POSIXError(.ENOTSUP)
+        }
 
         let argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
@@ -106,18 +113,43 @@ final class TrayProcess: @unchecked Sendable {
 
     /// SIGTERM to the whole group, then SIGKILL to what is left of it three seconds later.
     func stop() {
+        guard terminate() else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [self] in killGroup() }
+    }
+
+    /// Stops them all before it returns, for an app about to exit: `stop`'s SIGKILL would never
+    /// come. A group still alive after `grace` gets it here.
+    static func stopNow(_ processes: [TrayProcess], grace: TimeInterval = 1) {
+        for process in processes { _ = process.terminate() }
+        let deadline = Date().addingTimeInterval(grace)
+        while processes.contains(where: \.groupAlive), Date() < deadline { usleep(20_000) }
+        for process in processes { process.killGroup() }
+    }
+
+    /// False when the group is already being stopped or is gone.
+    private func terminate() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard !reaped, !stopping else { return }
+        guard !reaped, !stopping else { return false }
         stopping = true
         kill(-pid, SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [self] in
-            lock.lock()
-            defer { lock.unlock() }
-            kill(-pid, SIGKILL)
-            killed = true
-            if end != nil { reap() }
-        }
+        return true
+    }
+
+    private func killGroup() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !reaped else { return }
+        kill(-pid, SIGKILL)
+        killed = true
+        if end != nil { reap() }
+    }
+
+    /// A group left with only its zombie leader answers EPERM.
+    private var groupAlive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !reaped && kill(-pid, 0) == 0
     }
 
     /// Called with the lock held.
@@ -153,8 +185,10 @@ final class TrayProcess: @unchecked Sendable {
         lock.lock()
         guard !finished, let end else { lock.unlock(); return }
         finished = true
+        let onFinish = onFinish
+        self.onFinish = nil
         lock.unlock()
         reader.readabilityHandler = nil
-        onFinish(end)
+        onFinish?(end)
     }
 }

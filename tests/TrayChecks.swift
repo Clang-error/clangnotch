@@ -139,6 +139,20 @@ struct TrayChecks {
         orphans.waitUntilExit()
         precondition(orphans.terminationStatus == 1, "the group's sleep outlived 중지")
 
+        // The run is charged for its own privacy requests, not the program that started it.
+        typealias Responsible = @convention(c) (pid_t) -> pid_t
+        let responsible = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"),
+                                        to: Responsible.self)
+        let plain = Process()
+        plain.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        plain.arguments = ["5"]
+        try! plain.run()
+        let own = try! TrayProcess.start(arguments: ["/bin/sleep", "5"], directory: folder.path, onOutput: { _ in }, onFinish: { _ in })
+        precondition(responsible(plain.processIdentifier) == responsible(getpid()))
+        precondition(responsible(own.pid) == own.pid, "\(responsible(own.pid)) answers for \(own.pid)")
+        plain.terminate()
+        own.stop()
+
         print("TrayChecks: ok")
     }
 
