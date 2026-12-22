@@ -1802,7 +1802,9 @@ struct ClangNotchContentView: View {
                 // The surface can stay drawn with nothing in it (the tethering glow), so give
                 // back the width the wings last claimed instead of leaving an empty wide bar.
                 .onAppear {
-                    notchVM.updateClosedPresentationWidth(notchVM.closedNotchSize.width)
+                .onChange(of: notchVM.closedNotchSize.width, initial: true) { _, width in
+                    notchVM.updateClosedPresentationWidth(width)
+                }
                     // Forget the last tool name so the next entrance sizes to its own label
                     // instead of the old one, then resizing and wiping again.
                     closedLabelTransitionTask?.cancel()
