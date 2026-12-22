@@ -38,7 +38,7 @@ enum PermissionRisk: CaseIterable, Equatable {
         #"(?:\b(?:(?:ba|z|da|k|fi)?sh|eval|source)\b(?:\s+-[A-Za-z]+)*\s+|^[ \t]*|[;&|(]\s*)["']?"#
     /// From `curl`/`wget` through one or more pipes, never past another download, so a long row of
     /// them is read once.
-    private static let downloadPipe = #"\b(curl|wget)\b(?:(?:(?!\b(?:curl|wget)\b)[^;&\n|])*+\|\s*)+?"#
+    private static let downloadPipe = #"\b(curl|wget)\b(?:(?:(?!\b(?:curl|wget)\b)[^;&\n|])*+\|\s*+)+?"#
     private static let findsHome = #"\bfind\s+["']?(?:(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s'"]+)/?|/)["']?(?=\s|$)"#
     private static let loginFiles = #"\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)(?![\w.])|Library/LaunchAgents|Library/LaunchDaemons"#
         + #"|(?i:\$profile\b|_profile\.ps1\b|[\\/]start menu[\\/]programs[\\/]startup\b|shell:startup\b)"#
@@ -68,7 +68,7 @@ enum PermissionRisk: CaseIterable, Equatable {
     private static let homeOrDriveRegex = compile(#"(?i)\s['"]?(?:~|\$home|\$env:userprofile|[a-z]:)['"]?[\\/]?\*?['"]?(?:\s|\z)"#)
     /// `/`, the home folder, all homes or one of a home's main folders, or everything in one.
     private static let wholeHomeRegex = compile(
-        #"\A(?:/|(?:(?:~|\$HOME|\$\{HOME\}|/Users(?:/[^/]+)?)(?:/(?:Documents|Desktop|Downloads|Library|Pictures|Movies|Music))?)?(?:/(?:\.?\*|\{[^/}]*\*[^/}]*\}))?)\z"#)
+        #"\A(?:/|(?:(?:~|\$HOME|\$\{HOME\}|/Users(?:/[^/]+)?)(?:/(?:Documents|Desktop|Downloads|Library|Pictures|Movies|Music))?)?(?:/(?:\.?\*|\{(?:[^/}]*,)?\.?\*(?:,[^/}]*)?\}))?)\z"#)
 
     private static let compiledByRisk: [PermissionRisk: [NSRegularExpression]] = {
         var map: [PermissionRisk: [NSRegularExpression]] = [:]
@@ -88,11 +88,11 @@ enum PermissionRisk: CaseIterable, Equatable {
             [Self.downloadPipe + Self.shell,
              Self.runsOutput + #"(?:\$\(|`)\s*(curl|wget)\b"#,
              #"(?:\b(?:(?:ba|z|da|k|fi)?sh|source)\b|(?<![\w./])\.)(?:\s+-[A-Za-z]+)*\s+<\(\s*(curl|wget)\b"#,
-             #"(?i)\b("# + Self.fetch + #")\b(?:(?:(?!\b(?:"# + Self.fetch + #")\b)[^;\n|])*+\|\s*)+?("# + Self.runString + #"|powershell(\.exe)?|pwsh(\.exe)?)\b"#,
+             #"(?i)\b("# + Self.fetch + #")\b(?:(?:(?!\b(?:"# + Self.fetch + #")\b)[^;\n|])*+\|\s*+)+?("# + Self.runString + #"|powershell(\.exe)?|pwsh(\.exe)?)\b"#,
              "(?i)" + Self.from(#"\b(?:"# + Self.runString + #")\b"#, #"[^;\n]"#) + #"\b("# + Self.fetch + #")\b"#,
              Self.from(Self.runsBuilt, #"[^\n]"#) + #"\b(?:urlopen|urlretrieve|requests\.(?:get|post)|https?\.get|fetch)\s*\("#]
         case .runsEncoded:
-            [Self.decodes + "(?:(?:(?!" + Self.decodes + #")[^;&\n|])*+\|\s*)+?"# + Self.shell,
+            [Self.decodes + "(?:(?:(?!" + Self.decodes + #")[^;&\n|])*+\|\s*+)+?"# + Self.shell,
              Self.from(#"\beval\b"#, #"[^\n]"#) + #"base64\s+(-d|-D|--decode)"#,
              "(?i)" + Self.from(#"\b(?:powershell|pwsh)(?:\.exe)?\b"#, #"[^\n]"#) + #"\s[-/]e(c|n[a-z]*)?\s+['"]?[A-Za-z0-9+/=]{16,}"#,
              "(?i)" + Self.from(#"\b(?:"# + Self.runString + #")\b"#, #"[^\n]"#) + "frombase64string",
@@ -107,7 +107,7 @@ enum PermissionRisk: CaseIterable, Equatable {
         case .secrets:
             [#"(^|[\s'"=/~\\])\.ssh(?:[/\\](?!known_hosts\b|authorized_keys\b|config\b|[^\s'"/\\]*\.pub\b)|\b(?![/\\]))"#,
              #"\bid_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub\b)"#,
-             #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=(?:(?!\bsecurity\s)[^\n;&|])*?\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)"#,
+             #"\bsecurity\s+(?:find-(?:generic|internet)-password\b(?=(?:(?!\bsecurity\s+find-)[^\n;&|])*?\s-[a-zA-Z]*[wg]\b)|find-(?!identity\b|certificate\b|generic-password\b|internet-password\b)|dump-|export-)"#,
              #"(^|[\s'"@/\\])\.env(?:\.(?!(?:example|sample|template|dist)(?![\w-]))[\w-]+)*($|[\s'";|&)])"#,
              #"\.aws[/\\]credentials|\.gnupg\b|\.netrc\b"#,
              #"(?i)\bcmdkey(\.exe)?\s+/list\b|\bvaultcmd(\.exe)?\b"#]

@@ -189,7 +189,7 @@ struct ShellSyntaxChecks {
         precondition(folders("cd a && sh -c 'x; cd b; x'; x") == ["a", "a/b", "a"])
         precondition(folders("echo $(cd ~; x) `x` | { x; }; for i in 1; do sudo x; done") == ["~", "-", "-", "-"])
         for (path, folder, expected) in [("/a//b/./c/../d", nil, "/a/b/d"), ("..", "~", "~/.."), ("../..", "/a", "/"), ("*", "~", "~/*"),
-                                         ("a/", "/b", "/b/a"), ("~/x", "/b", "~/x"), ("$d/..", "/b", "$d/.."), ("./", nil, "."), ("/", nil, "/")] as [(String, String?, String)] {
+                                         ("a/", "/b", "/b/a"), ("~/x", "/b", "~/x"), ("$d/..", "/b", "$d/.."), ("./", nil, "."), ("/", nil, "/"), ("./~", nil, "./~"), ("./~", "~", "~/~")] as [(String, String?, String)] {
             eq(ShellSyntax.path(path, from: folder), expected)
         }
         precondition(ShellSyntax.read(String(repeating: "x=$x$x; ", count: 40))?.isCut == false)

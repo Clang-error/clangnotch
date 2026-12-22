@@ -106,12 +106,13 @@ struct PermissionRiskChecks {
             "rm -rf build && cd ~", "rm -rf build; cd ~", "rm -rf node_modules dist && ls ~", "rm -rf /tmp/stage && cp -r out ~/",
             "git rm -r --cached x && cd ~", "(cd ~ && ls); rm -rf *", "cd ~/proj && rm -rf *", "cd ~ && cd proj && rm -rf build",
             "rm ~/x.txt", "rm -rf ~/proj/build", "cd /tmp/x && rm -rf ./*", "rm -rf \"$TMP\"/*", "rm -rf ~/Library/Caches/foo",
-            "cd ~ && rm -f *.log", "find ~/proj -name '*.o' -delete",
+            "cd ~ && rm -f *.log", "find ~/proj -name '*.o' -delete", "rm -rf ~/Downloads/{foo*,bar*}", "rm -rf ./~",
         ] { precondition(risks(command).isEmpty, command) }
         for command in [
             "/usr/bin/sudo cp x /etc/y", "\"sudo\" rm x", "'sudo' rm x", "echo y|/usr/bin/sudo -S ls", "nohup sudo ls",
             "env A=1 /usr/bin/sudo ls", "(sudo ls)", "x=$(sudo ls)", "sudoedit /etc/hosts", "FOO=1 \"/usr/bin/sudo\" ls",
         ] { precondition(risks(command).contains(.admin), command) }
+        precondition(risks("security find-generic-password -s 'ACME security key' -w") == [.secrets], "the word security in a name")
         for command in [
             "ls -l /usr/bin/sudo", "grep 'sudo' docs", "command -v sudo", "which sudo", "man sudo",
         ] { precondition(risks(command).isEmpty, command) }

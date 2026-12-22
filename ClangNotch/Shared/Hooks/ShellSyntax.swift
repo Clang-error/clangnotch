@@ -94,7 +94,9 @@ struct ShellSyntax {
             }
         }
         if parts.isEmpty { return isRooted ? "/" : "." }
-        return (isRooted ? "/" : "") + parts.joined(separator: "/")
+        // `./~` is a file of that name, not the home folder.
+        let isNamedLikeHome = !whole.hasPrefix("~") && parts[0].hasPrefix("~")
+        return (isRooted ? "/" : isNamedLikeHome ? "./" : "") + parts.joined(separator: "/")
     }
 
     var fedCode: Set<FedCode> {
