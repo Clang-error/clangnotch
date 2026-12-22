@@ -3,7 +3,7 @@ import SwiftUI
 struct SessionDetailTarget: Equatable {
     let agent: PermissionRequestItem.Agent
     let sessionId: String
-    /// The step to show first: a 셸 줄 opens its session on that shell.
+    /// The step to show first: a 셸 줄 or 서브에이전트 줄 opens its session on it.
     var step: String? = nil
 }
 
@@ -330,7 +330,7 @@ struct SessionDetailView: View {
             }
             .scrollIndicators(.never)
             .onAppear {
-                if let step = target.step, shellSteps.contains(where: { $0.id == step }) {
+                if let step = target.step, (steps + shellSteps).contains(where: { $0.id == step }) {
                     pickedStepID = step
                     proxy.scrollTo(step, anchor: .bottom)
                 } else {
