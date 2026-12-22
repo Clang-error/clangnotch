@@ -165,8 +165,8 @@ struct TranscriptView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     stateCapsule
-                    if let prompt, session != nil, session?.state != .asking {
-                        MessageBox(link: link, session: sessionID, prompt: prompt, resting: session?.state == .idle, writing: $writing) {
+                    if let prompt, session?.state != .asking {
+                        MessageBox(link: link, session: sessionID, prompt: prompt, writing: $writing) {
                             send($0)
                         }
                     }
@@ -211,7 +211,9 @@ struct TranscriptView: View {
     private var waiting: some View {
         ForEach(queue?.items ?? []) { item in
             MessageBubble(text: item.text, state: acting.contains(item.id) ? .sending : .waiting, note: refusals[item.id]) {
-                Button(L("바로 보내기", "Send Now"), systemImage: "bolt.fill") { sendNow(item) }
+                if prompt?.waitsOnly != true {
+                    Button(L("바로 보내기", "Send Now"), systemImage: "bolt.fill") { sendNow(item) }
+                }
                 if queue?.together == false {
                     Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                         link.edit(item, in: sessionID)
@@ -367,8 +369,8 @@ struct TranscriptView: View {
             olderInView = false
         }
         question = page.question
-        prompt = page.prompt
         // An empty state: the Mac couldn't read the session in time.
+        if page.prompt != MobilePromptState() || prompt == nil { prompt = page.prompt }
         if page.queue != nil || page.prompt != MobilePromptState() { queue = page.queue }
         link.settle(sessionID, shown: shown)
         if let target = page.prompt?.target { shownTarget = target }
@@ -550,7 +552,6 @@ private struct MessageBox: View {
     let session: String
     let prompt: MobilePromptState
     /// The session is listed as at rest.
-    let resting: Bool
     var writing: FocusState<Bool>.Binding
     let send: (Message) -> Void
 
@@ -601,7 +602,8 @@ private struct MessageBox: View {
 
     @ViewBuilder
     private var sendButton: some View {
-        if prompt.target == nil, prompt.queue != nil, draft.editing == nil {
+        let waits = prompt.target == nil && prompt.queue != nil && draft.editing == nil
+        if waits, prompt.waitsOnly != true {
             Menu {
                 Button { send(.init(text: draft.text, delivery: .now)) } label: {
                     Label(L("바로 보내기", "Send Now"), systemImage: "bolt.fill")
@@ -613,7 +615,7 @@ private struct MessageBox: View {
                 }
             } label: { arrow } primaryAction: { send(.init(text: draft.text, delivery: .queue)) }
         } else {
-            Button { send(.init(text: draft.text, delivery: nil)) } label: { arrow }
+            Button { send(.init(text: draft.text, delivery: waits ? .queue : nil)) } label: { arrow }
         }
     }
 
@@ -638,7 +640,10 @@ private struct MessageBox: View {
         switch prompt.blocked.flatMap(MobilePromptState.Block.init(rawValue:)) {
         case .draft: return (L("맥 입력칸에 쓰던 글이 있음.", "The Mac's prompt box has unsent text."), false)
         case .covered: return (L("맥 세션에 다른 화면이 열려 있음.", "Another screen is open on the Mac."), false)
-        case .working where resting && !blank && prompt.queue == nil: return (L("맥에서 아직 작업 중.", "Still working on the Mac."), false)
+        case .stopped: return (L("맥 Codex 앱에서 중단한 대화. 앱에서 이어가야 보낼 수 있음.", "Stopped in the Codex app. Go on there to send again."), false)
+        case .asking where !blank: return (L("맥에서 답을 기다리는 중.", "The session waits for an answer."), false)
+        case .working where !blank && prompt.queue == nil: return (L("맥에서 아직 작업 중.", "Still working on the Mac."), false)
+        case nil where !blank && prompt == MobilePromptState(): return (L("맥 세션 확인 중.", "Checking the session on the Mac."), false)
         default: return nil
         }
     }
@@ -742,6 +747,7 @@ extension MessageBubble where Actions == EmptyView {
         case .size: L("맥 터미널에 다 보이지 않을 만큼 길어 보내지 않음.", "Not sent: too long for the Mac's terminal to show whole.")
         case .draft: L("맥 입력칸에 쓰던 글이 있어 보내지 않음.", "Not sent: the Mac's prompt box has unsent text.")
         case .asking: L("맥에서 답을 기다리는 중이라 보내지 않음.", "Not sent: the session waits for an answer.")
+        case .stopped: L("맥 Codex 앱에서 중단한 대화라 보내지 않음.", "Not sent: the conversation was stopped in the Codex app.")
         case .working, .busy: L("작업 중이라 보내지 않음.", "Not sent: the session is working.")
         default: L("지금은 보낼 수 없음.", "Can't be sent now.")
         }

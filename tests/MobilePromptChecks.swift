@@ -6,6 +6,7 @@ struct FakeScreen {
     var columns = 80
     var text = ""
     var ghost = ""
+    var title = ""
     var status: [String] = []
     var footer = "  ⏵⏵ auto mode on (shift+tab to cycle)"
     var notices: [String] = []
@@ -37,7 +38,8 @@ struct FakeScreen {
         let rule = "\u{1B}[0m\u{1B}[38;2;136;136;136m" + String(repeating: "─", count: columns) + "\u{1B}[0m"
         var body = Self.wrap(text, columns - 4)
         if text.isEmpty, !ghost.isEmpty { body = ["\u{1B}[0m\u{1B}[2m" + ghost.replacingOccurrences(of: " ", with: "\u{1B}[1C") + "\u{1B}[0m"] }
-        var lines = above + [rule]
+        let named = " \(title) ─"
+        var lines = above + [title.isEmpty ? rule : String(repeating: "─", count: columns - ClaudeComposer.width(named)) + named]
         for (index, row) in body.enumerated() { lines.append((index == 0 ? "❯\u{A0}" : "\u{1B}[2C") + row) }
         let last = lines.count
         lines += [rule] + status + [footer] + notices
@@ -222,6 +224,16 @@ struct MobilePromptChecks {
         for footer in ["  ⏵⏵ bypass permissions on (shift+tab to cycle)", "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"] {
             expect(FakeScreen(ghost: "Press up to edit queued messages", footer: footer).box?.isEmpty == true, "The prompt: \(footer)")
         }
+        for (title, columns) in [("노치에 제미나이 표시", 45), ("노치에 제미나이…", 19), ("노치에 제미나…", 18)] {
+            screen = FakeScreen(columns: columns, title: title, footer: "  ⏵⏵ auto mode on")
+            expect(screen.box?.isEmpty == true, "The session's name in the rule, \(columns) wide")
+            screen.text = "안녕\n두 줄"
+            expect(screen.box?.holds("안녕\n두 줄") == true, "And with text")
+        }
+        for footer in ["  ⏵⏵ bypass permi…", "  ⏸ manual mode"] {
+            expect(FakeScreen(columns: 18, footer: footer).box?.isEmpty == true, "A mode cut at the edge: \(footer)")
+        }
+        expect(FakeScreen(columns: 18, footer: "  ⏵⏵ something el…").box == nil, "Not a mode")
         screen = FakeScreen(status: ["  ⏵⏵ auto mode on"])
         expect(screen.box == nil, "Two mode rows: one is a status line's")
         screen = FakeScreen(rows: 12)
@@ -326,6 +338,13 @@ struct MobilePromptChecks {
         _ = await ledger.submit(more("10"), from: phone) { sends += 1; return .init(.unknown) }
         let doubtful = await ledger.submit(more("11"), from: phone, send: quick)
         expect(doubtful == .init(.refused, .changed) && sends == 8, "After unknown, not until something shows")
+
+        let brief = PromptLedger(hold: .milliseconds(200))
+        _ = await brief.submit(more("12"), from: phone) { .init(.unknown) }
+        expect(brief.isSpent("q"), "Held after unknown")
+        try? await Task.sleep(for: .milliseconds(300))
+        let later = await brief.submit(more("13"), from: phone) { .init(.queued) }
+        expect(!brief.isSpent("q") && later == .init(.queued), "A message that never came doesn't hold the session for good")
     }
 
     static func queue() {

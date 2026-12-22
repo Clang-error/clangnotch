@@ -11,6 +11,8 @@ final class FakeDaemon: @unchecked Sendable {
     var queue: [(id: String, message: String, text: String)] = []
     var steers: [[String: Any]] = []
     var steerable = true
+    /// Another server sends what is queued.
+    var takes = false
     /// Methods it hangs up on.
     var mute: Set<String> = []
     private let listener = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -63,6 +65,7 @@ final class FakeDaemon: @unchecked Sendable {
             ["id": one.id, "clientUserMessageId": one.message, "input": [["type": "text", "text": one.text]]]
         }
         switch method {
+        case "thread/queue/list" where takes: return ["result": ["data": [Any]()]]
         case "thread/queue/list": return ["result": ["data": queue.map(entry)]]
         case "thread/queue/add":
             queue.append(("q\(queue.count)", params["clientUserMessageId"] as? String ?? "", said()))
@@ -181,7 +184,39 @@ struct CodexPromptChecks {
         busy()
         daemon.mute = ["thread/queue/list"]
         expect(CodexDaemonIPC.waiting("t", socketPath: path) == nil, "A daemon without a queue")
+
+        func app(_ status: String, loaded: Bool = false) {
+            busy("notLoaded")
+            daemon.thread["canAcceptDirectInput"] = nil
+            daemon.loaded = loaded
+            daemon.turns[0]["status"] = status
+        }
+        func add() -> CodexDaemonIPC.QueueOutcome { CodexDaemonIPC.enqueueInApp("t", rollout: rollout, text: "셋", messageId: "m3", socketPath: path) }
+        let rollout = URL(fileURLWithPath: "/tmp/cn-rollout-\(getpid()).jsonl")
+        func write(_ types: String...) {
+            try! types.map { #"{"type":"event_msg","payload":{"type":"\#($0)"}}"# }.joined(separator: "\n").write(to: rollout, atomically: true, encoding: .utf8)
+        }
+        write("turn_aborted", "task_started", "agent_message")
+        app("interrupted")
+        expect(CodexDaemonIPC.threadState("t", rollout: rollout, socketPath: path) == .init(activity: .working, lastTurn: "1"), "The app's thread at work")
+        expect(CodexDaemonIPC.threadState("t", socketPath: path) == nil, "Not one of the server's own")
+        expect(add() == .queued && daemon.queue.count == 3, "Waits for the app's turn")
+        expect(CodexDaemonIPC.change("a", of: "t", to: "하나 더", inApp: true, socketPath: path) == .done
+               && CodexDaemonIPC.cancel("b", of: "t", inApp: true, socketPath: path) == .done && daemon.queue.map(\.text) == ["하나 더", "셋"], "Changed and taken back")
+        write("task_started", "turn_aborted", "token_count")
+        app("interrupted")
+        expect(CodexDaemonIPC.threadState("t", rollout: rollout, socketPath: path)?.activity == .stopped && add() == .refused, "Stopped by the person")
+        app("completed")
+        expect(CodexDaemonIPC.threadState("t", rollout: rollout, socketPath: path)?.activity == .idle, "At rest")
+        expect(add() == .queued, "The app hasn't taken it yet")
+        app("completed")
+        daemon.takes = true
+        expect(add() == .sent, "The app took it")
+        daemon.takes = false
+        app("completed", loaded: true)
+        expect(CodexDaemonIPC.threadState("t", rollout: rollout, socketPath: path) == nil && add() == .refused && daemon.queue.count == 2, "The server's own: not the app's")
         unlink(daemon.path)
+        try? FileManager.default.removeItem(at: rollout)
         print("CodexPromptChecks: all passed")
     }
 }

@@ -365,6 +365,15 @@ final class MacLink {
         #endif
     }
 
+    private static var demoInApp: Bool {
+        #if DEBUG
+        // `-demoApart app`: as in the Codex app.
+        demoArgument("-demoApart") == "app"
+        #else
+        false
+        #endif
+    }
+
     private static var demoOutcome: PromptDraft.Outgoing.State {
         #if DEBUG
         // `-demoOutcome unknown` (or typed, offline, a refusal's reason) in a DEBUG build.
@@ -382,12 +391,12 @@ final class MacLink {
 
     private static func demoPrompt(_ session: String) -> MobilePromptState? {
         #if DEBUG
-        // `-demoPrompt draft` (or covered) in a DEBUG build.
-        if session == "5", let blocked = demoArgument("-demoPrompt") { return MobilePromptState(blocked: blocked) }
+        // `-demoPrompt draft` (or covered) in a DEBUG build; `none`: the Mac couldn't tell.
+        if session == "5", let blocked = demoArgument("-demoPrompt") { return MobilePromptState(blocked: blocked == "none" ? nil : blocked) }
         #endif
         return switch session {
-        case "5": MobilePromptState(target: "demo")
-        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo")
+        case "5", "codex:8": MobilePromptState(target: "demo")
+        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
         default: nil
         }
     }

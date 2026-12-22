@@ -17,6 +17,22 @@ enum SessionAppResolver {
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
     }
 
+    /// Whether the Codex app has the thread open: its server alone holds the rollout, and is the
+    /// one that sends what is queued for it.
+    static func codexAppHolds(_ file: URL) -> Bool {
+        let owners = codexOwners(of: file)
+        guard owners.count == 1, let owner = owners.first,
+              processArguments(pid: owner)?.arguments.contains("app-server") == true else { return false }
+        var pid = owner
+        for _ in 0..<12 {
+            let fields = output("/bin/ps", ["-p", String(pid), "-o", "ppid="]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let parent = Int32(fields), parent > 1, parent != pid else { return false }
+            if executablePath(pid: parent)?.hasSuffix("/ChatGPT.app/Contents/MacOS/ChatGPT") == true { return true }
+            pid = parent
+        }
+        return false
+    }
+
     private static func codexOwner(among owners: [Int32]) -> SessionAppDestination? {
         var terminalOwner = false
         for owner in owners {

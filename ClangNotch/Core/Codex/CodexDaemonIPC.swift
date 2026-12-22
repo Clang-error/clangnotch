@@ -3,7 +3,8 @@ import Foundation
 /// The shared `codex app-server` daemon's control socket: a second client that joins a thread
 /// gets its pending requests again and may answer them (tried live, CLI 0.167 on daemon 0.163).
 /// JSON-RPC in WebSocket text frames over the Unix socket, no auth; experimental API. The Codex
-/// app's own threads are not here; those go through `CodexAppIPC`.
+/// app's server holds the app's own threads (`inApp`); from here those can be read, and queued for:
+/// both servers share one queue, and the app's sends from it.
 enum CodexDaemonIPC {
     /// `labels` are the picked option labels in question order. Blocks; call off the main thread.
     static func answerQuestion(threadId: String, callId: String, labels: [String],
@@ -42,7 +43,11 @@ enum CodexDaemonIPC {
     static let controlSocket = NSHomeDirectory() + "/.codex/app-server-control/app-server-control.sock"
 
     struct ThreadState: Equatable {
-        enum Activity { case idle, working, asking }
+        enum Activity {
+            case idle, working, asking
+            /// In the Codex app, by the person: what is queued waits until they go on there.
+            case stopped
+        }
         var activity: Activity
         var lastTurn: String?
     }
@@ -54,10 +59,11 @@ enum CodexDaemonIPC {
 
     /// nil when the daemon doesn't hold the thread, or it is no conversation of the user's own.
     /// Blocks; call off the main thread.
-    static func threadState(_ threadId: String, socketPath: String = controlSocket) -> ThreadState? {
+    /// `rollout`: of a thread the Codex app holds.
+    static func threadState(_ threadId: String, rollout: URL? = nil, socketPath: String = controlSocket) -> ThreadState? {
         guard var socket = open(socketPath) else { return nil }
         defer { close(socket.fd) }
-        return state(of: threadId, on: &socket)
+        return state(of: threadId, rollout: rollout, on: &socket)
     }
 
     /// Starts the thread's next turn with `text`, unless it moved on from `lastTurn`. The daemon
@@ -109,6 +115,23 @@ enum CodexDaemonIPC {
         return add(input(text), messageId: messageId, to: threadId, on: &socket)
     }
 
+    /// For a thread the Codex app holds: `sent` once the app took it, `queued` while it waits.
+    /// Blocks; call off the main thread.
+    static func enqueueInApp(_ threadId: String, rollout: URL, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard let now = state(of: threadId, rollout: rollout, on: &socket), now.activity != .stopped else { return .refused }
+        let outcome = add(input(text), messageId: messageId, to: threadId, on: &socket)
+        guard outcome == .queued, now.activity == .idle else { return outcome }
+        // The app looks about every 5 seconds.
+        for _ in 0..<80 {
+            guard let waiting = queue(of: threadId, on: &socket) else { return .queued }
+            if !waiting.contains(where: { $0.messageId == messageId }) { return .sent }
+            usleep(100_000)
+        }
+        return .queued
+    }
+
     /// Into the running turn, or the queue once that turn is over. Blocks; call off the main thread.
     static func steer(_ threadId: String, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
@@ -124,7 +147,7 @@ enum CodexDaemonIPC {
         guard let now = state(of: threadId, on: &socket), let waiting = queue(of: threadId, on: &socket) else { return .refused }
         guard let entry = waiting.first(where: { $0.id == item }) else { return .gone }
         switch now.activity {
-        case .asking: return .refused
+        case .asking, .stopped: return .refused
         // Left by a turn the person stopped.
         case .idle:
             guard let reply = socket.reply("thread/queue/start", ["threadId": threadId, "queuedSubmissionId": item]) else { return .unknown }
@@ -136,10 +159,11 @@ enum CodexDaemonIPC {
         }
     }
 
-    static func change(_ item: String, of threadId: String, to text: String, socketPath: String = controlSocket) -> QueueOutcome {
+    static func change(_ item: String, of threadId: String, to text: String, inApp: Bool = false,
+                       socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
         defer { close(socket.fd) }
-        guard socket.holds(threadId), let waiting = queue(of: threadId, on: &socket) else { return .refused }
+        guard socket.holds(threadId) != inApp, let waiting = queue(of: threadId, on: &socket) else { return .refused }
         guard let entry = waiting.first(where: { $0.id == item }) else { return .gone }
         guard self.text(entry.input) != nil else { return .refused }
         guard let reply = socket.reply("thread/queue/update", ["threadId": threadId, "queuedSubmissionId": item, "input": input(text)])
@@ -147,10 +171,10 @@ enum CodexDaemonIPC {
         return reply["result"] == nil ? .gone : .done
     }
 
-    static func cancel(_ item: String, of threadId: String, socketPath: String = controlSocket) -> QueueOutcome {
+    static func cancel(_ item: String, of threadId: String, inApp: Bool = false, socketPath: String = controlSocket) -> QueueOutcome {
         guard var socket = open(socketPath) else { return .refused }
         defer { close(socket.fd) }
-        guard socket.holds(threadId) else { return .refused }
+        guard socket.holds(threadId) != inApp else { return .refused }
         guard let reply = socket.reply("thread/queue/delete", ["threadId": threadId, "queuedSubmissionId": item]) else { return .unknown }
         guard let result = reply["result"] as? [String: Any] else { return .refused }
         return result["deleted"] as? Bool == true ? .done : .gone
@@ -186,10 +210,10 @@ enum CodexDaemonIPC {
         }
     }
 
-    private static func state(of threadId: String, on socket: inout Socket) -> ThreadState? {
-        guard socket.holds(threadId),
+    private static func state(of threadId: String, rollout: URL? = nil, on socket: inout Socket) -> ThreadState? {
+        guard socket.holds(threadId) == (rollout == nil),
               let thread = socket.call("thread/read", ["threadId": threadId])?["thread"] as? [String: Any],
-              thread["canAcceptDirectInput"] as? Bool == true, thread["ephemeral"] as? Bool == false,
+              rollout != nil || thread["canAcceptDirectInput"] as? Bool == true, thread["ephemeral"] as? Bool == false,
               thread["threadSource"] as? String == "user",
               let status = thread["status"] as? [String: Any],
               // An error before the thread's first message: it has no turns yet.
@@ -197,11 +221,32 @@ enum CodexDaemonIPC {
         let last = ((turns["result"] as? [String: Any])?["data"] as? [[String: Any]])?.first
         let activity: ThreadState.Activity
         switch status["type"] as? String {
+        // A turn that runs in the app reads as interrupted here until it is over. A question or an
+        // approval in it can't be told from work.
+        case "notLoaded" where rollout != nil:
+            activity = last?["status"] as? String != "interrupted" ? .idle : wasStopped(rollout!) ? .stopped : .working
+        case _ where rollout != nil: return nil
         case "idle": activity = .idle
         case "active": activity = (status["activeFlags"] as? [String])?.isEmpty == false ? .asking : .working
         default: return nil
         }
         return ThreadState(activity: activity, lastTurn: last?["id"] as? String)
+    }
+
+    /// Whether the last turn in the rollout was stopped, by its last MB.
+    private static func wasStopped(_ rollout: URL) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: rollout) else { return false }
+        defer { try? file.close() }
+        guard let end = try? file.seekToEnd(), (try? file.seek(toOffset: end > 1_048_576 ? end - 1_048_576 : 0)) != nil,
+              let data = try? file.readToEnd() else { return false }
+        for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
+            guard let record = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  record["type"] as? String == "event_msg",
+                  let type = (record["payload"] as? [String: Any])?["type"] as? String else { continue }
+            if type == "turn_aborted" { return true }
+            if type == "task_started" || type == "task_complete" { return false }
+        }
+        return false
     }
 
     private static func newestTurn(of threadId: String, on socket: inout Socket) -> (id: String, firstMessage: String?)? {
