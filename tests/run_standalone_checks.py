@@ -62,6 +62,16 @@ checks = [
                           "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                           "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
                           "ClangNotch/Core/Helpers/DisclaimedLaunch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift"], L),
+    ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift",
+                                   "ClangNotch/Core/Coordinators/KnownTerminals.swift",
+                                   "ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
+                                   "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
+                                   "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
+                                   "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                                   "ClangNotch/Core/Helpers/DisclaimedLaunch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift"],
+     L + DEMO + "enum MobileAgent: String { case claude, codex, gemini }\nfunc debugLog(_ message: @autoclosure () -> String) {}\n"
+     + "@MainActor final class AppSettings { static let shared = AppSettings(); let preferredTerminal = \"\" }\n"
+     + "@MainActor final class AgentActivityLog { static let shared = AgentActivityLog(); let lastTerminalApp: String? = nil }\n"),
     ("ClaudeQuestionHookChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("ClaudeNotificationHookChecks", ["ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("GeminiChecks", ["ClangNotch/Shared/Gemini/GeminiHooks.swift", "ClangNotch/Shared/Gemini/GeminiTranscript.swift",

@@ -285,13 +285,46 @@ enum SessionAppResolver {
     /// session, else the one that opened its server connection, else the only one in its folder.
     /// With several left, only their app is known, so a click doesn't jump to the wrong tab.
     static func codexTerminal(file: URL, sessionId: String, cwd: String) -> TerminalLocation? {
+        guard let client = codexClient(file: file, sessionId: sessionId, cwd: cwd) else { return nil }
+        if let pid = client.pid { return terminal(pid: pid) ?? TerminalLocation() }
+        let apps = Set(client.inFolder.map { terminal(pid: $0)?.bundleIdentifier })
+        return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
+    }
+
+    struct CodexThread: Equatable, Sendable {
+        let id: String
+        let title: String?
+        let updated: Date
+    }
+
+    /// The thread a Codex TUI shows: the newest of its folder's that leads back to this client.
+    static func codexThread(of client: pid_t, in folder: String) -> CodexThread? {
+        let folders = Set([folder, URL(fileURLWithPath: folder).standardizedFileURL.path])
+            .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }.joined(separator: ",")
+        let answer = output("/usr/bin/sqlite3", ["-init", "/dev/null", "-readonly", "-json",
+                                                 codexDirectory.appendingPathComponent("state_5.sqlite").path, """
+            select id, rollout_path, cwd, coalesce(nullif(name, ''), title) as title, updated_at from threads
+            where cwd in (\(folders)) and archived = 0 order by updated_at desc limit 12
+            """])
+        let rows = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [[String: Any]] ?? []
+        for row in rows {
+            guard let id = row["id"] as? String, let file = row["rollout_path"] as? String, let cwd = row["cwd"] as? String,
+                  codexClient(file: URL(fileURLWithPath: file), sessionId: id, cwd: cwd)?.pid == client else { continue }
+            let title = (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return CodexThread(id: id, title: title, updated: Date(timeIntervalSince1970: row["updated_at"] as? Double ?? 0))
+        }
+        return nil
+    }
+
+    /// `pid` is nil when several could be it: `inFolder` holds them.
+    private static func codexClient(file: URL, sessionId: String, cwd: String) -> (pid: pid_t?, inFolder: [pid_t])? {
         let writers = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
-        if let writer = writers.first(where: isInTerminal) { return terminal(pid: writer) ?? TerminalLocation() }
+        if let writer = writers.first(where: isInTerminal) { return (writer, []) }
 
         let clients = processIDs(named: "codex").filter(isInTerminal)
         if let named = clients.first(where: { processArguments(pid: $0)?.arguments.contains(sessionId) == true }) {
-            return terminal(pid: named) ?? TerminalLocation()
+            return (named, [])
         }
 
         // The TUI creates this empty file with the thread; Desktop and phone threads have none.
@@ -303,12 +336,11 @@ enum SessionAppResolver {
             processDirectory(pid: $0).map { URL(fileURLWithPath: $0).standardizedFileURL.path } == folder
         }
         if let connected = codexConnectionDate(sessionId: sessionId) {
-            if let client = lastStarted(inFolder, before: connected) { return terminal(pid: client) ?? TerminalLocation() }
+            if let client = lastStarted(inFolder, before: connected) { return (client, inFolder) }
         } else if inFolder.count == 1 {
-            return terminal(pid: inFolder[0]) ?? TerminalLocation()
+            return (inFolder[0], inFolder)
         }
-        let apps = Set(inFolder.map { terminal(pid: $0)?.bundleIdentifier })
-        return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
+        return (nil, inFolder)
     }
 
     /// Nothing links a thread to a client's pid, but the server's log names the connection each
@@ -489,7 +521,7 @@ enum SessionAppResolver {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
     }
 
-    private static func processArguments(pid: pid_t) -> (arguments: [String], environment: [String])? {
+    static func processArguments(pid: pid_t) -> (arguments: [String], environment: [String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
@@ -514,7 +546,7 @@ enum SessionAppResolver {
         return (Array(strings[..<count]), Array(strings[count...]))
     }
 
-    private static func isInTerminal(_ pid: pid_t) -> Bool {
+    static func isInTerminal(_ pid: pid_t) -> Bool {
         processInfo(pid: pid).map { $0.e_tdev != UInt32.max } == true
     }
 
@@ -541,14 +573,14 @@ enum SessionAppResolver {
         return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
     }
 
-    private static func processDirectory(pid: pid_t) -> String? {
+    static func processDirectory(pid: pid_t) -> String? {
         var info = proc_vnodepathinfo()
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
         return withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
     }
 
-    private static func processIDs(named name: String) -> [pid_t] {
+    static func processIDs(named name: String) -> [pid_t] {
         var pids = [pid_t](repeating: 0, count: 4096)
         let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         guard count > 0 else { return [] }

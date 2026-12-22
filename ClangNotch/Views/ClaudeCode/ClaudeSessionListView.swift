@@ -59,6 +59,7 @@ struct ClaudeSessionListView: View {
         } else {
             let asking = rows.filter(needsYou).count
             SessionCardPages(hasSessions: !rows.isEmpty, listed: listedKeys(rows),
+                             codexFolders: Set(rows.flatMap { $0.codex.map(\.cwd) }),
                              working: rows.filter { isActive($0) && !needsYou($0) }.count, asking: asking,
                              openSession: { open($0) }) {
                 rowList(rows)

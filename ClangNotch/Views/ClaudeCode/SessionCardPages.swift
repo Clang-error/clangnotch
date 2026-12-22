@@ -10,6 +10,8 @@ struct SessionCardPages<Sessions: View>: View {
     let hasSessions: Bool
     /// agent:id
     var listed: Set<String> = []
+    /// Folders of the Codex rows.
+    var codexFolders: Set<String> = []
     /// Sessions at work and waiting on you, for the line above the rows.
     var working = 0
     var asking = 0
@@ -21,6 +23,7 @@ struct SessionCardPages<Sessions: View>: View {
     /// came in while the app ran.
     @ObservedObject private var ledger = TokenLedgerStore.shared
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var terminals = OpenTerminalSessions.shared
     /// Empty until a tab has been picked.
     @AppStorage("idleSessionsPage") private var savedPage = ""
     @AppStorage("sessionCardTodaySpan") private var savedSpan = AgentActivityLog.Span.today.rawValue
@@ -30,6 +33,7 @@ struct SessionCardPages<Sessions: View>: View {
     @State private var direction = 1
     @State private var copied: UUID?
     @State private var showsAllFinishes = false
+    @State private var showsAllOpen = false
 
     typealias Page = SessionCardPage
 
@@ -38,10 +42,20 @@ struct SessionCardPages<Sessions: View>: View {
         Page.order(from: settings.sessionCardPageOrder).filter {
             switch $0 {
             case .sessions: return false
+            case .open: return !openSessions.isEmpty
             case .finished: return !log.finishes.isEmpty
             case .today, .start: return true
             }
         }
+    }
+
+    private var openSessions: [OpenTerminalSession] {
+        OpenTerminalSession.unlisted(terminals.sessions, listed: listed, codexFolders: codexFolders)
+    }
+
+    private var shownAgents: Set<MobileAgent> {
+        Set([settings.showSourceClaudeCode ? MobileAgent.claude : nil, settings.showSourceCodex ? .codex : nil,
+             settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
     }
 
     /// Before any tab was picked: 시작 on a first run (a row of zeros says nothing to someone new),
@@ -71,6 +85,12 @@ struct SessionCardPages<Sessions: View>: View {
                     removal: .move(edge: direction > 0 ? .leading : .trailing).combined(with: .opacity)))
         }
         .clipped()
+        .task(id: shownAgents) {
+            while !Task.isCancelled {
+                await terminals.refresh(shownAgents)
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     /// "작업 중 2, 응답 대기 1", as the header says it.
@@ -89,7 +109,7 @@ struct SessionCardPages<Sessions: View>: View {
                     let from = pages.firstIndex(of: current) ?? 0, to = pages.firstIndex(of: item) ?? 0
                     show(item, direction: to >= from ? 1 : -1)
                 } label: {
-                    Text(item.title)
+                    Text(item == .open ? "\(item.title) \(openSessions.count)" : item.title)
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(on ? NotchChoiceStyle.pickedText : NotchPalette.ink.opacity(0.5))
                         .padding(.horizontal, 8)
@@ -119,6 +139,7 @@ struct SessionCardPages<Sessions: View>: View {
     private func content(_ page: Page) -> some View {
         switch page {
         case .sessions, .today: today
+        case .open: open
         case .finished: finished
         case .start: start
         }
@@ -269,6 +290,41 @@ struct SessionCardPages<Sessions: View>: View {
         return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
     }
 
+    // MARK: 열림
+
+    private var open: some View {
+        let hidden = openSessions.count - Self.shownOpen
+        return VStack(spacing: 0) {
+            ForEach(showsAllOpen ? openSessions : Array(openSessions.prefix(Self.shownOpen))) { session in
+                OpenTerminalRow(session: session) { terminals.open(session) }
+            }
+            if hidden > 0 { moreButton(hidden, isOpen: $showsAllOpen) }
+        }
+        .padding(2)
+        .notchTile()
+    }
+
+    private static var shownOpen: Int { 5 }
+
+    private func moreButton(_ hidden: Int, isOpen: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.smooth(duration: 0.25)) { isOpen.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Text(isOpen.wrappedValue ? L("접기", "Show less") : L("외 \(hidden)개", "\(hidden) more"))
+                Image(systemName: isOpen.wrappedValue ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(NotchPalette.ink.opacity(0.5))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+    }
+
     // MARK: 완료 기록
 
     private var finished: some View {
@@ -287,22 +343,7 @@ struct SessionCardPages<Sessions: View>: View {
             }
             if hidden > 0 {
                 Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
-                Button {
-                    withAnimation(.smooth(duration: 0.25)) { showsAllFinishes.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(showsAllFinishes ? L("접기", "Show less") : L("외 \(hidden)개", "\(hidden) more"))
-                        Image(systemName: showsAllFinishes ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+                moreButton(hidden, isOpen: $showsAllFinishes)
             }
         }
         .padding(2)
@@ -440,26 +481,89 @@ struct SessionCardPages<Sessions: View>: View {
     }
 }
 
+private struct OpenTerminalRow: View {
+    let session: OpenTerminalSession
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(icon)
+                    .resizable()
+                    .foregroundColor(NotchPalette.ink)
+                    .frame(width: 14, height: 14)
+                    .opacity(0.75)
+                Text(session.title ?? session.folderName)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.86))
+                Group {
+                    if session.title != nil { detail("folder", session.folderName) }
+                    detail("terminal", OpenTerminalSessions.terminalName(session.terminal)).layoutPriority(1)
+                }
+                Spacer(minLength: 0)
+                Text(SessionCardPages<EmptyView>.ago(session.lastActive))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                    .fixedSize()
+                if hovering {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.8))
+                }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+        .onHover { hovering = $0 }
+        .help(L("터미널로 이동", "Go to the terminal"))
+    }
+
+    private var icon: String {
+        switch session.agent {
+        case .claude: "ClaudeIcon"
+        case .codex: "ChatGPTIcon"
+        case .gemini: "GeminiIcon"
+        }
+    }
+
+    private func detail(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: 9))
+                .accessibilityHidden(true)
+            Text(text)
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(NotchPalette.ink.opacity(0.5))
+    }
+}
+
 enum SessionCardPage: String, CaseIterable, Identifiable {
-    case sessions, today, finished, start
+    case sessions, open, today, finished, start
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .sessions: return L("세션 목록", "Session list")
+        case .open: return L("열림", "Open")
         case .today: return L("요약", "Summary")
         case .finished: return L("기록", "History")
         case .start: return L("시작", "Start")
         }
     }
 
-    /// The saved order, then any page it doesn't name yet.
+    /// The saved order, then any page it doesn't name yet; 열림 first when it isn't named.
     static func order(from stored: String) -> [SessionCardPage] {
         var saved: [SessionCardPage] = []
         for name in stored.split(separator: ",") {
             if let page = SessionCardPage(rawValue: String(name)), !saved.contains(page) { saved.append(page) }
         }
+        if !saved.contains(.open) { saved.insert(.open, at: 0) }
         return saved + allCases.filter { !saved.contains($0) }
     }
 
