@@ -73,7 +73,8 @@ struct SessionAppChecks {
         echo "$4 $5 $6" >> "$(dirname "$0")/calls"
         case "$4 $5 $6 $7" in
         "session inspect block:b1 --json"|"session inspect session:s1 --json")
-          echo '{"session_id":"session:s1","label":"calm-cove","active_window_id":"window:w1","windows":[
+          label=$(cat "$(dirname "$0")/label" 2>/dev/null || echo calm-cove)
+          echo '{"session_id":"session:s1","label":"'$label'","active_window_id":"window:w1","windows":[
             {"window_id":"window:w1","focused_block_id":"block:b1"},{"window_id":"window:w2","focused_block_id":"block:b2"}]}' ;;
         esac
         """.write(to: rexBin.appendingPathComponent("rex"), atomically: true, encoding: .utf8)
@@ -100,15 +101,19 @@ struct SessionAppChecks {
         let shownPane = TerminalLocation.RexPane(rex: rex, session: "session:s1", block: "block:b1", label: "calm-cove")
         precondition(rexPane?.rexPane == shownPane, "A found Rex pane is kept for the on-screen check, with its session's label")
         precondition(SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - calm-cove"), "Its session shown, its pane picked")
-        let beforeOther = callCount()
-        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff")
-                     && callCount() == beforeOther, "Another session shown: told by the title alone")
+        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff"), "Another session shown")
         precondition(!SessionAppResolver.rexShows(.init(rex: rex, session: "session:s1", block: "block:b2"), windowTitle: "x - calm-cove"),
                      "Its session shown, but another tab of it")
         precondition(!SessionAppResolver.rexShows(.init(rex: rex, session: "session:s1", block: "block:b1"), windowTitle: "x - twilight-bluff"),
                      "No label known yet: the server's tells another session")
         precondition(SessionAppResolver.rexShows(.init(rex: rex, session: "session:gone", block: "block:b1"), windowTitle: "x - calm-cove"),
                      "The server can't tell: counted as shown, like any terminal in front")
+        try! "night-owl".write(to: rexBin.appendingPathComponent("label"), atomically: true, encoding: .utf8)
+        precondition(SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - night-owl"), "Renamed since its label was kept")
+        precondition(!SessionAppResolver.rexShows(shownPane, windowTitle: "notch fix - twilight-bluff"), "Renamed, and another session shown")
+        let renamed = SessionAppResolver.terminal(environment: [
+            "TERM_PROGRAM=rex", "REX_BIN_DIR=" + rexBin.path, "REX_SERVER=unix:///tmp/rex.sock", "REX_BLOCK=block:b1"], tty: nil)
+        precondition(renamed?.rexPane?.label == "night-owl", "The new label is the one kept from then on")
         if CommandLine.arguments.count > 1 {
             let actual = SessionAppResolver.codexOwner(of: URL(fileURLWithPath: CommandLine.arguments[1]))
             precondition(actual == .terminal, "Resumed terminal session must override old Desktop metadata")
