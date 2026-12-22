@@ -39,12 +39,6 @@ final class ClipboardManager: ObservableObject {
         var imageType: String?
     }
 
-    /// Images from a previous run have no item any more; pinned ones live in `pinFolder`. Only
-    /// for a copy that goes on running: another copy's history keeps its images there too.
-    static func removeLeftoverImages() {
-        try? FileManager.default.removeItem(at: imageFolder)
-    }
-
     private init() {
         if AppSettings.shared.enableClipboardHistory { start() }
     }
@@ -77,6 +71,12 @@ final class ClipboardManager: ObservableObject {
         } else {
             stop()
         }
+    }
+
+    /// Images from a previous run have no item any more; pinned ones live in `pinFolder`. Only
+    /// for a copy that goes on running: another copy's history keeps its images there too.
+    static func removeLeftoverImages() {
+        try? FileManager.default.removeItem(at: imageFolder)
     }
 
     // MARK: - Polling
