@@ -336,10 +336,7 @@ final class GeminiManager: ObservableObject {
         // A new turn: the Done the last one held on its tasks is that turn's own now.
         if turns.states[id]?.isTurnInProgress == true { heldDone[id] = nil }
         // The conversation was opened again: the process it ran in before isn't this turn's.
-        if let pid = pids[id], Self.hasExited(pid) {
-            pids[id] = nil
-            terminalLooked.remove(id)
-        }
+        if let pid = pids[id], Self.hasExited(pid) { forgetProcess(of: id) }
         ensureSession(id: id, host: host, transcript: transcript, at: now)
         if turns.states[id]?.isTurnInProgress == true {
             refreshTranscript(id, force: true)
@@ -564,7 +561,7 @@ final class GeminiManager: ObservableObject {
         for (id, state) in turns.states where state.isTurnInProgress || !state.backgroundShells.isEmpty {
             if let pid = pids[id] {
                 if Self.hasExited(pid) {
-                    pids[id] = nil
+                    forgetProcess(of: id)
                     // A finished turn waiting on tasks the process took along is announced; a turn
                     // still running gets none.
                     let held = heldDone[id]
@@ -606,6 +603,12 @@ final class GeminiManager: ObservableObject {
     /// ESRCH: gone. EPERM can't happen for our own user's process, but means it's there.
     private static func hasExited(_ pid: pid_t) -> Bool {
         kill(pid, 0) != 0 && errno == ESRCH
+    }
+
+    /// The next hook looks its process and terminal up again.
+    private func forgetProcess(of id: String) {
+        pids[id] = nil
+        terminalLooked.remove(id)
     }
 
     private func refreshTranscript(_ id: String, force: Bool = false) {
