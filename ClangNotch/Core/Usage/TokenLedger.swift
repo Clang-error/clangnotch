@@ -132,6 +132,22 @@ enum TokenLedgerReader {
         return true
     }
 
+    /// Adds what `paths` grew by. An older version's ledger is counted again from the transcripts
+    /// still there; the messages it had seen stay seen, since a file can carry one whose own is gone.
+    static func readClaude(_ paths: [String], into ledger: inout TokenLedger, seen: inout Seen, calendar: DayKeys) {
+        let before = ledger.version < TokenLedger.version ? ledger.claude.days : nil
+        var earlier = Seen()
+        if before != nil {
+            ledger.claude = TokenLedger.Book()
+            ledger.version = TokenLedger.version
+            swap(&earlier, &seen)
+        }
+        for path in paths { _ = read(.claude, path: path, key: path, into: &ledger.claude, seen: &seen, calendar: calendar) }
+        guard let before else { return }
+        ledger.claude.keepLarger(before)
+        seen.formUnion(earlier)
+    }
+
     // MARK: Lines
 
     static func addClaude(_ line: UnsafeBufferPointer<UInt8>, last: inout TokenLedger.Message?,

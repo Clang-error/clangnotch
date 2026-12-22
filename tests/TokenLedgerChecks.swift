@@ -78,8 +78,27 @@ struct TokenLedgerChecks {
         let stored = try! JSONDecoder().decode(TokenLedger.Book.self, from: JSONEncoder().encode(streamed))
         precondition(stored == streamed && stored.marks[c]?.last?.count.output == 95)
         precondition((try! JSONDecoder().decode(TokenLedger.Mark.self, from: Data(#"{"offset":5}"#.utf8))).last == nil, "An older mark still reads")
-        streamed.keepLarger(["2026-12-05": .init(output: 1), "2026-11-01": .init(output: 9)])
-        precondition(streamed.days["2026-12-05"]!.output == 95 && streamed.days["2026-11-01"]!.output == 9, "Counted anew, a day whose files are gone stays")
+
+        // A ledger of version 1, which counted a message at its first usage, and one whose file is gone.
+        var old = TokenLedger(version: 1)
+        var oldSeen = TokenLedgerReader.Seen()
+        let gone = claude("msg_gone", request: "req_gone", time: "2026-11-01T10:00:00.000Z", input: 0, output: 9)
+        let planned = #"{"type":"PLANNER_RESPONSE","step_index":1,"created_at":"2026-12-05T10:00:00Z","input_tokens":4,"output_tokens":1}"#
+        let steps = folder + "/steps.jsonl"
+        write(d, [gone, growing(3)])
+        write(steps, [planned])
+        _ = TokenLedgerReader.read(.claude, path: d, key: d, into: &old.claude, seen: &oldSeen, calendar: utc)
+        _ = TokenLedgerReader.read(.gemini, path: steps, key: "talk", into: &old.gemini, seen: &oldSeen, calendar: utc)
+        write(d, [growing(3), growing(95)])
+        TokenLedgerReader.readClaude([d], into: &old, seen: &oldSeen, calendar: utc)
+        precondition(old.version == TokenLedger.version && old.claude.days["2026-12-05"] == .init(input: 7, output: 95, cacheRead: 100), "Counted anew")
+        precondition(old.claude.days["2026-11-01"]!.output == 9, "A day whose files are gone stays")
+        write(c, [gone, growing(95)])
+        old.gemini.marks["talk"]!.offset += 1
+        TokenLedgerReader.readClaude([d, c], into: &old, seen: &oldSeen, calendar: utc)
+        _ = TokenLedgerReader.read(.gemini, path: steps, key: "talk", into: &old.gemini, seen: &oldSeen, calendar: utc)
+        precondition(old.claude.days["2026-11-01"]!.output == 9 && old.claude.days["2026-12-05"]!.output == 95 && old.gemini.days["2026-12-05"]!.total == 5,
+                     "What was counted before the recount isn't counted twice: \(old.claude.days) \(old.gemini.days)")
 
         // Local days.
         let seoul = DayKeys(timeZone: TimeZone(identifier: "Asia/Seoul")!)

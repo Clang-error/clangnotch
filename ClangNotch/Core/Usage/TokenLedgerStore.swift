@@ -60,20 +60,10 @@ final class TokenLedgerStore: ObservableObject {
         // the old seen ids would have it skip them all.
         var (ledger, fresh) = load()
         var seen = fresh ? [] : loadSeen()
-        // Claude's days are counted again from the transcripts still there.
-        let before = ledger.version < TokenLedger.version && claude ? ledger.claude.days : nil
-        if before != nil {
-            ledger.claude = TokenLedger.Book()
-            ledger.version = TokenLedger.version
-            seen = []
-        }
         let calendar = DayKeys()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if claude {
-            for path in files(under: home + "/.claude/projects") {
-                _ = TokenLedgerReader.read(.claude, path: path, key: path, into: &ledger.claude, seen: &seen, calendar: calendar)
-            }
-            if let before { ledger.claude.keepLarger(before) }
+            TokenLedgerReader.readClaude(files(under: home + "/.claude/projects"), into: &ledger, seen: &seen, calendar: calendar)
         }
         if gemini {
             for host in ["antigravity", "antigravity-cli"] {
