@@ -9,8 +9,9 @@ enum StatuslineWrap {
     private static let joint = "& printf '%s' \"$input\" | "
     /// The words after the brace tell our group from one a bare-wrapped command starts with.
     private static let open = "{ : ClangNotch command;\n"
-    /// On its own line, or a comment ending the user's command would take the brace with it.
-    private static let close = "\n}"
+    /// After a line break, or a comment ending the user's command would take the brace with it; after
+    /// two, or a backslash ending it would.
+    private static let close = "\n\n}"
 
     static func wrap(_ command: String, post: String) -> String {
         "\(marker) input=$(cat); printf '%s' \"$input\" | \(post) >/dev/null 2>&1 \(joint)\(open)\(command)\(close)"

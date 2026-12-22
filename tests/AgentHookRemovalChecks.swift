@@ -96,7 +96,7 @@ struct AgentHookRemovalChecks {
         let commands: [(own: String, prints: String?)] = [
             ("cat", json), ("cat | cat", json), ("data=$(cat); echo \"got: $data\"", "got: \(json)\n"), ("cd /tmp && cat", json),
             ("input=$(cat); printf '%s' \"$input\"", json), ("cat # the footer", json), ("cat; # done }", json), ("{\ncat\n}", json),
-            ("if true; then cat; fi", json), ("cat <<E\nx\nE", "x\n"), ("cat\n", json), ("cat \r", nil), ("", ""), ("~/bin/line.sh", nil),
+            ("if true; then cat; fi", json), ("cat <<E\nx\nE", "x\n"), ("cat\n", json), ("cat \\", json), ("cat \r", nil), ("", ""), ("~/bin/line.sh", nil),
             ("printf '%s' \"$input\" | cat", nil),
         ]
         for (own, prints) in commands {

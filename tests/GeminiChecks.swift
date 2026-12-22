@@ -345,10 +345,10 @@ struct GeminiChecks {
         try GeminiStatusLine.install(in: file, socket: socket)
         line = try read()["statusLine"] as! [String: Any]
         let wrapped = line["command"] as! String
-        precondition(wrapped.hasPrefix(StatuslineWrap.marker) && wrapped.hasSuffix("\n~/bin/line.sh\n}") && line["stack_with_default"] as? Bool == false)
+        precondition(wrapped.hasPrefix(StatuslineWrap.marker) && wrapped.hasSuffix("\n~/bin/line.sh\n\n}") && line["stack_with_default"] as? Bool == false)
         try GeminiStatusLine.install(in: file, socket: "/tmp/moved.sock")
         let moved = (try read()["statusLine"] as! [String: Any])["command"] as! String
-        precondition(moved.contains("'/tmp/moved.sock'") && moved.hasSuffix("\n~/bin/line.sh\n}") && moved.components(separatedBy: StatuslineWrap.marker).count == 2,
+        precondition(moved.contains("'/tmp/moved.sock'") && moved.hasSuffix("\n~/bin/line.sh\n\n}") && moved.components(separatedBy: StatuslineWrap.marker).count == 2,
                      "Rewrapped once, not twice")
         try GeminiStatusLine.remove(from: file)
         line = try read()["statusLine"] as! [String: Any]
