@@ -16,8 +16,11 @@ struct ScriptsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                    list.tabPage()
+                VStack(spacing: 0) {
+                    if wide { SearchField(text: $query) }
+                    ScrollView {
+                        list.tabPage()
+                    }
                 }
                 .frame(width: opened == nil ? nil : 440)
                 if let opened {
@@ -33,7 +36,7 @@ struct ScriptsView: View {
             .background { ScreenWash() }
             .navigationTitle(L("스크립트", "Scripts"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("스크립트 검색", "Search scripts"))
+            .modifier(DrawerSearch(text: $query, on: !wide))
             .settingsButton(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
@@ -122,6 +125,50 @@ struct ScriptsView: View {
             }
         }
         return folders
+    }
+}
+
+private let searchPrompt = L("스크립트 검색", "Search scripts")
+
+/// The system's search under the title; on a wide screen it would span the panel too.
+private struct DrawerSearch: ViewModifier {
+    @Binding var text: String
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: searchPrompt)
+        } else {
+            content
+        }
+    }
+}
+
+/// The list's own search on a wide screen, above the rows.
+private struct SearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary.opacity(0.7))
+            TextField(searchPrompt, text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.primary.opacity(0.5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 42)
+        .glassCapsule()
+        .padding(.horizontal, 16)
+        .frame(maxWidth: 680)
+        .padding(.vertical, 8)
     }
 }
 
@@ -240,73 +287,81 @@ struct ScriptView: View {
     private var run: MobileScriptRun? { script?.run ?? detail?.run }
     private var running: Bool { run?.running == true }
 
+    /// Level with the list's search field.
+    private func panelHeader(_ close: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(TextStep.title).lineLimit(1)
+            Spacer(minLength: 8)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 34, height: 34)
+                    .glassCapsule()
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(height: 42)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: 680)
+        .padding(.vertical, 8)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let close {
-                    HStack(spacing: 8) {
-                        Text(name).font(TextStep.title).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Button(action: close) {
-                            Image(systemName: "xmark")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(width: 34, height: 34)
-                                .glassCapsule()
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 8)
-                }
-                DesignSection(title: L("인자", "Arguments")) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 8) {
-                            Text("$")
-                                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                                .foregroundStyle(Color.primary.opacity(0.4))
-                            PlainTextField(placeholder: L("인자 입력", "Arguments"), text: $arguments) { edited = true }
-                                .frame(height: 22)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.28)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-                        if let options = detail?.options, !options.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(options, id: \.self) { option in
-                                        Button { toggle(option) } label: {
-                                            Text(option.name)
-                                                .font(.system(.caption, design: .monospaced).weight(.semibold))
-                                                .padding(.horizontal, 10)
-                                                .frame(height: 28)
-                                                .inkPill(holds(option))
-                                                .overlay(Capsule().strokeBorder(Color.primary.opacity(holds(option) ? 0 : 0.15), lineWidth: 1))
+        VStack(spacing: 0) {
+            if let close { panelHeader(close) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    DesignSection(title: L("인자", "Arguments")) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 8) {
+                                Text("$")
+                                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                                    .foregroundStyle(Color.primary.opacity(0.4))
+                                PlainTextField(placeholder: L("인자 입력", "Arguments"), text: $arguments) { edited = true }
+                                    .frame(height: 22)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 46)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.28)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                            if let options = detail?.options, !options.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(options, id: \.self) { option in
+                                            Button { toggle(option) } label: {
+                                                Text(option.name)
+                                                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                                    .padding(.horizontal, 10)
+                                                    .frame(height: 28)
+                                                    .inkPill(holds(option))
+                                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(holds(option) ? 0 : 0.15), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
+                                .scrollClipDisabled()
                             }
-                            .scrollClipDisabled()
+                        }
+                        .tilePadding()
+                        .tile()
+                    }
+                    runButton
+                    if let run {
+                        DesignSection(title: L("출력", "Output")) {
+                            OutputTile(run: run, lines: detail?.lines ?? [])
                         }
                     }
-                    .tilePadding()
-                    .tile()
-                }
-                runButton
-                if let run {
-                    DesignSection(title: L("출력", "Output")) {
-                        OutputTile(run: run, lines: detail?.lines ?? [])
+                    if let source = detail?.source, !source.isEmpty {
+                        DesignSection(title: L("스크립트", "Script")) {
+                            SourceTile(source: source)
+                        }
                     }
                 }
-                if let source = detail?.source, !source.isEmpty {
-                    DesignSection(title: L("스크립트", "Script")) {
-                        SourceTile(source: source)
-                    }
-                }
+                .tabPage()
             }
-            .tabPage()
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background { if close == nil { ScreenWash() } }
         .navigationTitle(close == nil ? name : L("스크립트", "Scripts"))
         .navigationBarTitleDisplayMode(.inline)

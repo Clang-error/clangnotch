@@ -38,8 +38,17 @@ extension View {
 
     /// The tab's scroll page: the wash behind it, at most 680 wide.
     func tabPage() -> some View {
-        padding(.horizontal, 16)
-            .padding(.bottom, 16)
+        modifier(TabPage())
+    }
+}
+
+private struct TabPage: ViewModifier {
+    @Environment(\.tabBarHeight) private var tabBarHeight
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16 + tabBarHeight)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
     }
@@ -133,6 +142,18 @@ extension View {
         } else {
             background(Capsule().fill(Color.primary.opacity(0.08)))
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        }
+    }
+
+    /// The same glass for a box that grows past a capsule's height.
+    @ViewBuilder
+    func glassRounded(_ radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(iOS 26, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(shape.fill(Color.primary.opacity(0.08)))
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
         }
     }
 

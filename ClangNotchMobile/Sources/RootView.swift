@@ -65,7 +65,7 @@ struct RootView: View {
                                 .tag(item)
                         }
                     }
-                    .safeAreaInset(edge: .bottom) {
+                    .overlay(alignment: .bottom) {
                         if !barHidden {
                             BottomTabBar(tabs: tabs, picked: $tab)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -73,6 +73,7 @@ struct RootView: View {
                     }
                     .animation(.easeInOut(duration: 0.25), value: barHidden)
                     .environment(\.hidesTabBar, $barHidden)
+                    .environment(\.tabBarHeight, barHidden ? 0 : BottomTabBar.height)
                 } else {
                     TabView(selection: $tab) {
                         ForEach(tabs, id: \.self) { item in
@@ -160,12 +161,16 @@ struct RootView: View {
 extension EnvironmentValues {
     /// Set by a page that hides the tabs, as the iPhone's tab bar hides under a conversation.
     @Entry var hidesTabBar: Binding<Bool> = .constant(false)
+    /// The iPad's tab bar over a page's end: a tab's `NavigationStack` doesn't take a safe area from outside it.
+    @Entry var tabBarHeight: CGFloat = 0
 }
 
 /// The iPad's tabs: at the bottom in reach of a thumb, where the system puts them at the top.
 private struct BottomTabBar: View {
     let tabs: [RootView.Tab]
     @Binding var picked: RootView.Tab
+
+    static let height: CGFloat = 68
 
     var body: some View {
         HStack(spacing: 2) {
