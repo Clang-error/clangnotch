@@ -1068,6 +1068,7 @@ final class CodexManager: ObservableObject {
             case .change(let change): AgentActivityLog.shared.addChange(change)
             case .limits(let limits, let at): mergeRateLimits(limits, at: at)
             case .outOfUsage(let at): markUsageLimitExceeded(at: at)
+            case .answered(let requests): CodexSleepHolds.shared.answered(sessionId: sessionId, requestIds: requests)
             }
         }
     }

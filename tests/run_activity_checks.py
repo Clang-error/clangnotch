@@ -48,6 +48,7 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String = "Check fail
 func L(_ korean: String, _ english: String) -> String { korean }
 struct Selection { let id: String }
 final class AgentActivityLog { static let shared = AgentActivityLog(); func addTokens(_ count: Int, model: String?) {}; func addChange(_ change: ToolChange?) {} }
+final class CodexSleepHolds { static let shared = CodexSleepHolds(); var told: [(session: String, requests: Set<String>)] = []; func answered(sessionId: String, requestIds: Set<String>) { told.append((sessionId, requestIds)) } }
 final class AppSettings { static let shared = AppSettings(); var showClaudeBackgroundShells = true; var experimentalClaudeNextStepAnswers = false }
 enum AuditAgent { case claude, codex, gemini }
 final class SecurityAuditCenter { static let shared = SecurityAuditCenter(); func inspectMissedCall(agent: AuditAgent, sessionId: String, callId: String, toolName: String, command: String, projectName: String?, at date: Date) {} }
@@ -669,6 +670,10 @@ swift += '''}
         precondition(notchReply.contains(#""questionItemId":"[\\"request_user_input_async\\",\\"notch-q\\",0]""#) && notchReply.contains("a/b"), "The id is the app's JSON.stringify form, and slashes stay as typed")
         x.parseResponseItem(["type":"message", "role":"user", "content":[["type":"input_text", "text":notchReply]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the notch sends through the Codex app must dismiss the dropdown")
+        CodexSleepHolds.shared.told = []
+        x.parseResponseItem(["type":"message", "role":"user", "content":[["type":"input_text", "text":notchReply]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        precondition(CodexSleepHolds.shared.told.map(\\.requests) == [["notch-q"]],
+                     "An answer from the app reaches the notch's waiting pick, also for a question already dismissed: \\(CodexSleepHolds.shared.told)")
         precondition(CodexTurnReader.shownPrompt("## 제목\\n본문") == "## 제목\\n본문", "Pasted Markdown is the person's")
         precondition(CodexTurnReader.shownPrompt("# AGENTS.md instructions for /x") == nil && CodexTurnReader.shownPrompt("<environment_context>") == nil, "Codex's own context is not")
         x.parseResponseItem(["type":"function_call", "call_id":"hook-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
