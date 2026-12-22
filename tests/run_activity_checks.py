@@ -682,6 +682,9 @@ swift += '''}
         let hookReply = CodexAppIPC.questionReply(callId: "hook-q", answers: [(index: 0, question: "색상과 폭은 어떤가요?", answer: "정상"), (index: 1, question: "추가 의견", answer: "없음")])!
         x.parseResponseItem(["type":"function_call_output", "call_id":"sleep-1", "output":"Tool call blocked by PreToolUse hook: Not an error: the user answered your question from the notch.\\n" + hookReply], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the sleep hook hands over must dismiss the dropdown, also when the rollout is read again")
+        precondition(CodexTurnReader.repliedRequests(in: hookReply + "\\n" + notchReply) == ["hook-q", "notch-q"]
+                     && CodexTurnReader.answeredQuestions(in: hookReply + "\\n" + notchReply, for: "notch-q") == [0, 1],
+                     "Two answers handed over together are both read")
         for prompt in ["켜놨어", "그냥 냅둬라 언제오는지만"] {
             x.parseResponseItem(["type":"function_call", "call_id":"text-reply-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
             x.parseResponseItem(["type":"function_call_output", "call_id":"text-reply-q", "output":#"{"accepted":true}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())

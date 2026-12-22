@@ -168,14 +168,17 @@ final class HookReply: @unchecked Sendable {
         self.deliver = deliver
     }
 
-    func send(_ body: Data?) {
+    /// False when it came too late: the hook was answered already or has gone.
+    @discardableResult
+    func send(_ body: Data?) -> Bool {
         lock.lock()
-        guard !isDone else { lock.unlock(); return }
+        guard !isDone else { lock.unlock(); return false }
         isDone = true
         // The handler captures this reply; dropping it breaks the cycle once answered.
         onClose = nil
         lock.unlock()
         deliver(body)
+        return true
     }
 
     /// Runs `handler` once if the hook disconnects before an answer, even if it already has.

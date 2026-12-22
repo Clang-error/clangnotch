@@ -385,23 +385,30 @@ struct CodexTurnReader {
         state.pendingInputRequest = request.questions.indices.allSatisfy(request.answeredQuestionIndices.contains) ? nil : request
     }
 
-    /// The question indices a `<send_user_message_question_reply>` block answers for one request.
+    /// The question indices the `<send_user_message_question_reply>` blocks answer for one request.
     static func answeredQuestions(in text: String, for request: String) -> [Int]? {
         replyNames(in: text).map { names in names.filter { $0.request == request }.map(\.index) }
     }
 
-    /// The requests a `<send_user_message_question_reply>` block answers any question of.
+    /// The requests the `<send_user_message_question_reply>` blocks answer any question of.
     static func repliedRequests(in text: String) -> Set<String> {
         Set(replyNames(in: text)?.map(\.request) ?? [])
     }
 
-    /// Each reply names its question as JSON: ["request_user_input_async", request id, index].
+    /// Each reply names its question as JSON: ["request_user_input_async", request id, index]. The
+    /// notch hands over one block for each request answered.
     private static func replyNames(in text: String) -> [(request: String, index: Int)]? {
-        guard let open = text.range(of: "<send_user_message_question_reply>"),
-              let close = text.range(of: "</send_user_message_question_reply>", range: open.upperBound..<text.endIndex),
-              let replies = try? JSONSerialization.jsonObject(with: Data(text[open.upperBound..<close.lowerBound].utf8)) as? [[String: Any]]
-        else { return nil }
-        return replies.compactMap { reply in
+        var blocks: [[[String: Any]]] = []
+        var rest = text[...]
+        while let open = rest.range(of: "<send_user_message_question_reply>"),
+              let close = rest.range(of: "</send_user_message_question_reply>", range: open.upperBound..<rest.endIndex) {
+            if let replies = try? JSONSerialization.jsonObject(with: Data(rest[open.upperBound..<close.lowerBound].utf8)) as? [[String: Any]] {
+                blocks.append(replies)
+            }
+            rest = rest[close.upperBound...]
+        }
+        guard !blocks.isEmpty else { return nil }
+        return blocks.joined().compactMap { reply in
             guard let name = (reply["questionItemId"] as? String).flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) }) as? [Any],
                   name.count == 3, name[0] as? String == "request_user_input_async",
                   let request = name[1] as? String, let index = name[2] as? Int else { return nil }

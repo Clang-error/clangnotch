@@ -113,11 +113,8 @@ final class CodexManager: ObservableObject {
                 if arrived { return }
             }
             await MainActor.run {
-                let manager = CodexManager.shared
-                manager.answeringInputRequestIDs.remove(request.id)
-                if let session = manager.availableSessions.first(where: { $0.id == sessionId }) {
-                    manager.focusApp(for: session)
-                }
+                CodexManager.shared.answeringInputRequestIDs.remove(request.id)
+                CodexManager.shared.openToAnswer(sessionId: sessionId)
             }
         }
     }
@@ -128,7 +125,13 @@ final class CodexManager: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let outcome = codex.map { CodexQueue.add(threadId: threadId, text: text, codex: $0) } ?? .refused
             debugLog("[Codex] Answer for \(threadId.prefix(13)) queued after the turn: \(outcome)")
+            if outcome != .accepted { await MainActor.run { CodexManager.shared.openToAnswer(sessionId: threadId) } }
         }
+    }
+
+    /// An answer that didn't get through: the user gives it in the app.
+    private func openToAnswer(sessionId: String) {
+        if let session = availableSessions.first(where: { $0.id == sessionId }) { focusApp(for: session) }
     }
 
     /// The CLI inside the app first: it is the one that knows the app's queue.

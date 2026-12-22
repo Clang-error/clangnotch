@@ -66,8 +66,8 @@ final class CodexSleepHolds {
     }
 
     private var holds: [String: Hold] = [:]
-    /// Picked while the thread's turn runs between sleeps: the next sleep takes it.
-    private var waiting: [String: (requestId: String, reply: String)] = [:]
+    /// Picked while the thread's turn runs between sleeps: the next tool or sleep takes them all.
+    private var waiting: [String: [(requestId: String, reply: String)]] = [:]
 
     enum Delivery {
         case handed
@@ -83,11 +83,11 @@ final class CodexSleepHolds {
         }
         // Any tool ended: a pick waiting goes in now, and nothing is ever held.
         if json["hook_event_name"] as? String == "PostToolUse" {
-            reply.send(waiting.removeValue(forKey: sessionId).flatMap { CodexAnswerHook.contextBody($0.reply) })
+            hand(waiting[sessionId], of: sessionId, to: reply, as: CodexAnswerHook.contextBody)
             return
         }
-        if let answer = waiting.removeValue(forKey: sessionId) {
-            reply.send(CodexAnswerHook.answerBody(answer.reply))
+        if let answers = waiting[sessionId] {
+            hand(answers, of: sessionId, to: reply, as: CodexAnswerHook.answerBody)
             return
         }
         // A thread started moments ago may not be found yet: it is held while the scan looks.
@@ -124,26 +124,36 @@ final class CodexSleepHolds {
         }
     }
 
+    /// They wait on when the hook's curl has already given up.
+    private func hand(_ answers: [(requestId: String, reply: String)]?, of sessionId: String, to reply: HookReply,
+                      as body: (String) -> Data?) {
+        if reply.send(answers.flatMap { body($0.map(\.reply).joined(separator: "\n")) }) { waiting[sessionId] = nil }
+    }
+
     /// Answered in the app meanwhile: a pick still waiting would answer it a second time.
     func answered(sessionId: String, requestIds: Set<String>) {
-        if let id = waiting[sessionId]?.requestId, requestIds.contains(id) { waiting[sessionId] = nil }
+        drop(requestIds, of: sessionId)
+    }
+
+    private func drop(_ requestIds: Set<String>, of sessionId: String) {
+        waiting[sessionId]?.removeAll { requestIds.contains($0.requestId) }
+        if waiting[sessionId]?.isEmpty == true { waiting[sessionId] = nil }
     }
 
     /// `.queue` when the thread's turn has ended: only Codex's queue reaches it then.
     func deliver(sessionId: String, requestId: String, reply: String) -> Delivery {
-        if let hold = holds.removeValue(forKey: sessionId) {
-            hold.reply.send(CodexAnswerHook.answerBody(reply))
+        if let hold = holds.removeValue(forKey: sessionId), hold.reply.send(CodexAnswerHook.answerBody(reply)) {
             return .handed
         }
         guard CodexManager.shared.sessionStates[sessionId]?.isTurnInProgress == true else { return .queue }
-        waiting[sessionId] = (requestId, reply)
+        waiting[sessionId, default: []].append((requestId, reply))
         Task { @MainActor [weak self] in
             // The turn may end without another tool: the answer then goes to the queue.
             while true {
                 try? await Task.sleep(for: .seconds(2))
-                guard let self, self.waiting[sessionId]?.requestId == requestId else { return }
+                guard let self, self.waiting[sessionId]?.contains(where: { $0.requestId == requestId }) == true else { return }
                 if CodexManager.shared.sessionStates[sessionId]?.isTurnInProgress == true { continue }
-                self.waiting[sessionId] = nil
+                self.drop([requestId], of: sessionId)
                 CodexManager.shared.queueAnswer(threadId: sessionId, text: reply)
                 return
             }
