@@ -17,6 +17,18 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 L = "func L(_ korean: String, _ english: String) -> String { korean }\n"
 DEMO = "enum DemoMode { static let isActive = false }\n"
+KEYCHAIN = """enum KeychainHelper {
+    @discardableResult static func save(key: String, value: String) -> Bool { false }
+    @discardableResult static func delete(key: String) -> Bool { false }
+    static func exists(key: String) -> Bool { true }
+}
+"""
+USAGE_SETTINGS = """final class AppSettings {
+    static let shared = AppSettings()
+    var claudeUsageRefreshMode = "smart"
+    var claudeUsageRefreshInterval = 300
+}
+"""
 LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 
 # `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
@@ -62,6 +74,8 @@ checks = [
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),
     ("ClaudeUsageChecks", ["ClangNotch/Shared/Usage/ClaudeUsageData.swift", "ClangNotch/Models/ClaudeUsageModels.swift"], L),
+    ("ClaudeTokenChecks", ["ClangNotch/Core/ClaudeCode/ClaudeUsageManager.swift", "ClangNotch/Shared/Usage/ClaudeUsageData.swift",
+                           "ClangNotch/Models/ClaudeUsageModels.swift"], L + DEMO + KEYCHAIN + USAGE_SETTINGS),
     ("SessionFileTailChecks", ["ClangNotch/Shared/Models/SessionFileTail.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ToolTextChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),

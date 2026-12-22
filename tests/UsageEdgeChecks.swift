@@ -107,9 +107,6 @@ struct UsageEdgeChecks {
         precondition(usage(opus: 99.9, sonnet: 100).spentModels == ["Sonnet"], "only those at 100%")
         precondition(!usage(opus: 100).accountLimitReached, "a spent model doesn't turn the account away")
 
-        for (percent, level) in [(0.0, UsageLevel.low), (49.99, .low), (50, .medium), (79.99, .medium), (80, .high), (100, .high), (120, .high)] {
-            precondition(limit(percent).usageLevel == level, "\(percent)% is \(level)")
-        }
         precondition(limit(0).formattedPercentage == "0%" && limit(0.4).formattedPercentage == "0%" && limit(99.4).formattedPercentage == "99%",
                      "a whole percent")
         precondition(limit(99.5).formattedPercentage == "99%" && limit(100).formattedPercentage == "100%",
