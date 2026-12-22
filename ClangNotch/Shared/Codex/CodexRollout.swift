@@ -34,7 +34,7 @@ struct CodexRecord: Sendable {
     enum Item: Sendable {
         case prompt(String)
         case reply(commentary: Bool, hasText: Bool)
-        case note
+        case note(String)
         case call(id: String?, name: String?, input: String)
         case result(id: String?, output: String?)
         case reasoning
@@ -114,7 +114,8 @@ struct CodexRecord: Sendable {
                 return .reply(commentary: payload["phase"] as? String == "commentary",
                               hasText: parts.contains { ["output_text", "text"].contains($0["type"] as? String) })
             default:
-                return .note
+                let parts = payload["content"] as? [[String: Any]] ?? []
+                return .note(parts.compactMap { $0["text"] as? String }.joined())
             }
         case "function_call", "custom_tool_call":
             // The CLI writes JSON `arguments`; the app writes `input`, sometimes plain text.
@@ -304,8 +305,10 @@ struct CodexTurnReader {
         switch item {
         case .other:
             return
-        case .note:
+        case .note(let text):
             state.lastUpdateTime = at
+            // The notch's PostToolUse hook hands the answer over as a developer message.
+            take(answers: text, into: &state)
         case .prompt, .reasoning:
             state.lastUpdateTime = at
             state.isTurnInProgress = true

@@ -774,6 +774,13 @@ swift += '''}
         let hookReply = CodexAppIPC.questionReply(callId: "hook-q", answers: [(index: 0, question: "색상과 폭은 어떤가요?", answer: "정상"), (index: 1, question: "추가 의견", answer: "없음")])!
         x.parseResponseItem(["type":"function_call_output", "call_id":"sleep-1", "output":"Tool call blocked by PreToolUse hook: Not an error: the user answered your question from the notch.\\n" + hookReply], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the sleep hook hands over must dismiss the dropdown, also when the rollout is read again")
+        x.parseResponseItem(["type":"function_call", "call_id":"tool-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        let toolReply = CodexAppIPC.questionReply(callId: "tool-q", answers: [(index: 0, question: "색상과 폭은 어떤가요?", answer: "정상"), (index: 1, question: "추가 의견", answer: "없음")])!
+        let promptBefore = xs.lastUserPrompt
+        x.parseResponseItem(["type":"message", "role":"developer", "content":[["type":"input_text", "text":"Keep it short."]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        precondition(xs.pendingInputRequest != nil, "Another developer message leaves the question open")
+        x.parseResponseItem(["type":"message", "role":"developer", "content":[["type":"input_text", "text":"Not an error: the user answered your question from the notch.\\n" + toolReply]]], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
+        precondition(xs.pendingInputRequest == nil && xs.lastUserPrompt == promptBefore, "The answer that goes in after a tool must dismiss the dropdown, and is no prompt")
         precondition(CodexTurnReader.repliedRequests(in: hookReply + "\\n" + notchReply) == ["hook-q", "notch-q"]
                      && CodexTurnReader.answeredQuestions(in: hookReply + "\\n" + notchReply, for: "notch-q") == [0, 1],
                      "Two answers handed over together are both read")
