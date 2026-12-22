@@ -64,6 +64,8 @@ checks = [
     ("ToolTextChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
+    ("SessionWaitChecks", ["ClangNotch/Views/ClaudeCode/SessionWait.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
+                           "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("BackgroundShellChecks", ["ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("HookHTTPServerChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift"], ""),

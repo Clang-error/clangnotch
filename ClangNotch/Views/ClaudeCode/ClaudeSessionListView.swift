@@ -10,12 +10,37 @@ private struct UnifiedWorkspaceGroup: Identifiable {
     var rowID: String {
         claude.first?.id ?? codex.first.map { "codex-\($0.id)" } ?? gemini.first.map { "gemini-\($0.id)" } ?? path
     }
+
+    /// One group per session: what a row shows.
+    var rows: [UnifiedWorkspaceGroup] {
+        claude.map { UnifiedWorkspaceGroup(path: path, claude: [$0]) }
+            + codex.map { UnifiedWorkspaceGroup(path: path, codex: [$0]) }
+            + gemini.map { UnifiedWorkspaceGroup(path: path, gemini: [$0]) }
+    }
+
+    /// What any of the sessions waits on the user for, an answer before a permission.
+    @MainActor
+    func wait(claudeManager: ClaudeCodeManager, codexManager: CodexManager) -> SessionWait? {
+        func asked(_ agent: PermissionRequestItem.Agent, _ sessionId: String) -> Bool {
+            AppSettings.shared.detectChatQuestions
+                && ChatQuestionCenter.shared.hasQuestion(agent: agent, sessionId: sessionId)
+        }
+        let waits: [SessionWait?] = claude.map { session in
+            SessionWait.claude(claudeManager.sessionStates[session.id],
+                               needsPermission: claudeManager.sessionsNeedingPermission.contains { $0.id == session.id },
+                               chatQuestion: asked(.claude, session.id))
+        } + codex.map { SessionWait.codex(codexManager.sessionStates[$0.id], chatQuestion: asked(.codex, $0.id)) }
+            + gemini.map { asked(.gemini, $0.id) ? .answer : nil }
+        return waits.contains(.answer) ? .answer : waits.contains(.permission) ? .permission : nil
+    }
 }
 
 struct ClaudeSessionListView: View {
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
+    /// A chat question moves its row up and into the counts.
+    @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     /// An agent page in the Agents tab: that agent's working and waiting sessions only, the rows
     /// alone without the card's pages (오늘, 완료 기록, 시작).
     var only: MobileAgent? = nil
@@ -27,33 +52,24 @@ struct ClaudeSessionListView: View {
     @State private var frozenOrder: [String]?
 
     var body: some View {
-        let groups = unifiedGroups
+        let rows = sessionRows
 
         if only != nil {
-            rowList(groups)
+            rowList(rows)
         } else {
-            let rows = groups.flatMap { group in
-                group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
-                    + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
-                    + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
-            }
             let asking = rows.filter(needsYou).count
-            SessionCardPages(hasSessions: !groups.isEmpty, listed: listedKeys(groups),
+            SessionCardPages(hasSessions: !rows.isEmpty, listed: listedKeys(rows),
                              working: rows.filter { isActive($0) && !needsYou($0) }.count, asking: asking,
                              openSession: { open($0) }) {
-                rowList(groups)
+                rowList(rows)
             }
         }
     }
 
     @ViewBuilder
-    private func rowList(_ groups: [UnifiedWorkspaceGroup]) -> some View {
-        if !groups.isEmpty {
-            let rows = frozen(groups.flatMap { group in
-                group.claude.map { UnifiedWorkspaceGroup(path: group.path, claude: [$0]) }
-                    + group.codex.map { UnifiedWorkspaceGroup(path: group.path, codex: [$0]) }
-                    + group.gemini.map { UnifiedWorkspaceGroup(path: group.path, gemini: [$0]) }
-            })
+    private func rowList(_ sorted: [UnifiedWorkspaceGroup]) -> some View {
+        if !sorted.isEmpty {
+            let rows = frozen(sorted)
             VStack(spacing: 3) {
                 ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
                     VStack(spacing: 3) {
@@ -155,10 +171,9 @@ struct ClaudeSessionListView: View {
             }
         }
 
-        let groups = only == nil ? Array(grouped.values) : grouped.values.filter { isActive($0) || needsYou($0) }
         // Working folders go in name order: sorting them by last activity swapped two busy rows
         // every time either wrote a line. Idle ones keep most recent first.
-        return groups.sorted { lhs, rhs in
+        return grouped.values.sorted { lhs, rhs in
             let lhsWaiting = needsYou(lhs), rhsWaiting = needsYou(rhs)
             if lhsWaiting != rhsWaiting { return lhsWaiting }
             let lhsActive = isActive(lhs), rhsActive = isActive(rhs)
@@ -170,6 +185,11 @@ struct ClaudeSessionListView: View {
             }
             return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
         }
+    }
+
+    private var sessionRows: [UnifiedWorkspaceGroup] {
+        let rows = unifiedGroups.flatMap(\.rows)
+        return only == nil ? rows : rows.filter { isActive($0) || needsYou($0) }
     }
 
     private func normalizedPath(_ path: String) -> String {
@@ -186,7 +206,6 @@ struct ClaudeSessionListView: View {
             .map(\.element)
     }
 
-    /// A permission or a real question waiting (a lingering next-step box doesn't count).
     /// Whether `only: agent` has a row: a session of it at work or waiting on the user.
     @MainActor
     static func hasLive(_ agent: MobileAgent, claude: ClaudeCodeManager, codex: CodexManager, gemini: GeminiManager) -> Bool {
@@ -194,24 +213,26 @@ struct ClaudeSessionListView: View {
         case .claude:
             AppSettings.shared.showSourceClaudeCode && claude.availableSessions.contains { session in
                 claude.sessionStates[session.id]?.isActive == true
-                    || claude.sessionsNeedingPermission.contains { $0.id == session.id }
-                    || claude.sessionStates[session.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true
+                    || UnifiedWorkspaceGroup(path: "", claude: [session])
+                        .wait(claudeManager: claude, codexManager: codex) != nil
             }
         case .codex:
             AppSettings.shared.showSourceCodex && codex.availableSessions.contains { session in
-                codex.sessionStates[session.id]?.isActive == true || codex.sessionStates[session.id]?.pendingInputRequest != nil
+                codex.sessionStates[session.id]?.isActive == true
+                    || UnifiedWorkspaceGroup(path: "", codex: [session])
+                        .wait(claudeManager: claude, codexManager: codex) != nil
             }
         case .gemini:
-            AppSettings.shared.showSourceGemini
-                && gemini.availableSessions.contains { gemini.sessionStates[$0.id]?.isActive == true }
+            AppSettings.shared.showSourceGemini && gemini.availableSessions.contains { session in
+                gemini.sessionStates[session.id]?.isActive == true
+                    || UnifiedWorkspaceGroup(path: "", gemini: [session])
+                        .wait(claudeManager: claude, codexManager: codex) != nil
+            }
         }
     }
 
     private func needsYou(_ group: UnifiedWorkspaceGroup) -> Bool {
-        group.claude.contains { session in
-            manager.sessionsNeedingPermission.contains { $0.id == session.id }
-                || manager.sessionStates[session.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true
-        } || group.codex.contains { codexManager.sessionStates[$0.id]?.pendingInputRequest != nil }
+        group.wait(claudeManager: manager, codexManager: codexManager) != nil
     }
 
     private func isActive(_ group: UnifiedWorkspaceGroup) -> Bool {
@@ -290,27 +311,12 @@ private struct UnifiedWorkspaceSessionRow: View {
         group.gemini.contains { geminiManager.sessionStates[$0.id]?.isActive == true }
     }
 
-    private var needsPermission: Bool {
-        group.claude.contains { manager.sessionStates[$0.id]?.needsPermission == true }
+    private var wait: SessionWait? {
+        group.wait(claudeManager: manager, codexManager: codexManager)
     }
 
-    private var awaitingAnswer: Bool {
-        group.claude.contains {
-            manager.sessionStates[$0.id]?.isAwaitingInput == true
-                || (settings.detectChatQuestions && chatQuestionCenter.hasQuestion(agent: .claude, sessionId: $0.id))
-        }
-    }
-
-    private var codexAwaitingChatAnswer: Bool {
-        settings.detectChatQuestions && group.codex.contains {
-            chatQuestionCenter.hasQuestion(agent: .codex, sessionId: $0.id)
-        }
-    }
-
-    private var geminiAwaitingChatAnswer: Bool {
-        settings.detectChatQuestions && group.gemini.contains {
-            chatQuestionCenter.hasQuestion(agent: .gemini, sessionId: $0.id)
-        }
+    private var agentName: String {
+        !group.claude.isEmpty ? "Claude" : !group.codex.isEmpty ? "Codex" : "Gemini"
     }
 
     private var subagentCount: Int {
@@ -318,10 +324,11 @@ private struct UnifiedWorkspaceSessionRow: View {
     }
 
     private var preview: String? {
-        if awaitingAnswer { return L("Claude: 답변 대기", "Claude: Waiting for your answer") }
-        if codexAwaitingChatAnswer { return L("Codex: 답변 대기", "Codex: Waiting for your answer") }
-        if geminiAwaitingChatAnswer { return L("Gemini: 답변 대기", "Gemini: Waiting for your answer") }
-        if needsPermission { return L("Claude: 권한 대기", "Claude: Waiting for permission") }
+        switch wait {
+        case .answer: return L("\(agentName): 답변 대기", "\(agentName): Waiting for your answer")
+        case .permission: return L("\(agentName): 권한 대기", "\(agentName): Waiting for permission")
+        case nil: break
+        }
         if let tool = group.claude.compactMap({ manager.sessionStates[$0.id]?.currentToolName }).first {
             return "Claude: \(tool)"
         }
@@ -375,10 +382,10 @@ private struct UnifiedWorkspaceSessionRow: View {
     /// `note`: the context close to compaction, drawn as its own chip after the text.
     private var subtitle: (text: String, warns: Bool, note: String?)? {
         if let note = compactionNote {
-            if let preview { return (preview, false, note.text) }
+            if let preview { return (preview, wait != nil, note.text) }
             return ("\(note.agent): \(note.text)", true, nil)
         }
-        return (preview ?? sessionHint).map { ($0, needsPermission || awaitingAnswer, nil) }
+        return (preview ?? sessionHint).map { ($0, wait != nil, nil) }
     }
 
     /// Tells rows of one folder apart when nothing is running: the session's last prompt,
