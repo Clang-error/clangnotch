@@ -1,7 +1,7 @@
 import Foundation
 
 /// One send per request id and one at a time per session. A target a message went to, or may
-/// have, takes no other.
+/// have, takes no other for `hold`: the session moves on by then, or the message never came.
 @MainActor
 final class PromptLedger {
     private struct Key: Hashable {
@@ -20,8 +20,13 @@ final class PromptLedger {
     private var entries: [Key: Entry] = [:]
     private var order: [Key] = []
     private var sending: Set<String> = []
-    private var spent: [String] = []
+    private var spent: [(target: String, until: ContinuousClock.Instant)] = []
+    private let hold: Duration
     private static let kept = 200
+
+    init(hold: Duration = .seconds(30)) {
+        self.hold = hold
+    }
 
     func submit(_ request: MobilePromptRequest, from device: UUID,
                 send: @escaping () async -> MobilePromptReply) async -> MobilePromptReply {
@@ -34,13 +39,13 @@ final class PromptLedger {
             return await entry.reply.value
         }
         guard !sending.contains(request.session) else { return .init(.refused, .busy) }
-        guard !spent.contains(request.target) else { return .init(.refused, .changed) }
+        guard !isSpent(request.target) else { return .init(.refused, .changed) }
         sending.insert(request.session)
         let task = Task { @MainActor in
             let reply = await send()
             // More can wait or go into the same work; only what may be in must not go again.
             if reply.outcome == "unknown" || request.delivery == nil && ["sent", "merged"].contains(reply.outcome) {
-                self.spent = (self.spent + [request.target]).suffix(Self.kept)
+                self.spent = Array((self.spent + [(request.target, .now + self.hold)]).suffix(Self.kept))
             }
             self.sending.remove(request.session)
             return reply
@@ -52,5 +57,5 @@ final class PromptLedger {
         return await task.value
     }
 
-    func isSpent(_ target: String) -> Bool { spent.contains(target) }
+    func isSpent(_ target: String) -> Bool { spent.contains { $0.target == target && $0.until > .now } }
 }

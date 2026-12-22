@@ -338,6 +338,13 @@ struct MobilePromptChecks {
         _ = await ledger.submit(more("10"), from: phone) { sends += 1; return .init(.unknown) }
         let doubtful = await ledger.submit(more("11"), from: phone, send: quick)
         expect(doubtful == .init(.refused, .changed) && sends == 8, "After unknown, not until something shows")
+
+        let brief = PromptLedger(hold: .milliseconds(200))
+        _ = await brief.submit(more("12"), from: phone) { .init(.unknown) }
+        expect(brief.isSpent("q"), "Held after unknown")
+        try? await Task.sleep(for: .milliseconds(300))
+        let later = await brief.submit(more("13"), from: phone) { .init(.queued) }
+        expect(!brief.isSpent("q") && later == .init(.queued), "A message that never came doesn't hold the session for good")
     }
 
     static func queue() {
