@@ -252,9 +252,7 @@ struct ClaudeSettingsPage: View {
                               L("Claude Code 로그인 정보로 한도를 읽어 사용량 카드에 표시. 처음 한 번 키체인 접근 확인 창이 뜰 수 있음.",
                                 "Shows Claude's limits in the usage card, read with Claude Code's sign-in. Keychain may ask once."),
                               isOn: $settings.enableClaudeUsage)
-                    .onChange(of: settings.enableClaudeUsage) { _, on in
-                        if on { usage.startRefreshing() } else { usage.stopRefreshing() }
-                    }
+                    .onChange(of: settings.enableClaudeUsage) { _, _ in usage.syncWithSettings() }
                     .settingsRow("claude.usage")
                 Group {
                     SettingToggle(L("사용량 카드에 플랜 표시", "Show plan (usage card)"), isOn: $settings.showClaudePlan)

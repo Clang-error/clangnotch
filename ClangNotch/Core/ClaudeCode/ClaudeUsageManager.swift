@@ -114,7 +114,16 @@ final class ClaudeUsageManager: ObservableObject {
 
     // MARK: - Public Methods
 
-    func startRefreshing() {
+    /// Polls only while both switches are on: Claude Code's own, and 사용량 한도 표시.
+    static var isWanted: Bool {
+        AppSettings.shared.showSourceClaudeCode && AppSettings.shared.enableClaudeUsage
+    }
+
+    func syncWithSettings() {
+        if Self.isWanted { startRefreshing() } else { stopRefreshing() }
+    }
+
+    private func startRefreshing() {
         guard !DemoMode.isActive else { return }
         stopRefreshing()
         // Polls on the cached token never read the blob, where the tier lives.
@@ -128,7 +137,7 @@ final class ClaudeUsageManager: ObservableObject {
         scheduleNextRefresh()
     }
 
-    func stopRefreshing() {
+    private func stopRefreshing() {
         refreshTimer?.invalidate()
         refreshTimer = nil
         nextRefreshAt = nil

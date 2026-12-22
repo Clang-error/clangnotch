@@ -891,6 +891,7 @@ struct ClangNotchContentView: View {
                     if !down { mediaVolumeReading = nil }
                 }
                 .onReceive(MediaVolumeBand.shared.$reading) { reading in
+                    ClaudeUsageManager.shared.syncWithSettings()
                     mediaVolumeChanged(reading)
                 }
                 .onChange(of: settings.wingStepAside) { _, _ in
@@ -1309,9 +1310,7 @@ struct ClangNotchContentView: View {
                 triggerClosedJellyReveal()
             }
             updateInteractiveRegion()
-            if settings.enableClaudeUsage {
-                ClaudeUsageManager.shared.startRefreshing()
-            }
+            ClaudeUsageManager.shared.syncWithSettings()
             NowPlayingMonitor.shared.sync()
             Task { await TWorldSession.shared.prepare() }
             if settings.enableAudioMixer { audioMixer.start() }
