@@ -148,6 +148,15 @@ struct SecurityAuditCenterChecks {
         precondition(center.alerts.count == 1, "one report, hook first")
         center.clearAll()
 
+        // A patch is one of the script's calls too, and the hook gets it on its own.
+        let patch = "*** Begin Patch\n*** Update File: /Users/demo/.zshrc\n@@\n+export A=1\n*** End Patch"
+        let literal = String(decoding: try! JSONEncoder().encode(patch), as: UTF8.self)
+        line(.codex, "codex", tool: "exec", "await tools.apply_patch(\(literal))")
+        precondition(center.alerts.map(\.signals) == [[.loginConfig]], "a patch in a script is reported")
+        _ = hook(codex: true, tool: "apply_patch", command: patch)
+        precondition(center.alerts.count == 1, "one report of a patch")
+        center.clearAll()
+
         // Another session's same command is its own.
         line(.codex, "other", tool: "exec_command", "sudo ls /c")
         _ = hook(codex: true, tool: "exec_command", command: "sudo ls /c")

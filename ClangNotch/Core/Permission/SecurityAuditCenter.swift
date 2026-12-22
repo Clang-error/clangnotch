@@ -497,8 +497,7 @@ final class SecurityAuditCenter: ObservableObject {
         let rawText = (command ?? (urls.isEmpty ? nil : urls.joined(separator: "\n")) ?? filePaths.joined(separator: "\n"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedText = Self.normalized(rawText)
-        let comparableTexts = Set([normalizedText] + TranscriptAudit.codeModeCommands(in: rawText).map(Self.normalized))
-            .subtracting([""])
+        let comparableTexts = Self.comparableTexts(rawText)
 
         // Do not double-report or taint if this exact call was already denied or is actively held pre-execution.
         deniedRecently.removeAll { now.timeIntervalSince($0.at) > 15 }
@@ -713,9 +712,7 @@ final class SecurityAuditCenter: ObservableObject {
         let approvedText = payload.summaryText
         let inputDict = json["tool_input"] as? [String: Any] ?? [:]
         let detailText = PermissionText.detail(of: inputDict, toolName: payload.toolName)
-        let callTexts = Set([Self.normalized(approvedText), Self.normalized(detailText)]
-            + TranscriptAudit.codeModeCommands(in: approvedText).map(Self.normalized))
-            .subtracting([""])
+        let callTexts = Self.comparableTexts(approvedText).union([Self.normalized(detailText)]).subtracting([""])
 
         func letThrough() {
             track(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
@@ -1096,6 +1093,14 @@ final class SecurityAuditCenter: ObservableObject {
 
     private static func normalized(_ text: String) -> String {
         PermissionText.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The texts one call can come under: a code mode script also as each command and patch it
+    /// hands on, which the hook gets on their own (a patch as its files).
+    private static func comparableTexts(_ text: String) -> Set<String> {
+        let parts = TranscriptAudit.codeModeParts(in: text)
+        let patched = parts.patches.map { TranscriptAudit.extractPaths(fromApplyPatch: $0).joined(separator: "\n") }
+        return Set(([text] + parts.commands + patched).map(normalized)).subtracting([""])
     }
 
     /// Only from a call's transcript line, which comes once per call: the pre-run check sees the
