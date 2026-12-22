@@ -37,10 +37,12 @@ struct SecuritySettingsTab: View {
             } header: {
                 Text(L("위험 명령", "Dangerous commands"))
             } footer: {
-                Text(L("위험 표시가 있는 명령은 에이전트 승인 창에서만 허용. 승인 창이 없는 세션은 노치에서 끝까지 확인 후 허용.",
-                       "Commands with a danger sign can only be allowed in the agent's own prompt. When there is no prompt, read to the end in the notch to allow."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if !settings.permissionAllowFlagged {
+                    Text(L("위험 표시가 있는 명령은 에이전트 승인 창에서만 허용. 승인 창이 없는 세션은 노치에서 끝까지 확인 후 허용.",
+                           "Commands with a danger sign can only be allowed in the agent's own prompt. When there is no prompt, read to the end in the notch to allow."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section {
                 VStack(alignment: .leading, spacing: 8) {
