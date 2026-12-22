@@ -34,6 +34,8 @@ final class CodexManager: ObservableObject {
     @Published private(set) var rateLimitReadFailedAt: Date?
     private var primaryRateLimitUpdatedAt = Date.distantPast
     private var secondaryRateLimitUpdatedAt = Date.distantPast
+    /// When a rollout last said the usage was spent; nil while `limitReached` is off or the app-server's.
+    private var outOfUsageAt: Date?
 
     @Published private(set) var sessionStates: [String: CodexState] = [:]
 
@@ -113,11 +115,8 @@ final class CodexManager: ObservableObject {
                 if arrived { return }
             }
             await MainActor.run {
-                let manager = CodexManager.shared
-                manager.answeringInputRequestIDs.remove(request.id)
-                if let session = manager.availableSessions.first(where: { $0.id == sessionId }) {
-                    manager.focusApp(for: session)
-                }
+                CodexManager.shared.answeringInputRequestIDs.remove(request.id)
+                CodexManager.shared.openToAnswer(sessionId: sessionId)
             }
         }
     }
@@ -128,7 +127,13 @@ final class CodexManager: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let outcome = codex.map { CodexQueue.add(threadId: threadId, text: text, codex: $0) } ?? .refused
             debugLog("[Codex] Answer for \(threadId.prefix(13)) queued after the turn: \(outcome)")
+            if outcome != .accepted { await MainActor.run { CodexManager.shared.openToAnswer(sessionId: threadId) } }
         }
+    }
+
+    /// An answer that didn't get through: the user gives it in the app.
+    private func openToAnswer(sessionId: String) {
+        if let session = availableSessions.first(where: { $0.id == sessionId }) { focusApp(for: session) }
     }
 
     /// The CLI inside the app first: it is the one that knows the app's queue.
@@ -191,12 +196,13 @@ final class CodexManager: ObservableObject {
     /// Each shell process seen (`CodexShells.Shell.key`): the session whose rollout names its
     /// command, or "" once given up on.
     private var shellOwners: [String: String] = [:]
+    private var readingShells = false
     /// Done held while a turn's shells run (`CodexState.shellWaitSince`), by session.
     private var heldDone: [String: CompletedTurn] = [:]
     private static let shellRefreshEvery: TimeInterval = 3
     /// A shell no listed rollout names by this age is left alone (another session, or a command
     /// the script built from pieces).
-    private static let shellMatchGiveUp: TimeInterval = 120
+    nonisolated private static let shellMatchGiveUp: TimeInterval = 120
     private var rateLimitRefreshTimer: Timer?
     private var rateLimitProcess: Process?
     private var rateLimitOutputBuffer = Data()
@@ -209,6 +215,7 @@ final class CodexManager: ObservableObject {
     /// Each session's reader keeps what its records leave behind between lines.
     private var turnReaders: [String: CodexTurnReader] = [:]
     private var sessionActivityCache: [URL: CodexScan.Activity] = [:]
+    private var limitsRead: [URL: CodexScan.Stamp] = [:]
     /// A pass reads off the main thread; a call during one asks for another after it.
     private var scanning = false
     private var scanAgain = false
@@ -322,7 +329,7 @@ final class CodexManager: ObservableObject {
             repeat {
                 scanAgain = false
                 let generation = scanGeneration
-                guard let input = scanInput() else { break }
+                let input = scanInput()
                 let scan = await Task.detached(priority: .utility) { CodexScan.read(input) }.value
                 guard generation == scanGeneration else { break }
                 applyScan(scan)
@@ -331,12 +338,8 @@ final class CodexManager: ObservableObject {
         }
     }
 
-    /// What a pass needs from here; nil, with nothing listed, while Codex has no sessions folder.
-    private func scanInput() -> CodexScan.Input? {
-        guard FileManager.default.fileExists(atPath: sessionsDir.path) else {
-            availableSessions = []
-            return nil
-        }
+    /// What a pass needs from here.
+    private func scanInput() -> CodexScan.Input {
         clearEndedSessions()
         let now = Date()
         // A quiet working session or an unanswered question must not expire.
@@ -348,11 +351,12 @@ final class CodexManager: ObservableObject {
         return CodexScan.Input(roots: [.init(url: sessionsDir, isRemote: false), .init(url: remoteSessionsDir, isRemote: true)],
                                now: now, recentAfter: now.addingTimeInterval(-SessionRetention.keepSeconds),
                                retained: retained, pinned: SessionRetention.pinned,
-                               readsRateLimits: !rateLimits.hasData, activity: sessionActivityCache)
+                               readsRateLimits: !rateLimits.hasData, activity: sessionActivityCache, limitsRead: limitsRead)
     }
 
     private func applyScan(_ scan: CodexScan) {
         sessionActivityCache = scan.activity
+        limitsRead = scan.limitsRead
         for event in scan.limitEvents {
             switch event {
             case .limits(let limits, let at): mergeRateLimits(limits, at: at)
@@ -502,11 +506,13 @@ final class CodexManager: ObservableObject {
             state = CodexState()
             sessionStates = [:]
             sessionActivityCache.removeAll()
+            limitsRead.removeAll()
             scanGeneration &+= 1
             lastActivityTime = .distantPast
             rateLimits = CodexRateLimits()
             primaryRateLimitUpdatedAt = .distantPast
             secondaryRateLimitUpdatedAt = .distantPast
+            outOfUsageAt = nil
             nextRateLimitRefreshAt = nil
         }
     }
@@ -554,32 +560,57 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Background shells
 
+    private var showsBackgroundShells: Bool {
+        AppSettings.shared.showSourceCodex && AppSettings.shared.showCodexBackgroundShells
+    }
+
+    /// The process table and the rollouts are read off the main thread; what they hold is applied here.
     func refreshBackgroundShells() {
-        let local = availableSessions.filter { $0.remoteHost == nil }
-        let enabled = AppSettings.shared.showSourceCodex && AppSettings.shared.showCodexBackgroundShells
-        var lists: [String: [ClaudeBackgroundShell]] = [:]
-        if enabled, !local.isEmpty {
-            let now = Date()
-            let shells = CodexShells.running().filter { now.timeIntervalSince($0.start) >= CodexShells.backgroundAfter }
-            shellOwners = shellOwners.filter { key, _ in shells.contains { $0.key == key } }
-            var tails: [String: String] = [:]
-            for shell in shells where shellOwners[shell.key] == nil {
-                if let owner = owner(of: shell, among: local, tails: &tails) {
-                    shellOwners[shell.key] = owner
-                } else if now.timeIntervalSince(shell.start) > Self.shellMatchGiveUp {
-                    shellOwners[shell.key] = ""
-                }
-            }
+        let rollouts = availableSessions.filter { $0.remoteHost == nil }.map { (session: $0.id, file: $0.jsonlFile) }
+        guard showsBackgroundShells, !rollouts.isEmpty else {
+            shellOwners = [:]
+            applyBackgroundShells([:])
+            return
+        }
+        guard !readingShells else { return }
+        readingShells = true
+        let known = shellOwners
+        let generation = scanGeneration
+        Task {
+            let (shells, owners) = await Task.detached(priority: .utility) { Self.readShells(known: known, rollouts) }.value
+            readingShells = false
+            guard generation == scanGeneration, showsBackgroundShells else { return }
+            shellOwners = owners
+            let listed = Set(availableSessions.map(\.id))
+            var lists: [String: [ClaudeBackgroundShell]] = [:]
             for shell in shells {
-                guard let owner = shellOwners[shell.key], !owner.isEmpty else { continue }
+                guard let owner = owners[shell.key], listed.contains(owner) else { continue }
                 let title = shell.command.split(separator: "\n").first.map(String.init) ?? shell.command
                 lists[owner, default: []].append(ClaudeBackgroundShell(
                     id: shell.key, isMonitor: false, title: String(title.prefix(120)), startTime: shell.start,
                     outputFile: nil, command: String(shell.command.prefix(4000)), holdsDone: false))
             }
-        } else {
-            shellOwners = [:]
+            applyBackgroundShells(lists)
         }
+    }
+
+    nonisolated private static func readShells(known: [String: String], _ rollouts: [(session: String, file: URL)])
+        -> (shells: [CodexShells.Shell], owners: [String: String]) {
+        let now = Date()
+        let shells = CodexShells.running().filter { now.timeIntervalSince($0.start) >= CodexShells.backgroundAfter }
+        var owners = known.filter { key, _ in shells.contains { $0.key == key } }
+        var tails: [URL: Data] = [:]
+        for shell in shells where owners[shell.key] == nil {
+            if let owner = CodexShells.owner(of: shell, among: rollouts, tails: &tails) {
+                owners[shell.key] = owner
+            } else if now.timeIntervalSince(shell.start) > shellMatchGiveUp {
+                owners[shell.key] = ""
+            }
+        }
+        return (shells, owners)
+    }
+
+    private func applyBackgroundShells(_ lists: [String: [ClaudeBackgroundShell]]) {
         var states = sessionStates
         for id in Set(states.keys).union(lists.keys) {
             let shells = (lists[id] ?? []).sorted { $0.startTime < $1.startTime }
@@ -615,28 +646,6 @@ final class CodexManager: ObservableObject {
         guard states != sessionStates else { return }
         sessionStates = states
         if let id = selectedSession?.id, let selected = states[id] { state = selected }
-    }
-
-    private func owner(of shell: CodexShells.Shell, among sessions: [CodexSession], tails: inout [String: String]) -> String? {
-        let candidates = sessions.compactMap { session -> (CodexSession, Date)? in
-            guard let modified = (try? session.jsonlFile.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-                  modified >= shell.start.addingTimeInterval(-60) else { return nil }
-            return (session, modified)
-        }.sorted { $0.1 > $1.1 }
-        for (session, _) in candidates {
-            let path = session.jsonlFile.path
-            if tails[path] == nil { tails[path] = Self.tail(of: session.jsonlFile) }
-            if let text = tails[path], CodexShells.mentions(text, command: shell.command) { return session.id }
-        }
-        return nil
-    }
-
-    private static func tail(of file: URL, bytes: UInt64 = 1 << 20) -> String {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
-        defer { try? handle.close() }
-        let size = (try? handle.seekToEnd()) ?? 0
-        try? handle.seek(toOffset: size > bytes ? size - bytes : 0)
-        return String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
     }
 
     // MARK: - Direct Account Usage
@@ -819,6 +828,7 @@ final class CodexManager: ObservableObject {
 
         let now = Date()
         rateLimits = direct
+        outOfUsageAt = nil
         rateLimitReadFailedAt = nil
         // A window absent from this authoritative read doesn't exist; stop older JSONL
         // snapshots from bringing it back.
@@ -990,14 +1000,8 @@ final class CodexManager: ObservableObject {
         }
         guard case .item(.call(let id, let name, let input)) = record.kind,
               let id, let name else { return }
-        let filePaths = TranscriptAudit.extractPaths(fromApplyPatch: input)
-        let command = (name == "exec" || filePaths.isEmpty) ? TranscriptAudit.extractCommand(fromCodexInput: input) : nil
-        let content = filePaths.isEmpty ? nil : input
-        var urls: [String] = []
-        if let data = input.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            urls = [dict["url"] as? String, dict["uri"] as? String, dict["endpoint"] as? String].compactMap { $0 }
-        }
+        let call = TranscriptAudit.codexCall(name: name, input: input)
+        let command = call.command
         let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
         SecurityAuditCenter.shared.inspectToolCall(
             agent: .codex,
@@ -1005,9 +1009,9 @@ final class CodexManager: ObservableObject {
             callId: id,
             toolName: name,
             command: command,
-            filePaths: filePaths,
-            content: content,
-            urls: urls,
+            filePaths: call.filePaths,
+            content: call.content,
+            urls: call.urls,
             projectName: projectName,
             commandsComeByHook: !isRemote(sessionId)
         )
@@ -1074,7 +1078,8 @@ final class CodexManager: ObservableObject {
     }
 
     private func markUsageLimitExceeded(at timestamp: Date) {
-        guard timestamp >= primaryRateLimitUpdatedAt else { return }
+        guard timestamp >= max(primaryRateLimitUpdatedAt, secondaryRateLimitUpdatedAt, outOfUsageAt ?? .distantPast) else { return }
+        if !rateLimits.limitReached || outOfUsageAt != nil { outOfUsageAt = timestamp }
         rateLimits.limitReached = true
         if let primary = rateLimits.primary {
             rateLimits.primary = CodexRateLimitWindow(
@@ -1107,6 +1112,11 @@ final class CodexManager: ObservableObject {
         if timestamp >= secondaryRateLimitUpdatedAt {
             merged.secondary = incoming.secondary
             secondaryRateLimitUpdatedAt = timestamp
+        }
+        if let spent = outOfUsageAt, timestamp > spent, incoming.hasData,
+           ![incoming.primary, incoming.secondary].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
+            merged.limitReached = false
+            outOfUsageAt = nil
         }
         merged.planType = incoming.planType ?? merged.planType
         rateLimits = merged

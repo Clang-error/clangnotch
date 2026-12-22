@@ -83,11 +83,10 @@ struct GeminiTranscriptEdgeChecks {
         precondition(many.finishedTools.map(\.id) == (2..<12).reversed().map { String($0) }, "ten, newest first")
 
         // The planner's own fields.
-        let tokens = summarize([planner([], content: "첫 답", extra: ["model": "gemini-demo", "input_tokens": 12, "output_tokens": 3]),
-                                planner([], content: "  \n ", extra: ["model": "", "input_tokens": "99", "cache_read_tokens": 4])])
-        precondition(tokens.model == "gemini-demo", "an empty model name keeps the one before")
-        precondition(tokens.inputTokens == 12 && tokens.outputTokens == 3 && tokens.cacheReadTokens == 4, "a count given as text is skipped")
-        precondition(tokens.lastAnswer == "첫 답", "a blank answer keeps the one before")
+        let fields = summarize([planner([], content: "첫 답", extra: ["model": "gemini-demo"]),
+                                planner([], content: "  \n ", extra: ["model": ""])])
+        precondition(fields.model == "gemini-demo", "an empty model name keeps the one before")
+        precondition(fields.lastAnswer == "첫 답", "a blank answer keeps the one before")
         precondition(summarize([planner([], content: "답"), planner([call("view_file")], content: "보는 중")]).lastAnswer == "답",
                      "a response that calls a tool is no answer")
 

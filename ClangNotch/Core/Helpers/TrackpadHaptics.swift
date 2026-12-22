@@ -16,6 +16,7 @@ enum TrackpadHaptics {
     private static let actuate = symbol("MTActuatorActuate", as: ActuateFn.self)
     private static let close = symbol("MTActuatorClose", as: CloseFn.self)
     private static var actuators: [(pointer: UnsafeMutableRawPointer, builtIn: Bool)] = []
+    private static var opensAgain = false
 
     /// `strength` 1…8. 1–6 are the actuator's own waveform IDs; 6 is as hard as it hits, so 7 and 8
     /// repeat it 2 and 3 times 40ms apart. (IDs 15 and 16 can't be felt on the built-in trackpad.)
@@ -31,6 +32,11 @@ enum TrackpadHaptics {
     }
 
     private static func pulse(id: Int32) {
+        if opensAgain {
+            actuators.forEach { release($0.pointer, opened: true) }
+            actuators = []
+            opensAgain = false
+        }
         if actuators.isEmpty { actuators = openActuators() }
         // Lid shut (clamshell): the built-in trackpad is under it, so it stays still; a Magic
         // Trackpad still gets the tap. The public fallback can't tell them apart.
@@ -41,11 +47,9 @@ enum TrackpadHaptics {
         }
         let targets = actuators.filter { !(lidClosed && $0.builtIn) }
         guard !targets.isEmpty else { return }
-        // A trackpad that went away (Magic Trackpad off) fails; look again next time.
-        if !targets.contains(where: { actuate($0.pointer, id, 0, 0, 2) == 0 }) {
-            actuators.forEach { release($0.pointer, opened: true) }
-            actuators = []
-        }
+        // Every one plays. A trackpad that went away (Magic Trackpad off) fails; look again next time.
+        let played = targets.map { actuate($0.pointer, id, 0, 0, 2) == 0 }
+        opensAgain = played.contains(false)
     }
 
     private static var lidClosed: Bool {

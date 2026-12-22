@@ -33,7 +33,6 @@ enum EventLog {
         private var handle: FileHandle?
         private var day = ""
         private var size = 0
-        private var pruned = false
         private let dayFormat: DateFormatter = {
             let format = DateFormatter()
             format.locale = Locale(identifier: "en_US_POSIX")
@@ -66,7 +65,7 @@ enum EventLog {
             day = today
             let manager = FileManager.default
             try? manager.createDirectory(at: EventLog.folder, withIntermediateDirectories: true)
-            if !pruned { prune(manager) }
+            prune(manager)
             let file = EventLog.folder.appendingPathComponent("ClangNotch-\(today).log")
             if !manager.fileExists(atPath: file.path) { manager.createFile(atPath: file.path, contents: nil) }
             handle = try? FileHandle(forWritingTo: file)
@@ -74,7 +73,6 @@ enum EventLog {
         }
 
         private func prune(_ manager: FileManager) {
-            pruned = true
             let oldest = dayFormat.string(from: Date().addingTimeInterval(-Double(EventLog.keepDays) * 86_400))
             for name in (try? manager.contentsOfDirectory(atPath: EventLog.folder.path)) ?? []
             where name.hasPrefix("ClangNotch-") && name.hasSuffix(".log") {

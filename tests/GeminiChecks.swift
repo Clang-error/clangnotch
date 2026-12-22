@@ -119,6 +119,9 @@ struct GeminiChecks {
             (26, hook("P", "PostInvocation", prompt)), (26, hook("P", "Stop", prompt.merging(stop) { $1 })),
         ])
         precondition(finishes == [GeminiTurns.Finish(id: "P", elapsed: 26)])
+        precondition(GeminiTurns.filePaths(in: ["AbsolutePath": "/Users/me/.ssh/id_rsa", "toolSummary": "Reading"]) == ["/Users/me/.ssh/id_rsa"],
+                     "The file view_file reads is audited")
+        precondition(GeminiTurns.filePaths(in: ["TargetFile": "/tmp/a", "CommandLine": "ls"]) == ["/tmp/a"])
         precondition(turns.states["P"]?.isTurnInProgress == false && turns.states["P"]?.model == "gemini-4-neon-high")
         precondition(turns.states["P"]?.recentTools.map(\.name) == ["run_command", "read_file"]
             && turns.states["P"]?.recentTools.first?.argument == "sleep 3")
@@ -572,7 +575,7 @@ struct GeminiChecks {
         var summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
         precondition(summary.runningTool?.name == "view_file" && summary.runningTool?.displayName == "Read"
             && summary.runningTool?.argument == "Reading a.txt")
-        precondition(summary.model == "gemini-4-neon-high" && summary.inputTokens == 2208 && summary.lastUserPrompt == "Read a.txt")
+        precondition(summary.model == "gemini-4-neon-high" && summary.lastUserPrompt == "Read a.txt")
         lines.append(line(["step_index": 2, "source": "MODEL", "type": "VIEW_FILE", "status": "DONE", "created_at": "2026-11-28T16:20:43Z",
                            "content": "Created At: 2026-11-28T16:20:43Z\nCompleted At: 2026-11-28T16:20:45Z\nhi"]))
         lines.append(line(["step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T16:20:46Z",
@@ -581,7 +584,7 @@ struct GeminiChecks {
         summary = GeminiTranscript.summarize(Data(lines.joined(separator: "\n").utf8))
         precondition(summary.runningTool?.displayName == "Shell" && summary.runningTool?.argument == "sleep 3")
         precondition(summary.finishedTools.count == 1 && summary.finishedTools[0].displayName == "Read"
-            && summary.finishedTools[0].durationMs == 2000)
+            && summary.finishedTools[0].endTime?.timeIntervalSince(summary.finishedTools[0].startTime) == 2)
         lines[lines.count - 1] = line(["step_index": 4, "source": "MODEL", "type": "RUN_COMMAND", "status": "ERROR",
                                        "created_at": "2026-11-28T16:20:47Z", "content": "Completed At: 2026-11-28T16:20:50Z"])
         lines.append(line(["step_index": 5, "source": "SYSTEM", "type": "EPHEMERAL_MESSAGE", "status": "DONE", "created_at": "2026-11-28T16:20:50Z"]))
@@ -597,6 +600,13 @@ struct GeminiChecks {
         try (line(["step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE",
                    "content": "<SYSTEM_MESSAGE>\n[Message] sender=d6f728dc-523d priority=HIGH content=Read a.txt"]) + "\n").write(to: file, atomically: true, encoding: .utf8)
         precondition(GeminiTranscript.isSubagent(file))
+        // Its first line is longer than what is read of it, and the cut can fall inside a character.
+        for pad in 0..<3 {
+            let text = String(repeating: "x", count: pad) + String(repeating: "가", count: 2000)
+            let head = #"{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","content":"[Message] sender=d6f728dc-523d content="#
+            try (head + text + "\"}\n").write(to: file, atomically: true, encoding: .utf8)
+            precondition(GeminiTranscript.parent(file) == "d6f728dc-523d", "A long Korean task names its parent, \(pad) bytes on")
+        }
         try (lines[0] + "\n").write(to: file, atomically: true, encoding: .utf8)
         precondition(!GeminiTranscript.isSubagent(file))
         precondition(GeminiTranscript.read(file)?.lastUserPrompt == "Read a.txt")

@@ -114,6 +114,11 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
     var availableSessions: [CodexSession] = []
     var sessionWatchers: [String: Bool] = [:]
     var sessionActivityCache: [URL: CodexScan.Activity] = [:]
+    var limitsRead: [URL: CodexScan.Stamp] = [:]
+    var primaryRateLimitUpdatedAt = Date.distantPast
+    var secondaryRateLimitUpdatedAt = Date.distantPast
+    var outOfUsageAt: Date?
+    var rateLimitReadFailedAt: Date?
     var rateLimits = CodexRateLimits()
     var lastCompletedTurn: CompletedTurn?
     var heldDone: [String: CompletedTurn] = [:]
@@ -126,12 +131,10 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
         loadRecentHistoryForSession(from: session.jsonlFile, sessionId: session.id)
     }
     func stopWatchingSession(id: String) { sessionWatchers.removeValue(forKey: id); sessionStates.removeValue(forKey: id) }
-    func markUsageLimitExceeded(at: Date) {}
-    func mergeRateLimits(_ limits: CodexRateLimits, at: Date) {}
     func isRemote(_ sessionId: String) -> Bool { false }
     func auditCodexRecord(_ record: CodexRecord, sessionId: String) {}
     // The app reads off the main thread; the checks read in place, one pass at a time.
-    func scanForSessions() { if let input = scanInput() { applyScan(CodexScan.read(input)) } }
+    func scanForSessions() { applyScan(CodexScan.read(scanInput())) }
     // The record methods these checks once called directly, now one record through the reader.
     func parseResponseItem(_ payload: [String: Any], sessionState: inout CodexState, sessionId: String, eventTimestamp: Date) {
         let record = CodexRecord(at: eventTimestamp, kind: CodexRecord(["type": "response_item", "payload": payload]).kind)
@@ -142,7 +145,7 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
         if let effects = read(record, into: &sessionState, sessionId: sessionId) { handle(effects, sessionId: sessionId) }
     }
 '''
-for name in ['scanInput','applyScan','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
+for name in ['markUsageLimitExceeded','mergeRateLimits','scanInput','applyScan','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
     swift += method(codex, name) + '\n'
 swift += '''}
 @main struct Checks {
@@ -682,6 +685,9 @@ swift += '''}
         let hookReply = CodexAppIPC.questionReply(callId: "hook-q", answers: [(index: 0, question: "색상과 폭은 어떤가요?", answer: "정상"), (index: 1, question: "추가 의견", answer: "없음")])!
         x.parseResponseItem(["type":"function_call_output", "call_id":"sleep-1", "output":"Tool call blocked by PreToolUse hook: Not an error: the user answered your question from the notch.\\n" + hookReply], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
         precondition(xs.pendingInputRequest == nil, "The answer the sleep hook hands over must dismiss the dropdown, also when the rollout is read again")
+        precondition(CodexTurnReader.repliedRequests(in: hookReply + "\\n" + notchReply) == ["hook-q", "notch-q"]
+                     && CodexTurnReader.answeredQuestions(in: hookReply + "\\n" + notchReply, for: "notch-q") == [0, 1],
+                     "Two answers handed over together are both read")
         for prompt in ["켜놨어", "그냥 냅둬라 언제오는지만"] {
             x.parseResponseItem(["type":"function_call", "call_id":"text-reply-q", "name":"request_user_input_async", "arguments":asyncInput], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
             x.parseResponseItem(["type":"function_call_output", "call_id":"text-reply-q", "output":#"{"accepted":true}"#], sessionState:&xs, sessionId:"s", eventTimestamp:Date())
@@ -982,6 +988,80 @@ swift += '''}
             let events = CodexScan.limitEvents(in: rollout)
             precondition(events.count == 1, "A window cut inside a character still reads the limits")
             if case .limits(let read, _) = events.first { precondition(read.primary?.usedPercent == 42) }
+        }
+        // Limits from the rollouts: applied by time, a spent flag lifted by a later snapshot with
+        // room, and a rollout that hasn't changed not read again.
+        do {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("limit-scan-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            func at(_ minute: Int) -> String { ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: Double(minute * 60))).replacingOccurrences(of: "Z", with: ".000Z") }
+            func limits(_ percent: Double, _ minute: Int) -> String {
+                #"{"timestamp":""# + at(minute) + #"","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":"# + String(percent) + #","window_minutes":300}}}}"# + "\\n"
+            }
+            func spent(_ minute: Int) -> String {
+                #"{"timestamp":""# + at(minute) + #"","type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}"# + "\\n"
+            }
+            func write(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: folder.appendingPathComponent("rollout-" + name + ".jsonl")) }
+            func scanned() -> CodexFixture { let f = CodexFixture(); f.sessionsDir = folder; f.scanForSessions(); return f }
+
+            try write("a", limits(98, -40) + spent(-39))
+            precondition(scanned().rateLimits.limitReached, "Spent, and nothing newer")
+            try write("b", limits(3, -10))
+            for _ in 0..<4 {
+                let f = scanned()
+                precondition(!f.rateLimits.limitReached && f.rateLimits.primary?.usedPercent == 3, "A newer snapshot with room lifts it, whichever rollout is read first")
+            }
+            try write("b", limits(100, -10))
+            precondition(scanned().rateLimits.limitReached, "A window still full keeps it")
+            try write("b", limits(3, -50))
+            precondition(scanned().rateLimits.limitReached, "An older snapshot says nothing about it")
+            let direct = CodexFixture()
+            direct.rateLimits.limitReached = true
+            direct.mergeRateLimits(CodexRateLimits(primary: CodexRateLimitWindow(usedPercent: 3, windowMinutes: 300, resetsAt: nil)), at: Date())
+            precondition(direct.rateLimits.limitReached, "The app-server's own verdict isn't lifted by a rollout")
+
+            let weekly = CodexFixture(), noon = Date()
+            func week(_ percent: Double, _ minute: Double) {
+                weekly.mergeRateLimits(CodexRateLimits(secondary: CodexRateLimitWindow(usedPercent: percent, windowMinutes: 10_080, resetsAt: nil)),
+                                       at: noon.addingTimeInterval(minute * 60))
+            }
+            week(90, 0)
+            weekly.markUsageLimitExceeded(at: noon.addingTimeInterval(600))
+            weekly.markUsageLimitExceeded(at: noon.addingTimeInterval(60))
+            week(95, 5)
+            precondition(weekly.rateLimits.limitReached && weekly.rateLimits.secondary?.usedPercent == 100,
+                         "Another rollout's older end, read later, doesn't move the time back")
+            week(2, 11)
+            precondition(!weekly.rateLimits.limitReached && weekly.rateLimits.secondary?.usedPercent == 2)
+
+            try write("a", #"{"type":"event_msg","payload":{"type":"token_count","rate_limits":null}}"# + "\\n")
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("rollout-b.jsonl"))
+            let none = scanned()
+            precondition(!none.rateLimits.hasData && none.limitsRead.count == 1)
+            let again = CodexScan.read(none.scanInput())
+            precondition(again.limitEvents.isEmpty && again.limitsRead == none.limitsRead)
+            var marked = none.scanInput()
+            try write("a", limits(42, -1))
+            precondition(CodexScan.read(marked).limitEvents.count == 1, "One that grew is read")
+            marked.limitsRead = CodexScan.read(marked).limitsRead
+            precondition(CodexScan.read(marked).limitEvents.isEmpty, "Unchanged, it isn't read again")
+        }
+
+        // Codex only on an SSH host: this Mac has no sessions folder, and the host's are listed.
+        do {
+            let mirror = FileManager.default.temporaryDirectory.appendingPathComponent("mirror-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: mirror, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: mirror) }
+            let now = ISO8601DateFormatter().string(from: Date())
+            let meta = #"{"timestamp":""# + now + #"","type":"session_meta","payload":{"id":"far","cwd":"/example","originator":"codex_cli"}}"#
+            let started = #"{"timestamp":""# + now + #"","type":"event_msg","payload":{"type":"task_started"}}"#
+            try Data((meta + "\\n" + started + "\\n").utf8).write(to: mirror.appendingPathComponent("rollout-far.jsonl"))
+            let remote = CodexFixture()
+            remote.sessionsDir = mirror.appendingPathComponent("none")
+            remote.remoteSessionsDir = mirror
+            remote.scanForSessions()
+            precondition(remote.availableSessions.map(\\.id) == ["far"], "A host's session is listed with no local folder: \\(remote.availableSessions)")
         }
         print("PASS: discovery excludes import/open/settings-only sessions; real Codex work, tools and questions preserved; restart and split JSONL/UTF-8")
     }

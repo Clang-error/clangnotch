@@ -839,7 +839,6 @@ final class DemoDriver {
                 state.model = "gemini-4-neon"
                 state.lastUpdateTime = now
                 state.lastUserPrompt = script.prompt
-                state.inputTokens = 18_000 + Int(progress * 1_400)
                 func tool(_ index: Int, _ step: Step, _ begin: TimeInterval) -> GeminiToolExecution {
                     GeminiToolExecution(id: "demo-\(loop)-\(script.name)-\(index)", name: step.tool,
                                         argument: step.argument, startTime: time(begin))

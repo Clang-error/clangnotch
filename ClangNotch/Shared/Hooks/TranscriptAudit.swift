@@ -318,7 +318,7 @@ enum TranscriptAudit {
         #"\b(?:curl\b[^\n;&|]*(?:\s-[A-Za-z]*o|\s--output)\s+|wget\b[^\n;&|]*\s-[A-Za-z]*O\s+|(?:curl|wget)\b[^\n;&|]*?(?<![0-9&])>\s*)['"]?([^\s'"<>;&|]+)"#
     )
     private static let pureFileWriteHeredocClauseRegex = compile(
-        #"^\s*(?:cat\b[^\n|]*>|tee\b)"#
+        #"^\s*(?:cat\b[^\n|]*>|tee\b|apply_patch\s*<<-?\s*['"])"#
     )
     /// A heredoc fed to a program that reads it as code or data of its own, not as shell.
     private static let nonShellHeredocClauseRegex = compile(
@@ -412,8 +412,12 @@ enum TranscriptAudit {
             if !signals.contains(signal) { signals.append(signal) }
         }
 
-        let isWriteTool = writeTools.contains(toolName) || (toolName == "exec" && !filePaths.isEmpty)
-        let scannedContent = cappedScanText(content)
+        // A patch run from a shell (`apply_patch <<EOF`) writes its files as the tool of that name does.
+        let patched = shellTools.contains(toolName) && !isCodeModeScript && command?.contains("apply_patch") == true
+            ? extractPaths(fromApplyPatch: command ?? "") : []
+        let filePaths = filePaths + patched
+        let isWriteTool = writeTools.contains(toolName) || (toolName == "exec" && !filePaths.isEmpty) || !patched.isEmpty
+        let scannedContent = cappedScanText(content ?? (patched.isEmpty ? nil : command))
 
         if isWriteTool || !filePaths.isEmpty {
             for rawPath in filePaths where !rawPath.isEmpty {
@@ -689,14 +693,12 @@ enum TranscriptAudit {
         var commands = command.map { [$0] } ?? []
         if let command, let spelled = ShellSyntax.read(command)?.spelledOut, spelled != command { commands.append(spelled) }
         for command in commands where shellTools.contains(toolName) {
-            if command.contains("<<") {
-                for entry in extractHeredocFileWrites(command) {
-                    guard let body = cappedScanText(entry.body) else { continue }
-                    let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
-                    if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body, path: entry.path) {
-                        let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
-                        if !found.contains(normalized) { found.append(normalized) }
-                    }
+            for entry in extractHeredocFileWrites(command) + extractPatchFileWrites(command) {
+                guard let body = cappedScanText(entry.body) else { continue }
+                let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
+                if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body, path: entry.path) {
+                    let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
+                    if !found.contains(normalized) { found.append(normalized) }
                 }
             }
             let strippedCommand = stripFileWriteHeredocBodies(command).kept
@@ -843,6 +845,22 @@ enum TranscriptAudit {
             return nil
         }
         return trimmed
+    }
+
+    /// A Codex call as its rollout has it. A shell call stays the command it is with a patch in it;
+    /// any other call that names a patch's files is the patch.
+    static func codexCall(name: String, input: String) -> HookToolPayload {
+        let paths = extractPaths(fromApplyPatch: input)
+        let command = paths.isEmpty || shellTools.contains(name) ? extractCommand(fromCodexInput: input) : nil
+        let isPatch = !paths.isEmpty && (name == "exec" || command == nil)
+        let dict = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any]
+        return HookToolPayload(
+            toolName: name,
+            command: command,
+            filePaths: isPatch ? paths : [],
+            content: isPatch ? input : nil,
+            urls: ["url", "uri", "endpoint"].compactMap { dict?[$0] as? String }
+        )
     }
 
     private static func isScriptPath(_ path: String) -> Bool {
@@ -1182,8 +1200,9 @@ enum TranscriptAudit {
         return nil
     }
 
-    /// Allowlist: only strip heredoc bodies introduced by a pure `cat ... >` or `tee` clause
-    /// without pipes or interpreters (`osascript`, `source`, `python3.12`, etc. are always kept).
+    /// Allowlist: only strip heredoc bodies introduced by a pure `cat ... >`, `tee` or quoted
+    /// `apply_patch` clause without pipes or interpreters (`osascript`, `source`, `python3.12`,
+    /// etc. are always kept).
     private static func isPureFileWriteHeredocHeader(_ line: String) -> Bool {
         guard heredocDelimiter(onHeaderLine: line) != nil else { return false }
         let unquoted = blankQuotedLiterals(line)
@@ -1203,7 +1222,22 @@ enum TranscriptAudit {
         return matches(nonShellHeredocClauseRegex, in: heredocClause)
     }
 
+    /// The lines a patch run from a shell adds, by file.
+    private static func extractPatchFileWrites(_ command: String) -> [(path: String, body: String)] {
+        guard command.contains("apply_patch") else { return [] }
+        var results: [(path: String, body: String)] = []
+        for line in command.split(separator: "\n", omittingEmptySubsequences: false) {
+            if let header = ["*** Add File: ", "*** Update File: ", "*** Move to: "].first(where: line.hasPrefix) {
+                results.append((line.dropFirst(header.count).trimmingCharacters(in: .whitespaces), ""))
+            } else if line.hasPrefix("+"), !results.isEmpty {
+                results[results.count - 1].body += line.dropFirst() + "\n"
+            }
+        }
+        return results
+    }
+
     private static func extractHeredocFileWrites(_ command: String) -> [(path: String, body: String)] {
+        guard command.contains("<<") else { return [] }
         var results: [(path: String, body: String)] = []
         var activePath: String?
         var activeDelimiter: String?
