@@ -42,7 +42,18 @@ struct TWorldChecks {
         catch { precondition((error as? TWorldError)?.localizedDescription == expected.localizedDescription) }
     }
 
+    @MainActor static func checkSilentLogin() {
+        precondition(TWorldSilentLogin.failure(reachedSignIn: false) == .serviceUnavailable, "Nothing submitted: the next refresh tries again")
+        precondition(TWorldSilentLogin.failure(reachedSignIn: true) == .loginRequired, "A submitted password isn't sent again")
+        precondition(!TWorldSilentLogin.isReplacedLoad(URLError(.notConnectedToInternet)))
+        precondition(!TWorldSilentLogin.isReplacedLoad(URLError(.timedOut)))
+        precondition(TWorldSilentLogin.isReplacedLoad(URLError(.cancelled)), "A redirect")
+        precondition(TWorldSilentLogin.isReplacedLoad(NSError(domain: "WebKitErrorDomain", code: 102)), "A refused navigation")
+        precondition(!TWorldSilentLogin.isReplacedLoad(NSError(domain: "WebKitErrorDomain", code: 101)))
+    }
+
     static func main() async throws {
+        await checkSilentLogin()
         let now = Date()
         let balance = try TWorldBalance.decode(fixture, status: 200, now: now)
         precondition(balance.totalGB == 40, "Use prorated total, never parse 120GB from the plan name")
