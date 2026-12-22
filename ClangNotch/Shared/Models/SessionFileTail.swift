@@ -11,6 +11,8 @@ final class SessionFileTail: @unchecked Sendable {
     private var buffer: JSONLLineBuffer
     /// The last lines read, hashed: they tell what is new in a file that was cut or replaced.
     private var known: [Int] = []
+    /// The bytes right before `position`: others there mean the file was cut and has grown past it since.
+    private var lastBytes: Data
     private let file: URL?
     private var fileNumber: UInt64?
     private var replaced = false
@@ -25,6 +27,7 @@ final class SessionFileTail: @unchecked Sendable {
         self.buffer = buffer
         self.file = file
         fileNumber = file.flatMap(Self.fileNumber)
+        lastBytes = Self.bytes(of: handle, before: position)
         queue = DispatchQueue(label: "ClangNotch.tail.\(label)", qos: .utility)
         remember(Self.lastLines(of: handle, before: position, bytes: 50 * 1024, keep: Self.knownLines)?.lines ?? [])
     }
@@ -41,11 +44,16 @@ final class SessionFileTail: @unchecked Sendable {
         let size = handle.seekToEndOfFile()
         if size < position { wasCut = true }
         if wasCut { return readAgain(to: size) }
-        handle.seek(toFileOffset: position)
+        handle.seek(toFileOffset: position - UInt64(lastBytes.count))
         let data = handle.readDataToEndOfFile()
+        guard data.starts(with: lastBytes) else {
+            wasCut = true
+            return readAgain(to: size)
+        }
+        guard data.count > lastBytes.count else { return ([], false) }
         position = handle.offsetInFile
-        guard !data.isEmpty else { return ([], false) }
-        let lines = buffer.append(data)
+        let lines = buffer.append(data.dropFirst(lastBytes.count))
+        lastBytes = Data(data.suffix(Self.comparedBytes))
         remember(lines)
         return (lines, true)
     }
@@ -85,6 +93,7 @@ final class SessionFileTail: @unchecked Sendable {
         wasCut = false
         sizeWhenUnknown = nil
         position = size
+        lastBytes = Self.bytes(of: handle, before: size)
         buffer = end?.unfinished ?? JSONLLineBuffer()
         let lines = end?.lines[(first ?? 0)...].filter { !seen.contains($0.hashValue) } ?? []
         remember(lines)
@@ -95,6 +104,13 @@ final class SessionFileTail: @unchecked Sendable {
         known = Array((known + lines.suffix(Self.knownLines).map(\.hashValue)).suffix(Self.knownLines))
     }
 
+    private static func bytes(of handle: FileHandle, before end: UInt64) -> Data {
+        let start = end - min(end, UInt64(comparedBytes))
+        handle.seek(toFileOffset: start)
+        return handle.readData(ofLength: Int(end - start))
+    }
+
+    private static let comparedBytes = 256
     private static let knownLines = 200
     private static let rereadBytes: UInt64 = 4 * 1024 * 1024
 

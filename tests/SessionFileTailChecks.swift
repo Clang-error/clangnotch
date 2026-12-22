@@ -43,12 +43,15 @@ struct SessionFileTailChecks {
         try rewrite([names[0], line("h")])
         precondition(read(watched) == [line("h")], "cut and written on before it was read")
 
+        try rewrite([names[0], line("i"), line("a longer line than the one taken out"), line("j")])
+        precondition(read(watched) == [line("i"), line("a longer line than the one taken out"), line("j")], "cut and already past where it was read to")
+
         // A rewrite caught half way holds nothing known yet.
         try rewrite([])
         try rewrite([line("older")])
         precondition(read(watched).isEmpty, "waits for the rest")
-        try append(text([names[0], line("h"), line("i")]))
-        precondition(read(watched) == [line("i")], "then only what is new")
+        try append(text([names[0], line("h"), line("m")]))
+        precondition(read(watched) == [line("m")], "then only what is new")
         try rewrite([line("fresh")])
         precondition(read(watched).isEmpty && read(watched) == [line("fresh")], "a file begun anew is read once it stops growing")
 
