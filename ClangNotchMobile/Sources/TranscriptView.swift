@@ -1,7 +1,10 @@
 import SwiftUI
 
-struct TranscriptRoute: Hashable {
-    let session: String
+/// What the 에이전트 tab opens over itself.
+enum AgentsRoute: Hashable {
+    case dashboard
+    /// A session's conversation, by `MobileSession.id`.
+    case conversation(String)
 }
 
 /// A session's conversation, asked of the Mac when it opens (`POST /transcript`): the person's

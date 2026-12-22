@@ -6,8 +6,10 @@ struct StatusView: View {
     let link: MacLink
     @AppStorage("agentsLimitWindow") private var limitWindow = "five"
     @AppStorage("agentsActivityUnit") private var activityUnit = "day"
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.hidesTabBar) private var hidesTabBar
     @State private var page: MobileAgent? = Self.firstPage
-    @State private var path: [TranscriptRoute] = Self.firstRoute
+    @State private var path: [AgentsRoute] = Self.firstRoute
     /// Questions whose NEEDS YOU card was closed here; the Mac's own card stays.
     @State private var dismissed: Set<String> = []
 
@@ -39,7 +41,26 @@ struct StatusView: View {
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
-            .navigationDestination(for: TranscriptRoute.self) { ConversationsView(link: link, session: $0.session, open: open) }
+            .toolbar {
+                if sizeClass == .regular {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: AgentsRoute.dashboard) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.3.group")
+                                Text(L("대시보드", "Dashboard"))
+                            }
+                            .font(TextStep.title)
+                            .padding(.horizontal, 6)
+                        }
+                    }
+                }
+            }
+            .navigationDestination(for: AgentsRoute.self) { route in
+                switch route {
+                case .dashboard: DashboardView(link: link)
+                case .conversation(let session): ConversationsView(link: link, session: session, open: open)
+                }
+            }
             .refreshable { await link.refresh() }
             // 전체 reads it too: the latest finishes, today and the week's tokens.
             .task(id: page) {
@@ -49,6 +70,7 @@ struct StatusView: View {
                 }
             }
         }
+        .onChange(of: path.isEmpty, initial: true) { hidesTabBar.wrappedValue = !path.isEmpty }
     }
 
     /// `-demoPage claude` (or codex, gemini) in a DEBUG build.
@@ -65,15 +87,16 @@ struct StatusView: View {
     /// `-demoSession 2` opens a demo session's conversation, in a DEBUG build.
     /// Back to a conversation that is open below, else on to it.
     private func open(_ session: String) {
-        let route = TranscriptRoute(session: session)
+        let route = AgentsRoute.conversation(session)
         if let index = path.firstIndex(of: route) { path.removeSubrange((index + 1)...) } else { path.append(route) }
     }
 
-    private static var firstRoute: [TranscriptRoute] {
+    private static var firstRoute: [AgentsRoute] {
         #if DEBUG
         let arguments = CommandLine.arguments
+        if arguments.contains("-demoDashboard") { return [.dashboard] }
         if let index = arguments.firstIndex(of: "-demoSession"), index + 1 < arguments.count {
-            return [TranscriptRoute(session: arguments[index + 1])]
+            return [.conversation(arguments[index + 1])]
         }
         #endif
         return []
@@ -334,7 +357,7 @@ private struct OpensTranscript<Content: View>: View {
 
     var body: some View {
         if opens, session.hasTranscript {
-            NavigationLink(value: TranscriptRoute(session: session.id)) { content }
+            NavigationLink(value: AgentsRoute.conversation(session.id)) { content }
                 .buttonStyle(.plain)
         } else {
             content
@@ -768,7 +791,7 @@ private struct HistoryPage: View {
             ForEach(Array(finished.prefix(expanded ? finished.count : Self.folded).enumerated()), id: \.element.id) { index, finish in
                 if index > 0 { Hairline().padding(.leading, 44) }
                 if canOpen(finish) {
-                    NavigationLink(value: TranscriptRoute(session: finish.session)) { row(finish, chevron: true) }
+                    NavigationLink(value: AgentsRoute.conversation(finish.session)) { row(finish, chevron: true) }
                         .buttonStyle(.plain)
                 } else {
                     row(finish, chevron: false)

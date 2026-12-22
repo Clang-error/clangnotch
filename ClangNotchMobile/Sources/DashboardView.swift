@@ -1,0 +1,255 @@
+import SwiftUI
+
+/// The iPad's 대시보드: every session as a card, those waiting on the person first, with the limits
+/// and what happened last beside them, or below where it is narrow.
+struct DashboardView: View {
+    let link: MacLink
+    @AppStorage("agentsLimitWindow") private var limitWindow = "five"
+
+    private static let side: CGFloat = 330
+    private static let gap: CGFloat = 16
+
+    var body: some View {
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= TwoColumns.width
+            ScrollView {
+                if let status = link.status {
+                    let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
+                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.gap))
+                    let below = wide ? AnyLayout(VStackLayout(spacing: Self.gap))
+                                     : AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
+                    layout {
+                        cards(status)
+                        below {
+                            if !status.usage.isEmpty {
+                                OverviewLimits(usage: status.usage, window: $limitWindow)
+                            }
+                            let events = DashboardEvent.latest(status.sessions, link.activity?.finished ?? [])
+                            if !events.isEmpty { RecentActivity(events: events) }
+                        }
+                        .frame(width: wide ? Self.side : nil)
+                    }
+                    .padding(.horizontal, 20)
+                }
+                FetchedLine(link: link, fetchedAt: \.fetchedAt)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 12)
+            }
+        }
+        .background { ScreenWash() }
+        .navigationTitle(L("대시보드", "Dashboard"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(link.fetchError == nil ? StatePalette.done : StatePalette.danger)
+                        .frame(width: 7, height: 7)
+                    Text(link.status?.macName ?? link.mac?.name ?? "Mac").font(TextStep.title)
+                }
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .refreshable { await link.refresh() }
+        .task {
+            while !Task.isCancelled {
+                await link.refreshActivity()
+                try? await Task.sleep(for: .seconds(link.activity?.reading == true ? 5 : 60))
+            }
+        }
+    }
+
+    private func cards(_ status: MobileStatus) -> some View {
+        let sessions = DashboardCard.ordered(status.sessions, finishing: link.finishing)
+        let opens = status.features?.transcripts == true
+        return DesignSection(title: L("세션", "Sessions")) {
+            Text("\(sessions.count)").supportText().monospacedDigit()
+        } content: {
+            if sessions.isEmpty {
+                Text(L("일하는 세션 없음", "Nothing running")).bodyText().padding(.horizontal, 4)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+                ForEach(sessions) { session in
+                    let card = DashboardCard(session: session, done: link.finishing.contains(session.id),
+                                             finish: link.activity?.finished?.first { $0.session == session.id },
+                                             opens: opens && session.hasTranscript)
+                    if opens, session.hasTranscript {
+                        NavigationLink(value: AgentsRoute.conversation(session.id)) { card }.buttonStyle(.plain)
+                    } else {
+                        card
+                    }
+                }
+            }
+            .animation(.smooth, value: sessions.map(\.id))
+        }
+    }
+}
+
+private struct DashboardCard: View {
+    let session: MobileSession
+    let done: Bool
+    let finish: MobileFinish?
+    let opens: Bool
+    private static let radius: CGFloat = 20
+
+    /// Waiting on the person, at work, then the finished ones, latest first.
+    static func ordered(_ sessions: [MobileSession], finishing: Set<String>) -> [MobileSession] {
+        sessions.filter { $0.state == .asking } + sessions.filter { $0.state == .working }
+            + sessions.filter { $0.state == .idle }.sorted {
+                let first = finishing.contains($0.id), second = finishing.contains($1.id)
+                return first == second ? ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) : first
+            }
+    }
+
+    private var asking: Bool { session.state == .asking }
+    private var working: Bool { session.state == .working }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                AgentMark(agent: session.agent, size: 17)
+                Text(session.agent.name).bodyText()
+                Spacer(minLength: 6)
+                state
+            }
+            Text(session.title ?? session.project)
+                .font(TextStep.figure)
+                .lineLimit(1)
+            Text(line)
+                .bodyText()
+                .lineLimit(2, reservesSpace: true)
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                footer
+            }
+            .frame(minHeight: 34)
+        }
+        .tilePadding()
+        .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
+        .background {
+            if asking {
+                LinearGradient(colors: [StatePalette.waiting.opacity(0.22), StatePalette.waiting.opacity(0.04)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+            }
+        }
+        .tile(cornerRadius: Self.radius)
+        .overlay {
+            if asking {
+                RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                    .strokeBorder(StatePalette.waiting.opacity(0.7), lineWidth: 1.5)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The question, what runs now, or what came of it; else where the session is.
+    private var line: String {
+        if asking, let question = session.question?.parts.first { return question.text }
+        if working {
+            if let subagent = session.subagentList?.first {
+                return [subagent.title, subagent.tool].compactMap { $0 }.joined(separator: " · ")
+            }
+            if let shell = session.shells?.first { return shell.lastEvent.map { "\(shell.title) · \($0)" } ?? shell.title }
+        } else if !asking, let headline = finish?.headline {
+            return headline
+        }
+        return [session.title == nil ? nil : session.project, session.model, session.environment, session.host]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var state: some View {
+        Group {
+            if asking {
+                Label(L("응답 대기", "Waiting"), systemImage: "questionmark.circle.fill").foregroundStyle(StatePalette.waiting)
+            } else if working {
+                Label(L("작업 중", "Working"), systemImage: "waveform").foregroundStyle(Color.primary.opacity(0.7))
+            } else if done || finish != nil {
+                Label(L("완료", "Done"), systemImage: "checkmark.circle.fill").foregroundStyle(StatePalette.done)
+            }
+        }
+        .font(TextStep.toggle)
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if asking, session.question != nil, opens {
+            HStack(spacing: 5) {
+                Text(session.question?.readOnly == true ? L("질문 보기", "See Question") : L("답변하기", "Answer"))
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+            }
+            .font(TextStep.body.weight(.semibold))
+            .foregroundStyle(.black)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(Capsule().fill(StatePalette.waiting))
+        }
+        if asking || working, let since = session.since {
+            if asking { Spacer(minLength: 0) }
+            Text(since, style: .timer)
+                .font(asking ? TextStep.support : TextStep.figure)
+                .foregroundStyle(Color.primary.opacity(asking ? 0.5 : 1))
+                .monospacedDigit()
+            if working { Text(L("경과", "elapsed")).supportText() }
+        } else if let last = finish?.finished ?? session.lastActivity {
+            Text(last, format: .relative(presentation: .named)).supportText()
+        }
+        if !asking {
+            Spacer(minLength: 0)
+            if opens { Image(systemName: "arrow.up.right").foregroundStyle(Color.primary.opacity(0.5)) }
+        }
+    }
+}
+
+/// Something the Mac reported: a turn that runs now began, or one finished.
+private struct DashboardEvent: Identifiable {
+    let id: String
+    let agent: MobileAgent
+    let at: Date
+    let text: String
+
+    static func latest(_ sessions: [MobileSession], _ finished: [MobileFinish]) -> [DashboardEvent] {
+        let begun = sessions.filter { $0.state != .idle }.compactMap { session in
+            session.since.map {
+                let title = session.title ?? session.project
+                return DashboardEvent(id: "\(session.id)#begun", agent: session.agent, at: $0, text: L("\(title) 시작", "\(title) started"))
+            }
+        }
+        let done = finished.map {
+            DashboardEvent(id: $0.id, agent: $0.agent, at: $0.finished, text: L("\($0.title) 완료", "\($0.title) finished"))
+        }
+        return Array((begun + done).sorted { $0.at > $1.at }.prefix(8))
+    }
+}
+
+private struct RecentActivity: View {
+    let events: [DashboardEvent]
+
+    private static let clock = Date.VerbatimFormatStyle(
+        format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+        timeZone: .autoupdatingCurrent, calendar: .autoupdatingCurrent)
+
+    var body: some View {
+        DesignSection(title: L("최근 활동", "Recent Activity")) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(events) { event in
+                    HStack(spacing: 10) {
+                        Text(event.at, format: Self.clock)
+                            .supportText()
+                            .monospacedDigit()
+                        AgentMark(agent: event.agent, size: 15)
+                        Text(event.text).bodyText().lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .tilePadding()
+            .tile()
+        }
+    }
+}

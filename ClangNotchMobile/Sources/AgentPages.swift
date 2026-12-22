@@ -118,7 +118,7 @@ private struct LimitLine: View {
 struct OverviewLimits: View {
     let usage: [MobileUsage]
     @Binding var window: String
-    let open: (MobileAgent) -> Void
+    var open: ((MobileAgent) -> Void)?
 
     var body: some View {
         DesignSection(title: L("한도", "Limits")) {
@@ -148,7 +148,7 @@ struct OverviewLimits: View {
         return LimitLine(agent: line.agent, title: Pace.windowTitle(shown?.minutes ?? (window == "week" ? 10_080 : 300)),
                          window: shown, blocked: line.limitReached, reset: reset)
             .contentShape(Rectangle())
-            .onTapGesture { open(line.agent) }
+            .onTapGesture { open?(line.agent) }
     }
 }
 

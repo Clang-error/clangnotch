@@ -43,7 +43,7 @@ struct NeedsYouCard: View {
                 return true
             }
             if opens {
-                NavigationLink(value: TranscriptRoute(session: session.id)) {
+                NavigationLink(value: AgentsRoute.conversation(session.id)) {
                     HStack(spacing: 6) {
                         Image(systemName: "text.bubble")
                         Text(L("대화 보기", "Open conversation"))

@@ -6,10 +6,7 @@ struct ConversationsView: View {
     @State private var shown: [String]
     /// The one a message is being written in.
     @State private var writing: String?
-    /// Another conversation opened over it.
-    @State private var covered = false
     private let open: (String) -> Void
-    @Environment(\.hidesTabBar) private var hidesTabBar
 
     init(link: MacLink, session: String, open: @escaping (String) -> Void) {
         self.link = link
@@ -46,11 +43,6 @@ struct ConversationsView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-        .onAppear {
-            covered = false
-            hidesTabBar.wrappedValue = true
-        }
-        .onDisappear { if !covered { hidesTabBar.wrappedValue = false } }
     }
 
     private var others: [MobileSession] {
@@ -77,7 +69,6 @@ struct ConversationsView: View {
     private func go(_ session: String) {
         link.writesNext = session
         guard !shown.contains(session) else { return }
-        covered = true
         open(session)
     }
 
