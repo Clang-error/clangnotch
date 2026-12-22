@@ -5,7 +5,7 @@ import Foundation
 // When those handlers change, change this the same way and run it.
 
 enum Notch: Hashable { case closed, peeking, open }
-enum FoldClear: Hashable { case none, permission, done, media, song }
+enum FoldClear: Hashable { case none, permission, done, answer, media, song }
 
 struct S: Hashable {
     var notch = Notch.closed
@@ -16,6 +16,8 @@ struct S: Hashable {
     var done = false           // doneNotice
     var pendingDone = false
     var tether = false
+    var answer = false         // answerNotice: a picked answer on its way to Codex
+    var answerIn = false       // it has arrived; its time to fold is running
     var media = false          // the 미디어 드롭다운 attached to the notch
     var song = false           // 노래 찾기's answer, down or waiting its turn
     var pinnedCard = false     // the player pinned off the notch: its own panel, not a dropdown
@@ -54,6 +56,10 @@ enum E: String, CaseIterable {
     case pinnedCardCloses = "the pinned player is closed"
     case songAnswers = "노래 찾기 answers with the notch not open"
     case songTimesOut = "the song dropdown's time runs out"
+    case answerPicked = "you pick an answer for Codex"
+    case answerArrives = "Codex has the answer"
+    case answerTimesOut = "the arrived answer's time runs out"
+    case answerClosed = "you close the answer's dropdown"
     case foldLands = "a fold finishes"
     case settleRuns = "the panel's close settles"
     case youOpen = "you hover open"
@@ -73,7 +79,7 @@ enum E: String, CaseIterable {
 }
 
 /// What an event belongs to; nil is the cursor, a key or the notch's own timing, in every run.
-enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing }
+enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing, answer }
 
 extension E {
     var part: Part? {
@@ -85,6 +91,7 @@ extension E {
         case .mediaStarts, .mediaTimesOut, .volumeRowComes, .volumeRowGoes, .mediaPinned, .pinnedCardCloses: .media
         case .songAnswers, .songTimesOut: .song
         case .alertObserved, .alertHeld, .alertEnds, .alertFoldedByHand: .alert
+        case .answerPicked, .answerArrives, .answerTimesOut, .answerClosed: .answer
         case .testStarts, .testEnds, .speedTimesOut, .speedSafety: .speed
         case .pendingDoneAges: .ageing
         case .foldLands, .settleRuns, .youOpen, .youLeave, .youRest, .youOpenByShortcut, .youCloseDirectly: nil
@@ -142,7 +149,7 @@ func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm,
                     securityAlertShown: s.showSec && s.alert != .none, questionShown: s.showQ,
                     claudeQuestion: s.question, codexQuestion: false, speed: s.showSpeed, tether: s.tether,
-                    done: s.done, pendingDone: s.pendingDone, media: s.media, song: s.song)
+                    done: s.done, pendingDone: s.pendingDone, answer: s.answer, media: s.media, song: s.song)
 }
 
 /// What `peekContent` draws.
@@ -153,6 +160,7 @@ func drawn(_ s: S) -> DropdownNotice? {
     if s.showSpeed { return .speed }
     if s.tether { return .tether }
     if s.done { return .done }
+    if s.answer { return .answer }
     if s.media { return .media }
     if s.song { return .song }
     return nil
@@ -235,6 +243,19 @@ func dismissMedia(_ s: inout S) {
     }
 }
 
+func peekAnswer(_ s: inout S) {
+    if notices(s).isInFront(.answer) { peek(&s, for: .answer) }
+}
+
+func dismissAnswer(_ s: inout S) {
+    guard s.answer else { return }
+    switch exit(s, .answer) {
+    case .foldThenClear: fold(&s); s.fold = .answer
+    case .clear: s.answer = false
+    case .clearThenRestore: s.answer = false; restorePeek(&s)
+    }
+}
+
 func dismissSong(_ s: inout S) {
     guard s.song else { return }
     switch exit(s, .song) {
@@ -259,6 +280,7 @@ func restorePeek(_ s: inout S) {
         s.pendingDone = false
         s.pendingStale = false
         if stale { restorePeek(&s) } else { showDoneNotice(&s) }
+    case .answer: peekAnswer(&s)
     case .media:
         peek(&s, for: .media)
         if !s.hovered, !s.volumeRow { s.mediaClock = true }
@@ -319,6 +341,20 @@ func step(_ s0: S, _ e: E) -> S? {
     case .pinnedCardCloses:
         guard s.pinnedCard else { return nil }
         s.pinnedCard = false
+    case .answerPicked:
+        guard !s.answer else { return nil }
+        s.answer = true
+        if s.fold == .none { peekAnswer(&s) }
+        if s.question { s.question = false; dismissQuestionNotice(&s) }
+    case .answerArrives:
+        guard s.answer, !s.answerIn else { return nil }
+        s.answerIn = true
+    case .answerTimesOut:
+        guard s.answerIn, s.fold != .answer else { return nil }
+        dismissAnswer(&s)
+    case .answerClosed:
+        guard s.notch == .peeking, drawn(s) == .answer else { return nil }
+        dismissAnswer(&s)
     case .songAnswers:
         guard !s.song, s.notch != .open else { return nil }
         s.song = true
@@ -332,6 +368,10 @@ func step(_ s0: S, _ e: E) -> S? {
         case .song:
             s.fold = .none
             s.song = false
+            restorePeek(&s)
+        case .answer:
+            s.fold = .none
+            s.answer = false
             restorePeek(&s)
         case .media:
             s.fold = .none
@@ -361,6 +401,7 @@ func step(_ s0: S, _ e: E) -> S? {
         if s.notch == .peeking {
             if notices(s).waitsOnAnswer { break }
             if s.done { s.doneClock = true; break }
+            if notices(s).next == .answer { break }
             if s.media { if !s.volumeRow { s.mediaClock = true }; break }
             if notices(s).next == .song || s.showSpeed { break }
         }
@@ -370,6 +411,7 @@ func step(_ s0: S, _ e: E) -> S? {
         s.hovered = true
         if notices(s).waitsOnAnswer { break }
         if s.done { s.doneClock = false; break }
+        if notices(s).next == .answer { break }
         if s.media { s.mediaClock = false }
     case .youOpenByShortcut:
         guard s.notch != .open else { return nil }
@@ -407,6 +449,7 @@ func step(_ s0: S, _ e: E) -> S? {
         s.pendingStale = true
     }
     if !s.media { s.volumeRow = false }
+    if !s.answer { s.answerIn = false }
     return s
 }
 
@@ -432,7 +475,9 @@ let rules: [(String, (S) -> Bool)] = [
      }),
     // Behind a Done or the player, their own time running out hands the dropdown on.
     ("노래 찾기's answer is on screen or about to come down",
-     { s in !s.song || s.notch != .closed || s.fold != .none || s.settle || s.done || s.media }),
+     { s in !s.song || s.notch != .closed || s.fold != .none || s.settle || s.done || s.answer || s.media }),
+    ("An answer on its way is on screen or about to come down",
+     { s in !s.answer || s.notch != .closed || s.fold != .none || s.settle }),
 ]
 
 /// What a single event must do: the state before it, the event and the state after.

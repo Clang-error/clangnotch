@@ -119,6 +119,11 @@ struct ClangNotchContentView: View {
     @State private var mediaNotice: NowPlaying?
     @State private var mediaNoticeTask: Task<Void, Never>?
     /// 노래 찾기's answer for a notch that wasn't open, down or waiting its turn.
+    /// 전송 드롭다운: an answer on its way to Codex, down or waiting its turn.
+    @State private var answerNotice: CodexAnswerDelivery?
+    @State private var answerNoticeTask: Task<Void, Never>?
+    /// The last one shown: closed by hand, it doesn't come back when it arrives.
+    @State private var answerNoticeSeen: String?
     @State private var songNotice: SongFinder.Phase?
     @State private var songNoticeTask: Task<Void, Never>?
     @State private var airPodsWingContent: ClosedAirPodsWings?
@@ -1077,7 +1082,12 @@ struct ClangNotchContentView: View {
                         }
                     }
                 }
+                .onChange(of: codexManager.answerDelivery) { _, delivery in
+                    answerDeliveryChanged(delivery)
+                }
                 .onChange(of: codexQuestions, initial: true) { old, requests in
+                    // First, so the question's dropdown turns into the answer's instead of folding.
+                    answerDeliveryChanged(codexManager.answerDelivery)
                     if let request = requests.first, request != codexInputRequest {
                         if old != requests, request.id != codexInputRequest?.id {
                             let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
@@ -2465,6 +2475,12 @@ struct ClangNotchContentView: View {
                                label: done.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
                     dismissDoneNotice()
                 }
+            } else if let answerNotice {
+                DonePeekHeader(agent: .codex, elapsed: nil,
+                               accent: answerNotice.arrived ? NotchPalette.done : NotchPalette.ink.opacity(0.85), side: wingSide,
+                               label: answerNotice.arrived ? L("전송됨", "Sent") : L("전송 대기 중", "Sending")) {
+                    dismissAnswerNotice()
+                }
             } else if fileDropShown, mediaNotice == nil, songNotice == nil {
                 TrayDropHeader(manager: trayManager, stage: fileDropStage, side: wingSide) { endFileDrop() }
             } else if mediaNotice != nil || songNotice != nil {
@@ -2508,6 +2524,8 @@ struct ClangNotchContentView: View {
                 TetherPeekContent(placeName: tetherNotice.placeName, hotspotName: tetherNotice.hotspotName)
             } else if let doneNotice {
                 doneDropdown(doneNotice)
+            } else if let answerNotice {
+                answerDropdown(answerNotice)
             } else if let mediaNotice {
                 mediaDropdown(nowPlayingMonitor.nowPlaying ?? mediaNotice)
             } else if let songNotice {
@@ -3253,6 +3271,7 @@ struct ClangNotchContentView: View {
                 doneNoticeTask = nil
                 return
             }
+            if notchVM.notchState == .peeking && dropdownNotices.next == .answer { return }
             if notchVM.notchState == .peeking && mediaNotice != nil {
                 mediaNoticeTask?.cancel()
                 mediaNoticeTask = nil
@@ -3287,6 +3306,7 @@ struct ClangNotchContentView: View {
                 scheduleDoneNoticeDismiss(after: 1.5)
                 return
             }
+            if notchVM.notchState == .peeking && dropdownNotices.next == .answer { return }
             if notchVM.notchState == .peeking && mediaNotice != nil {
                 housingWatch?.cancel()
                 // The volume row holds it; it folds after the row goes.
@@ -3985,6 +4005,55 @@ struct ClangNotchContentView: View {
         notchVM.resizePeek(to: CGSize(width: mediaNotchWidth, height: notchVM.closedNotchSize.height + mediaDropdownHeight + 12))
     }
 
+    private func answerDropdown(_ delivery: CodexAnswerDelivery) -> some View {
+        AnswerDeliveryDropdownView(delivery: delivery, session: sessionLabel(.codex, delivery.sessionId))
+    }
+
+    /// It stays down until Codex has the answer, then long enough to read that it does.
+    private func answerDeliveryChanged(_ delivery: CodexAnswerDelivery?) {
+        guard let delivery else {
+            dismissAnswerNotice()
+            return
+        }
+        if delivery.id != answerNoticeSeen {
+            answerNoticeSeen = delivery.id
+            answerNoticeTask?.cancel()
+            answerNotice = delivery
+            if !foldingPeek { peekAnswerNotice() }
+        } else if answerNotice?.id == delivery.id, answerNotice != delivery {
+            answerNotice = delivery
+        } else {
+            return
+        }
+        guard delivery.arrived else { return }
+        answerNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(1.5 + Self.peekSettleTime))
+            guard !Task.isCancelled else { return }
+            await MainActor.run { dismissAnswerNotice() }
+        }
+    }
+
+    private func peekAnswerNotice() {
+        guard let answerNotice, notchVM.notchState != .open, dropdownNotices.isInFront(.answer) else { return }
+        resetClosedJellyReveal()
+        notchVM.peek(duration: nil, additionalHeight: peekHeight(for: answerDropdown(answerNotice), width: permissionNotchWidth),
+                     width: permissionNotchWidth)
+    }
+
+    private func dismissAnswerNotice() {
+        answerNoticeTask?.cancel()
+        guard let notice = answerNotice else { return }
+        switch dropdownExit(.answer) {
+        case .foldThenClear:
+            foldPeek { if answerNotice?.id == notice.id { answerNotice = nil } }
+        case .clear:
+            answerNotice = nil
+        case .clearThenRestore:
+            answerNotice = nil
+            restorePeek()
+        }
+    }
+
     /// 노래 찾기 for a notch that isn't open comes down now when nothing holds the dropdown, else
     /// waits: whatever holds it hands it on through `restorePeek()` when it goes. One already
     /// there turns into the answer in place, or back to listening on 다시 찾기.
@@ -4153,7 +4222,7 @@ struct ClangNotchContentView: View {
                         chatQuestionShown: showChatQuestionNotice && chatQuestionItem != nil,
                         speed: showSpeedNotice,
                         tether: tetherNotice != nil, done: doneNotice != nil,
-                        pendingDone: pendingDoneNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
+                        pendingDone: pendingDoneNotice != nil, answer: answerNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
     }
 
     /// Clears the content once the dropdown is tucked away: clearing first left it empty for the
@@ -4207,6 +4276,8 @@ struct ClangNotchContentView: View {
             } else {
                 restorePeek()
             }
+        case .answer:
+            peekAnswerNotice()
         case .media:
             notchVM.peek(duration: nil, additionalHeight: mediaDropdownHeight + 12,
                          width: mediaNotchWidth)
@@ -4503,6 +4574,8 @@ struct ClangNotchContentView: View {
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, mediaNotice != nil, doneNotice == nil,
                   !showPermissionNotice, !showSecurityAlertNotice, !showQuestionNotice, !showChatQuestionNotice {
+            openSelectedMode()
+        } else if notchVM.notchState == .peeking, onNotchRow, dropdownNotices.next == .answer {
             openSelectedMode()
         } else if notchVM.notchState == .peeking, onNotchRow, dropdownNotices.next == .song {
             // The panel shows the answer.

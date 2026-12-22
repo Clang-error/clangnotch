@@ -55,6 +55,16 @@ enum CodexAnswerHook {
     }
 }
 
+/// An answer picked in the notch, from the pick until Codex has it.
+struct CodexAnswerDelivery: Equatable, Sendable {
+    /// The question's request id.
+    let id: String
+    let sessionId: String
+    let question: String
+    let answer: String
+    var arrived = false
+}
+
 /// The sleeps held for a thread with an open question, and answers picked while none was held.
 @MainActor
 final class CodexSleepHolds {
@@ -71,6 +81,8 @@ final class CodexSleepHolds {
 
     enum Delivery {
         case handed
+        /// It goes in with the thread's next tool or sleep.
+        case waiting
         case queue
     }
 
@@ -127,12 +139,16 @@ final class CodexSleepHolds {
     /// They wait on when the hook's curl has already given up.
     private func hand(_ answers: [(requestId: String, reply: String)]?, of sessionId: String, to reply: HookReply,
                       as body: (String) -> Data?) {
-        if reply.send(answers.flatMap { body($0.map(\.reply).joined(separator: "\n")) }) { waiting[sessionId] = nil }
+        guard reply.send(answers.flatMap { body($0.map(\.reply).joined(separator: "\n")) }), let answers else { return }
+        waiting[sessionId] = nil
+        CodexManager.shared.answerArrived(Set(answers.map(\.requestId)))
     }
 
     /// Answered in the app meanwhile: a pick still waiting would answer it a second time.
     func answered(sessionId: String, requestIds: Set<String>) {
+        let given = requestIds.intersection(waiting[sessionId]?.map(\.requestId) ?? [])
         drop(requestIds, of: sessionId)
+        CodexManager.shared.answerWithdrawn(given)
     }
 
     private func drop(_ requestIds: Set<String>, of sessionId: String) {
@@ -154,10 +170,10 @@ final class CodexSleepHolds {
                 guard let self, self.waiting[sessionId]?.contains(where: { $0.requestId == requestId }) == true else { return }
                 if CodexManager.shared.sessionStates[sessionId]?.isTurnInProgress == true { continue }
                 self.drop([requestId], of: sessionId)
-                CodexManager.shared.queueAnswer(threadId: sessionId, text: reply)
+                CodexManager.shared.queueAnswer(threadId: sessionId, requestId: requestId, text: reply)
                 return
             }
         }
-        return .handed
+        return .waiting
     }
 }

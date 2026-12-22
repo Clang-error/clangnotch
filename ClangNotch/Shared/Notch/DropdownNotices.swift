@@ -2,7 +2,7 @@ import Foundation
 
 /// What a notch dropdown can be down for, highest priority first.
 enum DropdownNotice: Equatable {
-    case permission, securityAlert, claudeQuestion, codexQuestion, chatQuestion, speed, tether, done, pendingDone, media, song
+    case permission, securityAlert, claudeQuestion, codexQuestion, chatQuestion, speed, tether, done, pendingDone, answer, media, song
 }
 
 enum DropdownExit: Equatable {
@@ -33,6 +33,8 @@ struct DropdownNotices {
     var done = false
     /// A Done that came while another dropdown held the notch, waiting its turn.
     var pendingDone = false
+    /// An answer picked in the notch, on its way to Codex or just in.
+    var answer = false
     var media = false
     /// 노래 찾기's answer for a closed notch; it waits behind every other notice.
     var song = false
@@ -48,6 +50,7 @@ struct DropdownNotices {
         if tether { return .tether }
         if done { return .done }
         if pendingDone { return .pendingDone }
+        if answer { return .answer }
         if media { return .media }
         if song { return .song }
         return nil
@@ -71,18 +74,18 @@ struct DropdownNotices {
 
     /// A dropdown down for one of these stays a dropdown when the cursor rests on it, and stays
     /// down when it leaves: it is being read. Speed and tethering open into the panel.
-    var holdsAgainstHover: Bool { waitsOnAnswer || done || media || song }
+    var holdsAgainstHover: Bool { waitsOnAnswer || done || answer || media || song }
 
     func exit(_ leaving: DropdownNotice, peeking: Bool, open: Bool) -> DropdownExit {
         if peeking, !hasNotice(besides: leaving) { return .foldThenClear }
         return open ? .clear : .clearThenRestore
     }
 
-    /// Only `.permission`, `.done`, `.media` and `.song` leave this way; a question or tethering
+    /// Only `.permission`, `.done`, `.answer`, `.media` and `.song` leave this way; a question or tethering
     /// goes through its own dismiss.
     func hasNotice(besides leaving: DropdownNotice? = nil) -> Bool {
         (leaving != .permission && (permissionWaiting || permissionShown)) || securityAlertShown || questionShown || chatQuestionShown || speed || tether
-            || (leaving != .done && done) || pendingDone || (leaving != .media && media)
+            || (leaving != .done && done) || pendingDone || (leaving != .answer && answer) || (leaving != .media && media)
             || (leaving != .song && song)
     }
 }

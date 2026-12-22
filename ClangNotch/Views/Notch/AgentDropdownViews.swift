@@ -1110,6 +1110,42 @@ struct SecurityAlertCardView: View {
     }
 }
 
+/// 전송 드롭다운: the picked answer, from the pick until Codex has it.
+struct AnswerDeliveryDropdownView: View {
+    let delivery: CodexAnswerDelivery
+    let session: SessionLabel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SessionLabelText(label: session, size: 11)
+            HStack(spacing: 8) {
+                Group {
+                    if delivery.arrived {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(NotchPalette.done)
+                    } else {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                Text(delivery.answer)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(NotchPalette.ink)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Text(delivery.question)
+                    .font(.system(size: 11))
+                    .foregroundColor(NotchPalette.ink.opacity(0.5))
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+        .popIn()
+    }
+}
+
 /// 완료 드롭다운: what a turn ended with, and the way back to its terminal or app.
 struct DoneDropdownView: View {
     let projectName: SessionLabel

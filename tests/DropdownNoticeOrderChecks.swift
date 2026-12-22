@@ -6,7 +6,7 @@ struct DropdownNoticeOrderChecks {
 
     static let all: [Flag] = [
         \.permissionWaiting, \.permissionShown, \.securityAlertShown, \.questionShown, \.claudeQuestion,
-        \.codexQuestion, \.chatQuestionShown, \.speed, \.tether, \.done, \.pendingDone, \.media, \.song,
+        \.codexQuestion, \.chatQuestionShown, \.speed, \.tether, \.done, \.pendingDone, \.answer, \.media, \.song,
     ]
 
     static func with(_ flags: [Flag]) -> DropdownNotices {
@@ -26,7 +26,7 @@ struct DropdownNoticeOrderChecks {
             (\.permissionWaiting, .permission), (\.securityAlertShown, .securityAlert),
             (\.claudeQuestion, .claudeQuestion), (\.codexQuestion, .codexQuestion),
             (\.chatQuestionShown, .chatQuestion), (\.speed, .speed), (\.tether, .tether), (\.done, .done),
-            (\.pendingDone, .pendingDone), (\.media, .media), (\.song, .song),
+            (\.pendingDone, .pendingDone), (\.answer, .answer), (\.media, .media), (\.song, .song),
         ]
         for (flag, expected) in order {
             precondition(notices.next == expected, "\(expected) comes down next, got \(String(describing: notices.next))")
@@ -58,6 +58,7 @@ struct DropdownNoticeOrderChecks {
             (\.tether, false, true, false, false, .tether),
             (\.done, false, false, true, true, .done),
             (\.pendingDone, false, false, false, false, .pendingDone),
+            (\.answer, false, false, false, true, .answer),
             (\.media, false, false, false, true, .media),
             (\.song, false, false, false, true, .song),
         ]
@@ -79,7 +80,7 @@ struct DropdownNoticeOrderChecks {
 
         // A notice leaving: alone and peeking it folds with the notice still in it; with another
         // notice down it clears and hands the dropdown on; with the panel open it only clears.
-        let leaving: [(DropdownNotice, Flag)] = [(.permission, \.permissionShown), (.done, \.done), (.media, \.media), (.song, \.song)]
+        let leaving: [(DropdownNotice, Flag)] = [(.permission, \.permissionShown), (.done, \.done), (.answer, \.answer), (.media, \.media), (.song, \.song)]
         for (notice, flag) in leaving {
             let alone = with([flag])
             precondition(!alone.hasNotice(besides: notice), "\(notice) alone: nothing else is down")

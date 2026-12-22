@@ -58,6 +58,20 @@ final class CodexManager: ObservableObject {
         }
     }
 
+    /// The latest answer handed to a Codex app thread, for the notch to show until it is in.
+    @Published private(set) var answerDelivery: CodexAnswerDelivery?
+
+    func answerArrived(_ requestIds: Set<String>) {
+        guard let delivery = answerDelivery, requestIds.contains(delivery.id) else { return }
+        answerDelivery?.arrived = true
+    }
+
+    /// Answered in the app instead, or it couldn't be sent.
+    func answerWithdrawn(_ requestIds: Set<String>) {
+        guard let delivery = answerDelivery, requestIds.contains(delivery.id) else { return }
+        answerDelivery = nil
+    }
+
     /// Questions whose answer is on its way to the Codex app, so a second tap can't send a second message.
     private var answeringInputRequestIDs: Set<String> = []
 
@@ -85,14 +99,22 @@ final class CodexManager: ObservableObject {
         if request.isAsync {
             guard let text = CodexAppIPC.questionReply(callId: request.id, answers: picked) else { return }
             let codex = queueCLI()
+            let delivery = CodexAnswerDelivery(id: request.id, sessionId: sessionId,
+                                               question: picked.map(\.question).joined(separator: " "),
+                                               answer: picked.map(\.answer).joined(separator: ", "))
             send = {
                 if CodexAppIPC.isServing() { return (CodexAppIPC.sendMessage(threadId: sessionId, text: text), false) }
-                let delivery = await MainActor.run {
-                    CodexSleepHolds.shared.deliver(sessionId: sessionId, requestId: request.id, reply: text)
+                // Shown in the same step as it is handed over: it may be in a moment later.
+                let route = await MainActor.run {
+                    let route = CodexSleepHolds.shared.deliver(sessionId: sessionId, requestId: request.id, reply: text)
+                    if route != .queue { CodexManager.shared.show(delivery, arrived: route == .handed) }
+                    return route
                 }
-                if delivery == .handed { return (.accepted, true) }
+                if route != .queue { return (.accepted, true) }
                 guard let codex else { return (.refused, true) }
-                return (CodexQueue.add(threadId: sessionId, text: text, codex: codex), true)
+                let outcome = CodexQueue.add(threadId: sessionId, text: text, codex: codex)
+                if outcome == .accepted { await MainActor.run { CodexManager.shared.show(delivery, arrived: true) } }
+                return (outcome, true)
             }
         } else {
             let labels = picked.map(\.answer)
@@ -123,13 +145,26 @@ final class CodexManager: ObservableObject {
         }
     }
 
+    private func show(_ delivery: CodexAnswerDelivery, arrived: Bool) {
+        var delivery = delivery
+        delivery.arrived = arrived
+        answerDelivery = delivery
+    }
+
     /// An answer left for a sleep that never came: the turn ended first.
-    func queueAnswer(threadId: String, text: String) {
+    func queueAnswer(threadId: String, requestId: String, text: String) {
         let codex = queueCLI()
         Task.detached(priority: .userInitiated) {
             let outcome = codex.map { CodexQueue.add(threadId: threadId, text: text, codex: $0) } ?? .refused
             debugLog("[Codex] Answer for \(threadId.prefix(13)) queued after the turn: \(outcome)")
-            if outcome != .accepted { await MainActor.run { CodexManager.shared.openToAnswer(sessionId: threadId) } }
+            await MainActor.run {
+                if outcome == .accepted {
+                    CodexManager.shared.answerArrived([requestId])
+                } else {
+                    CodexManager.shared.answerWithdrawn([requestId])
+                    CodexManager.shared.openToAnswer(sessionId: threadId)
+                }
+            }
         }
     }
 
