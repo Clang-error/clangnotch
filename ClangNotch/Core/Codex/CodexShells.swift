@@ -46,8 +46,33 @@ enum CodexShells {
 
     /// The command as a JSON string inside the line (a `function_call`'s arguments, or `exec`'s
     /// double-quoted literal), as a single-quoted or template literal, or its first line.
-    static func mentions(_ rollout: String, command: String) -> Bool {
-        needles(for: command).contains { rollout.contains($0) }
+    /// Bytes against bytes: `String.contains` takes a quarter of a second over 1 MB.
+    static func mentions(_ rollout: Data, command: String) -> Bool {
+        needles(for: command).contains { rollout.range(of: Data($0.utf8)) != nil }
+    }
+
+    /// The session whose rollout names the shell's command, the last written first; only one
+    /// written since a minute before the shell started can. `tails` keeps each rollout's end for
+    /// the next shell.
+    static func owner(of shell: Shell, among rollouts: [(session: String, file: URL)], tails: inout [URL: Data]) -> String? {
+        let candidates = rollouts.compactMap { rollout -> (session: String, file: URL, modified: Date)? in
+            guard let modified = (try? rollout.file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                  modified >= shell.start.addingTimeInterval(-60) else { return nil }
+            return (rollout.session, rollout.file, modified)
+        }.sorted { $0.modified > $1.modified }
+        return candidates.first { candidate in
+            let tail = tails[candidate.file] ?? tail(of: candidate.file)
+            tails[candidate.file] = tail
+            return mentions(tail, command: shell.command)
+        }?.session
+    }
+
+    private static func tail(of file: URL, bytes: UInt64 = 1 << 20) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > bytes ? size - bytes : 0)
+        return (try? handle.readToEnd()) ?? Data()
     }
 
     static func needles(for command: String) -> [String] {
