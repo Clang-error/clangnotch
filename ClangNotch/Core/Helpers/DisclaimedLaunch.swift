@@ -23,14 +23,20 @@ enum DisclaimedLaunch {
     static func execIfRequested() {
         let arguments = CommandLine.arguments
         guard arguments.count >= 3, arguments[1] == flag else { return }
-        typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") else { exit(127) }
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
-        guard unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1) == 0,
+        guard disclaim(&attributes),
               posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC)) == 0 else { exit(127) }
         let argv = arguments.dropFirst(2).map { strdup($0) } + [nil]
         posix_spawn(nil, arguments[2], nil, &attributes, argv, environ)
         exit(127)
+    }
+
+    /// Makes what is spawned with `attributes` its own responsible process. False when macOS no
+    /// longer has the call: the program must not be started then.
+    static func disclaim(_ attributes: inout posix_spawnattr_t?) -> Bool {
+        typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") else { return false }
+        return unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1) == 0
     }
 }

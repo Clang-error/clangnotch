@@ -101,7 +101,8 @@ final class TrayRun: ObservableObject {
         partial = ""
         ended = Date()
         self.end = end
-        process = nil
+        // What a stopped script left behind may still have its SIGKILL to come.
+        if !stoppedByUser { process = nil }
     }
 
     /// It never started: the reason is its output.
@@ -380,9 +381,14 @@ final class TrayManager: ObservableObject {
         return icon
     }
 
-    /// The tab was turned off, or the app quits: nothing should go on running unseen.
+    /// The tab was turned off: nothing should go on running unseen.
     func stopAll() {
         for path in runs.keys { stop(path) }
+    }
+
+    /// The app quits: returns once every script has ended, within about a second.
+    func stopAllForQuit() {
+        TrayProcess.stopNow(runs.values.compactMap(\.process))
     }
 
     /// Read again only when the file changed.
