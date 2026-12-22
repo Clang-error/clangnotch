@@ -19,7 +19,10 @@ struct AuditLogEntry: Codable, Identifiable, Equatable {
 /// on a dedicated utility serial queue so the main actor stays free of disk I/O.
 @MainActor
 final class AuditLogStore: ObservableObject {
-    static let shared = AuditLogStore()
+    /// The demo's made-up alerts go to a log of their own.
+    static let shared = AuditLogStore(fileURL: DemoMode.isActive
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("ClangNotchDemo-\(UUID().uuidString)/audit.jsonl")
+        : nil)
 
     @Published private(set) var entries: [AuditLogEntry] = []
 
