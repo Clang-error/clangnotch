@@ -586,7 +586,16 @@ enum TranscriptAudit {
                 }
             }
             if let syntax {
-                for risk in PermissionRisk.fed(syntax) { appendUnique(risk == .runsDownload ? .runsDownload : .runsEncoded) }
+                for risk in PermissionRisk.read(syntax) {
+                    switch risk {
+                    case .runsDownload: appendUnique(.runsDownload)
+                    case .runsEncoded: appendUnique(.runsEncoded)
+                    case .admin: appendUnique(.admin)
+                    case .wipes: appendUnique(.wipes)
+                    case .tooLongToCheck: appendUnique(.tooLongToCheck)
+                    case .secrets, .loginConfig: break
+                    }
+                }
             }
             if !signals.isEmpty, command.count > 160 {
                 matchedExcerpt = extractMatchedExcerpt(from: command)
