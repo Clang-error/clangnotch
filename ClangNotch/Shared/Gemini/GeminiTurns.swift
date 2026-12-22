@@ -160,6 +160,11 @@ struct GeminiTurns {
         return finishes
     }
 
+    /// The files a tool's hook names: `view_file` says `AbsolutePath`.
+    static func filePaths(in args: [String: Any]) -> [String] {
+        ["Path", "TargetFile", "AbsolutePath"].compactMap { args[$0] as? String }
+    }
+
     private static func argument(of args: [String: Any]) -> String? {
         for key in ["toolSummary", "CommandLine", "AbsolutePath", "Path", "TargetFile", "Query"] {
             if let value = args[key] as? String, !value.isEmpty {

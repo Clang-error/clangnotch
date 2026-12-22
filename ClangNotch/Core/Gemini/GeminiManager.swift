@@ -297,7 +297,7 @@ final class GeminiManager: ObservableObject {
         if !turns.subagents.contains(id),
            json["hookEventName"] as? String == "PreInvocation",
            json["invocationNum"] as? Int == 0 {
-            SecurityAuditCenter.shared.clearTaintOnUserMessage(agent: .gemini, sessionId: id, userPrompt: json["prompt"] as? String)
+            SecurityAuditCenter.shared.clearTaintOnUserMessage(agent: .gemini, sessionId: id, userPrompt: json["lastUserInput"] as? String)
         }
         if json["hookEventName"] as? String == "PostToolUse",
            let call = json["toolCall"] as? [String: Any],
@@ -306,7 +306,7 @@ final class GeminiManager: ObservableObject {
             let callId = call["id"] as? String ?? "\(name)-\(now.timeIntervalSince1970)"
             let args = call["args"] as? [String: Any] ?? [:]
             let command = args["CommandLine"] as? String
-            let filePaths = [args["Path"] as? String, args["TargetFile"] as? String].compactMap { $0 }
+            let filePaths = GeminiTurns.filePaths(in: args)
             let urls = [
                 args["Url"] as? String,
                 args["URL"] as? String,
@@ -335,6 +335,11 @@ final class GeminiManager: ObservableObject {
         if let cwd = json["cwd"] as? String, !cwd.isEmpty { cwds[id] = cwd }
         // A new turn: the Done the last one held on its tasks is that turn's own now.
         if turns.states[id]?.isTurnInProgress == true { heldDone[id] = nil }
+        // The conversation was opened again: the process it ran in before isn't this turn's.
+        if let pid = pids[id], Self.hasExited(pid) {
+            pids[id] = nil
+            terminalLooked.remove(id)
+        }
         ensureSession(id: id, host: host, transcript: transcript, at: now)
         if turns.states[id]?.isTurnInProgress == true {
             refreshTranscript(id, force: true)
@@ -558,8 +563,7 @@ final class GeminiManager: ObservableObject {
         }
         for (id, state) in turns.states where state.isTurnInProgress || !state.backgroundShells.isEmpty {
             if let pid = pids[id] {
-                // ESRCH: gone. EPERM can't happen for our own user's process, but means it's there.
-                if kill(pid, 0) != 0 && errno == ESRCH {
+                if Self.hasExited(pid) {
                     pids[id] = nil
                     // A finished turn waiting on tasks the process took along is announced; a turn
                     // still running gets none.
@@ -599,6 +603,11 @@ final class GeminiManager: ObservableObject {
         updatePolling()
     }
 
+    /// ESRCH: gone. EPERM can't happen for our own user's process, but means it's there.
+    private static func hasExited(_ pid: pid_t) -> Bool {
+        kill(pid, 0) != 0 && errno == ESRCH
+    }
+
     private func refreshTranscript(_ id: String, force: Bool = false) {
         guard let session = availableSessions.first(where: { $0.id == id }) else { return }
         let modified = (try? session.transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -617,9 +626,6 @@ final class GeminiManager: ObservableObject {
     private static func apply(_ summary: GeminiTranscript.Summary?, to state: inout GeminiState, refreshTool: Bool) {
         guard let summary else { return }
         if let model = summary.model { state.model = model }
-        state.inputTokens = summary.inputTokens ?? state.inputTokens
-        state.outputTokens = summary.outputTokens ?? state.outputTokens
-        state.cacheReadTokens = summary.cacheReadTokens ?? state.cacheReadTokens
         if let prompt = summary.lastUserPrompt, !prompt.isEmpty { state.lastUserPrompt = prompt }
         if refreshTool { state.activeTool = summary.runningTool }
         if state.recentTools.isEmpty { state.recentTools = summary.finishedTools }

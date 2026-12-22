@@ -76,19 +76,11 @@ struct GeminiToolExecution: Identifiable, Equatable {
         }
     }
 
-    var durationMs: Int? {
-        guard let endTime else { return nil }
-        return Int(endTime.timeIntervalSince(startTime) * 1000)
-    }
-
     var formattedDuration: String { ToolDuration.text(from: startTime, to: endTime) }
 }
 
 struct GeminiState: Equatable {
     var model = ""
-    var inputTokens = 0
-    var outputTokens = 0
-    var cacheReadTokens = 0
     var activeTool: GeminiToolExecution?
     var recentTools: [GeminiToolExecution] = []
     /// From the first `PreInvocation` until a `Stop` with nothing left in the background.

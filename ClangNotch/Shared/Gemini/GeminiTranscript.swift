@@ -7,9 +7,6 @@ import Foundation
 enum GeminiTranscript {
     struct Summary: Equatable {
         var model: String?
-        var inputTokens: Int?
-        var outputTokens: Int?
-        var cacheReadTokens: Int?
         var runningTool: GeminiToolExecution?
         /// Newest first.
         var finishedTools: [GeminiToolExecution] = []
@@ -77,9 +74,6 @@ enum GeminiTranscript {
                 summary.runningTool = nil
             case "PLANNER_RESPONSE":
                 if let model = step["model"] as? String, !model.isEmpty { summary.model = model }
-                if let tokens = step["input_tokens"] as? Int { summary.inputTokens = tokens }
-                if let tokens = step["output_tokens"] as? Int { summary.outputTokens = tokens }
-                if let tokens = step["cache_read_tokens"] as? Int { summary.cacheReadTokens = tokens }
                 let calls = step["tool_calls"] as? [[String: Any]] ?? []
                 pendingCalls = calls.compactMap { call in
                     guard let name = call["name"] as? String else { return nil }
@@ -151,9 +145,10 @@ enum GeminiTranscript {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let head = try? handle.read(upToCount: 4096),
-              let first = head.split(separator: UInt8(ascii: "\n")).first,
-              let text = String(data: first, encoding: .utf8),
-              text.contains("\"type\":\"SYSTEM_MESSAGE\""),
+              let first = head.split(separator: UInt8(ascii: "\n")).first else { return nil }
+        // Lossy: a longer first line is cut at 4096 bytes, which can be inside a Korean character.
+        let text = String(decoding: first, as: UTF8.self)
+        guard text.contains("\"type\":\"SYSTEM_MESSAGE\""),
               let sender = text.range(of: "sender=") else { return nil }
         let id = text[sender.upperBound...].prefix { $0.isHexDigit || $0 == "-" }
         return id.isEmpty ? nil : String(id)
