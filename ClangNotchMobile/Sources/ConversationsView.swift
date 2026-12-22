@@ -31,6 +31,8 @@ struct ConversationsView: View {
         .padding(split ? PaneGrid.gap : 0)
         .animation(.smooth(duration: 0.3), value: shown)
         .animation(.smooth(duration: 0.25), value: writing)
+        // Room for this page's own typing only: on an iPad a keyboard can be gone and its room stay.
+        .ignoresSafeArea(writing == nil ? .keyboard : [], edges: .bottom)
         .background { ScreenWash() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
