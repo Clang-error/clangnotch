@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import Security
 import UIKit
@@ -18,10 +19,19 @@ final class MacLink {
         var name: String
     }
 
-    private(set) var mac: Mac?
+    private(set) var mac: Mac? {
+        didSet { if mac?.host != oldValue?.host { workspaces = Workspaces(mac: mac?.host ?? "") } }
+    }
+    private(set) var workspaces = Workspaces(mac: "")
     private(set) var status: MobileStatus?
     private(set) var fetchedAt: Date?
-    private(set) var fetchError: String?
+    private(set) var fetchError: String? {
+        didSet { if oldValue != nil, fetchError == nil { reconnects += 1 } }
+    }
+    /// Counts the times the Mac, or the network, came back.
+    private(set) var reconnects = 0
+    @ObservationIgnored private let pathMonitor = NWPathMonitor()
+    @ObservationIgnored private var networkThere = true
     private(set) var isPairing = false
     /// Sessions that just finished their work, by id: shown done for `finishShown`, then at rest.
     private(set) var finishing: Set<String> = []
@@ -73,6 +83,8 @@ final class MacLink {
         } else {
             mac = nil
         }
+        workspaces = Workspaces(mac: mac?.host ?? "")
+        watchNetwork()
         liveActivity = LiveActivityLink(link: self)
         #if DEBUG
         if CommandLine.arguments.contains("-demo") {
@@ -90,6 +102,20 @@ final class MacLink {
             guard let self, self.mac != nil else { return }
             Task { await self.liveActivity.resendTokens() }
         }
+    }
+
+    private func watchNetwork() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let there = path.status == .satisfied
+            Task { @MainActor in
+                guard let self, there != self.networkThere else { return }
+                self.networkThere = there
+                guard there else { return }
+                self.reconnects += 1
+                if self.status != nil { await self.refresh() }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "com.clangerror.ClangNotchMobile.path"))
     }
 
     func becameActive() {
@@ -133,13 +159,11 @@ final class MacLink {
         return response?.status == 200
     }
 
-    /// The newest page last read.
-    @ObservationIgnored private var newestPage: (session: String, tag: String?)?
 
     /// A page of a session's conversation, newest without `before`; nil when the Mac gave none,
     /// or with `ifNew` when the newest is still the one last read.
     /// Without `keeps` it doesn't count as the newest one read.
-    func transcript(_ session: String, before: Int?, ifNew: Bool = false, keeps: Bool = true) async -> MobileTranscript? {
+    func transcript(_ session: String, before: Int?, tag: String? = nil) async -> TranscriptAnswer {
         if demo {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             var page = Self.demoTranscript(session, before: before)
@@ -148,18 +172,30 @@ final class MacLink {
                 if page.prompt != nil { page.items += demoSent[session] ?? [] }
                 if page.prompt?.queue != nil { page.queue = MobileQueue(items: demoQueue[session] ?? [], together: Self.demoTogether) }
             }
-            return page
+            return .page(page, tag: nil)
         }
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobileTranscriptRequest(session: session, before: before)),
               let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/transcript",
                                                      token: token,
-                                                     ifNoneMatch: ifNew && newestPage?.session == session ? newestPage?.tag : nil,
-                                                     body: body),
-              response.status == 200,
-              let page = try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body) else { return nil }
-        if before == nil, keeps { newestPage = (session, response.tag) }
-        return page
+                                                     ifNoneMatch: tag, body: body)
+        else { return .failed }
+        switch response.status {
+        case 200:
+            guard let page = try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body) else { return .failed }
+            return .page(page, tag: response.tag)
+        case 304: return .same
+        case 404: return .gone
+        default: return .failed
+        }
+    }
+
+    enum TranscriptAnswer {
+        case page(MobileTranscript, tag: String?)
+        case same
+        /// The Mac has no such conversation, or not any more.
+        case gone
+        case failed
     }
 
     /// An image an answer names, as the Mac scaled it; nil when it gave none.
@@ -238,7 +274,7 @@ final class MacLink {
 
     func clearBox(_ session: String) { drafts[draftKey(session)]?.clear() }
 
-    func takeBack(_ message: String, in session: String) { drafts[draftKey(session), default: PromptDraft()].takeBack(message) }
+    func takeBack(_ message: PromptDraft.Outgoing, in session: String) { drafts[draftKey(session), default: PromptDraft()].takeBack(message.text, photos: message.photos) }
 
     /// The answer being dragged.
     @ObservationIgnored var dragged: PassedAnswer?
@@ -250,7 +286,7 @@ final class MacLink {
         var place: Int?
         var found = false
         for _ in 0..<20 {
-            guard let page = await transcript(session, before: place, keeps: false), !Task.isCancelled else { return nil }
+            guard case .page(let page, _) = await transcript(session, before: place), !Task.isCancelled else { return nil }
             for entry in page.items.reversed() {
                 if found, entry.kind == .prompt, !entry.text.isEmpty { return PassedAnswer.parse(entry.text)?.words ?? entry.text }
                 if entry.id == item { found = true }
@@ -297,16 +333,41 @@ final class MacLink {
     /// `delivery` with the session's `queue` place, none with its `target`. Sent once: a lost reply is
     /// told as unknown, never sent again by itself.
     func sendPrompt(_ text: String, to session: String, target: String, delivery: MobilePromptRequest.Delivery?,
-                    along: [String], seen: Int) async {
+                    along: [String], photos: [PromptDraft.Photo] = [], seen: Int) async {
         let key = draftKey(session), id = UUID().uuidString
         guard !draft(session).sending else { return }
-        drafts[key, default: PromptDraft()].begin(id, text: text, place: delivery == nil ? target : nil, seen: seen)
-        let request = MobilePromptRequest(session: session, text: text, requestID: id, target: target,
+        drafts[key, default: PromptDraft()].begin(id, text: text, photos: photos, place: delivery == nil ? target : nil, seen: seen)
+        var request = MobilePromptRequest(session: session, text: text, requestID: id, target: target,
                                           delivery: delivery?.rawValue, along: along.isEmpty ? nil : along)
+        if !photos.isEmpty {
+            guard let ids = await upload(photos) else {
+                drafts[key]?.end(id, .failed(.offline))
+                return
+            }
+            request.photos = ids
+        }
         let state = await post("/prompt", request)
         drafts[key]?.end(id, state)
         if demo, state == .taken { demoTake(text, id: id, in: session, waits: delivery == .queue) }
     }
+
+    /// nil unless the Mac took them all.
+    private func upload(_ photos: [PromptDraft.Photo]) async -> [String]? {
+        if demo { return photos.map(\.id.uuidString) }
+        guard let mac, let token = Keychain.token() else { return nil }
+        var ids: [String] = []
+        for photo in photos {
+            guard let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/photo",
+                                                      token: token, body: photo.data, timeout: 60), reply.status == 200,
+                  let kept = try? MobileWire.decoder.decode(MobilePhoto.self, from: reply.body) else { return nil }
+            ids.append(kept.id)
+        }
+        return ids
+    }
+
+    func attach(_ photos: [PromptDraft.Photo], to session: String) { drafts[draftKey(session), default: PromptDraft()].add(photos) }
+
+    func removePhoto(_ id: UUID, from session: String) { drafts[draftKey(session)]?.removePhoto(id) }
 
     /// About messages waiting at the Mac.
     func act(_ action: MobileQueueRequest.Action, on items: [String], in session: String, text: String? = nil) async -> PromptDraft.Outgoing.State {
@@ -781,6 +842,12 @@ final class MacLink {
             MobileFinish(session: "claude:6", agent: .claude, title: L("온보딩 화면", "Onboarding screens"),
                          headline: L("첫 화면 애니메이션을 줄였어요", "Toned down the first screen's animation"),
                          finished: now.addingTimeInterval(-7400), opens: true),
+            MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
+                         headline: L("인증 만료를 한곳에서 처리해요", "Expired sign-ins are handled in one place"),
+                         finished: now.addingTimeInterval(-9000), opens: true),
+            MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
+                         headline: L("쓰지 않는 라우트 3개를 지웠어요", "Removed three unused routes"),
+                         finished: now.addingTimeInterval(-15000), opens: true),
         ], today: MobileToday(sessions: 9, seconds: 18_720))
     }
 
@@ -836,7 +903,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }

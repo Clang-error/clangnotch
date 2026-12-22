@@ -6,43 +6,140 @@ struct ConversationsView: View {
     @State private var shown: [String]
     /// The one a message is being written in.
     @State private var writing: String?
+    /// Where the keyboard is, in the window.
+    @State private var keyboard = CGRect.zero
+    /// The panes' lower edge, in the window.
+    @State private var bottom: CGFloat = 0
+    /// The one the person enlarged: it stays so when the keyboard goes.
+    @State private var enlarged: String?
+    @State private var moving: Moving?
+    @State private var places: [String: CGRect] = [:]
+    @State private var picking = false
+    /// Counts the times all were asked for again.
+    @State private var refreshes = 0
+    @State private var refreshing: Set<String> = []
     private let open: (String) -> Void
 
-    init(link: MacLink, session: String, open: @escaping (String) -> Void) {
+    init(link: MacLink, sessions: [String], open: @escaping (String) -> Void) {
         self.link = link
         self.open = open
-        _shown = State(initialValue: [session] + Self.demoOthers)
+        _shown = State(initialValue: sessions + Self.demoOthers)
     }
 
     static let most = UIDevice.current.userInterfaceIdiom == .pad ? 4 : 2
+    static let space = "panes"
+
+    /// A pane on its way to another's place, by its title.
+    private struct Moving {
+        let session: String
+        var by: CGSize
+        var over: String?
+    }
+
+    /// The one that has the whole page: enlarged, or written in over a keyboard.
+    private var alone: String? {
+        guard shown.count > 1 else { return nil }
+        return enlarged ?? (keyboard.height > Self.keyboardBar ? writing : nil)
+    }
+
+    /// What the keyboard takes of the panes while one of them is written in.
+    private var covered: CGFloat {
+        writing == nil || keyboard.isEmpty ? 0 : max(0, bottom + PaneGrid.gap - keyboard.minY)
+    }
 
     var body: some View {
         let split = shown.count > 1
-        PaneGrid(writing: shown.firstIndex { $0 == writing }) {
+        PaneGrid(alone: shown.firstIndex { $0 == alone }, covered: split ? covered : 0) {
             ForEach(shown, id: \.self) { session in
-                TranscriptView(link: link, sessionID: session, pane: split ? .init(close: { close(session) }) : nil, onPass: go) { isWriting in
+                let hidden = alone != nil && alone != session
+                TranscriptView(link: link, sessionID: session, pane: split ? pane(session) : nil, onPass: go) { isWriting in
                     if isWriting { writing = session } else if writing == session { writing = nil }
                 }
+                .scaleEffect(moving?.session == session ? 0.97 : 1)
+                .offset(moving?.session == session ? moving?.by ?? .zero : .zero)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { places[session] = $0 }
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
+                .zIndex(moving?.session == session || alone == session ? 1 : 0)
             }
         }
+        .coordinateSpace(.named(Self.space))
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
         .padding(split ? PaneGrid.gap : 0)
         .animation(.smooth(duration: 0.3), value: shown)
-        .animation(.smooth(duration: 0.25), value: writing)
+        .animation(.smooth(duration: 0.3), value: alone)
+        .animation(.smooth(duration: 0.3), value: covered)
         // Room for this page's own typing only: on an iPad a keyboard can be gone and its room stay.
-        .ignoresSafeArea(writing == nil ? .keyboard : [], edges: .bottom)
+        // Beside others `covered` gives it to the one written in: the rest keep their size.
+        .ignoresSafeArea(split || writing == nil ? .keyboard : [], edges: .bottom)
         .background { ScreenWash() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if split {
                 ToolbarItem(placement: .principal) {
-                    Text(L("세션 \(shown.count)개", "\(shown.count) sessions")).font(TextStep.title)
+                    Button { picking = true } label: {
+                        HStack(spacing: 5) {
+                            Text(link.workspaces.saved.first { $0.sessions == shown }?.name ?? L("세션 \(shown.count)개", "\(shown.count) sessions"))
+                                .font(TextStep.title)
+                            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            if shown.count < Self.most, !others.isEmpty {
+            if split {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RefreshButton(title: L("모두 새로고침", "Refresh All"), running: !refreshing.isEmpty) { refreshes += 1 }
+                }
+            }
+            if shown.count < Self.most, !others.isEmpty || link.workspaces.last.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) { adder }
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        .sheet(isPresented: $picking) {
+            WorkspaceSheet(link: link, shown: shown) {
+                enlarged = nil
+                shown = $0
+            }
+        }
+        .onChange(of: shown, initial: true) { link.workspaces.noteLast(shown) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+            let screen = window.screen
+            keyboard = frame.minY < screen.bounds.maxY ? window.convert(frame, from: screen.coordinateSpace) : .zero
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = .zero }
+    }
+
+    /// The bar shown over a hardware keyboard is lower than this, every keyboard higher.
+    private static let keyboardBar: CGFloat = 160
+
+    private func pane(_ session: String) -> TranscriptView.Pane {
+        .init(place: alone == nil ? .beside : alone == session ? .alone : .hidden, enlarged: enlarged == session, targeted: moving?.over == session, refreshes: refreshes) {
+            shown.removeAll { $0 == session }
+            refreshing.remove(session)
+            if enlarged == session { enlarged = nil }
+        } enlarge: {
+            enlarged = enlarged == session ? nil : session
+        } move: { drag in
+            guard alone == nil else { return }
+            let over = shown.first { $0 != session && places[$0]?.contains(drag.location) == true }
+            moving = Moving(session: session, by: drag.translation, over: over)
+        } drop: {
+            guard let moving else { return }
+            withAnimation(.smooth(duration: 0.3)) {
+                if let from = shown.firstIndex(of: moving.session), let over = moving.over, let to = shown.firstIndex(of: over) {
+                    shown.swapAt(from, to)
+                }
+                self.moving = nil
+            }
+        } onRefreshing: {
+            if $0 { refreshing.insert(session) } else { refreshing.remove(session) }
+        }
     }
 
     private var others: [MobileSession] {
@@ -53,12 +150,16 @@ struct ConversationsView: View {
         Menu {
             Section(L("함께 볼 세션", "Show beside it")) {
                 ForEach(others) { session in
-                    Button { shown.append(session.id) } label: {
+                    Button {
+                        enlarged = nil
+                        shown.append(session.id)
+                    } label: {
                         Text(session.title ?? session.project)
                         Text([session.agent.name, session.title == nil ? nil : session.project].compactMap { $0 }.joined(separator: " · "))
                     }
                 }
             }
+            Button(L("워크스페이스", "Workspaces"), systemImage: "square.stack") { picking = true }
         } label: {
             Image(systemName: Self.most == 2 ? "rectangle.split.1x2" : "rectangle.split.2x2")
         }
@@ -68,12 +169,11 @@ struct ConversationsView: View {
     /// To the session an answer was passed to, for the person's own words.
     private func go(_ session: String) {
         link.writesNext = session
-        guard !shown.contains(session) else { return }
-        open(session)
-    }
-
-    private func close(_ session: String) {
-        shown.removeAll { $0 == session }
+        if shown.contains(session) {
+            if enlarged != nil { enlarged = session }
+        } else {
+            open(session)
+        }
     }
 
     /// `-demoBeside 2,3,4` in a DEBUG build.
@@ -86,15 +186,14 @@ struct ConversationsView: View {
     }
 }
 
-/// One above the other where it is narrow, else two in a row, an odd last one across. Short of room,
-/// as over a keyboard, the row being written in takes it and the others keep their headers.
+/// One above the other where it is narrow, else two in a row, an odd last one across. One `alone`
+/// has it all; the others keep their size, so that nothing moves in them meanwhile.
 private struct PaneGrid: Layout {
-    /// The pane being written in.
-    let writing: Int?
+    let alone: Int?
+    /// The keyboard's part of the height.
+    let covered: CGFloat
 
     static let gap: CGFloat = 8
-    static let header: CGFloat = 44
-    private static let least: CGFloat = 260
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -102,21 +201,24 @@ private struct PaneGrid: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
-        let columns = bounds.width >= 700 && subviews.count > 1 ? 2 : 1
+        let open = CGSize(width: bounds.width, height: max(0, bounds.height - covered))
+        let size = alone == nil ? open : bounds.size
+        let columns = size.width >= 700 && subviews.count > 1 ? 2 : 1
         let rows = (subviews.count + columns - 1) / columns
-        let room = bounds.height - Self.gap * CGFloat(rows - 1)
-        let folded = writing != nil && rows > 1 && room / CGFloat(rows) < Self.least
-        var y = bounds.minY
-        for row in 0..<rows {
-            let height = !folded ? room / CGFloat(rows)
-                : row == writing! / columns ? room - Self.header * CGFloat(rows - 1) : Self.header
-            let indices = (row * columns)..<min((row + 1) * columns, subviews.count)
-            let width = (bounds.width - Self.gap * CGFloat(indices.count - 1)) / CGFloat(indices.count)
-            for (column, index) in indices.enumerated() {
-                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (width + Self.gap), y: y),
-                                      proposal: ProposedViewSize(width: width, height: max(0, height)))
+        let height = (size.height - Self.gap * CGFloat(rows - 1)) / CGFloat(rows)
+        for index in subviews.indices {
+            if index == alone {
+                subviews[index].place(at: bounds.origin, proposal: ProposedViewSize(open))
+                continue
             }
-            y += height + Self.gap
+            let row = index / columns
+            let inRow = min(columns, subviews.count - row * columns)
+            let width = (size.width - Self.gap * CGFloat(inRow - 1)) / CGFloat(inRow)
+            // Hidden, it waits at the bottom: one that only reached into the keyboard's room would be
+            // given all of it down to the screen's edge, and its list would lose its place.
+            let y = alone == nil ? bounds.minY + CGFloat(row) * (height + Self.gap) : bounds.maxY - height
+            subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(index % columns) * (width + Self.gap), y: y),
+                                  proposal: ProposedViewSize(width: width, height: max(0, height)))
         }
     }
 }

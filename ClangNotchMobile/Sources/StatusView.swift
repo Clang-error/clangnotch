@@ -58,7 +58,9 @@ struct StatusView: View {
             .navigationDestination(for: AgentsRoute.self) { route in
                 switch route {
                 case .dashboard: DashboardView(link: link)
-                case .conversation(let session): ConversationsView(link: link, session: session, open: open)
+                case .history(let session): SessionHistory(link: link, session: session)
+                case .conversation(let session): ConversationsView(link: link, sessions: [session], open: open)
+                case .split(let sessions): ConversationsView(link: link, sessions: sessions, open: open)
                 }
             }
             .refreshable { await link.refresh() }
@@ -356,11 +358,21 @@ private struct OpensTranscript<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        if opens, session.hasTranscript {
-            NavigationLink(value: AgentsRoute.conversation(session.id)) { content }
-                .buttonStyle(.plain)
-        } else {
-            content
+        Group {
+            if opens, session.hasTranscript {
+                NavigationLink(value: AgentsRoute.conversation(session.id)) { content }
+                    .buttonStyle(.plain)
+            } else {
+                content
+            }
+        }
+        .contextMenu {
+            if let conversation = session.conversation {
+                Button(L("대화 ID 복사", "Copy Conversation ID"), systemImage: "doc.on.doc") { UIPasteboard.general.string = conversation }
+            }
+            NavigationLink(value: AgentsRoute.history(session.id)) {
+                Label(L("이 세션 기록", "This Session's History"), systemImage: "clock.arrow.circlepath")
+            }
         }
     }
 }
@@ -721,6 +733,12 @@ private struct SettingsSheet: View {
 extension MobileSession {
     /// A Claude session over SSH has none on the Mac.
     var hasTranscript: Bool { !(agent == .claude && host != nil) }
+
+    /// The agent's own id for the conversation: a Claude session's stands after the folder's `#`.
+    var conversation: String? {
+        guard agent == .claude else { return id.split(separator: ":", maxSplits: 1).last.map(String.init) }
+        return id.lastIndex(of: "#").map { String(id[id.index(after: $0)...]) }
+    }
 }
 
 extension MobileAgent {
@@ -767,75 +785,6 @@ private struct SummaryPage: View {
     static func duration(_ seconds: Double) -> String {
         let minutes = Int(seconds / 60), hours = minutes / 60
         return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
-    }
-}
-
-/// 기록: the sessions that finished last, newest first, each opening its conversation where the
-/// Mac has it (an older Mac: only while the session is still listed).
-private struct HistoryPage: View {
-    let finished: [MobileFinish]
-    let sessions: [MobileSession]
-    let opens: Bool
-    @State private var expanded = false
-
-    private static let folded = 4
-
-    private func canOpen(_ finish: MobileFinish) -> Bool {
-        guard opens else { return false }
-        if let known = finish.opens { return known }
-        return sessions.contains { $0.id == finish.session && !($0.agent == .claude && $0.host != nil) }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(finished.prefix(expanded ? finished.count : Self.folded).enumerated()), id: \.element.id) { index, finish in
-                if index > 0 { Hairline().padding(.leading, 44) }
-                if canOpen(finish) {
-                    NavigationLink(value: AgentsRoute.conversation(finish.session)) { row(finish, chevron: true) }
-                        .buttonStyle(.plain)
-                } else {
-                    row(finish, chevron: false)
-                }
-            }
-            if finished.count > Self.folded {
-                Hairline()
-                Button {
-                    withAnimation(.smooth(duration: 0.3)) { expanded.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(expanded ? L("접기", "Less") : L("\(finished.count - Self.folded)개 더", "\(finished.count - Self.folded) more"))
-                        Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
-                    }
-                    .font(TextStep.support.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .tilePadding()
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .tile()
-    }
-
-    private func row(_ finish: MobileFinish, chevron: Bool) -> some View {
-        HStack(spacing: 10) {
-            AgentMark(agent: finish.agent, size: 17)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(finish.title).font(TextStep.title).lineLimit(1)
-                if let headline = finish.headline {
-                    Text(headline).bodyText().lineLimit(1)
-                }
-            }
-            Spacer(minLength: 6)
-            Text(finish.finished.formatted(.relative(presentation: .named)))
-                .supportText().layoutPriority(1)
-            if chevron {
-                Image(systemName: "chevron.right").font(TextStep.support.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.35))
-            }
-        }
-        .tilePadding()
-        .contentShape(Rectangle())
     }
 }
 

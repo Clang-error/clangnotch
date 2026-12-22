@@ -5,6 +5,9 @@ enum AgentsRoute: Hashable {
     case dashboard
     /// A session's conversation, by `MobileSession.id`.
     case conversation(String)
+    case split([String])
+    /// What one session finished.
+    case history(String)
 }
 
 /// A session's conversation, asked of the Mac when it opens (`POST /transcript`): the person's
@@ -29,12 +32,18 @@ struct TranscriptView: View {
     @State private var items: [MobileTranscriptItem] = []
     @State private var before: Int?
     @State private var loaded = false
-    @State private var failed = false
+    @State private var sync = TranscriptSync()
+    /// Asked for by the person.
+    @State private var refreshing = false
+    /// A read passed over while the list moved.
+    @State private var skipped = false
     @State private var loadingOlder = false
     /// The spinner above the oldest row shows.
     @State private var olderInView = false
-    /// The end shows: new rows are followed. Off it, they come in without moving what is read.
     @State private var atEnd = true
+    /// The person left the list at its end: new rows are followed, and the end is kept when the
+    /// size changes. Off it, rows come in without moving what is read.
+    @State private var following = true
     /// A finger or a fling moves the list (iOS 18 on).
     @State private var scrolling = false
     @State private var position: String?
@@ -72,10 +81,27 @@ struct TranscriptView: View {
     }
 
     struct Pane {
+        enum Place { case beside, alone, hidden }
+
+        let place: Place
+        /// By the person, not for the keyboard.
+        let enlarged: Bool
+        /// Another pane is held over it, to change places.
+        let targeted: Bool
+        /// Grows when all are asked for again.
+        let refreshes: Int
         let close: () -> Void
+        let enlarge: () -> Void
+        let move: (DragGesture.Value) -> Void
+        let drop: () -> Void
+        let onRefreshing: (Bool) -> Void
     }
 
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
+    /// Its name goes on after it left the list.
+    @State private var lastName: String?
+    private var name: String? { listedName ?? lastName ?? finish?.title }
+    private var listedName: String? { session.map { $0.title ?? $0.project } }
     /// Opened from 기록 after it left the list.
     private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }
     /// From the id itself ("<agent>:<id>"): the session can leave the list while it is open.
@@ -86,24 +112,37 @@ struct TranscriptView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let pane { header(pane) }
+            if loaded, let trouble = sync.trouble {
+                HStack(spacing: 8) {
+                    Text(Self.line(trouble)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    retry
+                }
+                .font(TextStep.support)
+                .foregroundStyle(StatePalette.waiting)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 32)
+            }
             // The scroll view starts once the first page is in, so it opens at the bottom.
             if loaded {
                 conversation
-            } else if failed {
-                Text(L("대화를 불러오지 못함.", "Couldn't get the conversation."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let trouble = sync.trouble {
+                VStack(spacing: 10) {
+                    Text(Self.line(trouble)).foregroundStyle(.secondary)
+                    retry
+                }
+                .font(.footnote)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .modifier(PaneFrame(on: pane != nil))
+        .modifier(PaneFrame(on: pane != nil, asking: session?.state == .asking, targeted: pane?.targeted == true))
         .toolbar {
             if pane == nil {
                 ToolbarItem(placement: .principal) { title }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await loadNewest() } } label: { Image(systemName: "arrow.clockwise") }
+                    RefreshButton(title: L("새로고침", "Refresh"), running: refreshing) { refresh() }
                 }
             }
         }
@@ -128,32 +167,47 @@ struct TranscriptView: View {
             writing = true
         }
         .onChange(of: writing) { onWriting(writing) }
-        .task {
-            await loadNewest()
-            #if DEBUG
-            if CommandLine.arguments.contains("-demoWriting") { writing = true }
-            #endif
+        .onChange(of: scrolling) { if !scrolling { following = atEnd } }
+        .onChange(of: atEnd) { if !ScrollMotion.known { following = atEnd } }
+        // Its size changes and what is read stays: the end, if that showed.
+        .onChange(of: pane?.place) { _, new in
+            guard following, new != .hidden else { return }
+            Task {
+                endCue += 1
+                try? await Task.sleep(for: .seconds(0.4))
+                endCue += 1
+            }
         }
+        .onChange(of: pane?.refreshes) { refresh() }
+        .onChange(of: listedName, initial: true) { lastName = listedName ?? lastName }
+        .onChange(of: refreshing) { pane?.onRefreshing(refreshing) }
+        #if DEBUG
+        .task(id: loaded) { if loaded, CommandLine.arguments.contains("-demoWriting") { writing = true } }
+        #endif
         // The session asked, was answered or finished: the newest page again. The Mac can take its
         // question's hook seconds after the session shows it waiting (auto mode judges it first).
         .onChange(of: session?.state) { old, new in
             let asking = old == .asking || new == .asking
             Task {
-                await loadNewest(showingEnd: asking || atEnd)
+                await loadNewest(showingEnd: asking || following)
                 for _ in 0..<10 where session?.state == .asking && question == nil {
                     try? await Task.sleep(for: .seconds(1.5))
                     await loadNewest()
                 }
             }
         }
-        // What is written during the work changes no state.
-        .task(id: watch) {
-            guard let watch else { return }
+        // For as long as it is open, listed on the Mac or not: at once when the app comes forward and
+        // when the Mac can be reached again, then what is written during the work, which changes no state.
+        .task(id: Watch(active: phase == .active, working: session?.state == .working, reconnects: link.reconnects)) {
+            guard phase == .active else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: watch)
-                guard !Task.isCancelled else { return }
-                if loaded, !scrolling, !loadingOlder { await loadNewest(showingEnd: atEnd, ifNew: true) }
+                if scrolling || loadingOlder { skipped = true } else { await loadNewest(showingEnd: following, ifNew: true) }
+                try? await Task.sleep(for: sync.pause(working: session?.state == .working))
             }
+        }
+        .onChange(of: scrolling || loadingOlder) { _, busy in
+            guard !busy, skipped else { return }
+            Task { await loadNewest(showingEnd: following, ifNew: true) }
         }
     }
 
@@ -167,14 +221,37 @@ struct TranscriptView: View {
 
     private func passed(_ item: MobileTranscriptItem) -> PassedAnswer? {
         guard let agent = session?.agent ?? agent else { return nil }
-        let title = session?.title ?? session?.project ?? finish?.title ?? agent.name
+        let title = name ?? agent.name
         return PassedAnswer(source: .init(agent: agent, title: title, project: session?.title == nil ? nil : session?.project, at: item.at,
                                           session: sessionID, item: item.id), answer: item.text)
     }
 
-    private var watch: Duration? {
-        guard phase == .active, let session else { return nil }
-        return session.state == .working ? .seconds(3) : .seconds(10)
+    private struct Watch: Equatable {
+        let active: Bool
+        let working: Bool
+        let reconnects: Int
+    }
+
+    private static func line(_ trouble: TranscriptSync.Trouble) -> String {
+        switch trouble {
+        case .unreachable: L("맥에서 대화를 받지 못함.", "Couldn't get the conversation.")
+        case .gone: L("맥에서 이 대화를 찾을 수 없음.", "The Mac no longer has this conversation.")
+        }
+    }
+
+    private var retry: some View {
+        Button(L("다시 시도", "Try Again")) { refresh() }
+            .fontWeight(.semibold)
+            .disabled(refreshing)
+    }
+
+    private func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            await loadNewest(showingEnd: following, ifNew: true)
+            refreshing = false
+        }
     }
 
     private var conversation: some View {
@@ -219,7 +296,8 @@ struct TranscriptView: View {
                 guard !Task.isCancelled else { return }
                 scroll.scrollTo(Self.end, anchor: .bottom)
             }
-            .scrollDismissesKeyboard(.interactively)
+            // Beside others the page changes with the keyboard: it can't follow a finger.
+            .scrollDismissesKeyboard(pane == nil ? .interactively : .immediately)
             .simultaneousGesture(TapGesture().onEnded { writing = false }, including: writing ? .all : .subviews)
             .confirmationDialog(whole?.title ?? "", isPresented: Binding { whole != nil } set: { if !$0 { whole = nil } },
                                 titleVisibility: .visible, presenting: whole) { asked in
@@ -266,6 +344,7 @@ struct TranscriptView: View {
     private struct Whole {
         /// nil: only what waits.
         let text: String?
+        var photos: [PromptDraft.Photo] = []
         let items: [MobileQueue.Item]
 
         var title: String {
@@ -296,18 +375,18 @@ struct TranscriptView: View {
             }
         }
         ForEach(link.draft(sessionID).outgoing) { message in
-            MessageBubble(text: message.text, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
+            MessageBubble(text: message.text, photos: message.photos, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
                 if message.state != .sending, message.state != .taken {
                     Button(message.state == .unknown ? L("한 번 더 보내기", "Send Again") : L("다시 보내기", "Try Again"), systemImage: "arrow.clockwise") {
                         link.removeOutgoing(message.id, in: sessionID)
-                        send(.init(text: message.text, delivery: prompt?.target == nil ? .queue : nil))
+                        send(.init(text: message.text, photos: message.photos, delivery: prompt?.target == nil ? .queue : nil))
                     }
                     .disabled(prompt?.target == nil && prompt?.queue == nil)
                     // The box holds one answer: with two, one would be lost.
                     if link.draft(sessionID).passed == nil || PassedAnswer.parse(message.text) == nil {
                         Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                             link.removeOutgoing(message.id, in: sessionID)
-                            link.takeBack(message.text, in: sessionID)
+                            link.takeBack(message, in: sessionID)
                             writing = true
                         }
                     }
@@ -328,7 +407,7 @@ struct TranscriptView: View {
         if let editing = link.draft(sessionID).editing {
             change(editing.item, to: message.text)
         } else if message.delivery == .now, let queue, queue.together, !queue.items.isEmpty {
-            whole = Whole(text: message.text, items: queue.items)
+            whole = Whole(text: message.text, photos: message.photos, items: queue.items)
         } else {
             deliver(message, along: [])
         }
@@ -339,7 +418,7 @@ struct TranscriptView: View {
         if link.draft(sessionID).message == message.text { link.clearBox(sessionID) }
         Task {
             endCue += 1
-            await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, seen: shown(message.text))
+            await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, photos: message.photos, seen: shown(message.text))
             await link.refresh()
             await loadNewest()
         }
@@ -356,7 +435,7 @@ struct TranscriptView: View {
 
     private func sendWhole(_ asked: Whole) {
         if let text = asked.text {
-            deliver(.init(text: text, delivery: .now), along: asked.items.map(\.id))
+            deliver(.init(text: text, photos: asked.photos, delivery: .now), along: asked.items.map(\.id))
         } else {
             act(.now, on: asked.items)
         }
@@ -370,7 +449,7 @@ struct TranscriptView: View {
         let seen = items.map { shown($0.text) }
         Task {
             let state = await link.act(action, on: ids, in: sessionID)
-            await loadNewest(showingEnd: atEnd)
+            await loadNewest(showingEnd: following)
             acting.subtract(ids)
             guard state != .taken else { return }
             for (item, seen) in zip(items, seen) {
@@ -388,7 +467,7 @@ struct TranscriptView: View {
         Task {
             let state = await link.act(.edit, on: [item], in: sessionID, text: text)
             if state == .taken { link.endEditing(sessionID) } else { link.editFailed(MessageBubble<EmptyView>.note(state) ?? "", in: sessionID) }
-            await loadNewest(showingEnd: atEnd)
+            await loadNewest(showingEnd: following)
             acting.remove(item)
         }
     }
@@ -411,7 +490,7 @@ struct TranscriptView: View {
         case .none: prompt = nil
         case .state(let new):
             // Something happened there that isn't on screen: shown first.
-            if let target = new.target, target != shownTarget { await loadNewest(showingEnd: atEnd) } else { prompt = new }
+            if let target = new.target, target != shownTarget { await loadNewest(showingEnd: following) } else { prompt = new }
         }
     }
 
@@ -424,11 +503,24 @@ struct TranscriptView: View {
     // MARK: Loading
 
     private func loadNewest(showingEnd: Bool = true, ifNew: Bool = false) async {
-        guard let page = await link.transcript(sessionID, before: nil, ifNew: ifNew) else {
-            failed = !loaded
+        skipped = false
+        let turn = sync.ask()
+        let page: MobileTranscript
+        switch await link.transcript(sessionID, before: nil, tag: sync.tag) {
+        case .page(let new, let tag):
+            guard sync.took(turn, tag: tag) else { return }
+            page = new
+        case .same:
+            guard sync.took(turn, tag: sync.tag) else { return }
+            link.settle(sessionID, shown: shown)
+            if showingEnd, !ifNew {
+                position = nil
+                endCue += 1
+            }
             return
+        case .gone: return sync.missed(turn, .gone)
+        case .failed: return sync.missed(turn, .unreachable)
         }
-        failed = false
         let first = !loaded
         // On to what is there: the earlier pages stay.
         if let start = page.items.first, let place = items.firstIndex(where: { $0.id == start.id }) {
@@ -461,7 +553,7 @@ struct TranscriptView: View {
         var cursor = before
         var older: [MobileTranscriptItem] = []
         while let place = cursor, older.isEmpty {
-            guard let page = await link.transcript(sessionID, before: place), page.before != place else { return }
+            guard case .page(let page, _) = await link.transcript(sessionID, before: place), page.before != place else { return }
             older = page.items
             cursor = page.before
         }
@@ -573,7 +665,7 @@ struct TranscriptView: View {
     private func header(_ pane: Pane) -> some View {
         HStack(spacing: 6) {
             if let agent = session?.agent ?? agent { AgentMark(agent: agent, size: 16) }
-            Text(session?.title ?? session?.project ?? finish?.title ?? "")
+            Text(name ?? "")
                 .font(TextStep.title)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -591,6 +683,20 @@ struct TranscriptView: View {
                 .foregroundStyle(session.state == .asking ? StatePalette.waiting : Color.primary.opacity(0.8))
                 .fixedSize()
             }
+            RefreshButton(title: L("새로고침", "Refresh"), running: refreshing) { refresh() }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 36, height: 44)
+                .buttonStyle(.plain)
+            Button(action: pane.enlarge) {
+                Image(systemName: pane.enlarged ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(pane.enlarged ? L("원래 크기로", "Restore") : L("크게 보기", "Enlarge"))
             Button(action: pane.close) {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
@@ -603,13 +709,18 @@ struct TranscriptView: View {
         }
         .padding(.leading, 14)
         .frame(height: 44)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2, perform: pane.enlarge)
+        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .named(ConversationsView.space))
+            .onChanged(pane.move)
+            .onEnded { _ in pane.drop() })
     }
 
     private var title: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
                 if let agent { AgentMark(agent: agent, size: 16) }
-                Text(session?.title ?? session?.project ?? finish?.title ?? "")
+                Text(name ?? "")
                     .font(TextStep.title)
                     .lineLimit(1)
             }
@@ -652,14 +763,21 @@ struct TranscriptView: View {
 
 private struct PaneFrame: ViewModifier {
     let on: Bool
+    let asking: Bool
+    let targeted: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: on ? 20 : 0, style: .continuous)
         content
-            // Down to its header alone over a keyboard, whatever the message box needs.
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             .background { if on { Color.clear.tile() } }
             .clipShape(shape, style: FillStyle())
+            .overlay {
+                if on, targeted || asking {
+                    shape.strokeBorder(targeted ? Color.primary.opacity(0.85) : StatePalette.waiting.opacity(0.7), lineWidth: targeted ? 2.5 : 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(shape)
     }
 }
@@ -684,6 +802,7 @@ private struct PullsDown: ViewModifier {
 private struct MessageBox: View {
     struct Message {
         let text: String
+        var photos: [PromptDraft.Photo] = []
         /// nil: a turn of its own.
         let delivery: MobilePromptRequest.Delivery?
     }
@@ -696,6 +815,10 @@ private struct MessageBox: View {
     var writing: FocusState<Bool>.Binding
     let openPassed: (PassedAnswer) -> Void
     let send: (Message) -> Void
+    @State private var editing = false
+    @State private var opening = false
+    @State private var picking = false
+    @State private var trouble: String?
 
     private var draft: PromptDraft { link.draft(session) }
     private var blank: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -723,49 +846,105 @@ private struct MessageBox: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
             }
-            VStack(spacing: 0) {
-                if targeted {
-                    PassedSlot(replaces: draft.passed != nil)
-                } else if let passed = draft.passed {
-                    PassedCard(answer: passed) { openPassed(passed) } remove: { link.pass(nil, to: session) }
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu {
+                    Button(L("텍스트 파일 열기", "Open Text File"), systemImage: "doc.text") { opening = true }
+                    Button(L("전체 화면 편집", "Edit Full Screen"), systemImage: "arrow.up.left.and.arrow.down.right") { editing = true }
+                    if link.status?.features?.photos == true, draft.editing == nil, draft.photos.count < MobilePhoto.most {
+                        Button(L("사진 첨부", "Attach Photos"), systemImage: "photo") { picking = true }
+                        if UIPasteboard.general.hasImages {
+                            Button(L("사진 붙여넣기", "Paste Photo"), systemImage: "doc.on.clipboard") {
+                                Task { link.attach(await PromptDraft.Photo.pasted(), to: session) }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
-                HStack(alignment: .bottom, spacing: 4) {
-                    TextField(draft.passed == nil ? L("메시지", "Message") : L("추가 지시", "Your request"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
-                        .lineLimit(1...6)
-                        .focused(writing)
-                        .padding(.leading, 16)
-                        .padding(.vertical, 11)
-                    sendButton
-                        .buttonStyle(.plain)
-                        .disabled(!ready)
-                        .accessibilityLabel(L("보내기", "Send"))
-                        .padding(5)
+                .buttonStyle(.plain)
+                .menuOrder(.fixed)
+                .glassCapsule()
+                .accessibilityLabel(L("추가", "Add"))
+                VStack(spacing: 0) {
+                    if targeted {
+                        PassedSlot(replaces: draft.passed != nil)
+                    } else if let passed = draft.passed {
+                        PassedCard(answer: passed) { openPassed(passed) } remove: { link.pass(nil, to: session) }
+                    }
+                    if !draft.photos.isEmpty {
+                        PhotoStrip(photos: draft.photos) { link.removePhoto($0, from: session) }
+                            .padding([.horizontal, .top], 10)
+                    }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        TextField(draft.passed == nil ? L("메시지", "Message") : L("추가 지시", "Your request"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
+                            .lineLimit(1...6)
+                            .focused(writing)
+                            .padding(.leading, 16)
+                            .padding(.vertical, 11)
+                        sendButton
+                            .buttonStyle(.plain)
+                            .disabled(!ready)
+                            .accessibilityLabel(L("보내기", "Send"))
+                            .padding(5)
+                    }
+                    if draft.text.count >= Self.long || !fits {
+                        HStack(spacing: 10) {
+                            Button { editing = true } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(TextStep.support.weight(.semibold))
+                                    .frame(width: 36, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(L("전체 화면 편집", "Edit Full Screen"))
+                            MessageSize(message: draft.message, fits: fits)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 8)
+                        .padding(.bottom, 6)
+                    }
                 }
+                .glassRounded(22)
+                .modifier(PullsDown(writing: writing))
             }
-            .glassRounded(22)
-            .modifier(PullsDown(writing: writing))
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: 680)
         .padding(.bottom, 6)
+        .fullScreenCover(isPresented: $editing) { MessageEditor(link: link, session: session) }
+        .modifier(OpensTextFile(link: link, session: session, showing: $opening) {
+            trouble = $0
+            if $0 == nil { editing = true }
+        })
+        .modifier(PicksPhotos(link: link, session: session, showing: $picking) {
+            trouble = L("읽을 수 없는 사진이 있어 뺌.", "Left out a photo that couldn't be read.")
+        })
+        .onChange(of: draft.text) { trouble = nil }
     }
+
+    /// From here its length shows, with a way to the whole screen.
+    private static let long = 200
 
     @ViewBuilder
     private var sendButton: some View {
         let waits = prompt.target == nil && prompt.queue != nil && draft.editing == nil
         if waits, prompt.waitsOnly != true {
             Menu {
-                Button { send(.init(text: draft.message, delivery: .now)) } label: {
+                Button { send(.init(text: draft.message, photos: draft.photos, delivery: .now)) } label: {
                     Label(L("바로 보내기", "Send Now"), systemImage: "bolt.fill")
                     Text(L("하던 작업에 바로 전달", "Goes into the running work"))
                 }
-                Button { send(.init(text: draft.message, delivery: .queue)) } label: {
+                Button { send(.init(text: draft.message, photos: draft.photos, delivery: .queue)) } label: {
                     Label(L("대기열에 추가", "Add to Queue"), systemImage: "clock")
                     Text(L("현재 단계가 끝나면 전달", "Goes in once this step is done"))
                 }
-            } label: { arrow } primaryAction: { send(.init(text: draft.message, delivery: .queue)) }
+            } label: { arrow } primaryAction: { send(.init(text: draft.message, photos: draft.photos, delivery: .queue)) }
         } else {
-            Button { send(.init(text: draft.message, delivery: waits ? .queue : nil)) } label: { arrow }
+            Button { send(.init(text: draft.message, photos: draft.photos, delivery: waits ? .queue : nil)) } label: { arrow }
         }
     }
 
@@ -788,7 +967,7 @@ private struct MessageBox: View {
             let over = draft.message.count - MobilePromptRequest.maxCharacters
             return (over > 0 ? L("\(over)자가 넘쳐 보낼 수 없음.", "\(over) characters too long to send.") : L("너무 길어서 보낼 수 없음.", "Too long to send."), true)
         }
-        if let refusal = draft.refusal { return (refusal, true) }
+        if let refusal = draft.refusal ?? trouble { return (refusal, true) }
         if offline { return (L("맥과 연결이 끊김.", "The Mac can't be reached."), false) }
         switch prompt.blocked.flatMap(MobilePromptState.Block.init(rawValue:)) {
         case .draft: return (L("맥 입력칸에 쓰던 글이 있음.", "The Mac's prompt box has unsent text."), false)
@@ -823,6 +1002,7 @@ private struct BubbleShape: ViewModifier {
 /// A message the conversation doesn't hold yet, with what became of it.
 private struct MessageBubble<Actions: View>: View {
     let text: String
+    var photos: [PromptDraft.Photo] = []
     let state: MessageState
     let note: String?
     @ViewBuilder let actions: () -> Actions
@@ -834,6 +1014,7 @@ private struct MessageBubble<Actions: View>: View {
                 mark.frame(width: 18, height: 18).padding(.bottom, 10)
                 let parsed = PassedAnswer.parse(text)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if !photos.isEmpty { PhotoStrip(photos: photos).defaultScrollAnchor(.trailing) }
                     if let parsed { PassedFold(answer: parsed.passed) }
                     Text(parsed?.words ?? text)
                         .foregroundStyle(state == .waiting ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
@@ -898,6 +1079,7 @@ extension MessageBubble where Actions == EmptyView {
         switch reason.flatMap(MobilePromptReply.Reason.init(rawValue:)) {
         case .changed: L("맥에서 대화가 더 진행돼 보내지 않음.", "Not sent: the conversation moved on at the Mac.")
         case .gone: L("대기 중인 메시지가 바뀌어 보내지 않음.", "Not sent: the waiting messages changed meanwhile.")
+        case .photo: L("맥에 사진이 남아 있지 않아 보내지 않음.", "Not sent: the Mac no longer has the photo.")
         case .command: L("명령어는 보낼 수 없음.", "Commands can't be sent.")
         case .mention: L("@파일로 끝나는 글은 보낼 수 없음.", "A message can't end with an @file.")
         case .backslash: L("\\로 끝나는 메시지는 보낼 수 없음.", "A message can't end with \\.")
@@ -1006,6 +1188,7 @@ private struct InView: ViewModifier {
 
 private struct ScrollMotion: ViewModifier {
     @Binding var moving: Bool
+    static let known: Bool = if #available(iOS 18, *) { true } else { false }
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
@@ -1317,5 +1500,29 @@ struct MarkdownText: View {
             styled[run.range].backgroundColor = Color.primary.opacity(0.09)
         }
         return Text(styled)
+    }
+}
+
+/// Turns while it runs, a whole turn at the least.
+struct RefreshButton: View {
+    let title: String
+    let running: Bool
+    let action: () -> Void
+    @State private var turns = 0.0
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.clockwise")
+                .rotationEffect(.degrees(turns * 360))
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .task(id: running) {
+            guard running else { return }
+            repeat {
+                withAnimation(.linear(duration: 0.7)) { turns += 1 }
+                try? await Task.sleep(for: .seconds(0.7))
+            } while !Task.isCancelled
+        }
     }
 }

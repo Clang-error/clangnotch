@@ -12,6 +12,13 @@ struct PromptDraft: Equatable {
         case offline
     }
 
+    /// A JPEG that goes with the text.
+    struct Photo: Equatable, Identifiable {
+        let id = UUID()
+        let data: Data
+        static func == (a: Photo, b: Photo) -> Bool { a.id == b.id }
+    }
+
     struct Outgoing: Equatable, Identifiable {
         enum State: Equatable {
             case sending
@@ -23,6 +30,7 @@ struct PromptDraft: Equatable {
 
         let id: String
         let text: String
+        var photos: [Photo] = []
         var state: State
         /// How often the conversation showed this text before.
         let seen: Int
@@ -36,6 +44,7 @@ struct PromptDraft: Equatable {
     /// Another session's answer that goes along, apart from the text.
     private(set) var passed: PassedAnswer? { didSet { block = passed?.block } }
     private var block: String?
+    private(set) var photos: [Photo] = []
     private(set) var outgoing: [Outgoing] = []
     /// The place in the session a message went to, or may have: nothing more goes there.
     private(set) var spent: String?
@@ -47,7 +56,7 @@ struct PromptDraft: Equatable {
     init(text: String = "") { self.text = text }
 
     static func == (a: PromptDraft, b: PromptDraft) -> Bool {
-        a.text == b.text && a.passed == b.passed && a.outgoing == b.outgoing && a.spent == b.spent && a.refusal == b.refusal
+        a.text == b.text && a.passed == b.passed && a.photos == b.photos && a.outgoing == b.outgoing && a.spent == b.spent && a.refusal == b.refusal
             && a.editing?.item == b.editing?.item && a.editing?.before == b.editing?.before && a.editing?.passed == b.editing?.passed
     }
 
@@ -67,14 +76,23 @@ struct PromptDraft: Equatable {
         refusal = nil
     }
 
+    mutating func add(_ new: [Photo]) {
+        photos = Array((photos + new).prefix(MobilePhoto.most))
+        refusal = nil
+    }
+
+    mutating func removePhoto(_ id: UUID) { photos.removeAll { $0.id == id } }
+
     /// Sent: nothing stands in the box.
     mutating func clear() {
         write("")
         passed = nil
+        photos = []
     }
 
     /// A message that didn't go, back under what stands in the box.
-    mutating func takeBack(_ message: String) {
+    mutating func takeBack(_ message: String, photos old: [Photo] = []) {
+        add(old)
         let parsed = PassedAnswer.parse(message)
         let words = parsed?.words ?? message
         write(text.isEmpty ? words : text + "\n" + words)
@@ -82,8 +100,8 @@ struct PromptDraft: Equatable {
     }
 
     /// `place`: a turn's own `target`, which takes one message; nil for a queue, which takes more.
-    mutating func begin(_ id: String, text message: String, place: String?, seen: Int) {
-        outgoing.append(.init(id: id, text: message, state: .sending, seen: seen))
+    mutating func begin(_ id: String, text message: String, photos: [Photo] = [], place: String?, seen: Int) {
+        outgoing.append(.init(id: id, text: message, photos: photos, state: .sending, seen: seen))
         if let place { spent = place }
     }
 

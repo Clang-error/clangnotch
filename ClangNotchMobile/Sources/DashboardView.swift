@@ -49,6 +49,19 @@ struct DashboardView: View {
                     Text(link.status?.macName ?? link.mac?.name ?? "Mac").font(TextStep.title)
                 }
             }
+            let start = link.splitStart
+            if start.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: AgentsRoute.split(start)) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rectangle.split.2x2")
+                            Text(L("분할 화면", "Split View"))
+                        }
+                        .font(TextStep.title)
+                        .padding(.horizontal, 6)
+                    }
+                }
+            }
         }
         .toolbar(.hidden, for: .tabBar)
         .refreshable { await link.refresh() }

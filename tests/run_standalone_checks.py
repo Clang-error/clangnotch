@@ -184,6 +184,7 @@ checks = [
                             "ClangNotch/Core/Mobile/PromptLedger.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                             "ClangNotch/Core/Mobile/ClaudeQueue.swift", "ClangNotchMobile/Sources/PromptDraft.swift",
                             "ClangNotchMobile/Sources/PassedAnswer.swift"], L),
+    ("MobileSyncChecks", ["ClangNotchMobile/Sources/TranscriptSync.swift"], ""),
     ("CodexPromptChecks", ["ClangNotch/Core/Codex/CodexDaemonIPC.swift", "ClangNotch/Core/Codex/CodexAppIPC.swift"], ""),
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift",
                     "ClangNotch/Core/Helpers/DisclaimedLaunch.swift"], ""),
