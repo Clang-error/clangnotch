@@ -223,9 +223,9 @@ final class SoftwareVolume {
 
         let excluded = [me] + AudioMixerManager.shared.tappedProcessObjects + Self.excludedAppProcessObjects()
         let key = uid + excluded.map(String.init).joined(separator: ",")
-        if let session, key == sessionKey {
+        if let session, session.outputUID == uid {
             session.gainBox.value = gain
-            return
+            if key == sessionKey { return }
         }
         guard !building, key != failedKey else { return }
         building = true
@@ -238,15 +238,18 @@ final class SoftwareVolume {
             await MainActor.run {
                 let shared = SoftwareVolume.shared
                 shared.building = false
-                // Swap new for old so nothing slips out unmuted in between.
-                let old = shared.session
-                shared.session = fresh
-                shared.sessionKey = fresh == nil ? nil : key
-                if let old { Task.detached(priority: .userInitiated) { old.stop() } }
-                guard fresh != nil else {
+                if fresh == nil {
                     shared.failedKey = key
                     debugLog("[SoftwareVolume] tap failed for \(uid)")
-                    return
+                }
+                // The one in place still turns this output down; the new one may only have failed
+                // on a process that quit meanwhile, which `apply()` then leaves out.
+                if fresh != nil || shared.session?.outputUID != uid {
+                    // Swap new for old so nothing slips out unmuted in between.
+                    let old = shared.session
+                    shared.session = fresh
+                    shared.sessionKey = fresh == nil ? nil : key
+                    if let old { Task.detached(priority: .userInitiated) { old.stop() } }
                 }
                 shared.apply()
             }
