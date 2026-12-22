@@ -557,6 +557,8 @@ enum ClaudeOAuthToken {
         task.standardError = FileHandle.nullDevice
         do {
             try task.run()
+            // Should it exit without reading, get an error instead of a fatal SIGPIPE.
+            _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
             try? stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8))
             try? stdin.fileHandleForWriting.close()
             task.waitUntilExit()
