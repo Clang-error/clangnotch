@@ -556,11 +556,14 @@ struct TrayArgumentsEditor: View {
     @State private var allChips = false
     @Environment(\.notchTyping) private var notchTyping
     @State private var editing = false
-    @State private var draft = ""
     @FocusState private var focused: Bool
     @State private var width: CGFloat = 0
 
     private var text: String { manager.arguments[script.id] ?? "" }
+    private var typed: Binding<String> {
+        Binding(get: { text },
+                set: { manager.setArguments($0.replacingOccurrences(of: "\n", with: " "), for: script.id, save: false) })
+    }
 
     /// The script's first usage form (`[host] [sub|main|all] [out.png]`) while the field is empty.
     private var placeholder: String {
@@ -597,7 +600,7 @@ struct TrayArgumentsEditor: View {
     private var field: some View {
         Group {
             if editing {
-                TextField(placeholder, text: $draft)
+                TextField(placeholder, text: typed)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit {
@@ -606,9 +609,6 @@ struct TrayArgumentsEditor: View {
                     }
                     .onExitCommand { stopEditing() }
                     .onChange(of: focused) { _, now in if !now, editing { stopEditing() } }
-                    .onChange(of: draft) { _, text in
-                        manager.setArguments(text.replacingOccurrences(of: "\n", with: " "), for: script.id, save: false)
-                    }
             } else {
                 Text(text.isEmpty ? placeholder : text)
                     .foregroundColor(NotchPalette.ink.opacity(text.isEmpty ? 0.35 : 0.9))
@@ -637,14 +637,13 @@ struct TrayArgumentsEditor: View {
 
     private func startEditing() {
         guard !editing else { return }
-        draft = text
         editing = true
         notchTyping(true)
         DispatchQueue.main.async { focused = true }
     }
 
     private func stopEditing() {
-        manager.setArguments(draft.replacingOccurrences(of: "\n", with: " "), for: script.id)
+        manager.setArguments(text, for: script.id)
         editing = false
         focused = false
         notchTyping(false)
@@ -656,7 +655,7 @@ struct TrayArgumentsEditor: View {
             let shown = allChips ? all.count : TrayChipFit.count(all.map(\.name), width: width, rows: 2)
             TrayChipFlow(spacing: 5) {
                 ForEach(all.prefix(shown), id: \.name) { option in
-                    TrayOptionChip(title: option.name, picked: manager.contains(option, in: editing ? draft : text)) {
+                    TrayOptionChip(title: option.name, picked: manager.contains(option, in: text)) {
                         if editing { stopEditing() }
                         manager.toggle(option, for: script.id)
                     }
@@ -811,7 +810,7 @@ private struct TrayPaneView: View {
             Group {
                 switch pane {
                 case .output(let path):
-                    if let run = manager.runs[path] { TrayOutputPane(manager: manager, run: run) }
+                    if let run = manager.runs[path] { TrayOutputPane(manager: manager, script: script, run: run) }
                 case .confirm:
                     if let script { TrayConfirmPane(manager: manager, script: script) }
                 case .code:
@@ -839,6 +838,8 @@ private struct TrayPaneView: View {
 
 private struct TrayOutputPane: View {
     let manager: TrayManager
+    /// Nil once it left the list: it can't run again.
+    let script: TrayScript?
     @ObservedObject var run: TrayRun
 
     var body: some View {
@@ -877,8 +878,7 @@ private struct TrayOutputPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.automatic)
-                .onChange(of: run.lines.count) { reader.scrollTo("end", anchor: .bottom) }
-                .onChange(of: run.partial) { reader.scrollTo("end", anchor: .bottom) }
+                .onChange(of: run.revision) { reader.scrollTo("end", anchor: .bottom) }
                 .onAppear { reader.scrollTo("end", anchor: .bottom) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -887,8 +887,8 @@ private struct TrayOutputPane: View {
                 if run.isRunning {
                     PeekBarButton(title: L("중지", "Stop"), icon: "stop.fill", action: { manager.stop(run.scriptPath) })
                 } else {
-                    PeekBarButton(title: L("다시 실행", "Run again"), icon: "arrow.clockwise") {
-                        if let script = manager.scripts.first(where: { $0.id == run.scriptPath }) { manager.run(script) }
+                    if let script {
+                        PeekBarButton(title: L("다시 실행", "Run again"), icon: "arrow.clockwise") { manager.run(script) }
                     }
                     PeekBarButton(title: L("출력 복사", "Copy output"), style: .ghost) { manager.copyOutput(run.scriptPath) }
                 }
@@ -995,7 +995,9 @@ struct TrayConfirmPane: View {
         .task(id: "\(script.id)#\(manager.confirmRevision)") {
             shown = nil
             let url = script.url
-            shown = await Task.detached { Self.read(url) }.value
+            let read = await Task.detached { Self.read(url) }.value
+            guard !Task.isCancelled else { return }
+            shown = read
         }
     }
 
@@ -1437,8 +1439,4 @@ struct TrayDoneDropdownView: View {
         .padding(.top, 10)
         .id(end.id)
     }
-}
-
-extension TrayRunEnd {
-    var elapsedText: String { TrayOutputPane.duration(elapsed) }
 }
