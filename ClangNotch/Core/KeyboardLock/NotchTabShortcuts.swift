@@ -40,6 +40,9 @@ final class NotchTabShortcuts {
         Int64(kVK_ANSI_5): 4, Int64(kVK_ANSI_6): 5, Int64(kVK_ANSI_7): 6, Int64(kVK_ANSI_8): 7
     ]
 
+    /// How many tabs have a number.
+    static var count: Int { digitKeyCodes.count }
+
     private func startTap() -> Bool {
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()

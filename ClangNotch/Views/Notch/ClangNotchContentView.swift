@@ -1216,7 +1216,7 @@ struct ClangNotchContentView: View {
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0, field: $1) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
-        // ⌘1–⌘7 pick the nth visible tab, but only while open: the tap that supplies them
+        // ⌘1–⌘8 pick the nth visible tab, but only while open: the tap that supplies them
         // is created on open and torn down on close, so nothing is intercepted otherwise.
         .onChange(of: notchVM.notchState) { _, state in
             NotchTabShortcuts.shared.setActive(state == .open)
@@ -2046,7 +2046,7 @@ struct ClangNotchContentView: View {
                 NotchNavigationButton(mode: mode, selected: activeMode == mode,
                                       needsAttention: mode == .ai && attentionCount > 0,
                                       namespace: chipNamespace, matchID: matchID,
-                                      shortcut: commandHeld && index < 7 ? index + 1 : nil) {
+                                      shortcut: commandHeld && index < NotchTabShortcuts.count ? index + 1 : nil) {
                     withAnimation(modeSwitchAnimation) {
                         expandedMode = mode
                     }
