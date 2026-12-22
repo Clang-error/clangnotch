@@ -312,6 +312,8 @@ struct MobilePromptState: Codable, Equatable {
         case draft
         /// A menu, the transcript view or an editor covers the prompt box.
         case covered
+        /// Stopped in the Codex app, which then sends nothing that waits until the person goes on.
+        case stopped
     }
 
     /// The session's place now, given back with the message: it no longer fits once anything
@@ -322,6 +324,8 @@ struct MobilePromptState: Codable, Equatable {
     /// While the agent works: given back in place of `target` with a message that is to wait, or
     /// to go into the running work.
     var queue: String?
+    /// Nothing can go into the running work here (the Codex app's own conversations).
+    var waitsOnly: Bool?
 }
 
 struct MobilePromptStateRequest: Codable {
@@ -396,7 +400,7 @@ struct MobilePromptReply: Codable, Equatable {
         case gone
         /// Another message for it is on its way, or the id came with another message.
         case busy
-        case working, asking, draft, covered
+        case working, asking, draft, covered, stopped
         /// The switch is off, or the session can't be reached.
         case unavailable
     }
