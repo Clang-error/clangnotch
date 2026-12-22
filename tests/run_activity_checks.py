@@ -1021,6 +1021,20 @@ swift += '''}
             direct.mergeRateLimits(CodexRateLimits(primary: CodexRateLimitWindow(usedPercent: 3, windowMinutes: 300, resetsAt: nil)), at: Date())
             precondition(direct.rateLimits.limitReached, "The app-server's own verdict isn't lifted by a rollout")
 
+            let weekly = CodexFixture(), noon = Date()
+            func week(_ percent: Double, _ minute: Double) {
+                weekly.mergeRateLimits(CodexRateLimits(secondary: CodexRateLimitWindow(usedPercent: percent, windowMinutes: 10_080, resetsAt: nil)),
+                                       at: noon.addingTimeInterval(minute * 60))
+            }
+            week(90, 0)
+            weekly.markUsageLimitExceeded(at: noon.addingTimeInterval(600))
+            weekly.markUsageLimitExceeded(at: noon.addingTimeInterval(60))
+            week(95, 5)
+            precondition(weekly.rateLimits.limitReached && weekly.rateLimits.secondary?.usedPercent == 100,
+                         "Another rollout's older end, read later, doesn't move the time back")
+            week(2, 11)
+            precondition(!weekly.rateLimits.limitReached && weekly.rateLimits.secondary?.usedPercent == 2)
+
             try write("a", #"{"type":"event_msg","payload":{"type":"token_count","rate_limits":null}}"# + "\\n")
             try FileManager.default.removeItem(at: folder.appendingPathComponent("rollout-b.jsonl"))
             let none = scanned()

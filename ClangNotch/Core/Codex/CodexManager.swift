@@ -1078,7 +1078,7 @@ final class CodexManager: ObservableObject {
     }
 
     private func markUsageLimitExceeded(at timestamp: Date) {
-        guard timestamp >= primaryRateLimitUpdatedAt else { return }
+        guard timestamp >= max(primaryRateLimitUpdatedAt, secondaryRateLimitUpdatedAt, outOfUsageAt ?? .distantPast) else { return }
         if !rateLimits.limitReached || outOfUsageAt != nil { outOfUsageAt = timestamp }
         rateLimits.limitReached = true
         if let primary = rateLimits.primary {
