@@ -498,6 +498,7 @@ struct ChatQuestionDropdownView: View {
         }
         .padding(.top, 8)
         .id(item.id)
+        .onChange(of: item.id) { confirmingID = nil }
     }
 }
 
