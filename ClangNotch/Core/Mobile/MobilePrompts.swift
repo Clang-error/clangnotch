@@ -291,10 +291,10 @@ final class MobilePrompts {
             let texts = ClaudeQueue.read(transcript).items.map(\.text)
             let start = (try? FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? UInt64) ?? 0
             let pressed = terminal.sendNow()
-            // Out of the queue can also be back in the Mac's box: the helper's route wants to see them go in.
+            // Out of the queue can also be back in the Mac's box.
             for _ in 0..<50 where pressed || !place.isHelper {
                 if Set(ClaudeQueue.read(transcript).items.map(\.id)).isDisjoint(with: request.items),
-                   !place.isHelper || texts.allSatisfy({ ClaudeProcess.took($0, transcript: transcript, after: start, needsOrigin: true) == .sent }) {
+                   texts.allSatisfy({ ClaudeProcess.took($0, transcript: transcript, after: start) == .sent }) {
                     return terminal.finish(.init(.sent))
                 }
                 Thread.sleep(forTimeInterval: 0.1)
@@ -347,7 +347,7 @@ final class MobilePrompts {
                 box: { terminal.box(listing: $0) }, type: terminal.type, paste: terminal.paste,
                 submit: delivery == .now ? terminal.sendNow : terminal.submit,
                 recorded: { text in
-                    switch ClaudeProcess.took(text, transcript: transcript, after: UInt64(start), needsOrigin: place.isHelper) {
+                    switch ClaudeProcess.took(text, transcript: transcript, after: UInt64(start)) {
                     case .queued where delivery == .now: nil
                     case let outcome: outcome
                     }
@@ -486,9 +486,9 @@ final class MobilePrompts {
             MobilePrompts.target("claude queue", conversation, String(pid), secret: secret)
         }
 
-        /// `needsOrigin`: only one Claude Code itself tells the person typed is in; where it tells nothing,
+        /// Sent only where Claude Code itself says that the person typed it; where it says nothing,
         /// that isn't known.
-        static func took(_ text: String, transcript: URL, after offset: UInt64, needsOrigin: Bool) -> MobilePromptReply.Outcome? {
+        static func took(_ text: String, transcript: URL, after offset: UInt64) -> MobilePromptReply.Outcome? {
             guard let file = try? FileHandle(forReadingFrom: transcript) else { return nil }
             defer { try? file.close() }
             guard (try? file.seek(toOffset: offset)) != nil, let data = try? file.readToEnd() else { return nil }
@@ -499,7 +499,7 @@ final class MobilePrompts {
                 if let prompt = ClaudeQueue.prompt(entry), "\n\(prompt)\n".contains("\n\(text)\n") {
                     switch ClaudeQueue.origin(entry) {
                     case "human": return .sent
-                    case nil: return needsOrigin ? .unknown : .sent
+                    case nil: return .unknown
                     default: continue
                     }
                 }
