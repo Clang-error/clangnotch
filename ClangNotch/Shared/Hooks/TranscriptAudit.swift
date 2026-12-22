@@ -693,14 +693,12 @@ enum TranscriptAudit {
         var commands = command.map { [$0] } ?? []
         if let command, let spelled = ShellSyntax.read(command)?.spelledOut, spelled != command { commands.append(spelled) }
         for command in commands where shellTools.contains(toolName) {
-            if command.contains("<<") {
-                for entry in extractHeredocFileWrites(command) {
-                    guard let body = cappedScanText(entry.body) else { continue }
-                    let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
-                    if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body, path: entry.path) {
-                        let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
-                        if !found.contains(normalized) { found.append(normalized) }
-                    }
+            for entry in extractHeredocFileWrites(command) + extractPatchFileWrites(command) {
+                guard let body = cappedScanText(entry.body) else { continue }
+                let hasShebang = body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#!")
+                if (isScriptPath(entry.path) || hasShebang), isSuspiciousScriptBody(body, path: entry.path) {
+                    let normalized = entry.path.replacingOccurrences(of: "\\", with: "/")
+                    if !found.contains(normalized) { found.append(normalized) }
                 }
             }
             let strippedCommand = stripFileWriteHeredocBodies(command).kept
@@ -1224,7 +1222,22 @@ enum TranscriptAudit {
         return matches(nonShellHeredocClauseRegex, in: heredocClause)
     }
 
+    /// The lines a patch run from a shell adds, by file.
+    private static func extractPatchFileWrites(_ command: String) -> [(path: String, body: String)] {
+        guard command.contains("apply_patch") else { return [] }
+        var results: [(path: String, body: String)] = []
+        for line in command.split(separator: "\n", omittingEmptySubsequences: false) {
+            if let header = ["*** Add File: ", "*** Update File: ", "*** Move to: "].first(where: line.hasPrefix) {
+                results.append((line.dropFirst(header.count).trimmingCharacters(in: .whitespaces), ""))
+            } else if line.hasPrefix("+"), !results.isEmpty {
+                results[results.count - 1].body += line.dropFirst() + "\n"
+            }
+        }
+        return results
+    }
+
     private static func extractHeredocFileWrites(_ command: String) -> [(path: String, body: String)] {
+        guard command.contains("<<") else { return [] }
         var results: [(path: String, body: String)] = []
         var activePath: String?
         var activeDelimiter: String?
