@@ -1229,8 +1229,11 @@ final class ClaudeCodeManager: ObservableObject {
               toolName != questionToolName else { return }
         catchUp(transcript: path)
         guard let sessionId = sessionId(forTranscript: path) else { return }
-        let isSubagent = json["agent_id"] != nil
-        sessionStates[sessionId]?.promptedCall = isSubagent ? nil : ClaudeToolCall(name: toolName, input: json["tool_input"])
+        if json["agent_id"] == nil {
+            sessionStates[sessionId]?.promptedCalls.append(ClaudeToolCall(name: toolName, input: json["tool_input"]))
+        } else {
+            sessionStates[sessionId]?.promptedCalls = []
+        }
         syncStateIfSelected(sessionId)
     }
 
@@ -1240,6 +1243,7 @@ final class ClaudeCodeManager: ObservableObject {
         for (sessionId, state) in sessionStates where state.needsPermission {
             guard let record = registryRecord(of: sessionId) else { continue }
             if record.isWaiting {
+                guard !state.promptSeenWaiting else { continue }
                 sessionStates[sessionId]?.promptSeenWaiting = true
                 syncStateIfSelected(sessionId)
             } else if state.promptSeenWaiting {

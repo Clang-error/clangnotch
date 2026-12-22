@@ -137,27 +137,34 @@ struct ClaudeTranscriptEdgeChecks {
         // A permission prompt while tools run side by side.
         let siteA = toolUse("web_a", "WebFetch", ["url": "https://a.example", "prompt": "read"])
         let siteB = toolUse("web_b", "WebFetch", ["url": "https://b.example", "prompt": "read"])
-        func prompting(_ call: ClaudeToolCall?) -> (ClaudeTurnReader, ClaudeCodeState) {
+        func prompting(_ calls: [ClaudeToolCall]) -> (ClaudeTurnReader, ClaudeCodeState) {
             var reader = ClaudeTurnReader()
             var state = ClaudeCodeState()
             _ = reader.read(message: assistant("p1", [siteA, siteB]), into: &state, context(0))
-            state.promptedCall = call
+            state.promptedCalls = calls
             state.needsPermission = true
             return (reader, state)
         }
         let callB = ClaudeToolCall(name: "WebFetch", input: ["prompt": "read", "url": "https://b.example", "timeout": 5])
-        var (prompt, waiting) = prompting(callB)
+        var (prompt, waiting) = prompting([callB])
         effects = prompt.read(message: result("web_a"), into: &waiting, context(1))
         precondition(waiting.needsPermission && answered(effects) == 0 && waiting.activeTools.map(\.id) == ["web_b"], "another tool's result leaves the prompt open")
         effects = prompt.read(message: result("web_b", error: true), into: &waiting, context(2))
-        precondition(!waiting.needsPermission && answered(effects) == 1 && waiting.promptedCall == nil, "its own result ends it")
-        (prompt, waiting) = prompting(callB)
+        precondition(!waiting.needsPermission && answered(effects) == 1 && waiting.promptedCalls.isEmpty, "its own result ends it")
+        for order in [["web_a", "web_b"], ["web_b", "web_a"]] {
+            (prompt, waiting) = prompting([callB, ClaudeToolCall(name: "WebFetch", input: ["prompt": "read", "url": "https://a.example"])])
+            _ = prompt.read(message: result(order[0]), into: &waiting, context(1))
+            precondition(waiting.needsPermission, "two prompts open: \(order[0])'s answer leaves the other")
+            _ = prompt.read(message: result(order[1]), into: &waiting, context(2))
+            precondition(!waiting.needsPermission, "both answered")
+        }
+        (prompt, waiting) = prompting([callB])
         effects = prompt.read(message: assistant("p2", [text("끝")], stop: "end_turn"), into: &waiting, context(1))
         precondition(!waiting.needsPermission && answered(effects) == 1, "the turn's end ends it")
-        (prompt, waiting) = prompting(callB)
+        (prompt, waiting) = prompting([callB])
         effects = prompt.read(message: ["role": "user", "content": [text("[Request interrupted by user for tool use]")]], into: &waiting, context(1))
         precondition(!waiting.needsPermission && answered(effects) == 1, "so does an interruption")
-        (prompt, waiting) = prompting(nil)
+        (prompt, waiting) = prompting([])
         var open = context(1)
         open.promptOpen = true
         _ = prompt.read(message: result("web_a"), into: &waiting, open)

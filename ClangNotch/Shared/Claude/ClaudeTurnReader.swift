@@ -142,8 +142,10 @@ struct ClaudeTurnReader {
     private func finish(_ id: String, failed: Bool, in state: inout ClaudeCodeState, _ context: Context, _ effects: inout [Effect]) {
         state.pendingInputRequests.removeAll { $0.id == id && !$0.isWrapUp }
         let call = state.activeTools.first { $0.id == id }?.call
-        // Tools run side by side: another one's result leaves the prompt open.
-        if state.promptedCall.map({ call?.isSame(as: $0) == true }) ?? !context.promptOpen {
+        // Tools run side by side, and several can ask at once: another one's result leaves the prompt open.
+        let named = !state.promptedCalls.isEmpty
+        if let answered = state.promptedCalls.firstIndex(where: { call?.isSame(as: $0) == true }) { state.promptedCalls.remove(at: answered) }
+        if named ? state.promptedCalls.isEmpty : !context.promptOpen {
             effects.append(.permissionAnswered(wasAsking: state.needsPermission))
             state.needsPermission = false
         }
@@ -168,7 +170,7 @@ struct ClaudeTurnReader {
         state.turnStartTime = nil
         state.peerTurn = false
         guard spoke else { return }
-        if stop == "end_turn", state.promptedCall != nil {
+        if stop == "end_turn", !state.promptedCalls.isEmpty {
             effects.append(.permissionAnswered(wasAsking: state.needsPermission))
             state.needsPermission = false
         }

@@ -683,7 +683,7 @@ swift += '''}
         precondition(!hooked.state.needsPermission)
         // A subagent's prompt: nothing in this transcript answers it, the registry does.
         let background = prompted(askB.merging(["agent_id": "x"]) { $1 })
-        precondition(background.state.promptedCall == nil)
+        precondition(background.state.promptedCalls.isEmpty)
         background.liveRecords = registry("waiting")
         finish("a", background)
         precondition(background.state.needsPermission, "The registry still says waiting")
@@ -696,7 +696,7 @@ swift += '''}
         untold.followPermissionPrompts()
         precondition(untold.state.needsPermission, "A host whose registry never says waiting isn't read as answered")
         untold.dismissPermission(sessionId: "s")
-        precondition(!untold.state.needsPermission && untold.state.promptedCall == nil)
+        precondition(!untold.state.needsPermission && untold.state.promptedCalls.isEmpty)
 
         let x = CodexFixture()
         var xs = CodexState()

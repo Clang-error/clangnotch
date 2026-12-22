@@ -316,13 +316,13 @@ struct ClaudeCodeState: Equatable {
     var needsPermission: Bool = false {
         didSet {
             guard !needsPermission else { return }
-            promptedCall = nil
+            promptedCalls = []
             promptSeenWaiting = false
         }
     }
-    /// The call the newest permission prompt asks about: only its result ends the wait. nil when
-    /// no hook named it, or it is a subagent's, whose results aren't in this transcript.
-    var promptedCall: ClaudeToolCall?
+    /// The calls permission prompts are open for: only their results end the wait. Empty when no
+    /// hook named one, or it is a subagent's, whose results aren't in this transcript.
+    var promptedCalls: [ClaudeToolCall] = []
     /// Claude Code's registry has said `waiting` since the prompt opened, so its leaving that ends the wait.
     var promptSeenWaiting = false
 
