@@ -118,6 +118,8 @@ final class SecurityAuditCenter: ObservableObject {
     private var turnAlertIDs: [String: [String]] = [:]
     private var deferredTurnEdits: [String: [DeferredInstructionEdit]] = [:]
     private var lastUserPromptBySession: [String: String] = [:]
+    /// What the user typed in each session's last three messages: a "ㄱㄱ" goes on with what came before it.
+    private var userWordsBySession: [String: [String]] = [:]
     private var approvedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
     private var deniedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
     /// Reports kept a moment: a Codex call comes both in the session file, usually first, and
@@ -470,6 +472,9 @@ final class SecurityAuditCenter: ObservableObject {
         let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
         secretTaintRemainingCalls.removeValue(forKey: sessionKey)
         deferredTurnEdits.removeValue(forKey: sessionKey)
+        if let words = AskedSecrets.words(of: userPrompt ?? "") {
+            userWordsBySession[sessionKey] = Array(((userWordsBySession[sessionKey] ?? []) + [words]).suffix(3))
+        }
         if let prompt = userPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty {
             lastUserPromptBySession[sessionKey] = String(prompt.prefix(4_000))
         } else {
@@ -561,9 +566,21 @@ final class SecurityAuditCenter: ObservableObject {
                isSubagent: isSubagent, projectName: projectName, at: now)
     }
 
+    /// Whether the user's message asked for the secrets `command` touches.
+    func askedForSecrets(in command: String, agent: PermissionRequestItem.Agent, sessionId: String?) -> Bool {
+        guard let sessionId, let words = userWordsBySession[Self.sessionKey(agent: agent, sessionId: sessionId)] else { return false }
+        return AskedSecrets.covers(command, words: words)
+    }
+
     /// A call that ran, or is about to without being held.
     private func report(id: String, agent: PermissionRequestItem.Agent, sessionId: String, finding: AuditFinding,
                         texts: Set<String>, byHook: Bool, isSubagent: Bool, projectName: String?, at now: Date) {
+        var finding = finding
+        if finding.signals.contains(.secretTouch), !finding.signals.contains(.secretExfil),
+           askedForSecrets(in: finding.target, agent: agent, sessionId: sessionId) {
+            finding.signals.removeAll { $0 == .secretTouch }
+            guard !finding.signals.isEmpty else { return }
+        }
         guard !isIgnored(project: projectName, signals: finding.signals) else { return }
         recentReports.removeAll { now.timeIntervalSince($0.at) > 15 }
         guard !recentReports.contains(where: { other in
@@ -972,6 +989,7 @@ final class SecurityAuditCenter: ObservableObject {
         stagedScriptsBySession = stagedScriptsBySession.filter { liveSessionKeys.contains($0.key) }
         deferredTurnEdits = deferredTurnEdits.filter { liveSessionKeys.contains($0.key) }
         lastUserPromptBySession = lastUserPromptBySession.filter { liveSessionKeys.contains($0.key) }
+        userWordsBySession = userWordsBySession.filter { liveSessionKeys.contains($0.key) }
     }
 
     func dismiss(id: String) {
@@ -993,6 +1011,7 @@ final class SecurityAuditCenter: ObservableObject {
         turnAlertIDs.removeAll()
         deferredTurnEdits.removeAll()
         lastUserPromptBySession.removeAll()
+        userWordsBySession.removeAll()
         secretTaintRemainingCalls.removeAll()
         stagedScriptsBySession.removeAll()
     }

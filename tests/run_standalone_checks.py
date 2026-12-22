@@ -118,8 +118,9 @@ checks = [
                                    *[f"ClangNotch/Shared/Hooks/{name}.swift" for name in (
                                        "HookRequest", "HookSocket", "NextStepHooks", "NotchAllowPolicy", "PermissionHooks", "PermissionRisk",
                                        "PermissionText", "ProcessAudit", "SecurityGuardHooks", "SensitiveFiles", "SessionOffer",
-                                       "ShellSyntax", "TranscriptAudit")]],
+                                       "ShellSyntax", "TranscriptAudit", "AskedSecrets")]],
      L + LOG + "enum DemoMode { static let isActive = true }\n"),
+    ("AskedSecretsChecks", ["ClangNotch/Shared/Hooks/AskedSecrets.swift"], ""),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
                               "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),

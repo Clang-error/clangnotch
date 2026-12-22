@@ -167,9 +167,13 @@ final class PermissionRequestCenter: ObservableObject {
             return
         }
         let cwd = json["cwd"] as? String ?? ""
-        let risks = PermissionRisk.found(in: detail, toolName: toolName)
+        var risks = PermissionRisk.found(in: detail, toolName: toolName)
         let extraRiskReasons = SecurityAuditCenter.shared
             .guardRisksForPermissionRequest(json, agent: agent, sessionId: sessionId, besides: risks)
+        if risks.contains(.secrets), extraRiskReasons.isEmpty,
+           SecurityAuditCenter.shared.askedForSecrets(in: detail, agent: agent, sessionId: sessionId) {
+            risks.removeAll { $0 == .secrets }
+        }
         let item = PermissionRequestItem(
             agent: agent,
             sessionId: sessionId,
