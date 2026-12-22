@@ -191,14 +191,15 @@ final class MobileLink: ObservableObject {
             guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
             guard let source = transcriptSource(asked.session) else { return .status(404) }
             // Before the page: what it lets the phone send to is never newer than what it shows.
-            let prompt = asked.before == nil ? await MobilePrompts.shared.state(asked.session, within: .seconds(1.5)) : nil
+            let reading = asked.before == nil ? await MobilePrompts.shared.state(asked.session, within: .seconds(1.5)) : nil
             let read = await Task.detached(priority: .userInitiated) {
                 MobileTranscriptReader.page(source, before: asked.before)
             }.value
             guard var page = read else { return .status(404) }
             if asked.before == nil {
                 page.question = pendingQuestion(asked.session)?.question
-                page.prompt = prompt
+                page.prompt = reading?.state
+                page.queue = reading?.queue
             }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
             for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
@@ -242,13 +243,19 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobilePromptStateRequest.self, from: request.body) else { return .status(400) }
             guard let state = await MobilePrompts.shared.state(asked.session) else { return .status(404) }
-            return Self.reply(state, ifNoneMatch: nil)
+            return Self.reply(state.state, ifNoneMatch: nil)
         case ("POST", "/prompt"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobilePromptRequest.self, from: request.body),
                   !asked.requestID.isEmpty else { return .status(400) }
             return Self.reply(await MobilePrompts.shared.submit(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("POST", "/prompt/queue"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileQueueRequest.self, from: request.body),
+                  !asked.requestID.isEmpty else { return .status(400) }
+            return Self.reply(await MobilePrompts.shared.act(asked, from: devices[index].id), ifNoneMatch: nil)
         case ("GET", "/scripts"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)

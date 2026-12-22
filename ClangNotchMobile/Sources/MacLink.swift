@@ -140,10 +140,13 @@ final class MacLink {
     /// or with `ifNew` when the newest is still the one last read.
     func transcript(_ session: String, before: Int?, ifNew: Bool = false) async -> MobileTranscript? {
         if demo {
-            if ifNew { return nil }
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             var page = Self.demoTranscript(session, before: before)
-            if before == nil { page.prompt = Self.demoPrompt(session) }
+            if before == nil {
+                page.prompt = Self.demoPrompt(session)
+                if page.prompt != nil { page.items += demoSent }
+                if page.prompt?.queue != nil { page.queue = MobileQueue(items: demoQueue, together: Self.demoTogether) }
+            }
             return page
         }
         guard let mac, let token = Keychain.token(),
@@ -232,7 +235,8 @@ final class MacLink {
 
     /// The whole request as the Mac limits it, not the text alone.
     static func fits(_ text: String, session: String) -> Bool {
-        let request = MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString, target: String(repeating: "0", count: 32))
+        let request = MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString,
+                                          target: String(repeating: "0", count: 65), delivery: "queue")
         return ((try? MobileWire.encoder.encode(request))?.count ?? .max) <= MobilePromptRequest.maxBytes
     }
 
@@ -251,7 +255,6 @@ final class MacLink {
     }
 
     func promptState(_ session: String) async -> PromptAnswer {
-        let key = draftKey(session)
         if demo { return Self.demoPrompt(session).map(PromptAnswer.state) ?? .none }
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobilePromptStateRequest(session: session)),
@@ -259,34 +262,122 @@ final class MacLink {
                                                   token: token, body: body) else { return .failed }
         if reply.status == 404 { return .none }
         guard reply.status == 200, let state = try? MobileWire.decoder.decode(MobilePromptState.self, from: reply.body) else { return .failed }
-        drafts[key]?.settle(state)
         return .state(state)
     }
 
-    /// Sent once: a lost reply is told as unknown, never sent again by itself.
-    func sendPrompt(_ session: String, target: String) async {
-        let key = draftKey(session)
-        let text = draft(session).text
-        guard !draft(session).sending, let mac, let body = try? MobileWire.encoder.encode(MobilePromptRequest(
-            session: session, text: text, requestID: UUID().uuidString, target: target)) else { return }
-        drafts[key]?.begin(target: target)
-        var note: PromptDraft.Note?
+    /// `delivery` with the session's `queue` place, none with its `target`. Sent once: a lost reply is
+    /// told as unknown, never sent again by itself.
+    func sendPrompt(_ text: String, to session: String, target: String, delivery: MobilePromptRequest.Delivery?,
+                    along: [String], seen: Int) async {
+        let key = draftKey(session), id = UUID().uuidString
+        guard !draft(session).sending else { return }
+        drafts[key, default: PromptDraft()].begin(id, text: text, place: delivery == nil ? target : nil, seen: seen)
+        let request = MobilePromptRequest(session: session, text: text, requestID: id, target: target,
+                                          delivery: delivery?.rawValue, along: along.isEmpty ? nil : along)
+        let state = await post("/prompt", request)
+        drafts[key]?.end(id, state)
+        if demo, state == .taken { demoTake(text, id: id, waits: delivery == .queue) }
+    }
+
+    /// About messages waiting at the Mac.
+    func act(_ action: MobileQueueRequest.Action, on items: [String], in session: String, text: String? = nil) async -> PromptDraft.Outgoing.State {
+        let state = await post("/prompt/queue", MobileQueueRequest(session: session, requestID: UUID().uuidString, action: action.rawValue,
+                                                                   items: items, text: text))
+        if demo, state == .taken { demoAct(action, on: items, text: text) }
+        return state
+    }
+
+    private func post(_ path: String, _ request: some Encodable) async -> PromptDraft.Outgoing.State {
         if demo {
             try? await Task.sleep(for: .seconds(0.8))
+            return Self.demoOutcome
+        }
+        guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(request) else { return .failed(.offline) }
+        do {
+            // Typing, checking and hearing back can take the Mac longer than a read does.
+            let reply = try await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: path,
+                                               token: token, body: body, timeout: 20)
+            return PromptDraft.state(status: reply.status, reply: try? MobileWire.decoder.decode(MobilePromptReply.self, from: reply.body))
+        } catch {
+            return (error as? MacHTTP.Failure)?.sent == true ? .unknown : .failed(.offline)
+        }
+    }
+
+    func settle(_ session: String, shown: (String) -> Int) {
+        guard draft(session).outgoing.isEmpty == false else { return }
+        drafts[draftKey(session)]?.settle(shown: shown)
+    }
+
+    func removeOutgoing(_ id: String, in session: String) { drafts[draftKey(session)]?.remove(id) }
+
+    func addOutgoing(_ text: String, _ state: PromptDraft.Outgoing.State, in session: String, seen: Int) {
+        drafts[draftKey(session), default: PromptDraft()].add(text, state, seen: seen)
+    }
+
+    func edit(_ item: MobileQueue.Item, in session: String) {
+        drafts[draftKey(session), default: PromptDraft()].edit(item.id, text: item.text)
+    }
+
+    func endEditing(_ session: String) { drafts[draftKey(session)]?.endEditing() }
+
+    func editFailed(_ reason: String, in session: String) { drafts[draftKey(session)]?.editFailed(reason) }
+
+    // MARK: Demo
+
+    private static var demoPower: String? {
+        #if DEBUG
+        // `-demoPower plugged` (or battery).
+        demoArgument("-demoPower")
+        #else
+        nil
+        #endif
+    }
+
+    private var demoQueue: [MobileQueue.Item] = []
+    private var demoSent: [MobileTranscriptItem] = []
+
+    private func demoTake(_ text: String, id: String, waits: Bool) {
+        if waits {
+            demoQueue.append(.init(id: id, text: text))
         } else {
-            do {
-                guard let token = Keychain.token() else { throw MacHTTP.Failure() }
-                // Typing, checking and hearing back can take the Mac longer than a read does.
-                let reply = try await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/prompt",
-                                                   token: token, body: body, timeout: 20)
-                note = PromptDraft.note(status: reply.status, reply: try? MobileWire.decoder.decode(MobilePromptReply.self, from: reply.body))
-            } catch {
-                note = (error as? MacHTTP.Failure)?.sent == true ? .unknown : .offline
+            demoAct(.now, on: demoQueue.map(\.id), text: nil)
+            demoSent.append(.init(id: id, kind: .prompt, text: text, at: Date()))
+        }
+    }
+
+    private func demoAct(_ action: MobileQueueRequest.Action, on items: [String], text: String?) {
+        if action == .edit, let text, let index = demoQueue.firstIndex(where: { items.contains($0.id) }) {
+            demoQueue[index].text = text
+            return
+        }
+        if action == .now {
+            demoSent += demoQueue.filter { items.contains($0.id) }.map { .init(id: $0.id, kind: .prompt, text: $0.text, at: Date()) }
+        }
+        demoQueue.removeAll { items.contains($0.id) }
+    }
+
+    private static var demoTogether: Bool {
+        #if DEBUG
+        // `-demoApart YES`: a queue as Codex has it.
+        demoArgument("-demoApart") == nil
+        #else
+        true
+        #endif
+    }
+
+    private static var demoOutcome: PromptDraft.Outgoing.State {
+        #if DEBUG
+        // `-demoOutcome unknown` (or typed, offline, a refusal's reason) in a DEBUG build.
+        if let outcome = demoArgument("-demoOutcome") {
+            return switch outcome {
+            case "unknown": .unknown
+            case "typed": .failed(.typed)
+            case "offline": .failed(.offline)
+            default: .failed(.refused(outcome))
             }
         }
-        drafts[key]?.end(sent: text, note: note)
-        // The demo's place never moves on.
-        if demo { drafts[key]?.spent = nil }
+        #endif
+        return .taken
     }
 
     private static func demoPrompt(_ session: String) -> MobilePromptState? {
@@ -296,7 +387,7 @@ final class MacLink {
         #endif
         return switch session {
         case "5": MobilePromptState(target: "demo")
-        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue)
+        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo")
         default: nil
         }
     }
@@ -657,6 +748,8 @@ final class MacLink {
     /// 데모 보기: the made-up sessions, nothing asked of a Mac, until 연결 끊기.
     func startDemo() {
         demo = true
+        demoQueue = []
+        demoSent = []
         showDemo()
     }
 
@@ -704,7 +797,7 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true), power: MobilePower(percent: 82, pluggedIn: false))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
@@ -727,7 +820,8 @@ final class MacLink {
         share: .init(remainingGB: 18.42, totalGB: 30, usedGB: 11.58, fetchedAt: now.addingTimeInterval(-240)))
         networkFetchedAt = now
         battery = MobileBattery(devices: [
-            .init(id: "mac", kind: .mac, name: "MacBook", symbol: "macbook", percent: 76, charging: true, minutesLeft: 48),
+            .init(id: "mac", kind: .mac, name: "MacBook", symbol: "macbook", percent: 76, charging: Self.demoPower == nil,
+                  minutesLeft: Self.demoPower == "plugged" ? nil : 48),
             .init(id: "ipad", kind: .ios, name: "iPad mini", symbol: "ipad", percent: 54, charging: false, model: "iPad16,1"),
             .init(id: "pods", kind: .bluetooth, name: "AirPods Pro", symbol: "airpods.pro", percent: 81, charging: false,
                   parts: [.init(label: "L", percent: 81), .init(label: "R", percent: 79), .init(label: "case", percent: 45)]),
@@ -745,10 +839,13 @@ final class MacLink {
         volumeFetchedAt = now
         volumeReadAt = now
         #if DEBUG
-        // `-demoDraft <text>` and `-demoNote unknown` (or typed, a refusal's reason), for the message box.
+        // `-demoDraft <text>`, for the message box; `-demoWaiting <n>`, for the queue.
         if let text = Self.demoArgument("-demoDraft") {
-            let note: PromptDraft.Note? = Self.demoArgument("-demoNote").map { $0 == "unknown" ? .unknown : $0 == "typed" ? .typed : .refused($0) }
-            for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text, sending: Self.demoArgument("-demoNote") == "sending", note: note == .refused("sending") ? nil : note, spent: note == .unknown ? "demo" : nil) }
+            for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
+        }
+        if let count = Self.demoArgument("-demoWaiting").flatMap(Int.init) {
+            demoQueue = ["끝나면 테스트도 전부 돌려 줘.", "반올림은 원 단위로 맞추고, 바뀐 파일만 정리해서 알려 줘.", "커밋은 아직 하지 마."].prefix(count)
+                .enumerated().map { .init(id: "w\($0)", text: $1) }
         }
         if CommandLine.arguments.contains("-demoFinish") {
             Task {

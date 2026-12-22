@@ -46,7 +46,8 @@ struct FakeScreen {
         return lines.joined(separator: "\r\n") + "\u{1B}[\(last - (height - rows) - cursorUp);3H"
     }
 
-    var box: ClaudeComposer? { ClaudeComposer(vt: vt, rows: rows, columns: columns) }
+    var box: ClaudeComposer? { look(false) }
+    func look(_ listing: Bool) -> ClaudeComposer? { ClaudeComposer(vt: vt, rows: rows, columns: columns, listing: listing) }
 }
 
 final class Fake {
@@ -55,6 +56,7 @@ final class Fake {
     var typed = 0
     var entered = 0
     var records = true
+    var becomes = MobilePromptReply.Outcome.sent
     var types = true
     var log: [String] = []
     /// Runs before a step's result is given: "stand", "box", "type", "enter".
@@ -69,10 +71,10 @@ final class Fake {
     func send(_ text: String, target: String = "t") -> MobilePromptReply {
         ClaudePromptTyper(
             standing: { self.step("stand"); return self.standing },
-            box: { self.step("box"); return self.screen.box },
+            box: { self.step("box"); return self.screen.look($0) },
             type: { self.typed += 1; if self.types { self.screen.text += $0 }; self.step("type"); return self.types },
-            enter: { self.entered += 1; self.step("enter"); if self.records { self.log.append(self.screen.text); self.screen.text = "" }; return true },
-            recorded: { self.log.contains($0) }, pause: { _ in }
+            submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(self.screen.text); self.screen.text = "" }; return true },
+            recorded: { self.log.contains($0) ? self.becomes : nil }, pause: { _ in }
         ).send(text, target: target)
     }
 }
@@ -90,39 +92,54 @@ struct MobilePromptChecks {
         await ledger()
         versions()
         drafts()
+        queue()
         print("MobilePromptChecks: all passed")
     }
 
     static func drafts() {
-        func after(_ note: PromptDraft.Note?, writing text: String? = nil) -> PromptDraft {
-            var draft = PromptDraft(text: "hi")
-            draft.begin(target: "1")
-            if let text { draft.write(text) }
-            draft.end(sent: "hi", note: note)
+        let start = Date()
+        func after(_ state: PromptDraft.Outgoing.State, place: String? = "1", seen: Int = 0) -> PromptDraft {
+            var draft = PromptDraft(text: "next one")
+            draft.begin("a", text: "hi", place: place, seen: seen)
+            draft.end("a", state, at: start)
             return draft
         }
-        let working = MobilePromptState(blocked: "working"), same = MobilePromptState(target: "1"), next = MobilePromptState(target: "2")
-        func settled(_ draft: PromptDraft, _ state: MobilePromptState) -> PromptDraft.Note? { var draft = draft; draft.settle(state); return draft.note }
-
-        expect(after(nil).text.isEmpty && after(nil).spent == "1" && !after(nil).sending, "In: the text goes, the place is spent")
-        expect(after(nil, writing: "next one").text == "next one", "What was written meanwhile stays")
-        for note in [PromptDraft.Note.refused("draft"), .typed, .unknown, .offline] {
-            expect(after(note).text == "hi" && !after(note).sending, "\(note): the text stays")
-            expect(settled(after(note), same) == note, "\(note): said while nothing changed")
+        func settled(_ draft: PromptDraft, shown: Int, after seconds: TimeInterval = 1) -> [PromptDraft.Outgoing.State] {
+            var draft = draft
+            draft.settle(at: start + seconds) { $0 == "hi" ? shown : 0 }
+            return draft.outgoing.map(\.state)
         }
-        expect(after(.unknown).spent == "1" && after(.offline).spent == nil && after(.refused(nil)).spent == nil, "Spent only when it may be in")
-        expect(settled(after(.unknown), working) == .unknown, "Held back by the Mac is no news")
-        expect(settled(after(.unknown), next) == .moved && settled(after(.typed), next) == .moved && settled(after(.typed), working) == .moved,
-               "Not said to be unsent once the session went on")
-        expect(settled(after(.merged), next) == nil, "Over with that turn")
-        var draft = after(.unknown)
-        draft.write("hi there")
-        expect(draft.note == .unknown, "Editing doesn't settle it")
-        draft = after(.offline)
-        draft.write("hi there")
-        expect(draft.note == nil, "It does the others")
-        expect(PromptDraft.note(status: 200, reply: .init(.sent)) == nil && PromptDraft.note(status: 404, reply: nil) == .refused(nil), "Sent, or an older Mac")
-        expect(PromptDraft.note(status: 500, reply: nil) == .unknown && PromptDraft.note(status: 200, reply: nil) == .unknown, "Unread: unknown")
+        var draft = PromptDraft()
+        draft.begin("a", text: "hi", place: "1", seen: 0)
+        draft.remove("a")
+        expect(draft.sending && draft.spent == "1", "One on its way can't be dropped")
+        expect(after(.taken).text == "next one" && !after(.taken).sending, "What is written meanwhile stays")
+        expect(after(.taken).spent == "1" && after(.unknown).spent == "1" && after(.failed(.offline)).spent == nil, "A place is free again only when nothing went in")
+        expect(after(.taken, place: nil).spent == nil, "A queue takes more")
+        expect(settled(after(.taken), shown: 0) == [.taken] && settled(after(.taken), shown: 1).isEmpty, "Shown until the conversation shows it")
+        expect(settled(after(.taken), shown: 0, after: 16).isEmpty, "Not for ever: it can go in with others")
+        expect(settled(after(.unknown, seen: 1), shown: 1, after: 900) == [.unknown], "An earlier one of the same words settles nothing")
+        expect(settled(after(.unknown, seen: 1), shown: 2).isEmpty && settled(after(.failed(.typed)), shown: 1).isEmpty, "Being there does")
+        expect(settled(after(.failed(.refused("draft"))), shown: 1) == [.failed(.refused("draft"))], "Not sent stays not sent")
+
+        draft = PromptDraft(text: "mine")
+        draft.edit("q1", text: "waiting")
+        draft.edit("q2", text: "other")
+        draft.write("other!")
+        expect(draft.text == "other!" && draft.editing?.item == "q2", "Changing a waiting one")
+        draft.endEditing()
+        expect(draft.text == "mine" && draft.editing == nil, "Then the box is as it was")
+        draft.edit("q1", text: "waiting")
+        draft.editFailed("gone")
+        expect(draft.text == "waiting" && draft.editing == nil && draft.refusal == "gone", "A lost change stays in the box")
+        expect(PromptDraft.same("a\tb\u{200B} ", "a    b") && !PromptDraft.same("ab", "abc"), "As the Mac cleans it")
+
+        for (outcome, state) in [(MobilePromptReply.Outcome.sent, PromptDraft.Outgoing.State.taken), (.queued, .taken), (.done, .taken), (.merged, .taken),
+                                 (.typed, .failed(.typed)), (.unknown, .unknown), (.refused, .failed(.refused(nil)))] {
+            expect(PromptDraft.state(status: 200, reply: .init(outcome)) == state, "\(outcome)")
+        }
+        expect(PromptDraft.state(status: 404, reply: nil) == .failed(.refused(nil)), "An older Mac")
+        expect(PromptDraft.state(status: 500, reply: nil) == .unknown && PromptDraft.state(status: 200, reply: nil) == .unknown, "Unread: unknown")
     }
 
     static func versions() {
@@ -135,6 +152,13 @@ struct MobilePromptChecks {
         let later = #"{"blocked":"something new"}"#
         let state = try? MobileWire.decoder.decode(MobilePromptState.self, from: Data(later.utf8))
         expect(state != nil && state?.target == nil, "A block from a later Mac still blocks")
+        struct OldState: Codable { var target: String?; var blocked: String? }
+        let busy = try! MobileWire.encoder.encode(MobilePromptState(blocked: "working", queue: "q"))
+        let seen = try? MobileWire.decoder.decode(OldState.self, from: busy)
+        expect(seen?.target == nil && seen?.blocked == "working", "An older phone still waits for the work to end")
+        let request = #"{"session":"s","text":"t","requestID":"r","target":"p"}"#
+        let asked = try? MobileWire.decoder.decode(MobilePromptRequest.self, from: Data(request.utf8))
+        expect(asked != nil && asked?.delivery == nil, "And its messages start turns of their own")
     }
 
     static func text() {
@@ -145,10 +169,10 @@ struct MobilePromptChecks {
         for (bad, why) in [("", MobilePromptReply.Reason.empty), ("/clear", .command), ("!ls", .command), ("?", .command), ("EXIT", .command),
                            (":q", .command), ("a\u{1B}[A", .characters), ("a\u{3}", .characters), ("a\tb", .characters), ("a\rb", .characters),
                            ("a\u{202E}b", .characters), ("a\u{200B}b", .characters), ("a\u{2028}b", .characters), ("a\u{9B}b", .characters),
-                           ("a\u{A0}b", .characters), ("see @src/main", .mention), ("a\\", .backslash)] {
+                           ("a\u{A0}b", .characters)] {
             expect(PromptText.refusal(bad) == why, "\(bad.debugDescription) → \(String(describing: PromptText.refusal(bad)))")
         }
-        for fine in ["see @src and go", "a /model", "exit code 3", "?? why", "mail a@b.c"] { expect(PromptText.refusal(fine) == nil, fine) }
+        for fine in ["see @src and go", "a /model", "exit code 3", "?? why", "mail a@b.c", "see @src/main", "a\\"] { expect(PromptText.refusal(fine) == nil, fine) }
     }
 
     static func composer() {
@@ -177,7 +201,7 @@ struct MobilePromptChecks {
         screen = FakeScreen()
         screen.text = Array(repeating: "row", count: 28).joined(separator: "\n")
         expect(screen.box == nil, "Its top is off the screen, whatever the scrollback holds")
-        for footer in ["  + src/main.swift", "  Showing detailed transcript · ctrl+o to toggle", "", "  ⏵⏵ bypass permissions on"] {
+        for footer in ["  + src/main.swift", "  Showing detailed transcript · ctrl+o to toggle", ""] {
             screen = FakeScreen(footer: footer)
             expect(screen.box == nil, "Not the prompt: \(footer)")
         }
@@ -191,9 +215,12 @@ struct MobilePromptChecks {
             screen.cursorUp = 1
             expect(screen.box == nil, "Someone edits, under a status line too")
         }
-        for footer in ["", "  ! for shell mode", "  search prompts:   ⏵⏵ auto mode on", "  Showing detailed transcript", "  ⏵⏵ bypass permissions on"] {
+        for footer in ["", "  ! for shell mode", "  search prompts:   ⏵⏵ auto mode on", "  Showing detailed transcript"] {
             screen = FakeScreen(status: [status], footer: footer)
             expect(screen.box == nil, "A status line alone is not the prompt: \(footer)")
+        }
+        for footer in ["  ⏵⏵ bypass permissions on (shift+tab to cycle)", "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"] {
+            expect(FakeScreen(ghost: "Press up to edit queued messages", footer: footer).box?.isEmpty == true, "The prompt: \(footer)")
         }
         screen = FakeScreen(status: ["  ⏵⏵ auto mode on"])
         expect(screen.box == nil, "Two mode rows: one is a status line's")
@@ -207,6 +234,16 @@ struct MobilePromptChecks {
     static func typer() {
         let fine = Fake()
         expect(fine.send("안녕\n두 줄") == .init(.sent) && fine.typed == 1 && fine.entered == 1, "Sent once")
+
+        let waits = Fake()
+        waits.becomes = .queued
+        expect(waits.send("hi") == .init(.queued) && waits.entered == 1, "Into the queue")
+        let listed = Fake()
+        listed.before = { fake, step, _ in if step == "type" { fake.screen.footer = "  + src/main.swift" } }
+        expect(listed.send("see @src/main") == .init(.sent), "The file list under it is its own")
+        let covered = Fake()
+        covered.before = listed.before
+        expect(covered.send("see src/main") == .init(.typed) && covered.entered == 0, "Another text opens none")
 
         func refused(_ why: MobilePromptReply.Reason, _ text: String = "hi", target: String = "t", _ set: (Fake) -> Void) {
             let fake = Fake()
@@ -279,5 +316,41 @@ struct MobilePromptChecks {
         _ = await ledger.submit(ask("6", target: "w"), from: phone) { sends += 1; return .init(.refused, .draft) }
         let retry = await ledger.submit(ask("7", target: "w"), from: phone, send: quick)
         expect(retry == .init(.sent) && sends == 5, "A refused one may be tried again")
+        func more(_ id: String) -> MobilePromptRequest {
+            MobilePromptRequest(session: "claude:a", text: "more", requestID: id, target: "q", delivery: "queue")
+        }
+        for id in ["8", "9"] {
+            let reply = await ledger.submit(more(id), from: phone) { sends += 1; return .init(.queued) }
+            expect(reply == .init(.queued), "Several can wait")
+        }
+        _ = await ledger.submit(more("10"), from: phone) { sends += 1; return .init(.unknown) }
+        let doubtful = await ledger.submit(more("11"), from: phone, send: quick)
+        expect(doubtful == .init(.refused, .changed) && sends == 8, "After unknown, not until something shows")
+    }
+
+    static func queue() {
+        func line(_ entry: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: entry, options: .sortedKeys), as: UTF8.self) }
+        func op(_ name: String, _ text: String? = nil) -> String {
+            var entry: [String: Any] = ["type": "queue-operation", "operation": name]
+            entry["content"] = text
+            return line(entry)
+        }
+        func prompt(_ text: String) -> String { line(["type": "user", "message": ["role": "user", "content": text]]) }
+        func delivered(_ text: String) -> String { line(["type": "attachment", "attachment": ["type": "queued_command", "prompt": text]]) }
+        func left(_ lines: String...) -> [String] { ClaudeQueue(Data((lines.joined(separator: "\n") + "\n").utf8)).items.map(\.text) }
+        let end = line(["type": "system", "subtype": "turn_duration"])
+
+        expect(left(prompt("go"), op("enqueue", "a"), op("enqueue", "b")) == ["a", "b"], "In order")
+        expect(left(op("enqueue", "a"), op("enqueue", "a"), op("remove", "a"), delivered("a")).isEmpty, "Each once")
+        expect(left(op("enqueue", "a"), op("enqueue", "b"), op("remove", "a")) == ["b"], "Taken")
+        expect(left(op("enqueue", "a"), op("enqueue", "b"), op("popAll", "a\nb")).isEmpty, "Back in the Mac's box")
+        expect(left(op("enqueue", "ok"), prompt("is it ok now")) == ["ok"], "Inside a sentence is not delivered")
+        expect(left(op("enqueue", "a"), op("enqueue", "b"), op("enqueue", "c"), op("dequeue"), prompt("a\nb")) == ["c"], "Together")
+        expect(left(op("enqueue", "a"), end) == ["a"] && left(op("enqueue", "a"), end, prompt("else")).isEmpty, "None outlives the turn it waited for")
+        expect(left(op("enqueue", "a"), end, op("enqueue", "b"), prompt("a")) == ["b"], "Queued since")
+        expect(left(op("enqueue", "<task-notification>x"), op("enqueue")).isEmpty, "Notices are nobody's message")
+        let cut = Data((op("enqueue", "a") + "\n" + op("enqueue", "b") + "\n").utf8)
+        let part = ClaudeQueue(cut, from: 100)
+        expect(part.items.map(\.text) == ["b"] && part.items[0].id == String(100 + op("enqueue", "a").utf8.count + 1), "From inside a line; ids are places in the file")
     }
 }

@@ -56,31 +56,38 @@ final class MobilePrompts {
         case codex(thread: String, screen: SessionAppResolver.CodexScreen, untied: [String])
     }
 
+    struct Reading: Sendable {
+        var state: MobilePromptState
+        var queue: MobileQueue?
+    }
+
     /// The same, or a state that says nothing yet when it takes longer: a conversation doesn't
     /// wait on a terminal that is slow to answer.
-    func state(_ id: String, within limit: Duration) async -> MobilePromptState? {
+    func state(_ id: String, within limit: Duration) async -> Reading? {
         await withCheckedContinuation { continuation in
-            var waiting: CheckedContinuation<MobilePromptState?, Never>? = continuation
-            func answer(_ state: MobilePromptState?) {
-                waiting?.resume(returning: state)
+            var waiting: CheckedContinuation<Reading?, Never>? = continuation
+            func answer(_ reading: Reading?) {
+                waiting?.resume(returning: reading)
                 waiting = nil
             }
             Task { answer(await state(id)) }
             Task {
                 try? await Task.sleep(for: limit)
-                answer(MobilePromptState())
+                answer(Reading(state: MobilePromptState()))
             }
         }
     }
 
     /// nil where no message can go.
-    func state(_ id: String) async -> MobilePromptState? {
+    func state(_ id: String) async -> Reading? {
         guard let route = await route(id) else { return nil }
         let secret = secret
-        let state = await Task.detached(priority: .userInitiated) { Self.read(route, secret: secret) }.value
+        guard var reading = await Task.detached(priority: .userInitiated, operation: { Self.read(route, secret: secret) }).value else { return nil }
         // Until the session shows the message it took, or may have taken.
-        if let target = state?.target, ledger.isSpent(target) { return MobilePromptState(blocked: MobilePromptState.Block.working.rawValue) }
-        return state
+        if let target = reading.state.target ?? reading.state.queue, ledger.isSpent(target) {
+            reading.state = MobilePromptState(blocked: MobilePromptState.Block.working.rawValue)
+        }
+        return reading
     }
 
     func submit(_ request: MobilePromptRequest, from device: UUID) async -> MobilePromptReply {
@@ -89,6 +96,17 @@ final class MobilePrompts {
             guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
             let secret = self.secret
             return await Task.detached(priority: .userInitiated) { Self.send(request, to: route, secret: secret) }.value
+        }
+    }
+
+    func act(_ request: MobileQueueRequest, from device: UUID) async -> MobilePromptReply {
+        guard isOn else { return .init(.refused, .unavailable) }
+        // As one message, so that the ledger runs it once; its items are its place.
+        let entry = MobilePromptRequest(session: request.session, text: request.text ?? "", requestID: request.requestID,
+                                        target: ([request.action] + request.items).joined(separator: " "), delivery: request.action)
+        return await ledger.submit(entry, from: device) {
+            guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
+            return await Task.detached(priority: .userInitiated) { Self.act(request, on: route) }.value
         }
     }
 
@@ -144,24 +162,92 @@ final class MobilePrompts {
             .map { String(format: "%02x", $0) }.joined()
     }
 
-    private nonisolated static func read(_ route: Route, secret: String) -> MobilePromptState? {
+    private nonisolated static func read(_ route: Route, secret: String) -> Reading? {
+        func blocked(_ block: MobilePromptState.Block, by place: String? = nil) -> MobilePromptState {
+            .init(blocked: block.rawValue, queue: place)
+        }
         switch route {
-        case .claude(let conversation, _):
+        case .claude(let conversation, let transcript):
             guard let claude = ClaudeProcess.running(conversation), let pane = claude.pane else { return nil }
-            switch claude.standing(secret: secret) {
-            case .blocked(let reason):
-                return MobilePromptState(blocked: reason.rawValue)
-            case .ready(let target):
-                guard let box = RexPrompt(pane: pane).box() else { return .init(blocked: MobilePromptState.Block.covered.rawValue) }
-                return box.isEmpty ? .init(target: target) : .init(blocked: MobilePromptState.Block.draft.rawValue)
+            // Kept through a dialog in the middle of the work.
+            let queue = claude.isResting ? ClaudeQueue() : ClaudeQueue.read(transcript)
+            var reading = Reading(state: .init(), queue: MobileQueue(items: queue.items, together: true))
+            if case .blocked(let reason) = claude.standing(secret: secret), !claude.isWorking {
+                reading.state = .init(blocked: reason.rawValue)
+            } else if let box = RexPrompt(pane: pane).box() {
+                if !box.isEmpty {
+                    reading.state = blocked(.draft)
+                } else if claude.isWorking {
+                    let place = target(String(queue.lastPrompt), queue.items.map(\.id).joined(separator: " "), secret: secret)
+                    reading.state = blocked(.working, by: claude.place(secret: secret) + "." + place)
+                } else if case .ready(let target) = claude.standing(secret: secret) {
+                    reading.state = .init(target: target)
+                }
+            } else {
+                reading.state = blocked(.covered)
             }
+            return reading
         case .codex(let thread, _, _):
             guard let state = CodexDaemonIPC.threadState(thread) else { return nil }
+            let waiting = CodexDaemonIPC.waiting(thread)
+            var reading = Reading(state: .init(), queue: waiting.map { list in
+                MobileQueue(items: list.compactMap { item in item.text.map { .init(id: item.id, text: $0) } }, together: false)
+            })
             switch state.activity {
-            case .idle where SessionAppResolver.codexOpenedLately(besides: thread): return .init(blocked: MobilePromptState.Block.covered.rawValue)
-            case .idle: return .init(target: target("codex", thread, state.lastTurn ?? "", secret: secret))
-            case .working: return .init(blocked: MobilePromptState.Block.working.rawValue)
-            case .asking: return .init(blocked: MobilePromptState.Block.asking.rawValue)
+            case .asking: reading.state = blocked(.asking)
+            case _ where SessionAppResolver.codexOpenedLately(besides: thread): reading.state = blocked(.covered)
+            case .idle: reading.state = .init(target: target("codex", thread, state.lastTurn ?? "", secret: secret))
+            case .working:
+                let place = target(state.lastTurn ?? "", waiting?.map(\.id).joined(separator: " ") ?? "", secret: secret)
+                reading.state = blocked(.working, by: waiting.map { _ in target("codex queue", thread, secret: secret) + "." + place })
+            }
+            return reading
+        }
+    }
+
+    /// The part of a `MobilePromptState.queue` that says which session it is; the rest only keeps
+    /// a message that may be in from being sent again.
+    private nonisolated static func session(of queue: String) -> String {
+        queue.split(separator: ".").first.map(String.init) ?? ""
+    }
+
+    private nonisolated static func reply(_ outcome: CodexDaemonIPC.QueueOutcome) -> MobilePromptReply {
+        switch outcome {
+        case .sent: .init(.sent)
+        case .queued: .init(.queued)
+        case .done: .init(.done)
+        case .gone: .init(.refused, .gone)
+        case .refused: .init(.refused, .unavailable)
+        case .unknown: .init(.unknown)
+        }
+    }
+
+    private nonisolated static func act(_ request: MobileQueueRequest, on route: Route) -> MobilePromptReply {
+        guard let action = MobileQueueRequest.Action(rawValue: request.action), let item = request.items.first else { return .init(.refused, .unavailable) }
+        switch route {
+        case .claude(let conversation, let transcript):
+            guard action == .now, let claude = ClaudeProcess.running(conversation), let pane = claude.pane else { return .init(.refused, .unavailable) }
+            guard claude.isWorking else { return .init(.refused, claude.status == "waiting" ? .asking : .gone) }
+            let rex = RexPrompt(pane: pane)
+            guard let box = rex.box() else { return .init(.refused, .covered) }
+            // It goes out with whatever stands in the box.
+            guard box.isEmpty else { return .init(.refused, .draft) }
+            guard ClaudeQueue.read(transcript).items.map(\.id) == request.items else { return .init(.refused, .gone) }
+            _ = rex.sendNow()
+            for _ in 0..<50 {
+                if Set(ClaudeQueue.read(transcript).items.map(\.id)).isDisjoint(with: request.items) { return .init(.sent) }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            return .init(.unknown)
+        case .codex(let thread, _, _):
+            guard request.items.count == 1 else { return .init(.refused, .unavailable) }
+            switch action {
+            case .now: return reply(CodexDaemonIPC.sendNow(item, of: thread))
+            case .cancel: return reply(CodexDaemonIPC.cancel(item, of: thread))
+            case .edit:
+                let text = PromptText.prepared(request.text ?? "")
+                if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
+                return reply(CodexDaemonIPC.change(item, of: thread, to: text))
             }
         }
     }
@@ -169,20 +255,42 @@ final class MobilePrompts {
     private nonisolated static func send(_ request: MobilePromptRequest, to route: Route, secret: String) -> MobilePromptReply {
         let text = PromptText.prepared(request.text)
         if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
+        let delivery = request.delivery.flatMap(MobilePromptRequest.Delivery.init(rawValue:))
+        guard delivery != nil || request.delivery == nil else { return .init(.refused, .unavailable) }
         switch route {
         case .claude(let conversation, let transcript):
             guard let claude = ClaudeProcess.running(conversation), let pane = claude.pane else { return .init(.refused, .unavailable) }
             let rex = RexPrompt(pane: pane)
-            let start = (try? transcript.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            let start = (try? FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? Int) ?? 0
+            if delivery == .now, ClaudeQueue.read(transcript).items.map(\.id) != request.along ?? [] { return .init(.refused, .gone) }
             return ClaudePromptTyper(
                 standing: {
                     guard let now = ClaudeProcess.running(conversation), now.pid == claude.pid, now.pane == pane else { return .blocked(.unavailable) }
-                    return now.standing(secret: secret)
+                    let standing = now.standing(secret: secret)
+                    guard delivery != nil else { return standing }
+                    // The work may end meanwhile: then it starts the next turn.
+                    if case .ready = standing { return .ready(now.place(secret: secret)) }
+                    return now.isWorking ? .ready(now.place(secret: secret)) : standing
                 },
-                box: rex.box, type: rex.type, enter: rex.enter,
-                recorded: { ClaudeProcess.took($0, transcript: transcript, after: UInt64(start)) }
-            ).send(text, target: request.target)
+                box: rex.box, type: rex.type, submit: delivery == .now ? rex.sendNow : rex.submit,
+                recorded: { text in
+                    switch ClaudeProcess.took(text, transcript: transcript, after: UInt64(start)) {
+                    case .queued where delivery == .now: nil
+                    case let outcome: outcome
+                    }
+                }
+            ).send(text, target: delivery == nil ? request.target : session(of: request.target))
         case .codex(let thread, let screen, let untied):
+            if let delivery {
+                guard target("codex queue", thread, secret: secret) == session(of: request.target) else { return .init(.refused, .changed) }
+                guard SessionAppResolver.shows(screen, sessionId: thread, untied: untied) else { return .init(.refused, .unavailable) }
+                guard !SessionAppResolver.codexOpenedLately(besides: thread) else { return .init(.refused, .covered) }
+                guard let state = CodexDaemonIPC.threadState(thread) else { return .init(.refused, .unavailable) }
+                if state.activity == .asking { return .init(.refused, .asking) }
+                return reply(delivery == .now && state.activity == .working
+                             ? CodexDaemonIPC.steer(thread, text: text, messageId: request.requestID)
+                             : CodexDaemonIPC.enqueue(thread, text: text, messageId: request.requestID))
+            }
             guard let state = CodexDaemonIPC.threadState(thread) else { return .init(.refused, .unavailable) }
             guard target("codex", thread, state.lastTurn ?? "", secret: secret) == request.target else { return .init(.refused, .changed) }
             guard SessionAppResolver.shows(screen, sessionId: thread, untied: untied) else { return .init(.refused, .unavailable) }
@@ -207,6 +315,9 @@ final class MobilePrompts {
         let changedAt: Double
         let pane: TerminalLocation.RexPane?
 
+        /// The first version whose submit chord never reaches an open dialog.
+        private static let oldest = "2.1.323"
+
         /// nil also when two run the same conversation.
         static func running(_ conversation: String) -> ClaudeProcess? {
             let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
@@ -222,7 +333,9 @@ final class MobilePrompts {
             }
             guard records.count == 1, let record = records.first, record["kind"] as? String == "interactive",
                   record["entrypoint"] as? String == "cli", let pid = record["pid"] as? Int,
-                  let status = record["status"] as? String, let changed = record["statusUpdatedAt"] as? Double else { return nil }
+                  let status = record["status"] as? String, let changed = record["statusUpdatedAt"] as? Double,
+                  let version = record["version"] as? String,
+                  version.compare(oldest, options: .numeric) != .orderedAscending else { return nil }
             return ClaudeProcess(pid: pid_t(pid), conversation: conversation, status: status,
                                  waitingFor: record["waitingFor"] as? String, changedAt: changed,
                                  pane: SessionAppResolver.dedicatedRexPane(claude: pid_t(pid)))
@@ -230,21 +343,34 @@ final class MobilePrompts {
 
         func standing(secret: String) -> ClaudePromptTyper.Standing {
             switch status {
-            case "idle": .ready(MobilePrompts.target("claude", conversation, String(pid), String(changedAt), secret: secret))
+            // `shell`: at rest, with a command left running in the background.
+            case "idle", "shell": .ready(MobilePrompts.target("claude", conversation, String(pid), String(changedAt), secret: secret))
             case "waiting": .blocked(waitingFor == "dialog open" ? .covered : .asking)
             default: .blocked(.working)
             }
         }
 
-        static func took(_ text: String, transcript: URL, after offset: UInt64) -> Bool {
-            guard let file = try? FileHandle(forReadingFrom: transcript) else { return false }
+        var isResting: Bool { ["idle", "shell"].contains(status) }
+        var isWorking: Bool { !isResting && status != "waiting" }
+
+        /// The session itself, whatever it does.
+        func place(secret: String) -> String {
+            MobilePrompts.target("claude queue", conversation, String(pid), secret: secret)
+        }
+
+        static func took(_ text: String, transcript: URL, after offset: UInt64) -> MobilePromptReply.Outcome? {
+            guard let file = try? FileHandle(forReadingFrom: transcript) else { return nil }
             defer { try? file.close() }
-            guard (try? file.seek(toOffset: offset)) != nil, let data = try? file.readToEnd() else { return false }
-            return data.split(separator: UInt8(ascii: "\n")).contains { line in
-                guard let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], entry["type"] as? String == "user",
-                      let content = (entry["message"] as? [String: Any])?["content"] as? String else { return false }
-                return content == text
+            guard (try? file.seek(toOffset: offset)) != nil, let data = try? file.readToEnd() else { return nil }
+            var outcome: MobilePromptReply.Outcome?
+            for line in data.split(separator: UInt8(ascii: "\n")) {
+                guard let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+                // Sent along with others, it stands among them on lines of its own.
+                if let prompt = ClaudeQueue.prompt(entry), "\n\(prompt)\n".contains("\n\(text)\n") { return .sent }
+                if entry["type"] as? String == "queue-operation", entry["operation"] as? String == "enqueue",
+                   entry["content"] as? String == text { outcome = .queued }
             }
+            return outcome
         }
     }
 }
@@ -253,19 +379,22 @@ final class MobilePrompts {
 struct RexPrompt: Sendable {
     let pane: TerminalLocation.RexPane
 
-    func box() -> ClaudeComposer? {
+    func box(listing: Bool = false) -> ClaudeComposer? {
         guard let size = call("size"), let rows = size["rows"] as? Int, let columns = size["columns"] as? Int,
               let vt = call("format", ["format": "vt", "extra_cursor": true])?["content"] as? String else { return nil }
-        return ClaudeComposer(vt: vt, rows: rows, columns: columns)
+        return ClaudeComposer(vt: vt, rows: rows, columns: columns, listing: listing)
     }
 
     func type(_ text: String) -> Bool {
         call("write", ["data": text])?["bytes_written"] as? Int == text.utf8.count
     }
 
-    func enter() -> Bool {
-        run(["send-key", "-s", pane.session, "-b", pane.block, "enter"]) != nil
-    }
+    /// Ctrl+X Return: whole even after a `\` or with a file list open, into the queue during work,
+    /// and nothing in a dialog.
+    func submit() -> Bool { type("\u{18}\r") }
+
+    /// Ctrl+X Ctrl+S: the box and everything queued, into the running work.
+    func sendNow() -> Bool { type("\u{18}\u{13}") }
 
     private func call(_ method: String, _ arguments: [String: Any] = [:]) -> [String: Any]? {
         guard let input = try? JSONSerialization.data(withJSONObject: arguments),

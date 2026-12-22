@@ -288,6 +288,20 @@ struct MobileTranscript: Codable, Equatable {
     /// On the newest page: whether a message can go into the session. nil where the Mac takes
     /// none for it, with the switch off, or from an older Mac.
     var prompt: MobilePromptState?
+    /// On the newest page: what waits for the agent's running step to end. nil from an older Mac.
+    var queue: MobileQueue?
+}
+
+/// The agent's own queue, whoever put the messages there.
+struct MobileQueue: Codable, Equatable {
+    struct Item: Codable, Equatable, Identifiable {
+        var id: String
+        var text: String
+    }
+
+    var items: [Item]
+    /// Sending one now sends them all, and none can be changed or taken back alone (Claude Code).
+    var together: Bool
 }
 
 /// Whether the session takes a message now (`POST /prompt/state` reads it again).
@@ -305,6 +319,9 @@ struct MobilePromptState: Codable, Equatable {
     var target: String?
     /// A `Block`; one this app doesn't know blocks too.
     var blocked: String?
+    /// While the agent works: given back in place of `target` with a message that is to wait, or
+    /// to go into the running work.
+    var queue: String?
 }
 
 struct MobilePromptStateRequest: Codable {
@@ -318,16 +335,47 @@ struct MobilePromptRequest: Codable {
     var text: String
     /// The same id again gets the first one's reply; nothing is sent twice.
     var requestID: String
-    /// `MobilePromptState.target`.
+    /// `MobilePromptState.target`, or its `queue` with a `delivery`.
     var target: String
+    /// A `Delivery`; nil for a turn of its own.
+    var delivery: String?
+    /// With `now`: the waiting messages the phone showed, where they go along.
+    var along: [String]?
+
+    enum Delivery: String {
+        /// Once the running step is over.
+        case queue
+        /// Into the running work.
+        case now
+    }
 
     /// The Mac's limit for a request's body.
     static let maxBytes = 4 * 1024
 }
 
+/// `POST /prompt/queue`: about messages that wait. Answered with a `MobilePromptReply`.
+struct MobileQueueRequest: Codable {
+    enum Action: String {
+        case now, edit, cancel
+    }
+
+    var session: String
+    /// As in `MobilePromptRequest`.
+    var requestID: String
+    var action: String
+    /// One, or all of them where they go together.
+    var items: [String]
+    /// `edit`: the new text.
+    var text: String?
+}
+
 struct MobilePromptReply: Codable, Equatable {
     enum Outcome: String {
         case sent
+        /// It waits in the agent's queue.
+        case queued
+        /// The waiting message was changed or taken back.
+        case done
         /// Codex took it into a turn that had just begun on the Mac.
         case merged
         /// Nothing was typed or sent.
@@ -344,6 +392,8 @@ struct MobilePromptReply: Codable, Equatable {
         case size
         /// The session moved on since the phone read `target`.
         case changed
+        /// It waits no more, or others do.
+        case gone
         /// Another message for it is on its way, or the id came with another message.
         case busy
         case working, asking, draft, covered

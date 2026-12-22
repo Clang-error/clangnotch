@@ -42,11 +42,12 @@ enum PromptText {
         // `/` starts a command, `!` a shell command, and these words close Claude Code.
         if text.hasPrefix("/") || text.hasPrefix("!") || text == "?" { return .command }
         if ["exit", "quit", ":q", ":q!", ":wq", ":wq!"].contains(text.lowercased()) { return .command }
-        // Return after it is a new line.
-        if text.hasSuffix("\\") { return .backslash }
-        // The file list opens, and Return picks from it.
-        if let last = text.split(whereSeparator: \.isWhitespace).last, last.hasPrefix("@") { return .mention }
         return nil
+    }
+
+    /// The file list opens under it.
+    static func endsInMention(_ text: String) -> Bool {
+        text.split(whereSeparator: \.isWhitespace).last?.hasPrefix("@") == true
     }
 }
 
@@ -63,8 +64,9 @@ struct ClaudeComposer: Equatable {
     var isEmpty: Bool { placeholder || rows == [""] }
 
     /// nil unless the whole box is on screen with the main prompt's footer under it: a menu, the
-    /// transcript view, an external editor or a file list has another.
-    init?(vt: String, rows height: Int, columns: Int) {
+    /// transcript view, an external editor or a file list has another. `listing` lets any footer
+    /// pass: only for a box just seen as the prompt's own.
+    init?(vt: String, rows height: Int, columns: Int, listing: Bool = false) {
         let (lines, cursor) = Self.lines(vt)
         guard height > 0, let cursor else { return nil }
         let screen = Array(lines.suffix(height))
@@ -77,7 +79,7 @@ struct ClaudeComposer: Equatable {
         let footer = screen[(bottom + 1)...].reversed().drop { $0.text.allSatisfy(\.isWhitespace) }
         // A custom status line stands over the mode's row, notices under it. The status line alone
         // proves nothing: it stays in the shell mode and the prompt search too.
-        guard footer.filter({ Self.isMode($0.text) }).count == 1 else { return nil }
+        guard listing || footer.filter({ Self.isMode($0.text) }).count == 1 else { return nil }
         let box = screen[(top + 1)..<bottom]
         self.rows = box.map { line in String(String(line.text.dropFirst(2)).reversed().drop { $0 == " " }.reversed()) }
         let written = box.flatMap(\.cells).dropFirst().filter { !$0.character.isWhitespace }
@@ -164,7 +166,7 @@ struct ClaudeComposer: Equatable {
     private static func isMode(_ row: String) -> Bool {
         let mode = row.drop { $0 == " " }
         return (mode.first == "⏵" || mode.first == "⏸")
-            && ["auto mode on", "manual mode on", "plan mode on", "accept edits on"].contains(where: mode.contains)
+            && ["auto mode on", "manual mode on", "plan mode on", "accept edits on", "bypass permissions on"].contains(where: mode.contains)
     }
 
     private struct Cell { let character: Character; let dim: Bool }

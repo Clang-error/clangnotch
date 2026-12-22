@@ -13,6 +13,7 @@ final class PromptLedger {
         let session: String
         let text: String
         let target: String
+        let delivery: String?
         let reply: Task<MobilePromptReply, Never>
     }
 
@@ -26,7 +27,8 @@ final class PromptLedger {
                 send: @escaping () async -> MobilePromptReply) async -> MobilePromptReply {
         let key = Key(device: device, request: request.requestID)
         if let entry = entries[key] {
-            guard entry.session == request.session, entry.text == request.text, entry.target == request.target else {
+            guard entry.session == request.session, entry.text == request.text, entry.target == request.target,
+                  entry.delivery == request.delivery else {
                 return .init(.refused, .busy)
             }
             return await entry.reply.value
@@ -36,13 +38,15 @@ final class PromptLedger {
         sending.insert(request.session)
         let task = Task { @MainActor in
             let reply = await send()
-            if ["sent", "merged", "unknown"].contains(reply.outcome) {
+            // More can wait or go into the same work; only what may be in must not go again.
+            if reply.outcome == "unknown" || request.delivery == nil && ["sent", "merged"].contains(reply.outcome) {
                 self.spent = (self.spent + [request.target]).suffix(Self.kept)
             }
             self.sending.remove(request.session)
             return reply
         }
-        entries[key] = Entry(session: request.session, text: request.text, target: request.target, reply: task)
+        entries[key] = Entry(session: request.session, text: request.text, target: request.target,
+                             delivery: request.delivery, reply: task)
         order.append(key)
         if order.count > Self.kept { entries[order.removeFirst()] = nil }
         return await task.value

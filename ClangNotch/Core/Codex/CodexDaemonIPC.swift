@@ -69,8 +69,7 @@ enum CodexDaemonIPC {
         defer { close(socket.fd) }
         guard let now = state(of: threadId, on: &socket) else { return .refused(nil) }
         guard now.activity == .idle, now.lastTurn == lastTurn else { return .refused(now) }
-        let input: [String: Any] = ["type": "text", "text": text, "text_elements": [Any]()]
-        guard let reply = socket.reply("turn/start", ["threadId": threadId, "clientUserMessageId": messageId, "input": [input]])
+        guard let reply = socket.reply("turn/start", ["threadId": threadId, "clientUserMessageId": messageId, "input": input(text)])
         else { return .unknown }
         guard let id = ((reply["result"] as? [String: Any])?["turn"] as? [String: Any])?["id"] as? String else {
             return reply["error"] == nil ? .unknown : .refused(nil)
@@ -82,6 +81,109 @@ enum CodexDaemonIPC {
             usleep(100_000)
         }
         return .sent
+    }
+
+    /// A message Codex keeps until the thread's turn is over.
+    struct Waiting: Equatable {
+        var id: String
+        /// nil when it is more than one text.
+        var text: String?
+    }
+
+    enum QueueOutcome: Equatable {
+        case sent, queued, done, gone, refused, unknown
+    }
+
+    /// nil where the daemon keeps no queue for it. Blocks; call off the main thread.
+    static func waiting(_ threadId: String, socketPath: String = controlSocket) -> [Waiting]? {
+        guard var socket = open(socketPath) else { return nil }
+        defer { close(socket.fd) }
+        return queue(of: threadId, on: &socket)?.map { Waiting(id: $0.id, text: text($0.input)) }
+    }
+
+    /// Into the queue; with no turn running it starts one at once. Blocks; call off the main thread.
+    static func enqueue(_ threadId: String, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard socket.holds(threadId) else { return .refused }
+        return add(input(text), messageId: messageId, to: threadId, on: &socket)
+    }
+
+    /// Into the running turn, or the queue once that turn is over. Blocks; call off the main thread.
+    static func steer(_ threadId: String, text: String, messageId: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard state(of: threadId, on: &socket)?.activity == .working else { return .refused }
+        return steer(input(text), messageId: messageId, to: threadId, on: &socket)
+    }
+
+    /// One waiting message, now. Taken out of the queue first: the other way round it could go twice.
+    static func sendNow(_ item: String, of threadId: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard let now = state(of: threadId, on: &socket), let waiting = queue(of: threadId, on: &socket) else { return .refused }
+        guard let entry = waiting.first(where: { $0.id == item }) else { return .gone }
+        switch now.activity {
+        case .asking: return .refused
+        // Left by a turn the person stopped.
+        case .idle:
+            guard let reply = socket.reply("thread/queue/start", ["threadId": threadId, "queuedSubmissionId": item]) else { return .unknown }
+            return reply["result"] == nil ? .refused : .sent
+        case .working:
+            guard let deleted = socket.reply("thread/queue/delete", ["threadId": threadId, "queuedSubmissionId": item]) else { return .unknown }
+            guard (deleted["result"] as? [String: Any])?["deleted"] as? Bool == true else { return .gone }
+            return steer(entry.input, messageId: entry.messageId, to: threadId, on: &socket)
+        }
+    }
+
+    static func change(_ item: String, of threadId: String, to text: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard socket.holds(threadId), let waiting = queue(of: threadId, on: &socket) else { return .refused }
+        guard let entry = waiting.first(where: { $0.id == item }) else { return .gone }
+        guard self.text(entry.input) != nil else { return .refused }
+        guard let reply = socket.reply("thread/queue/update", ["threadId": threadId, "queuedSubmissionId": item, "input": input(text)])
+        else { return .unknown }
+        return reply["result"] == nil ? .gone : .done
+    }
+
+    static func cancel(_ item: String, of threadId: String, socketPath: String = controlSocket) -> QueueOutcome {
+        guard var socket = open(socketPath) else { return .refused }
+        defer { close(socket.fd) }
+        guard socket.holds(threadId) else { return .refused }
+        guard let reply = socket.reply("thread/queue/delete", ["threadId": threadId, "queuedSubmissionId": item]) else { return .unknown }
+        guard let result = reply["result"] as? [String: Any] else { return .refused }
+        return result["deleted"] as? Bool == true ? .done : .gone
+    }
+
+    private static func input(_ text: String) -> [[String: Any]] {
+        [["type": "text", "text": text, "text_elements": [Any]()]]
+    }
+
+    private static func text(_ input: [[String: Any]]) -> String? {
+        input.count == 1 && input[0]["type"] as? String == "text" ? input[0]["text"] as? String : nil
+    }
+
+    private static func add(_ input: [[String: Any]], messageId: String, to threadId: String, on socket: inout Socket) -> QueueOutcome {
+        guard let reply = socket.reply("thread/queue/add", ["threadId": threadId, "clientUserMessageId": messageId, "input": input])
+        else { return .unknown }
+        return reply["result"] == nil ? .refused : .queued
+    }
+
+    private static func steer(_ input: [[String: Any]], messageId: String, to threadId: String, on socket: inout Socket) -> QueueOutcome {
+        if let turn = newestTurn(of: threadId, on: &socket) {
+            guard let reply = socket.reply("turn/steer", ["threadId": threadId, "expectedTurnId": turn.id,
+                                                          "clientUserMessageId": messageId, "input": input]) else { return .unknown }
+            if reply["result"] != nil { return .sent }
+        }
+        return add(input, messageId: messageId, to: threadId, on: &socket)
+    }
+
+    private static func queue(of threadId: String, on socket: inout Socket) -> [(id: String, messageId: String, input: [[String: Any]])]? {
+        (socket.call("thread/queue/list", ["threadId": threadId])?["data"] as? [[String: Any]])?.compactMap { entry in
+            guard let id = entry["id"] as? String, let input = entry["input"] as? [[String: Any]] else { return nil }
+            return (id, entry["clientUserMessageId"] as? String ?? "", input)
+        }
     }
 
     private static func state(of threadId: String, on socket: inout Socket) -> ThreadState? {

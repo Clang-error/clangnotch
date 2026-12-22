@@ -32,6 +32,14 @@ struct TranscriptView: View {
     @State private var question: MobileQuestion?
     /// nil where the Mac takes no message for the session.
     @State private var prompt: MobilePromptState?
+    /// What waits at the Mac for the running step to end.
+    @State private var queue: MobileQueue?
+    /// A waiting message on its way out of the queue, or being changed.
+    @State private var acting: Set<String> = []
+    /// Why nothing came of it, by waiting message.
+    @State private var refusals: [String: String] = [:]
+    /// Asked before a send that takes the whole queue along.
+    @State private var whole: Whole?
     /// The place in the session the shown conversation reaches; a message goes to no later one.
     @State private var shownTarget: String?
     @FocusState private var writing: Bool
@@ -127,6 +135,7 @@ struct TranscriptView: View {
                         }
                         .id(question.id)
                     }
+                    waiting
                 }
                 .scrollTargetLayout()
                 .padding(.top, 8)
@@ -146,14 +155,19 @@ struct TranscriptView: View {
                 scroll.scrollTo(Self.end, anchor: .bottom)
             }
             .scrollDismissesKeyboard(.interactively)
+            .confirmationDialog(whole?.title ?? "", isPresented: Binding { whole != nil } set: { if !$0 { whole = nil } },
+                                titleVisibility: .visible, presenting: whole) { asked in
+                Button(L("모두 바로 보내기", "Send All Now")) { sendWhole(asked) }
+                Button(L("취소", "Cancel"), role: .cancel) {}
+            } message: { _ in
+                Text(L("Claude에서는 대기 중인 메시지를 한꺼번에 보냅니다.", "Claude sends every waiting message at once."))
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     stateCapsule
                     if let prompt, session != nil, session?.state != .asking {
-                        MessageBox(link: link, session: sessionID, prompt: prompt, resting: session?.state == .idle, writing: $writing) { target in
-                            await link.sendPrompt(sessionID, target: target)
-                            await link.refresh()
-                            await loadNewest()
+                        MessageBox(link: link, session: sessionID, prompt: prompt, resting: session?.state == .idle, writing: $writing) {
+                            send($0)
                         }
                     }
                 }
@@ -176,6 +190,139 @@ struct TranscriptView: View {
                 await loadOlder()
             }
         }
+    }
+
+    // MARK: Messages
+
+    private struct Whole {
+        /// nil: only what waits.
+        let text: String?
+        let items: [MobileQueue.Item]
+
+        var title: String {
+            let count = items.count
+            return text == nil
+                ? L("대기 중인 메시지 \(count)개가 함께 전송됩니다.", "\(count) waiting messages will be sent together.")
+                : L("대기 중인 메시지 \(count)개도 함께 전송됩니다.", count == 1 ? "1 waiting message goes along." : "\(count) waiting messages go along.")
+        }
+    }
+
+    @ViewBuilder
+    private var waiting: some View {
+        ForEach(queue?.items ?? []) { item in
+            MessageBubble(text: item.text, state: acting.contains(item.id) ? .sending : .waiting, note: refusals[item.id]) {
+                Button(L("바로 보내기", "Send Now"), systemImage: "bolt.fill") { sendNow(item) }
+                if queue?.together == false {
+                    Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
+                        link.edit(item, in: sessionID)
+                        writing = true
+                    }
+                }
+                copy(item.text)
+                if queue?.together == false {
+                    Button(L("전송 취소", "Cancel Sending"), systemImage: "xmark", role: .destructive) { act(.cancel, on: [item]) }
+                }
+            }
+        }
+        ForEach(link.draft(sessionID).outgoing) { message in
+            MessageBubble(text: message.text, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
+                if message.state != .sending, message.state != .taken {
+                    Button(message.state == .unknown ? L("한 번 더 보내기", "Send Again") : L("다시 보내기", "Try Again"), systemImage: "arrow.clockwise") {
+                        link.removeOutgoing(message.id, in: sessionID)
+                        send(.init(text: message.text, delivery: prompt?.target == nil ? .queue : nil))
+                    }
+                    .disabled(prompt?.target == nil && prompt?.queue == nil)
+                    Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
+                        link.removeOutgoing(message.id, in: sessionID)
+                        let box = link.draft(sessionID).text
+                        link.write(box.isEmpty ? message.text : box + "\n" + message.text, for: sessionID)
+                        writing = true
+                    }
+                }
+                copy(message.text)
+                if message.state != .sending, message.state != .taken {
+                    Button(L("삭제", "Delete"), systemImage: "trash", role: .destructive) { link.removeOutgoing(message.id, in: sessionID) }
+                }
+            }
+        }
+    }
+
+    private func copy(_ text: String) -> some View {
+        Button(L("복사", "Copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+    }
+
+    private func send(_ message: MessageBox.Message) {
+        if let editing = link.draft(sessionID).editing {
+            change(editing.item, to: message.text)
+        } else if message.delivery == .now, let queue, queue.together, !queue.items.isEmpty {
+            whole = Whole(text: message.text, items: queue.items)
+        } else {
+            deliver(message, along: [])
+        }
+    }
+
+    private func deliver(_ message: MessageBox.Message, along: [String]) {
+        guard let place = message.delivery == nil ? prompt?.target : prompt?.queue else { return }
+        if link.draft(sessionID).text == message.text { link.write("", for: sessionID) }
+        Task {
+            endCue += 1
+            await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, seen: shown(message.text))
+            await link.refresh()
+            await loadNewest()
+        }
+    }
+
+    private func sendNow(_ item: MobileQueue.Item) {
+        guard let queue else { return }
+        if queue.together, queue.items.count > 1 {
+            whole = Whole(text: nil, items: queue.items)
+        } else {
+            act(.now, on: [item])
+        }
+    }
+
+    private func sendWhole(_ asked: Whole) {
+        if let text = asked.text {
+            deliver(.init(text: text, delivery: .now), along: asked.items.map(\.id))
+        } else {
+            act(.now, on: asked.items)
+        }
+    }
+
+    private func act(_ action: MobileQueueRequest.Action, on items: [MobileQueue.Item]) {
+        let ids = items.map(\.id)
+        guard acting.isDisjoint(with: ids) else { return }
+        acting.formUnion(ids)
+        ids.forEach { refusals[$0] = nil }
+        let seen = items.map { shown($0.text) }
+        Task {
+            let state = await link.act(action, on: ids, in: sessionID)
+            await loadNewest(showingEnd: atEnd)
+            acting.subtract(ids)
+            guard state != .taken else { return }
+            for (item, seen) in zip(items, seen) {
+                if queue?.items.contains(where: { $0.id == item.id }) == true {
+                    refusals[item.id] = MessageBubble<EmptyView>.note(state)
+                } else if action == .now, shown(item.text) < seen {
+                    link.addOutgoing(item.text, state, in: sessionID, seen: seen - 1)
+                }
+            }
+        }
+    }
+
+    private func change(_ item: String, to text: String) {
+        acting.insert(item)
+        Task {
+            let state = await link.act(.edit, on: [item], in: sessionID, text: text)
+            if state == .taken { link.endEditing(sessionID) } else { link.editFailed(MessageBubble<EmptyView>.note(state) ?? "", in: sessionID) }
+            await loadNewest(showingEnd: atEnd)
+            acting.remove(item)
+        }
+    }
+
+    /// How often the conversation and its queue show a text.
+    private func shown(_ text: String) -> Int {
+        items.count { $0.kind == .prompt && PromptDraft.same($0.text, text) } + (queue?.items ?? []).count { PromptDraft.same($0.text, text) }
     }
 
     /// While a message is being written, or the page came without a word on it.
@@ -221,6 +368,9 @@ struct TranscriptView: View {
         }
         question = page.question
         prompt = page.prompt
+        // An empty state: the Mac couldn't read the session in time.
+        if page.queue != nil || page.prompt != MobilePromptState() { queue = page.queue }
+        link.settle(sessionID, shown: shown)
         if let target = page.prompt?.target { shownTarget = target }
         loaded = true
         if !first, showingEnd {
@@ -387,16 +537,22 @@ struct TranscriptView: View {
 
 // MARK: - Pieces
 
-/// A message for the session's next turn. Only the button sends; Return is a new line. The text
-/// stays until the Mac says it went in.
+/// A message for the session. Only the button sends; Return is a new line. While the agent works a
+/// tap puts it in the agent's queue, and a long press offers to send it into the work.
 private struct MessageBox: View {
+    struct Message {
+        let text: String
+        /// nil: a turn of its own.
+        let delivery: MobilePromptRequest.Delivery?
+    }
+
     let link: MacLink
     let session: String
     let prompt: MobilePromptState
     /// The session is listed as at rest.
     let resting: Bool
     var writing: FocusState<Bool>.Binding
-    let send: (String) async -> Void
+    let send: (Message) -> Void
 
     private var draft: PromptDraft { link.draft(session) }
     private var blank: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -412,32 +568,29 @@ private struct MessageBox: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
             }
+            if draft.editing != nil {
+                HStack {
+                    Text(L("대기 중인 메시지 수정", "Editing a waiting message"))
+                    Spacer()
+                    Button { link.endEditing(session) } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L("수정 취소", "Cancel Editing"))
+                }
+                .font(TextStep.support)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+            }
             HStack(alignment: .bottom, spacing: 4) {
                 TextField(L("메시지", "Message"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
                     .lineLimit(1...6)
                     .focused(writing)
                     .padding(.leading, 16)
                     .padding(.vertical, 11)
-                Button {
-                    guard let target = prompt.target else { return }
-                    Task { await send(target) }
-                } label: {
-                    Group {
-                        if draft.sending {
-                            ProgressView().tint(Color(.systemBackground))
-                        } else {
-                            Image(systemName: "arrow.up").font(.body.weight(.bold))
-                        }
-                    }
-                    .foregroundStyle(Color(.systemBackground))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.primary.opacity(ready || draft.sending ? 0.92 : 0.25)))
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!ready)
-                .accessibilityLabel(L("보내기", "Send"))
-                .padding(5)
+                sendButton
+                    .buttonStyle(.plain)
+                    .disabled(!ready)
+                    .accessibilityLabel(L("보내기", "Send"))
+                    .padding(5)
             }
             .glassRounded(22)
         }
@@ -446,38 +599,150 @@ private struct MessageBox: View {
         .padding(.bottom, 6)
     }
 
-    private var ready: Bool { prompt.target != nil && prompt.target != draft.spent && !blank && fits && !draft.sending && !offline }
+    @ViewBuilder
+    private var sendButton: some View {
+        if prompt.target == nil, prompt.queue != nil, draft.editing == nil {
+            Menu {
+                Button { send(.init(text: draft.text, delivery: .now)) } label: {
+                    Label(L("바로 보내기", "Send Now"), systemImage: "bolt.fill")
+                    Text(L("하던 작업에 바로 전달", "Goes into the running work"))
+                }
+                Button { send(.init(text: draft.text, delivery: .queue)) } label: {
+                    Label(L("대기열에 추가", "Add to Queue"), systemImage: "clock")
+                    Text(L("현재 단계가 끝나면 전달", "Goes in once this step is done"))
+                }
+            } label: { arrow } primaryAction: { send(.init(text: draft.text, delivery: .queue)) }
+        } else {
+            Button { send(.init(text: draft.text, delivery: nil)) } label: { arrow }
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.up")
+            .font(.body.weight(.bold))
+            .foregroundStyle(Color(.systemBackground))
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(Color.primary.opacity(ready ? 0.92 : 0.25)))
+            .contentShape(Circle())
+    }
+
+    private var ready: Bool {
+        !blank && fits && !draft.sending && !offline
+            && (draft.editing != nil || prompt.queue != nil || prompt.target != nil && prompt.target != draft.spent)
+    }
 
     private var line: (text: String, waits: Bool)? {
         if !fits { return (L("너무 길어서 보낼 수 없음.", "Too long to send."), true) }
-        switch draft.note {
-        case .unknown: return (L("전송 여부를 확인할 수 없어요. 대화를 확인해 주세요.", "Couldn't confirm it was sent. Check the conversation."), true)
-        case .typed: return (L("맥 입력칸에 들어갔지만 전송되지 않음. 맥에서 확인 필요.", "It's in the Mac's prompt box, not sent. Check on the Mac."), true)
-        case .moved: return (L("대화가 더 진행됨. 이미 들어갔는지 확인 필요.", "The conversation moved on. Check whether it's already in."), true)
-        case .merged: return (L("맥에서 먼저 시작된 작업에 함께 들어감.", "Added to work the Mac had just started."), false)
-        case .offline: return (L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent."), true)
-        case .refused(let reason): return (Self.refusal(reason), true)
-        case nil: break
-        }
+        if let refusal = draft.refusal { return (refusal, true) }
         if offline { return (L("맥과 연결이 끊김.", "The Mac can't be reached."), false) }
         switch prompt.blocked.flatMap(MobilePromptState.Block.init(rawValue:)) {
         case .draft: return (L("맥 입력칸에 쓰던 글이 있음.", "The Mac's prompt box has unsent text."), false)
         case .covered: return (L("맥 세션에 다른 화면이 열려 있음.", "Another screen is open on the Mac."), false)
-        case .working where resting && !blank: return (L("맥에서 아직 작업 중.", "Still working on the Mac."), false)
+        case .working where resting && !blank && prompt.queue == nil: return (L("맥에서 아직 작업 중.", "Still working on the Mac."), false)
         default: return nil
+        }
+    }
+}
+
+/// The person's words in their bubble.
+private struct BubbleShape: ViewModifier {
+    var waiting = false
+    @Environment(\.colorScheme) private var scheme
+    static let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6,
+                                              topTrailingRadius: 20, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Self.shape.fill(scheme == .dark ? Color.white.opacity(waiting ? 0.05 : 0.12)
+                                        : waiting ? Color.black.opacity(0.06) : Color.white.opacity(0.75)))
+            .overlay(Self.shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.08 : waiting ? 0.3 : 0.9), lineWidth: 1))
+    }
+}
+
+/// A message the conversation doesn't hold yet, with what became of it.
+private struct MessageBubble<Actions: View>: View {
+    let text: String
+    let state: MessageState
+    let note: String?
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 7) {
+                Spacer(minLength: 31)
+                mark.frame(width: 18, height: 18).padding(.bottom, 10)
+                Text(text)
+                    .foregroundStyle(state == .waiting ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(BubbleShape(waiting: state == .waiting))
+                    .contentShape(.contextMenuPreview, BubbleShape.shape)
+                    .contextMenu { actions() }
+            }
+            if let note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(state == .failed ? Color.red : StatePalette.waiting)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 4)
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: state)
+    }
+
+    @ViewBuilder
+    private var mark: some View {
+        switch state {
+        case .sending: ProgressView().controlSize(.mini).accessibilityLabel(L("보내는 중", "Sending"))
+        case .waiting:
+            Image(systemName: "clock").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityLabel(L("대기 중", "Waiting"))
+        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityHidden(true)
+        case .unknown: Image(systemName: "questionmark.circle.fill").foregroundStyle(StatePalette.waiting).accessibilityHidden(true)
+        case .taken: Color.clear
+        }
+    }
+}
+
+private enum MessageState {
+    case sending, waiting, taken, failed, unknown
+
+    init(_ state: PromptDraft.Outgoing.State) {
+        self = switch state {
+        case .sending: .sending
+        case .taken: .taken
+        case .failed: .failed
+        case .unknown: .unknown
+        }
+    }
+}
+
+extension MessageBubble where Actions == EmptyView {
+    static func note(_ state: PromptDraft.Outgoing.State) -> String? {
+        switch state {
+        case .sending, .taken: nil
+        case .unknown: L("전송 여부 확인 필요.", "Check whether it was sent.")
+        case .failed(.typed): L("맥 입력칸에 들어갔지만 전송되지 않음. 맥에서 확인 필요.", "It's in the Mac's prompt box, not sent. Check on the Mac.")
+        case .failed(.offline): L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent.")
+        case .failed(.refused(let reason)): refusal(reason)
         }
     }
 
     private static func refusal(_ reason: String?) -> String {
         switch reason.flatMap(MobilePromptReply.Reason.init(rawValue:)) {
         case .changed: L("맥에서 대화가 더 진행돼 보내지 않음.", "Not sent: the conversation moved on at the Mac.")
+        case .gone: L("대기 중인 메시지가 바뀌어 보내지 않음.", "Not sent: the waiting messages changed meanwhile.")
         case .command: L("명령어는 보낼 수 없음.", "Commands can't be sent.")
         case .mention: L("@파일로 끝나는 글은 보낼 수 없음.", "A message can't end with an @file.")
         case .backslash: L("\\로 끝나는 메시지는 보낼 수 없음.", "A message can't end with \\.")
-        case .characters: L("탭이나 제어 문자가 있어 보낼 수 없음.", "Tabs and special characters can't be sent.")
+        case .characters: L("보낼 수 없는 특수 문자가 있음.", "It has a character that can't be sent.")
         case .size: L("맥 터미널에 다 보이지 않을 만큼 길어 보내지 않음.", "Not sent: too long for the Mac's terminal to show whole.")
         case .draft: L("맥 입력칸에 쓰던 글이 있어 보내지 않음.", "Not sent: the Mac's prompt box has unsent text.")
-        case .working, .asking, .busy: L("작업 중이라 보내지 않음.", "Not sent: the session is working.")
+        case .asking: L("맥에서 답을 기다리는 중이라 보내지 않음.", "Not sent: the session waits for an answer.")
+        case .working, .busy: L("작업 중이라 보내지 않음.", "Not sent: the session is working.")
         default: L("지금은 보낼 수 없음.", "Can't be sent now.")
         }
     }
@@ -487,11 +752,8 @@ private struct PromptBubble: View {
     let item: MobileTranscriptItem
     let link: MacLink
     let session: String
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6,
-                                           topTrailingRadius: 20, style: .continuous)
         VStack(alignment: .trailing, spacing: 8) {
             if item.images != nil || item.videos != nil {
                 MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: true, link: link, session: session)
@@ -501,12 +763,8 @@ private struct PromptBubble: View {
                 HStack {
                     Spacer(minLength: 56)
                     Text(item.text)
-                        .font(.body.weight(.medium))
                         .textSelection(.enabled)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(shape.fill(scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.75)))
-                        .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.9), lineWidth: 1))
+                        .modifier(BubbleShape())
                 }
             }
         }

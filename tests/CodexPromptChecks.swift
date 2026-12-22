@@ -8,6 +8,11 @@ final class FakeDaemon: @unchecked Sendable {
     var turns: [[String: Any]] = []
     var onStart: (FakeDaemon, [String: Any]) -> [String: Any]? = { _, _ in nil }
     private(set) var starts = 0
+    var queue: [(id: String, message: String, text: String)] = []
+    var steers: [[String: Any]] = []
+    var steerable = true
+    /// Methods it hangs up on.
+    var mute: Set<String> = []
     private let listener = socket(AF_UNIX, SOCK_STREAM, 0)
 
     init() {
@@ -51,7 +56,30 @@ final class FakeDaemon: @unchecked Sendable {
     }
 
     private func reply(_ method: String, _ params: [String: Any]) -> [String: Any]? {
+        if mute.contains(method) { return nil }
+        let item = params["queuedSubmissionId"] as? String
+        func said() -> String { ((params["input"] as? [[String: Any]])?.first?["text"] as? String) ?? "" }
+        func entry(_ one: (id: String, message: String, text: String)) -> [String: Any] {
+            ["id": one.id, "clientUserMessageId": one.message, "input": [["type": "text", "text": one.text]]]
+        }
         switch method {
+        case "thread/queue/list": return ["result": ["data": queue.map(entry)]]
+        case "thread/queue/add":
+            queue.append(("q\(queue.count)", params["clientUserMessageId"] as? String ?? "", said()))
+            return ["result": ["queuedSubmission": entry(queue.last!)]]
+        case "thread/queue/delete":
+            let was = queue.count
+            queue.removeAll { $0.id == item }
+            return ["result": ["deleted": queue.count < was]]
+        case "thread/queue/update":
+            guard let index = queue.firstIndex(where: { $0.id == item }) else { return ["error": ["code": -1]] }
+            queue[index].text = said()
+            return ["result": ["queuedSubmission": entry(queue[index])]]
+        case "thread/queue/start": queue.removeAll { $0.id == item }; return ["result": ["turn": ["id": "9"]]]
+        case "turn/steer":
+            guard steerable, params["expectedTurnId"] as? String == turns.first?["id"] as? String else { return ["error": ["code": -32600]] }
+            steers.append(params)
+            return ["result": ["turnId": "1"]]
         case "initialize": return ["result": [String: Any]()]
         case "thread/loaded/list": return ["result": ["data": loaded ? ["t"] : []]]
         case "thread/read": return ["result": ["thread": thread]]
@@ -117,6 +145,42 @@ struct CodexPromptChecks {
         reset()
         daemon.onStart = { _, _ in nil }
         expect(send() == .unknown && daemon.starts == 5, "Closed without an answer: unknown, not sent again")
+
+        func busy(_ type: String = "active") {
+            reset { var thread = $0; thread["status"] = ["type": type]; return thread }
+            daemon.queue = [("a", "m1", "하나"), ("b", "m2", "둘")]
+            daemon.steers = []
+            daemon.steerable = true
+            daemon.mute = []
+        }
+        let path = daemon.path
+        busy()
+        expect(CodexDaemonIPC.waiting("t", socketPath: path) == [.init(id: "a", text: "하나"), .init(id: "b", text: "둘")], "What waits")
+        expect(CodexDaemonIPC.enqueue("t", text: "셋", messageId: "m3", socketPath: path) == .queued && daemon.queue.map(\.message) == ["m1", "m2", "m3"], "Added last")
+        expect(CodexDaemonIPC.steer("t", text: "now", messageId: "m4", socketPath: path) == .sent && daemon.steers.count == 1 && daemon.queue.count == 3, "Into the running turn")
+        busy()
+        expect(CodexDaemonIPC.sendNow("b", of: "t", socketPath: path) == .sent && daemon.queue.map(\.id) == ["a"], "One alone, out of the queue")
+        expect(daemon.steers.map { $0["clientUserMessageId"] as? String } == ["m2"], "Once, by its own id")
+        expect(CodexDaemonIPC.sendNow("b", of: "t", socketPath: path) == .gone && daemon.steers.count == 1, "Not twice")
+        busy()
+        daemon.steerable = false
+        expect(CodexDaemonIPC.sendNow("a", of: "t", socketPath: path) == .queued && daemon.queue.map(\.text) == ["둘", "하나"], "The turn takes none: back in the queue")
+        busy("idle")
+        expect(CodexDaemonIPC.sendNow("a", of: "t", socketPath: path) == .sent && daemon.steers.isEmpty && daemon.queue.count == 1, "Left at rest: its own turn")
+        busy()
+        expect(CodexDaemonIPC.change("a", of: "t", to: "하나 더", socketPath: path) == .done && daemon.queue[0].text == "하나 더", "Changed in place")
+        expect(CodexDaemonIPC.cancel("a", of: "t", socketPath: path) == .done && daemon.queue.map(\.id) == ["b"], "Taken back")
+        expect(CodexDaemonIPC.cancel("a", of: "t", socketPath: path) == .gone && CodexDaemonIPC.change("a", of: "t", to: "x", socketPath: path) == .gone, "Gone is said so")
+        for (method, call) in [("thread/queue/delete", { CodexDaemonIPC.cancel("b", of: "t", socketPath: path) }),
+                               ("turn/steer", { CodexDaemonIPC.sendNow("b", of: "t", socketPath: path) }),
+                               ("thread/queue/add", { CodexDaemonIPC.enqueue("t", text: "x", messageId: "m", socketPath: path) })] as [(String, () -> CodexDaemonIPC.QueueOutcome)] {
+            busy()
+            daemon.mute = [method]
+            expect(call() == .unknown, "No answer to \(method): unknown")
+        }
+        busy()
+        daemon.mute = ["thread/queue/list"]
+        expect(CodexDaemonIPC.waiting("t", socketPath: path) == nil, "A daemon without a queue")
         unlink(daemon.path)
         print("CodexPromptChecks: all passed")
     }

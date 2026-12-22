@@ -118,7 +118,7 @@ checks = [
     ("MobileResetAlertChecks", ["ClangNotch/Core/Mobile/MobileResetAlerts.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobilePromptChecks", ["ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/ClaudePromptTyper.swift",
                             "ClangNotch/Core/Mobile/PromptLedger.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
-                            "ClangNotchMobile/Sources/PromptDraft.swift"], L),
+                            "ClangNotch/Core/Mobile/ClaudeQueue.swift", "ClangNotchMobile/Sources/PromptDraft.swift"], L),
     ("CodexPromptChecks", ["ClangNotch/Core/Codex/CodexDaemonIPC.swift", "ClangNotch/Core/Codex/CodexAppIPC.swift"], ""),
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift"], ""),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
