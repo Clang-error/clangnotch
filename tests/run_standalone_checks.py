@@ -40,6 +40,7 @@ checks = [
     ("ClaudeNotificationHookChecks", ["ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("GeminiChecks", ["ClangNotch/Shared/Gemini/GeminiHooks.swift", "ClangNotch/Shared/Gemini/GeminiTranscript.swift",
                       "ClangNotch/Shared/Gemini/GeminiTurns.swift", "ClangNotch/Shared/Gemini/GeminiStatusLine.swift",
+                      "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
                       "ClangNotch/Shared/Models/GeminiModels.swift", "ClangNotch/Shared/Models/ModelName.swift",
                       "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                       "ClangNotch/Shared/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
@@ -52,7 +53,6 @@ checks = [
                                 "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("NextStepHookChecks", ["ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("SessionOfferChecks", ["ClangNotch/Shared/Hooks/SessionOffer.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift",
-                      "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
                             "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("ActivityUsageChecks", ["ClangNotch/Core/AgentActivity/AgentActivityLog.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                              "ClangNotch/Shared/Models/ModelName.swift", "ClangNotch/Shared/Claude/ClaudeSubagentChanges.swift"], L + DEMO),
@@ -62,6 +62,7 @@ checks = [
     ("AppVersionChecks", ["ClangNotch/Core/Update/AppVersion.swift"], ""),
     ("ReleaseNotesChecks", ["ClangNotch/Core/Update/ReleaseNotes.swift"], L),
     ("ClaudeUsageChecks", ["ClangNotch/Shared/Usage/ClaudeUsageData.swift", "ClangNotch/Models/ClaudeUsageModels.swift"], L),
+    ("SessionFileTailChecks", ["ClangNotch/Shared/Models/SessionFileTail.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ToolTextChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
@@ -103,7 +104,7 @@ checks = [
     ("TranscriptAuditChecks", ["ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
-    ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift",
+    ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift", "ClangNotch/Shared/Models/JSONLLine.swift",
                                    "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                    "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
@@ -134,7 +135,7 @@ checks = [
                                     "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
-                                    "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+                                    "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]

@@ -52,15 +52,28 @@ struct ClaudeSubagentAudit {
         guard let handle = try? FileHandle(forReadingFrom: transcript) else { return [] }
         defer { try? handle.close() }
         handle.seek(toFileOffset: offset)
-        guard let data = try? handle.read(upToCount: 4 * 1024 * 1024),
-              !data.isEmpty,
-              let end = data.lastIndex(of: 0x0A) else { return [] }
-        offset += UInt64(end - data.startIndex + 1)
+        var data = Data()
+        var skipped: UInt64 = 0
+        var lastNewline: Data.Index?
+        while lastNewline == nil {
+            // The end of the file inside a line: it is read once whole.
+            guard let chunk = try? handle.read(upToCount: chunkBytes), !chunk.isEmpty else { return [] }
+            lastNewline = chunk.lastIndex(of: 0x0A).map { data.count + chunk.distance(from: chunk.startIndex, to: $0) }
+            data.append(chunk)
+            if lastNewline == nil, data.count > longestLine {
+                skipped += UInt64(data.count)
+                data = Data()
+            }
+        }
+        guard let end = lastNewline else { return [] }
+        offset += skipped + UInt64(end + 1)
+        // After a skip, `data` starts with the rest of the line too long to hold.
+        let start = skipped > 0 ? data.firstIndex(of: 0x0A) ?? end : 0
 
         var calls: [SubagentToolCall] = []
-        for line in data[...end].split(separator: 0x0A) {
+        for line in data[start...end].split(separator: 0x0A) {
             guard !line.starts(with: requestDump), line.range(of: toolUse) != nil,
-                  let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let json = JSONLLine.object(line),
                   json["type"] as? String == "assistant",
                   let content = (json["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
             for block in content where block["type"] as? String == "tool_use" {
@@ -112,6 +125,9 @@ struct ClaudeSubagentAudit {
         return String(raw.prefix(TranscriptAudit.maxContentScanChars))
     }
 
+    private static let chunkBytes = 4 * 1024 * 1024
+    /// Past this a line is skipped, not held: a request to the API can't be larger.
+    private static let longestLine = 32 * 1024 * 1024
     private static let requestDump = Data(#"{"type":"api-request"#.utf8)
     private static let toolUse = Data(#""type":"tool_use""#.utf8)
 }
