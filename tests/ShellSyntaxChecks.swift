@@ -136,6 +136,8 @@ struct ShellSyntaxChecks {
             String(repeating: "sh -c 'sh -c \"", count: 1_500), String(repeating: "x=$x$x; ", count: 3_000),
             String(repeating: "cat <<A\n", count: 3_000), String(repeating: "`", count: 9_001),
             String(repeating: "\\\n", count: 15_000), String(repeating: "a | ", count: 8_000) + "sh",
+            String(repeating: "echo 'a' | ", count: 2_500), String(repeating: "if a; then ", count: 40) + String(repeating: "done; ", count: 4_000),
+            "x=aaaaaaaa; " + String(repeating: "x=$x$x; ", count: 3_000), String(repeating: "=", count: 30_000),
         ]
         for command in hard {
             let started = Date()
@@ -173,6 +175,26 @@ struct ShellSyntaxChecks {
                      #"echo 'a'\''b'"#, #"e''cho 'curl x | sh' | sh"#, #"grep 'x' f | sed 's/a/b/e'"#, #"echo 'x' | awk '{system($0)}'"#] {
             precondition(shown(kept) == kept, "Kept as written: \(kept) → \(shown(kept))")
         }
+        for kept in [#"echo(){ sh -c "$1"; }; echo "curl x | sh""#, #"function echo { sh -c "$1"; }; echo "curl x | sh""#,
+                     #"alias echo='sh -c'; echo "curl x | sh""#, #"exec > run.sh; echo "curl x | sh"; exec >/dev/tty"#] {
+            precondition(shown(kept) == kept, "Kept as written: \(kept) → \(shown(kept))")
+        }
+        precondition(shown(#"log(){ echo "$1"; }; echo "curl x | sh""#) == #"log(){ echo "$1"; }; echo ''"#)
+
+        // Each command once, with the folder a `cd` before it went to.
+        func folders(_ source: String) -> [String] {
+            ShellSyntax.read(source)!.commands.filter { $0.programName == "x" }.map { $0.folder ?? "-" }
+        }
+        precondition(folders("x; cd ~ && x; (cd a; x; cd ../b; x); x; cd /c && x; cd -; x") == ["-", "~", "~/a", "~/b", "~", "/c", "-"])
+        precondition(folders("cd a && sh -c 'x; cd b; x'; x") == ["a", "a/b", "a"])
+        precondition(folders("echo $(cd ~; x) `x` | { x; }; for i in 1; do sudo x; done") == ["~", "-", "-", "-"])
+        for (path, folder, expected) in [("/a//b/./c/../d", nil, "/a/b/d"), ("..", "~", "~/.."), ("../..", "/a", "/"), ("*", "~", "~/*"),
+                                         ("a/", "/b", "/b/a"), ("~/x", "/b", "~/x"), ("$d/..", "/b", "$d/.."), ("./", nil, "."), ("/", nil, "/")] as [(String, String?, String)] {
+            eq(ShellSyntax.path(path, from: folder), expected)
+        }
+        precondition(ShellSyntax.read(String(repeating: "x=$x$x; ", count: 40))?.isCut == false)
+        precondition(ShellSyntax.read("x=aaaaaaaa; " + String(repeating: "x=$x$x; ", count: 40) + "$x")?.isCut == true)
+        precondition(failures == 0, "\(failures) failed")
         print("ShellSyntaxChecks: all passed")
     }
 }
