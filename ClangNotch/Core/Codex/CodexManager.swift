@@ -990,14 +990,8 @@ final class CodexManager: ObservableObject {
         }
         guard case .item(.call(let id, let name, let input)) = record.kind,
               let id, let name else { return }
-        let filePaths = TranscriptAudit.extractPaths(fromApplyPatch: input)
-        let command = (name == "exec" || filePaths.isEmpty) ? TranscriptAudit.extractCommand(fromCodexInput: input) : nil
-        let content = filePaths.isEmpty ? nil : input
-        var urls: [String] = []
-        if let data = input.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            urls = [dict["url"] as? String, dict["uri"] as? String, dict["endpoint"] as? String].compactMap { $0 }
-        }
+        let call = TranscriptAudit.codexCall(name: name, input: input)
+        let command = call.command
         let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
         SecurityAuditCenter.shared.inspectToolCall(
             agent: .codex,
@@ -1005,9 +999,9 @@ final class CodexManager: ObservableObject {
             callId: id,
             toolName: name,
             command: command,
-            filePaths: filePaths,
-            content: content,
-            urls: urls,
+            filePaths: call.filePaths,
+            content: call.content,
+            urls: call.urls,
             projectName: projectName,
             commandsComeByHook: !isRemote(sessionId)
         )

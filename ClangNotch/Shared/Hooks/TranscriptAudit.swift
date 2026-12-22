@@ -318,7 +318,7 @@ enum TranscriptAudit {
         #"\b(?:curl\b[^\n;&|]*(?:\s-[A-Za-z]*o|\s--output)\s+|wget\b[^\n;&|]*\s-[A-Za-z]*O\s+|(?:curl|wget)\b[^\n;&|]*?(?<![0-9&])>\s*)['"]?([^\s'"<>;&|]+)"#
     )
     private static let pureFileWriteHeredocClauseRegex = compile(
-        #"^\s*(?:cat\b[^\n|]*>|tee\b)"#
+        #"^\s*(?:cat\b[^\n|]*>|tee\b|apply_patch\s*<<-?\s*['"])"#
     )
     /// A heredoc fed to a program that reads it as code or data of its own, not as shell.
     private static let nonShellHeredocClauseRegex = compile(
@@ -412,8 +412,12 @@ enum TranscriptAudit {
             if !signals.contains(signal) { signals.append(signal) }
         }
 
-        let isWriteTool = writeTools.contains(toolName) || (toolName == "exec" && !filePaths.isEmpty)
-        let scannedContent = cappedScanText(content)
+        // A patch run from a shell (`apply_patch <<EOF`) writes its files as the tool of that name does.
+        let patched = shellTools.contains(toolName) && !isCodeModeScript && command?.contains("apply_patch") == true
+            ? extractPaths(fromApplyPatch: command ?? "") : []
+        let filePaths = filePaths + patched
+        let isWriteTool = writeTools.contains(toolName) || (toolName == "exec" && !filePaths.isEmpty) || !patched.isEmpty
+        let scannedContent = cappedScanText(content ?? (patched.isEmpty ? nil : command))
 
         if isWriteTool || !filePaths.isEmpty {
             for rawPath in filePaths where !rawPath.isEmpty {
@@ -845,6 +849,22 @@ enum TranscriptAudit {
         return trimmed
     }
 
+    /// A Codex call as its rollout has it. A shell call stays the command it is with a patch in it;
+    /// any other call that names a patch's files is the patch.
+    static func codexCall(name: String, input: String) -> HookToolPayload {
+        let paths = extractPaths(fromApplyPatch: input)
+        let command = paths.isEmpty || shellTools.contains(name) ? extractCommand(fromCodexInput: input) : nil
+        let isPatch = !paths.isEmpty && (name == "exec" || command == nil)
+        let dict = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any]
+        return HookToolPayload(
+            toolName: name,
+            command: command,
+            filePaths: isPatch ? paths : [],
+            content: isPatch ? input : nil,
+            urls: ["url", "uri", "endpoint"].compactMap { dict?[$0] as? String }
+        )
+    }
+
     private static func isScriptPath(_ path: String) -> Bool {
         let ext = URL(fileURLWithPath: path.replacingOccurrences(of: "\\", with: "/")).pathExtension.lowercased()
         return scriptExtensions.contains(ext)
@@ -1182,8 +1202,9 @@ enum TranscriptAudit {
         return nil
     }
 
-    /// Allowlist: only strip heredoc bodies introduced by a pure `cat ... >` or `tee` clause
-    /// without pipes or interpreters (`osascript`, `source`, `python3.12`, etc. are always kept).
+    /// Allowlist: only strip heredoc bodies introduced by a pure `cat ... >`, `tee` or quoted
+    /// `apply_patch` clause without pipes or interpreters (`osascript`, `source`, `python3.12`,
+    /// etc. are always kept).
     private static func isPureFileWriteHeredocHeader(_ line: String) -> Bool {
         guard heredocDelimiter(onHeaderLine: line) != nil else { return false }
         let unquoted = blankQuotedLiterals(line)
