@@ -330,7 +330,7 @@ struct GeminiChecks {
         var line = json["statusLine"] as! [String: Any]
         precondition(line["type"] as? String == "command" && line["stack_with_default"] as? Bool == true)
         let ours = line["command"] as! String
-        precondition(ours.hasPrefix(GeminiStatusLine.marker) && ours.contains("http://localhost/gemini-status") && ours.hasSuffix(">/dev/null 2>&1"))
+        precondition(ours.hasPrefix(StatuslineWrap.marker) && ours.contains("http://localhost/gemini-status") && ours.hasSuffix(">/dev/null 2>&1"))
         precondition(json["model"] as? String == "Gemini 3.5 Flash (High)" && json["toolPermission"] as? String == "always-proceed")
         precondition((try? Data(contentsOf: file.appendingPathExtension("clangnotch-statusline-bak"))) == original)
         let installed = try Data(contentsOf: file)
@@ -345,10 +345,10 @@ struct GeminiChecks {
         try GeminiStatusLine.install(in: file, socket: socket)
         line = try read()["statusLine"] as! [String: Any]
         let wrapped = line["command"] as! String
-        precondition(wrapped.hasPrefix(GeminiStatusLine.marker) && wrapped.hasSuffix("| ~/bin/line.sh") && line["stack_with_default"] as? Bool == false)
+        precondition(wrapped.hasPrefix(StatuslineWrap.marker) && wrapped.hasSuffix("\n~/bin/line.sh\n}") && line["stack_with_default"] as? Bool == false)
         try GeminiStatusLine.install(in: file, socket: "/tmp/moved.sock")
         let moved = (try read()["statusLine"] as! [String: Any])["command"] as! String
-        precondition(moved.contains("'/tmp/moved.sock'") && moved.hasSuffix("| ~/bin/line.sh") && moved.components(separatedBy: GeminiStatusLine.marker).count == 2,
+        precondition(moved.contains("'/tmp/moved.sock'") && moved.hasSuffix("\n~/bin/line.sh\n}") && moved.components(separatedBy: StatuslineWrap.marker).count == 2,
                      "Rewrapped once, not twice")
         try GeminiStatusLine.remove(from: file)
         line = try read()["statusLine"] as! [String: Any]
