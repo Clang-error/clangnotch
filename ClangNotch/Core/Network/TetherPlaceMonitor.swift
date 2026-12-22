@@ -31,7 +31,9 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
     }
     @Published private(set) var alert: TetherAlert?
     /// Stays set until tethering ends, so the warning survives a missed notch alert.
-    @Published private(set) var activePlaceName: String?
+    var activePlaceName: String? { demoPlaceName ?? places.first { $0.id == activePlaceID }?.name }
+    @Published private var activePlaceID: TetherPlace.ID?
+    @Published private var demoPlaceName: String?
     /// Whole minutes, counted from when this app judged the Mac to be at the place, not from
     /// the start of the connection.
     @Published private(set) var connectedMinutes = 0
@@ -78,7 +80,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
 
     /// `--demo --demo-scene tether`.
     func demoTether(place: String) {
-        activePlaceName = place
+        demoPlaceName = place
         connectedMinutes = 12
         alert = TetherAlert(placeName: place, hotspotName: L("아이폰", "iPhone"))
     }
@@ -162,7 +164,7 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             let minutes = Int(Date().timeIntervalSince(placeSince) / 60)
             if connectedMinutes != minutes { connectedMinutes = minutes }
         }
-        let checkInterval = activePlaceName == nil ? alertInterval : placeRecheckInterval
+        let checkInterval = activePlaceID == nil ? alertInterval : placeRecheckInterval
         if let lastCheck, Date().timeIntervalSince(lastCheck) < checkInterval { return }
         lastCheck = Date()
         awaitingCheck = true
@@ -209,21 +211,25 @@ final class TetherPlaceMonitor: NSObject, ObservableObject {
             let place = hotspot == nil ? nil : places.first(where: {
                 here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) <= $0.radius
             })
-            let previousPlaceName = activePlaceName
-            setActivePlace(place?.name)
-            if let place, let hotspot, place.name != previousPlaceName
-                || lastAlert.map({ Date().timeIntervalSince($0) >= alertInterval }) ?? true {
-                lastAlert = Date()
-                alert = TetherAlert(placeName: place.name, hotspotName: hotspot)
-            }
+            arrive(at: place, hotspot: hotspot)
+        }
+    }
+
+    func arrive(at place: TetherPlace?, hotspot: String?) {
+        let previousPlaceID = activePlaceID
+        setActivePlace(place?.id)
+        if let place, let hotspot, place.id != previousPlaceID
+            || lastAlert.map({ Date().timeIntervalSince($0) >= alertInterval }) ?? true {
+            lastAlert = Date()
+            alert = TetherAlert(placeName: place.name, hotspotName: hotspot)
         }
     }
 
     /// Only publishes real changes: the menu bar redraws its icon on every emission.
-    private func setActivePlace(_ name: String?) {
-        guard activePlaceName != name else { return }
-        activePlaceName = name
-        placeSince = name == nil ? nil : Date()
+    private func setActivePlace(_ id: TetherPlace.ID?) {
+        guard activePlaceID != id else { return }
+        activePlaceID = id
+        placeSince = id == nil ? nil : Date()
         if connectedMinutes != 0 { connectedMinutes = 0 }
     }
 

@@ -240,7 +240,7 @@ final class FlowCounter {
     private var closedTunnel: Int64 = 0
     /// Set once the flows open at the start have reported: any flow after counts from zero.
     private var settled = false
-    private var appByPID: [Int32: AppKey] = [:]
+    private var appByPID = AppsByPID()
     /// nettop's flows the framework didn't hand over, by "<pid>:<ports>".
     private var unseen: [String: UnseenFlow] = [:]
     private let interfaceName: String?
@@ -412,8 +412,9 @@ final class FlowCounter {
                 known.bytes = max(0, flow.bytes - known.base)
                 unseen[key] = known
             } else {
-                let app = appByPID[flow.pid] ?? Self.app(pid: flow.pid, processName: flow.name)
-                appByPID[flow.pid] = app
+                let app = appByPID.app(flow.pid, started: Self.startTime(of: flow.pid)) {
+                    Self.app(pid: flow.pid, processName: flow.name)
+                }
                 unseen[key] = UnseenFlow(app: app, base: baseline ? flow.bytes : 0, bytes: baseline ? 0 : flow.bytes)
             }
         }
@@ -479,11 +480,33 @@ final class FlowCounter {
     private func app(for description: NSDictionary) -> AppKey {
         let effective = api.int(description, api.keyEPID)
         let pid = Int32(effective > 0 ? effective : api.int(description, api.keyPID))
-        if let known = appByPID[pid] { return known }
-        let name = description[api.keyProcessName] as? String ?? "?"
-        let key = Self.app(pid: pid, processName: name)
-        appByPID[pid] = key
-        return key
+        return appByPID.app(pid, started: Self.startTime(of: pid)) {
+            Self.app(pid: pid, processName: description[api.keyProcessName] as? String ?? "?")
+        }
+    }
+
+    /// The app of each pid seen, good only for the process it was read from: a pid is given out
+    /// again once the count wraps.
+    struct AppsByPID {
+        private var known: [Int32: (started: Date?, app: AppKey)] = [:]
+
+        /// `started` is nil for a process that has quit: what its pid was last known as still holds.
+        mutating func app(_ pid: Int32, started: Date?, read: () -> AppKey) -> AppKey {
+            if let entry = known[pid], started == nil || entry.started == started { return entry.app }
+            let app = read()
+            known[pid] = (started, app)
+            return app
+        }
+    }
+
+    /// By sysctl: `proc_pidinfo` won't tell it for another user's process (a system daemon).
+    static func startTime(of pid: Int32) -> Date? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let started = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: TimeInterval(started.tv_sec) + TimeInterval(started.tv_usec) / 1_000_000)
     }
 
     /// An app extension or a system extension: where a VPN's tunnel provider runs.

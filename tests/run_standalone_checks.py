@@ -34,6 +34,11 @@ checks = [
     ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO),
+    ("TetherChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/TetherPlaceMonitor.swift"],
+     L + "enum DemoMode { enum Scene { case tether }; static let isActive = false; static let scene: Scene? = nil }\n"
+     + "@MainActor final class AppSettings { static let shared = AppSettings(); let experimentalTetherAppUsage = false\n"
+     + "    let experimentalWifiAppUsage = false; func isTetherHotspot(_ ssid: String?) -> Bool { false } }\n"
+     + "@MainActor final class NetworkInfoManager { static let shared = NetworkInfoManager(); let hasLocationAccess = false; func requestAccess() {} }\n"),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.
