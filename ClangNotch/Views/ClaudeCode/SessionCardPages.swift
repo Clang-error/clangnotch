@@ -53,11 +53,6 @@ struct SessionCardPages<Sessions: View>: View {
         OpenTerminalSession.unlisted(terminals.sessions, listed: listed, codexFolders: codexFolders)
     }
 
-    private var shownAgents: Set<MobileAgent> {
-        Set([settings.showSourceClaudeCode ? MobileAgent.claude : nil, settings.showSourceCodex ? .codex : nil,
-             settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
-    }
-
     /// Before any tab was picked: 시작 on a first run (a row of zeros says nothing to someone new),
     /// else 요약. A saved "sessions" from before the rows moved out falls back the same way.
     private var lastSeen: Page {
@@ -85,12 +80,6 @@ struct SessionCardPages<Sessions: View>: View {
                     removal: .move(edge: direction > 0 ? .leading : .trailing).combined(with: .opacity)))
         }
         .clipped()
-        .task(id: shownAgents) {
-            while !Task.isCancelled {
-                await terminals.refresh(shownAgents)
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
     }
 
     /// "작업 중 2, 응답 대기 1", as the header says it.

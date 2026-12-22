@@ -52,6 +52,23 @@ struct ClaudeSessionListView: View {
     @State private var frozenOrder: [String]?
 
     var body: some View {
+        content
+            .task(id: shownAgents) {
+                while !Task.isCancelled {
+                    await OpenTerminalSessions.shared.refresh(shownAgents)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+    }
+
+    private var shownAgents: Set<MobileAgent> {
+        let settings = AppSettings.shared
+        return Set([settings.showSourceClaudeCode ? MobileAgent.claude : nil, settings.showSourceCodex ? .codex : nil,
+                    settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
+    }
+
+    @ViewBuilder
+    private var content: some View {
         let rows = sessionRows
 
         if only != nil {
@@ -276,6 +293,7 @@ private struct UnifiedWorkspaceSessionRow: View {
     @ObservedObject var geminiManager: GeminiManager
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var terminals = OpenTerminalSessions.shared
     @State private var hovering = false
     /// Bumped when the session reaches the hard hat, to redraw the row.
     @State private var hatClock = 0
@@ -659,8 +677,15 @@ private struct UnifiedWorkspaceSessionRow: View {
 
     private var remoteHost: String? { group.claude.first?.remoteHost ?? group.codex.first?.remoteHost }
 
+    private var terminalName: String? {
+        guard destination == .terminal else { return nil }
+        let key = group.codex.first.map { "codex:\($0.id)" } ?? group.claude.first.map { "claude:\($0.id)" }
+            ?? group.gemini.first.map { "gemini:\($0.id)" }
+        return key.map(terminals.terminalName(ofRow:))
+    }
+
     private var destinationLabel: String {
-        remoteHost ?? destination?.label ?? group.claude.first?.ideName ?? "app"
+        remoteHost ?? terminalName ?? destination?.label ?? group.claude.first?.ideName ?? "app"
     }
 
     private var sessionTitle: String? {

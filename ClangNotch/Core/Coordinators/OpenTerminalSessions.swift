@@ -49,15 +49,17 @@ struct OpenTerminalSession: Identifiable, Equatable, Sendable {
     /// be tied to a thread counts as shown when a row has its folder.
     static func unlisted(_ sessions: [OpenTerminalSession], listed: Set<String>, codexFolders: Set<String>) -> [OpenTerminalSession] {
         sessions.filter { session in
-            guard let conversation = session.conversation else {
+            guard session.conversation != nil else {
                 return !(session.agent == .codex && codexFolders.contains(session.folder))
             }
-            switch session.agent {
-            case .claude: return !listed.contains { $0.hasPrefix("claude:") && $0.hasSuffix("#" + conversation) }
-            case .codex: return !listed.contains("codex:" + conversation)
-            case .gemini: return !listed.contains("gemini:" + conversation)
-            }
+            return !listed.contains(where: session.matches)
         }
+    }
+
+    /// `key`: "agent:session id". A Claude session's id ends in its conversation.
+    func matches(_ key: String) -> Bool {
+        guard let conversation else { return false }
+        return agent == .claude ? key.hasPrefix("claude:") && key.hasSuffix("#" + conversation) : key == "\(agent.rawValue):\(conversation)"
     }
 }
 
@@ -80,6 +82,11 @@ final class OpenTerminalSessions: ObservableObject {
             let terminal = await Task.detached(priority: .userInitiated) { SessionAppResolver.terminal(pid: session.pid) }.value
             SessionAppLauncher.open(.terminal, in: terminal)
         }
+    }
+
+    /// The terminal a session row's session runs in.
+    func terminalName(ofRow key: String) -> String {
+        Self.terminalName(sessions.first { $0.matches(key) }?.terminal)
     }
 
     static func terminalName(_ bundleID: String?) -> String {

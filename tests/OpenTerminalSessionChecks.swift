@@ -45,6 +45,8 @@ struct OpenTerminalSessionChecks {
         precondition(left([tied], ["codex:thread"], [tied.folder]) == 0)
         precondition(left([tied], ["codex:other"], [tied.folder]) == 1, "Another thread in the same folder")
         precondition(left([untied], ["codex:other"], [untied.folder]) == 0 && left([untied], []) == 1)
+        precondition(tied.matches("codex:thread") && !tied.matches("gemini:thread") && !untied.matches("codex:"))
+        precondition(OpenTerminalSessions.terminalName("com.superlogical.rex") == "Rex")
         print("PASS: open terminal sessions: which count as open, their names and times, and none twice beside the session rows")
     }
 }
