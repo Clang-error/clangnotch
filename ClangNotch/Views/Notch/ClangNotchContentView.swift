@@ -32,11 +32,12 @@ enum NotchMode: String, CaseIterable, Identifiable {
 /// An environment value so the question views stay free of the app's singletons (the layout
 /// check compiles them on their own).
 private struct NotchTypingKey: EnvironmentKey {
-    static let defaultValue: @MainActor (Bool) -> Void = { _ in }
+    static let defaultValue: @MainActor (Bool, UUID) -> Void = { _, _ in }
 }
 
 extension EnvironmentValues {
-    var notchTyping: @MainActor (Bool) -> Void {
+    /// Takes the keyboard for a text field (true) or gives it back; the UUID is the field's own.
+    var notchTyping: @MainActor (Bool, UUID) -> Void {
         get { self[NotchTypingKey.self] }
         set { self[NotchTypingKey.self] = newValue }
     }
@@ -1212,7 +1213,7 @@ struct ClangNotchContentView: View {
         .environment(\.notchGlass, surfaceIsGlass)
         .environment(\.notchSurfaceLook, surfaceLook)
         .environment(\.notchGlassMaterial, NotchGlass.material(appearance.look(settings)))
-        .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
+        .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0, field: $1) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
         // ⌘1–⌘7 pick the nth visible tab, but only while open: the tap that supplies them
@@ -2975,6 +2976,7 @@ struct ClangNotchContentView: View {
         @State private var customText: [Int: String] = [:]
         @State private var editing: Int?
         @FocusState private var fieldFocused: Bool
+        @State private var typingID = UUID()
         private static let custom = -1
         @State private var step = 0
         @State private var advancing = false
@@ -3014,7 +3016,7 @@ struct ClangNotchContentView: View {
             .onAppear { onStep?(step) }
             .onChange(of: step) { _, now in onStep?(now) }
             // The keyboard goes back with the question (answered, folded, replaced).
-            .onDisappear { if editing != nil { notchTyping(false) } }
+            .onDisappear { if editing != nil { notchTyping(false, typingID) } }
         }
 
         private func questionBlock(_ question: AgentInputQuestion, index: Int) -> some View {
@@ -3095,7 +3097,7 @@ struct ClangNotchContentView: View {
             .onTapGesture {
                 guard editing != index else { return }
                 editing = index
-                notchTyping(true)
+                notchTyping(true, typingID)
                 // Once the field is there.
                 DispatchQueue.main.async { fieldFocused = true }
             }
@@ -3104,7 +3106,7 @@ struct ClangNotchContentView: View {
         private func stopTyping() {
             editing = nil
             fieldFocused = false
-            notchTyping(false)
+            notchTyping(false, typingID)
         }
 
         private func commitCustom(_ index: Int, multiSelect: Bool) {

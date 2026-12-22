@@ -123,6 +123,7 @@ checks = [
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift"], ""),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
+    ("TypingOwnerChecks", ["ClangNotch/Window/TypingOwner.swift"], ""),
     ("DropdownNoticeOrderChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift"], ""),
     ("ChatQuestionEdgeChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
     ("PermissionEdgeChecks", ["ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",

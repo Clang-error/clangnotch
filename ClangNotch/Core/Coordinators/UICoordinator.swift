@@ -198,10 +198,13 @@ public final class UICoordinator: ObservableObject {
         return NSEvent.mouseLocation.y > screen.frame.maxY - 220
     }
 
+    private var typingOwner = TypingOwner()
+
     /// The panel is non-activating, so the app in front stays the active app while the notch
     /// takes the keyboard.
-    func notchTyping(_ on: Bool) {
+    func notchTyping(_ on: Bool, field: UUID) {
         guard let panel = notchPanel else { return }
+        if on { typingOwner.claim(field) } else if !typingOwner.release(field) { return }
         panel.acceptsTyping = on
         if on {
             panel.makeKey()
