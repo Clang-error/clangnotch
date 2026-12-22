@@ -12,10 +12,11 @@ struct PermissionRequestItem: Identifiable, Equatable {
     let projectName: String
     let toolName: String
     let text: PermissionText
+    /// `text` before it is made fit to show: the hook names no call id, so this finds the call.
+    let detail: String
     /// Any of them keeps 허용 off in the notch.
     let risks: [PermissionRisk]
-    /// Guard-only findings (`selfTamper`, `agentConfig`, `secretExfil`, `stagedScript`) also
-    /// surfaced in the risk banner when PreToolUse routes here via `ask`.
+    /// What the pre-run check would hold the call for, besides `risks`.
     var extraRiskReasons: [String] = []
     let receivedAt: Date
     /// Set for a session offer (`SessionOffer`): 허용 is 새 세션, 거부 is 여기서 하기 and
@@ -167,16 +168,15 @@ final class PermissionRequestCenter: ObservableObject {
         }
         let cwd = json["cwd"] as? String ?? ""
         let risks = PermissionRisk.found(in: detail, toolName: toolName)
-        let builtInReasons = Set(risks.map(\.reason))
         let extraRiskReasons = SecurityAuditCenter.shared
-            .guardRisksForPermissionRequest(json, agent: agent, sessionId: sessionId)
-            .filter { !builtInReasons.contains($0) }
+            .guardRisksForPermissionRequest(json, agent: agent, sessionId: sessionId, besides: risks)
         let item = PermissionRequestItem(
             agent: agent,
             sessionId: sessionId,
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: toolName,
             text: PermissionText(detail),
+            detail: detail,
             risks: risks,
             extraRiskReasons: extraRiskReasons,
             receivedAt: Date()
@@ -290,6 +290,7 @@ final class PermissionRequestCenter: ObservableObject {
             projectName: cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent,
             toolName: SessionOffer.toolName,
             text: PermissionText(""),
+            detail: PermissionText.detail(of: input, toolName: SessionOffer.toolName),
             risks: [],
             receivedAt: Date(),
             offerTitle: title
@@ -503,7 +504,7 @@ final class PermissionRequestCenter: ObservableObject {
             guard let sessionId = item.sessionId,
                   let recent = states[sessionId]?.recentTools else { continue }
             let landed = recent.contains {
-                $0.toolName == item.toolName && ($0.endTime ?? .distantPast) >= item.receivedAt
+                $0.toolName == item.toolName && $0.requestDetail == item.detail && ($0.endTime ?? .distantPast) >= item.receivedAt
             }
             if landed { decide(item.id, .terminal) }
         }

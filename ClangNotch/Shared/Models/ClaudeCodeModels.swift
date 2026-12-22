@@ -52,6 +52,8 @@ struct ClaudeToolExecution: Identifiable, Equatable {
     var change: ToolChange?
     /// A shell command whole (`argument` keeps its first 50 characters).
     var command: String?
+    /// What a permission request for this call shows (`PermissionText.detail`), whole.
+    var requestDetail: String?
 
     /// An MCP tool without its "mcp__<server>__" prefix; `toolName` stays whole for the logic.
     var displayName: String {

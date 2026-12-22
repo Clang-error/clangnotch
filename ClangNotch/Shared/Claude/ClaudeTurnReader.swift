@@ -127,6 +127,7 @@ struct ClaudeTurnReader {
         tool.description = (input as? [String: Any])?["description"] as? String
         tool.change = ToolChange.claude(toolName: name, input: input)
         tool.command = ClaudeToolExecution.command(from: input)
+        tool.requestDetail = (input as? [String: Any]).map { PermissionText.detail(of: $0, toolName: name) }
         state.activeTools.append(tool)
         if name == Self.questionTool, !context.dismissed.contains(id) {
             state.pendingInputRequests.append(ClaudeInputRequest(id: id, input: input))

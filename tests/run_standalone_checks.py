@@ -106,6 +106,20 @@ checks = [
                                    "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                    "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    # Defines the app's other singletons itself; as the demo, so its log is a temporary one.
+    ("SecurityAuditCenterChecks", ["ClangNotch/Core/Permission/SecurityAuditCenter.swift", "ClangNotch/Core/Permission/HoldReasons.swift",
+                                   "ClangNotch/Core/Permission/PermissionRequestCenter.swift", "ClangNotch/Core/Permission/AuditLogStore.swift",
+                                   "ClangNotch/Core/Permission/HiddenSessions.swift", "ClangNotch/Core/Permission/ExitWatch.swift",
+                                   "ClangNotch/Core/Permission/SensitiveFileWatch.swift", "ClangNotch/Core/Permission/AgentProcessWatch.swift",
+                                   "ClangNotch/Core/Helpers/FileWatch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift",
+                                   "ClangNotch/Core/Hooks/HookHTTPServer.swift", "ClangNotch/Shared/Codex/CodexApprovalReview.swift",
+                                   "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
+                                   "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
+                                   *[f"ClangNotch/Shared/Hooks/{name}.swift" for name in (
+                                       "HookRequest", "HookSocket", "NextStepHooks", "NotchAllowPolicy", "PermissionHooks", "PermissionRisk",
+                                       "PermissionText", "ProcessAudit", "SecurityGuardHooks", "SensitiveFiles", "SessionOffer",
+                                       "ShellSyntax", "TranscriptAudit")]],
+     L + LOG + "enum DemoMode { static let isActive = true }\n"),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
                               "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
@@ -133,7 +147,7 @@ checks = [
                                     "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
-                                    "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+                                    "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]

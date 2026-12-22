@@ -1002,6 +1002,7 @@ with tempfile.TemporaryDirectory(prefix='clangnotch-activity-checks-') as folder
                     str(root/'ClangNotch/Core/Codex/CodexAppIPC.swift'),
                     str(root/'ClangNotch/Shared/Codex/CodexRollout.swift'),
                     str(root/'ClangNotch/Shared/Claude/ClaudeTurnReader.swift'),
+                    str(root/'ClangNotch/Shared/Hooks/PermissionText.swift'),
                     str(root/'ClangNotch/Core/Settings/SessionRetention.swift'),
                     str(root/'ClangNotch/Core/Settings/ShellWaitTime.swift'),
                     str(root/'ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift'),

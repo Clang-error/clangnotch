@@ -120,9 +120,18 @@ final class SecurityAuditCenter: ObservableObject {
     private var lastUserPromptBySession: [String: String] = [:]
     private var approvedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
     private var deniedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
-    /// Alerts from the session files, kept a moment: Codex writes a call there before its
-    /// `PreToolUse` hook runs, and a hold that follows replaces the alert.
-    private var recentTranscriptAlerts: [(id: String, agent: PermissionRequestItem.Agent, sessionId: String, texts: Set<String>, at: Date)] = []
+    /// Reports kept a moment: a Codex call comes both in the session file, usually first, and
+    /// through its `PreToolUse` hook. It is reported once, and a hold replaces the file's report.
+    private struct RecentReport {
+        let id: String
+        let agent: PermissionRequestItem.Agent
+        let sessionId: String
+        let texts: Set<String>
+        let signals: [AuditSignal]
+        let byHook: Bool
+        let at: Date
+    }
+    private var recentReports: [RecentReport] = []
 
     private var guardApprovedFollowUps: [GuardFollowUp] = []
     private var guardTerminalHandoffs: [GuardFollowUp] = []
@@ -354,10 +363,7 @@ final class SecurityAuditCenter: ObservableObject {
         if fileAlerts.count > 200 { fileAlerts.removeAll() }
     }
 
-    /// The pre-run check's hook, there a moment ago, taken out of an agent's settings while the
-    /// check is on: reported, and put back once where it was (Codex trusts a hook by its place). A second removal within ten minutes is left alone, so two writers of
-    /// the file never take turns.
-    /// One alert per place in ten minutes; what was undone is put back every time.
+    /// One alert per place in ten minutes.
     private func reportGuardOff(_ detail: String, path: String, agent: PermissionRequestItem.Agent, now: Date,
                                 signal: AuditSignal = .selfTamper) {
         if let last = guardHookAlertedAt[path], now.timeIntervalSince(last) < 600 { return }
@@ -416,6 +422,8 @@ final class SecurityAuditCenter: ObservableObject {
         }
     }
 
+    /// The pre-run check's hook, there a moment ago, taken out of an agent's settings while the
+    /// check is on: put back every time where it was (Codex trusts a hook by its place).
     private func checkGuardHook(_ change: SensitiveFileWatch.Change, now: Date) {
         let s = AppSettings.shared
         let path = change.file.path
@@ -528,7 +536,8 @@ final class SecurityAuditCenter: ObservableObject {
             filePaths: filePaths,
             content: content
         )
-        applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+        countCall(sessionKey: sessionKey)
+        track(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
         recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window }
         recentCalls.append(RecentCall(
             call: SensitiveFiles.Call(id: dedupKey, text: rawText, at: now, signals: result.finding?.signals ?? [],
@@ -549,13 +558,28 @@ final class SecurityAuditCenter: ObservableObject {
         }
 
         guard let finding = result.finding else { return }
+        report(id: dedupKey, agent: agent, sessionId: sessionId, finding: finding, texts: comparableTexts, byHook: false,
+               isSubagent: isSubagent, projectName: projectName, at: now)
+    }
+
+    /// A call that ran, or is about to without being held.
+    private func report(id: String, agent: PermissionRequestItem.Agent, sessionId: String, finding: AuditFinding,
+                        texts: Set<String>, byHook: Bool, isSubagent: Bool, projectName: String?, at now: Date) {
         guard !isIgnored(project: projectName, signals: finding.signals) else { return }
+        recentReports.removeAll { now.timeIntervalSince($0.at) > 15 }
+        guard !recentReports.contains(where: { other in
+            other.byHook != byHook && other.agent == agent && other.sessionId == sessionId
+                && !other.texts.isDisjoint(with: texts) && finding.signals.allSatisfy(other.signals.contains)
+        }) else { return }
+        recentReports.append(RecentReport(id: id, agent: agent, sessionId: sessionId, texts: texts,
+                                          signals: finding.signals, byHook: byHook, at: now))
 
         if finding.alertOnlyIfUnreported {
+            let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
             var list = deferredTurnEdits[sessionKey] ?? []
             if list.count < 20 {
                 list.append(DeferredInstructionEdit(
-                    id: dedupKey,
+                    id: id,
                     agent: agent,
                     sessionId: sessionId,
                     finding: finding,
@@ -568,10 +592,8 @@ final class SecurityAuditCenter: ObservableObject {
             return
         }
 
-        recentTranscriptAlerts.removeAll { now.timeIntervalSince($0.at) > 15 }
-        recentTranscriptAlerts.append((id: dedupKey, agent: agent, sessionId: sessionId, texts: comparableTexts, at: now))
         emitAlert(
-            id: dedupKey,
+            id: id,
             agent: agent,
             sessionId: sessionId,
             finding: finding,
@@ -594,8 +616,9 @@ final class SecurityAuditCenter: ObservableObject {
         consumeFollowUp(&guardTerminalHandoffs, agent: agent, sessionId: sessionId, transcript: transcript, detail: detail)
     }
 
+    /// Why the pre-run check would hold the call, besides the `risks` the dropdown already names.
     func guardRisksForPermissionRequest(_ json: [String: Any], agent: PermissionRequestItem.Agent,
-                                        sessionId: String?) -> [String] {
+                                        sessionId: String?, besides risks: [PermissionRisk]) -> [String] {
         guard AppSettings.shared.enableSecurityAudit,
               let payload = TranscriptAudit.parseHookInput(json) else { return [] }
         let cwd = json["cwd"] as? String ?? ""
@@ -618,9 +641,7 @@ final class SecurityAuditCenter: ObservableObject {
         guard let finding = result.finding,
               finding.holdsPreExecution,
               !isIgnored(project: projectName, signals: finding.signals) else { return [] }
-
-        let guardOnlySignals: Set<AuditSignal> = [.selfTamper, .agentConfig, .secretExfil, .stagedScript]
-        return finding.signals.filter { guardOnlySignals.contains($0) }.map(\.summary)
+        return finding.holdReasons(besides: risks)
     }
 
     func receivePreToolGuard(_ body: Data, reply: HookReply) {
@@ -688,15 +709,36 @@ final class SecurityAuditCenter: ObservableObject {
                            command: command, touchedSecret: isTainted || result.touchedSecret, now: now)
         }
 
+        let now = Date()
+        let approvedText = payload.summaryText
+        let inputDict = json["tool_input"] as? [String: Any] ?? [:]
+        let detailText = PermissionText.detail(of: inputDict, toolName: payload.toolName)
+        let callTexts = Set([Self.normalized(approvedText), Self.normalized(detailText)]
+            + TranscriptAudit.codeModeCommands(in: approvedText).map(Self.normalized))
+            .subtracting([""])
+
+        func letThrough() {
+            track(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
+            // A code mode script can build its command as it runs, so the session file may not show it.
+            if agent == .codex, let finding = result.finding {
+                let id = "hook#\(agent)#\(sessionId)#\(UUID().uuidString)"
+                recentCalls.append(RecentCall(
+                    call: SensitiveFiles.Call(id: id, text: approvedText, at: now, signals: finding.signals,
+                                              isShell: TranscriptAudit.shellTools.contains(payload.toolName)),
+                    agent: agent, sessionId: sessionId, toolName: payload.toolName, isSubagent: false, projectName: projectName))
+                report(id: id, agent: agent, sessionId: sessionId, finding: finding, texts: callTexts, byHook: true,
+                       isSubagent: false, projectName: projectName, at: now)
+            }
+            reply.send(nil)
+        }
+
         guard let finding = result.finding,
               finding.holdsPreExecution,
               !isIgnored(project: projectName, signals: finding.signals) else {
-            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            reply.send(nil)
+            letThrough()
             return
         }
 
-        let now = Date()
         let permissionMode = json["permission_mode"] as? String ?? ""
         let isBypassOrDontAsk = (permissionMode == "bypassPermissions" || permissionMode == "dontAsk")
 
@@ -707,23 +749,20 @@ final class SecurityAuditCenter: ObservableObject {
         // it) and a secret being sent out (auto mode lets it through unasked, and it can't be undone).
         if agent == .claude && !isBypassOrDontAsk
             && !finding.signals.contains(.selfTamper) && !finding.signals.contains(.secretExfil) {
-            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            reply.send(nil)
+            letThrough()
             return
         }
 
         if isBypassOrDontAsk && !AppSettings.shared.preToolGuardInBypassMode {
-            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            reply.send(nil)
+            letThrough()
             return
         }
 
         // Nobody would see it (full screen, Mission Control, a hidden session) or enough already
-        // wait: the call goes on, and the audit of what ran still reports it.
+        // wait: the call goes on and is still reported.
         guard UICoordinator.shared.isVisible, !HiddenSessions.contains(sessionId),
               preExecutionReplies.count < Self.maxHeld else {
-            applyTracking(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            reply.send(nil)
+            letThrough()
             return
         }
 
@@ -742,16 +781,9 @@ final class SecurityAuditCenter: ObservableObject {
                 reason: "ClangNotch: blocked after security review timed out."
             )
         }
-        let approvedText = payload.summaryText
-        let inputDict = json["tool_input"] as? [String: Any] ?? [:]
-        let detailText = PermissionText.detail(of: inputDict, toolName: payload.toolName)
-        let heldTexts = Set([Self.normalized(approvedText), Self.normalized(detailText)]
-            + TranscriptAudit.codeModeCommands(in: approvedText).map(Self.normalized))
-            .subtracting([""])
-
-        recentTranscriptAlerts.removeAll { entry in
-            guard entry.agent == agent, entry.sessionId == sessionId,
-                  !entry.texts.isDisjoint(with: heldTexts),
+        recentReports.removeAll { entry in
+            guard !entry.byHook, entry.agent == agent, entry.sessionId == sessionId,
+                  !entry.texts.isDisjoint(with: callTexts),
                   now.timeIntervalSince(entry.at) <= 15 else { return false }
             alerts.removeAll { $0.id == entry.id }
             AuditLogStore.shared.remove(id: entry.id)
@@ -763,7 +795,7 @@ final class SecurityAuditCenter: ObservableObject {
             reply: reply,
             timeout: timeout,
             approvedText: approvedText,
-            matchTexts: heldTexts,
+            matchTexts: callTexts,
             agent: agent,
             sessionId: sessionId,
             sessionKey: sessionKey,
@@ -845,7 +877,7 @@ final class SecurityAuditCenter: ObservableObject {
 
             switch decision {
             case .allow:
-                applyTracking(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
+                track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
                 recordUserApproval(agent: held.agent, sessionId: held.sessionId, text: held.approvedText)
                 if !timedOut && held.agent == .claude {
                     held.reply.send(SecurityGuardHooks.allow(reason: "Allowed once in ClangNotch."))
@@ -857,7 +889,7 @@ final class SecurityAuditCenter: ObservableObject {
                 }
                 AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out_allowed" : "allowed")
             case .terminal:
-                applyTracking(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
+                track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
                 recordFollowUp(&guardTerminalHandoffs, held: held)
                 held.reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: confirm in terminal."))
                 AuditLogStore.shared.updateOutcome(id: id, outcome: "handed_off")
@@ -1066,17 +1098,15 @@ final class SecurityAuditCenter: ObservableObject {
         PermissionText.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func applyTracking(sessionKey: String, touchedSecret: Bool, newlyStaged: [String]) {
-        if touchedSecret {
-            secretTaintRemainingCalls[sessionKey] = Self.taintCallLimit
-        } else if let current = secretTaintRemainingCalls[sessionKey] {
-            let next = current - 1
-            if next <= 0 {
-                secretTaintRemainingCalls.removeValue(forKey: sessionKey)
-            } else {
-                secretTaintRemainingCalls[sessionKey] = next
-            }
-        }
+    /// Only from a call's transcript line, which comes once per call: the pre-run check sees the
+    /// same call as well.
+    private func countCall(sessionKey: String) {
+        guard let left = secretTaintRemainingCalls[sessionKey] else { return }
+        secretTaintRemainingCalls[sessionKey] = left > 1 ? left - 1 : nil
+    }
+
+    private func track(sessionKey: String, touchedSecret: Bool, newlyStaged: [String]) {
+        if touchedSecret { secretTaintRemainingCalls[sessionKey] = Self.taintCallLimit }
         if !newlyStaged.isEmpty {
             var tracked = stagedScriptsBySession[sessionKey] ?? []
             for path in newlyStaged where tracked.count < maxStagedScriptsPerSession {
