@@ -1214,7 +1214,7 @@ struct ClangNotchContentView: View {
         .environment(\.notchTyping, { UICoordinator.shared.notchTyping($0) })
         .environment(\.colorScheme, notchScheme)
         .preferredColorScheme(notchScheme)
-        // ⌘1–⌘7 pick the nth visible tab, but only while open: the tap that supplies them
+        // ⌘1–⌘8 pick the nth visible tab, but only while open: the tap that supplies them
         // is created on open and torn down on close, so nothing is intercepted otherwise.
         .onChange(of: notchVM.notchState) { _, state in
             NotchTabShortcuts.shared.setActive(state == .open)
@@ -2101,7 +2101,7 @@ struct ClangNotchContentView: View {
         }
         // The dot at rest; at work the working agents' icons, 12 pt with 2 between.
         let working = overviewWorkingAgents.count
-        let lead = working == 0 ? StatusDotView.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
+        let lead = working == 0 ? StatusDot.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
         var parts: [CGFloat] = [compact ? 6 + lead + 6 : 10 + lead + 6 + text(overviewStatusText) + 10]
         for (_, count) in overviewSessionCounts { parts.append(12 + 4 + text("\(count)")) }
         // The bubble's symbol is about 15 pt wide at this size.
@@ -2118,7 +2118,7 @@ struct ClangNotchContentView: View {
             let agents = overviewWorkingAgents
             HStack(spacing: 6) {
                 if agents.isEmpty {
-                    StatusDot(active: false, tones: overviewGlow.tones)
+                    StatusDot()
                 } else {
                     HStack(spacing: 2) {
                         ForEach(agents, id: \.self) { agent in
@@ -2194,10 +2194,6 @@ struct ClangNotchContentView: View {
         }
     }
 
-    private var overviewGlow: GlowSweepText {
-        GlowSweepText(active: overviewHasActivity, tones: overviewHasActivity ? activityTones : [workTone(.claude)])
-    }
-
     /// The page picked, or 전체 once its agent is turned off.
     private var agentsPage: AgentsPage {
         AgentsPage.shown(settings).contains(agentsPagePicked) ? agentsPagePicked : .all
@@ -2207,12 +2203,8 @@ struct ClangNotchContentView: View {
     @ViewBuilder
     private func agentPage(_ agent: MobileAgent) -> some View {
         AgentLimitsSection(agent: agent) {
-            // No windows yet: the agent's own card, which says why (sign in, usage off, loading).
-            switch agent {
-            case .claude: claudeUsageCard
-            case .codex: codexUsageCard
-            case .gemini: geminiUsageCard
-            }
+            // No windows yet: Claude's card says why (sign in, usage off, loading).
+            if agent == .claude { claudeUsageCard }
         }
         if ClaudeSessionListView.hasLive(agent, claude: claudeCodeManager, codex: codexManager, gemini: geminiManager) {
             VStack(alignment: .leading, spacing: 4) {
@@ -2291,25 +2283,6 @@ struct ClangNotchContentView: View {
                             .foregroundStyle(NotchPalette.ink)
                     }
                 }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var codexUsageCard: some View {
-        if settings.showSourceCodex && settings.showCodexUsage, codexManager.rateLimits.hasData,
-           !(DemoMode.isActive && [.claude, .ssh, .gemini].contains(DemoMode.scene)) {
-            NotchSection {
-                CodexUsageNotchSection(rateLimits: codexManager.rateLimits)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var geminiUsageCard: some View {
-        if settings.showSourceGemini && settings.showGeminiUsage, let usage = geminiManager.usage, !DemoMode.isActive {
-            NotchSection {
-                GeminiUsageNotchSection(usage: usage)
             }
         }
     }
@@ -2733,10 +2706,6 @@ struct ClangNotchContentView: View {
             accent: NotchPalette.waiting,
             openTitle: askingSessionOpenTitle,
             onOpen: { goToAskingSession() },
-            dismissOpen: $questionDismissOpen,
-            // Collapses only, like the 질문 드롭다운; Answer and the NEEDS YOU 카드 stay.
-            onDismiss: { dismissQuestionNotice() },
-            onClear: { clearQuestionNotice() },
             onPick: nextStepAnswer(for: request, sessionId: sessionId)
         )
     }
@@ -2807,151 +2776,6 @@ struct ClangNotchContentView: View {
             triggerClaudeInputNotice(request)
         } else if let request = codexInputRequest {
             triggerCodexInputNotice(request)
-        }
-    }
-
-    struct CodexUsageNotchSection: View {
-        let rateLimits: CodexRateLimits
-        @ObservedObject private var codexManager = CodexManager.shared
-        @AppStorage("showCodexPlan") private var showPlan = true
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Codex")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundColor(NotchPalette.ink.opacity(0.4))
-                    if showPlan, let plan = rateLimits.planType, !plan.isEmpty {
-                        PlanBadge(text: plan.prefix(1).uppercased() + plan.dropFirst())
-                    }
-                    if rateLimits.limitReached {
-                        // A window can sit well under 100% while a different one
-                        // is what's actually blocking, so say so outright.
-                        Text(L("한도 도달", "Limit reached"))
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(NotchPalette.danger)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(NotchPalette.danger.opacity(0.18), in: Capsule())
-                    }
-                    Spacer()
-                    if codexManager.isRefreshingRateLimits {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise")
-                            Text(L("새로고침 중", "Refreshing"))
-                        }
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                    } else if let nextRefreshAt = codexManager.nextRateLimitRefreshAt {
-                        // A spent weekly window pauses polling for days; "138:54:03" reads as
-                        // nonsense, so use the same day/hour wording as the Claude card.
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let remaining = max(0, nextRefreshAt.timeIntervalSince(context.date))
-                            HStack(spacing: 3) {
-                                Image(systemName: "timer")
-                                Text(remaining >= 1 ? ClaudeUsageNotchSection.formatCountdown(remaining) : L("곧", "soon"))
-                            }
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        }
-                    }
-                    Button(action: codexManager.refresh) {
-                        // One symbol name, as in the Claude card: a swap under the repeatForever
-                        // below loops its replace transition forever, even in the closed popover.
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10))
-                            .foregroundColor(NotchPalette.ink.opacity(0.55))
-                            .rotationEffect(.degrees(codexManager.isRefreshingRateLimits ? 360 : 0))
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                            .animation(
-                                codexManager.isRefreshingRateLimits
-                                    ? .linear(duration: 1).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: codexManager.isRefreshingRateLimits
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(codexManager.isRefreshingRateLimits)
-                }
-                if let primary = rateLimits.primary {
-                    UsageWindowRow(series: "codex.\(primary.windowMinutes)", minutes: primary.windowMinutes, usedPercent: primary.usedPercent, resetsAt: primary.resetsAt)
-                }
-                if let secondary = rateLimits.secondary {
-                    UsageWindowRow(series: "codex.\(secondary.windowMinutes)", minutes: secondary.windowMinutes, usedPercent: secondary.usedPercent, resetsAt: secondary.resetsAt)
-                }
-            }
-        }
-    }
-
-    struct GeminiUsageNotchSection: View {
-        let usage: GeminiUsage
-        @ObservedObject private var geminiManager = GeminiManager.shared
-        @AppStorage("showGeminiPlan") private var showPlan = true
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Gemini")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundColor(NotchPalette.ink.opacity(0.4))
-                    if showPlan, let plan = usage.plan {
-                        PlanBadge(text: plan)
-                    }
-                    if [usage.fiveHour, usage.weekly].contains(where: { ($0?.usedPercent ?? 0) >= 100 }) {
-                        Text(L("한도 도달", "Limit reached"))
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(NotchPalette.danger)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(NotchPalette.danger.opacity(0.18), in: Capsule())
-                    }
-                    Spacer()
-                    if geminiManager.isRefreshingUsage {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise")
-                            Text(L("새로고침 중", "Refreshing"))
-                        }
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                    } else if let nextRefreshAt = geminiManager.nextUsageRefreshAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let remaining = max(0, nextRefreshAt.timeIntervalSince(context.date))
-                            HStack(spacing: 3) {
-                                Image(systemName: "timer")
-                                Text(remaining >= 1 ? ClaudeUsageNotchSection.formatCountdown(remaining) : L("곧", "soon"))
-                            }
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        }
-                    }
-                    Button(action: geminiManager.refreshUsage) {
-                        // One symbol name, as in Codex's card.
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10))
-                            .foregroundColor(NotchPalette.ink.opacity(0.55))
-                            .rotationEffect(.degrees(geminiManager.isRefreshingUsage ? 360 : 0))
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                            .animation(
-                                geminiManager.isRefreshingUsage
-                                    ? .linear(duration: 1).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: geminiManager.isRefreshingUsage
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(geminiManager.isRefreshingUsage)
-                }
-                if let window = usage.fiveHour {
-                    UsageWindowRow(series: "gemini.300", minutes: 300, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
-                }
-                if let window = usage.weekly {
-                    UsageWindowRow(series: "gemini.10080", minutes: 10_080, usedPercent: window.usedPercent, resetsAt: window.resetsAt)
-                }
-            }
         }
     }
 
@@ -4029,7 +3853,7 @@ struct ClangNotchContentView: View {
 
     private func plainPermissionDropdown(_ item: PermissionRequestItem, expanded: Bool?) -> some View {
         PermissionDropdownView(
-            item: item, position: 1, total: permissionCenter.queue.count, accent: NotchPalette.waiting,
+            item: item,
             inTerminal: item.sessionId.flatMap { sessionDestination(DoneFlash.Source(item.agent), $0) }?.isTerminal ?? true,
             expanded: expanded ?? (expandedPermission == item.id),
             onExpand: {
@@ -4223,7 +4047,6 @@ struct ClangNotchContentView: View {
             TrayDoneDropdownView(end: end, onShow: { showScriptOutput(end) }, onDismiss: { dismissDoneNotice() })
         case .agent(let done):
             DoneDropdownView(
-                agent: done.source.agent,
                 projectName: done.projectName, turn: done.turn,
                 accent: done.failure == nil ? NotchPalette.done : Self.shellFailureRed,
                 openTitle: openTitle(done.source, done.turn.sessionId),

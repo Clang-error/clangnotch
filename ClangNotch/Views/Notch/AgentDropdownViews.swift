@@ -18,29 +18,6 @@ private struct AgentIcon: View {
     }
 }
 
-struct DropdownButton: View {
-    let title: String
-    let tint: Color
-    var filled = false
-    var scale: CGFloat = 1
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11 * scale, weight: .semibold))
-                .foregroundColor(filled ? .black : tint)
-                .padding(.horizontal, 12 * scale)
-                .padding(.vertical, 5 * scale)
-                .notchPiece(Capsule(), fill: filled ? tint.opacity(hovering ? 1 : 0.9) : NotchPalette.ink.opacity(hovering ? 0.16 : 0.09))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
-}
-
 /// 닫기 알약: a dropdown's X. The first click opens it into a capsule with two choices;
 /// 창만 닫기 lands where the X was, so clicking twice in place just folds the dropdown.
 struct DismissPill: View {
@@ -167,9 +144,6 @@ private struct PermissionEndKey: PreferenceKey {
 /// 권한 드롭다운: one tool approval at a time, oldest first.
 struct PermissionDropdownView: View {
     let item: PermissionRequestItem
-    let position: Int
-    let total: Int
-    let accent: Color
     /// Where the agent's own prompt shows: its terminal, or a GUI app.
     var inTerminal = true
     /// 전체 보기 was pressed: 허용 works once the whole text is read to the end.
@@ -374,9 +348,6 @@ struct WrapUpDropdownView: View {
     let accent: Color
     let openTitle: String
     let onOpen: () -> Void
-    @Binding var dismissOpen: Bool
-    let onDismiss: () -> Void
-    let onClear: () -> Void
     /// Set while the session's next-step hook waits on the notch: the pick goes to Claude.
     var onPick: ((AgentInputOption) -> Void)? = nil
 
@@ -1141,7 +1112,6 @@ struct SecurityAlertCardView: View {
 
 /// 완료 드롭다운: what a turn ended with, and the way back to its terminal or app.
 struct DoneDropdownView: View {
-    let agent: PermissionRequestItem.Agent
     let projectName: SessionLabel
     let turn: CompletedTurn
     let accent: Color

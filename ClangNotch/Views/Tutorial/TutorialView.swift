@@ -86,8 +86,8 @@ struct TutorialView: View {
              caption: (settings.notchOpensOnClick
                         ? L("노치 클릭 시 열림.", "Opens when the notch is clicked.")
                         : L("노치에 커서를 올리면 열림.", "Opens when the pointer rests on the notch."))
-                + L(" 열린 동안 ⌘1~⌘7로 탭 이동. 단, 단축키는 \(AccessibilityAccess.name) 권한 필요.",
-                    " ⌘1–⌘7 switch tabs while it's open. The shortcuts need \(AccessibilityAccess.name).")) {
+                + L(" 열린 동안 ⌘1~⌘8로 탭 이동. 단, 단축키는 \(AccessibilityAccess.name) 권한 필요.",
+                    " ⌘1–⌘8 switch tabs while it's open. The shortcuts need \(AccessibilityAccess.name).")) {
             EmptyView()
         }
     }

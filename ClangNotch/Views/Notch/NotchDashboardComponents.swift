@@ -30,20 +30,6 @@ extension NotchMode {
         case .tray: return "tray"
         }
     }
-
-    var title: String {
-        switch self {
-        case .ai: return "Agent overview"
-        case .clipboard: return "Clipboard"
-        case .volume: return "Audio mixer"
-        case .sidecar: return "Extend your screen"
-        case .keyboardLock: return "Keyboard lock"
-        case .battery: return "Device batteries"
-        case .speed: return "Network speed"
-        case .tray: return "File tray"
-        }
-    }
-
 }
 
 /// The line over a group of tiles: its name, a count after it, its controls at the end.
@@ -262,7 +248,7 @@ struct NotchNavigationButton: View {
         .onHover { hovering = $0 }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .interactiveSpring(response: 0.3, dampingFraction: 0.86),
                    value: selected)
-        .accessibilityLabel(mode.title)
+        .accessibilityLabel(mode.label)
         .accessibilityValue(selected ? L("선택됨", "Selected") : "")
         .help(mode.label)
     }

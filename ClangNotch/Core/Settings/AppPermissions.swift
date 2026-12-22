@@ -264,7 +264,7 @@ extension AppPermissions.Kind {
 
     var caption: String {
         switch self {
-        case .accessibility: L("⌘1~⌘7 탭 이동, 노치 조절창, 키보드 잠금.", "⌘1–⌘7 tab switching, the notch HUD, Keyboard lock.")
+        case .accessibility: L("⌘1~⌘8 탭 이동, 노치 조절창, 키보드 잠금.", "⌘1–⌘8 tab switching, the notch HUD, Keyboard lock.")
         case .bluetooth: L("에어팟과 블루투스 기기 배터리, 에어팟 덮개 열림 표시.", "Shows AirPods and Bluetooth device batteries and AirPods lid opening.")
         case .localNetwork: L("Wi-Fi로 아이폰, 아이패드 배터리 표시.", "Shows iPhone and iPad batteries over Wi-Fi.")
         case .notifications: L("배터리 부족, 업데이트 알림.", "Low battery and update notifications.")

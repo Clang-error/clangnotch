@@ -438,12 +438,6 @@ struct SessionCardPages<Sessions: View>: View {
         }
         .buttonStyle(NotchPressButtonStyle())
     }
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(NotchPalette.ink.opacity(0.4))
-    }
 }
 
 enum SessionCardPage: String, CaseIterable, Identifiable {
@@ -718,10 +712,10 @@ struct TokenWeekChart: View {
             var label = ""
             if monthly {
                 let month = calendar.component(.month, from: start)
-                if months < 12 || month % 3 == 1 { label = monthName(month) }
+                if months < 12 || month % 3 == 1 { label = shortMonthName(month) }
             } else if let last = calendar.date(byAdding: .day, value: -1, to: end),
                       let firstOfMonth = calendar.dateInterval(of: .month, for: last)?.start, firstOfMonth >= start {
-                label = monthName(calendar.component(.month, from: firstOfMonth))
+                label = shortMonthName(calendar.component(.month, from: firstOfMonth))
             }
             bars.append(Bar(parts: parts, label: label, isNow: end > today, start: start, unit: unit))
             start = end
@@ -736,12 +730,6 @@ struct TokenWeekChart: View {
         let numbers = key.split(separator: "-").compactMap { Int($0) }
         guard numbers.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: numbers[0], month: numbers[1], day: numbers[2]))
-    }
-
-    private static func monthName(_ month: Int) -> String {
-        var english = Calendar(identifier: .gregorian)
-        english.locale = Locale(identifier: "en_US")
-        return L("\(month)월", english.shortMonthSymbols[month - 1])
     }
 
     /// 1, 2 or 5 times a power of ten, at or above `value`.

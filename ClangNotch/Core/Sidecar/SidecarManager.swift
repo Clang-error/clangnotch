@@ -14,7 +14,11 @@ final class SidecarManager: ObservableObject {
     @Published private(set) var devices: [SidecarDeviceInfo] = []
     @Published private(set) var busyDeviceID: UUID?
     @Published private(set) var busyTarget: Bool?
-    @Published private(set) var errorMessage: String?
+    /// The last discovery's failure; the next one that works clears it.
+    @Published private var listError: String?
+    /// A connect or disconnect that failed, until a discovery finds the iPad that way after all.
+    @Published private var failure: (deviceID: UUID, target: Bool, message: String)?
+    var errorMessage: String? { listError ?? failure?.message }
     @Published private(set) var shownOptions: Set<SidecarDisplayOption> = []
 
     private let client: SidecarClientProtocol
@@ -52,7 +56,14 @@ final class SidecarManager: ObservableObject {
     }
 
     func stopWhenNotBusy() {
-        if busyDeviceID == nil { stop() } else { stopWhenIdle = true }
+        guard busyDeviceID == nil else {
+            stopWhenIdle = true
+            return
+        }
+        // Seen with the tab open. A failure that comes after it left stays for the next visit.
+        listError = nil
+        failure = nil
+        stop()
     }
 
     func stop() {
@@ -84,22 +95,22 @@ final class SidecarManager: ObservableObject {
         requestAccepted = false
         busyDeviceID = current.id
         busyTarget = target
-        errorMessage = nil
+        failure = nil
 
         // Independent of discovery and the private API's callback: neither may return.
         timeoutTask = Task { [weak self, operationTimeout] in
             do { try await Task.sleep(for: .seconds(operationTimeout)) } catch { return }
             guard let self, self.operationID == requestID else { return }
-            self.errorMessage = target
+            self.failure = (current.id, target, target
                 ? L("iPad에 연결하지 못했습니다. 전원과 Wi-Fi를 확인한 뒤 다시 시도해 주세요.", "Couldn't connect to the iPad. Check its power and Wi-Fi, then try again.")
-                : L("연결 해제를 확인하지 못했습니다. 다시 시도해 주세요.", "Couldn't confirm the disconnect. Try again.")
+                : L("연결 해제를 확인하지 못했습니다. 다시 시도해 주세요.", "Couldn't confirm the disconnect. Try again."))
             self.clearBusy()
         }
         client.setConnected(target, deviceID: current.id) { [weak self] error in
             Task { @MainActor in
                 guard let self, self.operationID == requestID else { return }
                 if let error {
-                    self.errorMessage = error.localizedDescription
+                    self.failure = (current.id, target, error.localizedDescription)
                     self.clearBusy()
                 } else {
                     self.requestAccepted = true
@@ -151,22 +162,31 @@ final class SidecarManager: ObservableObject {
                 switch result {
                 case .success(let devices):
                     if self.devices != devices { self.devices = devices }
+                    if self.listError != nil { self.listError = nil }
+                    if let failure = self.failure, Self.reached(failure.target, failure.deviceID, in: devices) {
+                        self.failure = nil
+                    }
                     if devices.contains(where: \.isConnected) { self.refreshShownOptions() }
                     if let id = self.busyDeviceID, let target = self.busyTarget {
-                        let current = devices.first { $0.id == id }
-                        if self.requestAccepted && (current?.isConnected == target || (!target && current == nil)) {
+                        if self.requestAccepted && Self.reached(target, id, in: devices) {
                             self.clearBusy()
-                        } else if target && current == nil {
-                            self.errorMessage = L("iPad를 더 이상 찾을 수 없습니다.", "The iPad can no longer be found.")
+                        } else if target && !devices.contains(where: { $0.id == id }) {
+                            self.failure = (id, target, L("iPad를 더 이상 찾을 수 없습니다.", "The iPad can no longer be found."))
                             self.clearBusy()
                         }
                     }
                 case .failure(let error):
                     self.devices = []
-                    self.errorMessage = error.localizedDescription
+                    self.listError = error.localizedDescription
                     self.clearBusy()
                 }
             }
         }
+    }
+
+    /// An iPad that is gone counts as disconnected.
+    private static func reached(_ target: Bool, _ id: UUID, in devices: [SidecarDeviceInfo]) -> Bool {
+        guard let device = devices.first(where: { $0.id == id }) else { return !target }
+        return device.isConnected == target
     }
 }

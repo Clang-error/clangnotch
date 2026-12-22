@@ -1,167 +1,8 @@
 import SwiftUI
 
-struct UsageBar: View {
-    let percent: Double
-    let color: Color
-    var projectedFraction: Double? = nil
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(NotchPalette.ink.opacity(0.1))
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(color)
-                    .frame(width: geometry.size.width * CGFloat(min(percent, 100) / 100))
-            }
-            // An overlay, so the taller tick never changes the bar's own height.
-            .overlay(alignment: .leading) {
-                if let projectedFraction {
-                    Capsule()
-                        .fill(Color(white: 0.62))
-                        .frame(width: 2.5, height: 14)
-                        .offset(x: min(max(0, geometry.size.width * projectedFraction - 1.25), geometry.size.width - 2.5))
-                }
-            }
-            .animation(.smooth(duration: 0.5), value: percent)
-        }
-        .frame(height: 10)
-    }
-}
-
-struct UsagePaceLine: View {
-    let series: String
-    let percent: Double
-    let resetsAt: Date?
-    let window: TimeInterval
-
-    var body: some View {
-        if let pace = UsagePace.summary(series: series, percent: percent, resetsAt: resetsAt, window: window) {
-            (Text(pace.tier.label).foregroundColor(pace.tier.color)
-                + Text(", \(pace.detail)").foregroundColor(pace.tier == .fast ? NotchPalette.danger : NotchPalette.ink.opacity(0.4)))
-                .font(.system(size: 10, weight: pace.tier == .fast ? .semibold : .regular))
-        }
-    }
-}
-
-struct UsageWindowRow: View {
-    /// `UsagePace`'s series: the agent and the minutes, "codex.300".
-    let series: String
-    let minutes: Int
-    /// 0…100.
-    let usedPercent: Double
-    let resetsAt: Date?
-    @AppStorage("usagePaceEnabled") private var paceEnabled = true
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: minutes >= 1_440 ? "calendar" : "clock")
-                    .font(.system(size: 10))
-                    .foregroundColor(.secondary)
-                Text(windowLabel)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Spacer()
-                Text("\(Int(usedPercent.rounded()))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(levelColor)
-                    .contentTransition(.numericText(value: usedPercent))
-                    .animation(.smooth, value: usedPercent)
-                if let resetsAt {
-                    Text("• \(relativeResetText(resetsAt)) (\(resetsAt, format: .dateTime.hour().minute()))")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-            let length = TimeInterval(minutes * 60)
-            UsageBar(percent: usedPercent, color: levelColor,
-                     projectedFraction: paceEnabled
-                        ? UsagePace.projectedFraction(series: series, percent: usedPercent, resetsAt: resetsAt, window: length) : nil)
-            if paceEnabled {
-                UsagePaceLine(series: series, percent: usedPercent, resetsAt: resetsAt, window: length)
-            }
-        }
-    }
-
-    private func relativeResetText(_ date: Date) -> String {
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.day, .hour, .minute]
-        formatter.unitsStyle = .abbreviated
-        formatter.maximumUnitCount = 2
-        var calendar = Calendar.current
-        calendar.locale = Locale(identifier: L("ko_KR", "en_US"))
-        formatter.calendar = calendar
-        return formatter.string(from: max(0, date.timeIntervalSinceNow)) ?? L("0분", "0m")
-    }
-
-    private var windowLabel: String {
-        if minutes % 1_440 == 0 { return L("\(minutes / 1_440)일", "\(minutes / 1_440)d") }
-        if minutes % 60 == 0 { return L("\(minutes / 60)시간", "\(minutes / 60)h") }
-        return L("\(minutes)분", "\(minutes)m")
-    }
-
-    private var levelColor: Color {
-        UsagePace.color(series: series, percent: usedPercent, resetsAt: resetsAt, window: TimeInterval(minutes * 60), paced: paceEnabled)
-    }
-}
-
-struct UsageBarRow: View {
-    /// `UsagePace`'s series, "claude.10080" or "claude.Fable".
-    let series: String
-    let label: String
-    let data: ClaudeUsageData.LimitData
-    let icon: String
-    var window: TimeInterval = 7 * 86_400
-    @AppStorage("usagePaceEnabled") private var paceEnabled = true
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: icon)
-                    .font(.system(size: 10))
-                    .foregroundColor(.secondary)
-
-                Text(label)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                Spacer()
-
-                Text(data.formattedPercentage)
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(levelColor)
-                    .contentTransition(.numericText(value: data.percentage))
-                    .animation(.smooth, value: data.percentage)
-
-                if let resetsAt = data.resetsAt {
-                    Text("• \(data.formattedRemaining) (\(resetsAt, format: .dateTime.hour().minute()))")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            UsageBar(percent: data.percentage, color: levelColor,
-                     projectedFraction: paceEnabled
-                        ? UsagePace.projectedFraction(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window) : nil)
-            if paceEnabled {
-                UsagePaceLine(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window)
-            }
-        }
-    }
-
-    private var levelColor: Color {
-        UsagePace.color(series: series, percent: data.percentage, resetsAt: data.resetsAt, window: window, paced: paceEnabled)
-    }
-}
-
 struct ClaudeUsageNotchSection: View {
     @ObservedObject var usageManager = ClaudeUsageManager.shared
     @AppStorage("showClaudePlan") private var showPlan = true
-
-    private var hasData: Bool {
-        usageManager.usageData.fiveHour != nil || usageManager.usageData.sevenDay != nil
-    }
 
     private var needsReauth: Bool {
         if case .needsReauth = usageManager.lastError { return true }
@@ -260,49 +101,24 @@ struct ClaudeUsageNotchSection: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    @ViewBuilder
     private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if hasData {
-                if let fiveHour = usageManager.usageData.fiveHour {
-                    UsageBarRow(series: "claude.300", label: L("5시간", "5h"), data: fiveHour, icon: "clock", window: 5 * 3_600)
-                }
-                if let sevenDay = usageManager.usageData.sevenDay {
-                    UsageBarRow(series: "claude.10080", label: L("7일", "7d"), data: sevenDay, icon: "calendar")
-                }
-                // Per-model weekly caps block on their own: Opus can be spent
-                // while the overall 7-day window still reads low.
-                if let opus = usageManager.usageData.opus {
-                    UsageBarRow(series: "claude.Opus", label: "Opus", data: opus, icon: "sparkles")
-                }
-                if let sonnet = usageManager.usageData.sonnet {
-                    UsageBarRow(series: "claude.Sonnet", label: "Sonnet", data: sonnet, icon: "wand.and.stars")
-                }
-                // The plan can't be read off the response (a Max 5x account still gets the per-model
-                // windows null), so the credential blob's `subscriptionType` is the only signal.
-                if usageManager.isMaxPlan, let fable = usageManager.usageData.fable {
-                    UsageBarRow(series: "claude.Fable", label: "Fable", data: fable, icon: "book.pages")
-                }
-            } else {
-                Button(action: refreshNow) {
-                    HStack(spacing: 6) {
-                        Image(systemName: statusIcon)
-                            .font(.system(size: 10))
-                            .foregroundColor(statusTint)
-                            .rotationEffect(.degrees(usageManager.isLoading ? 360 : 0))
-                            .animation(usageManager.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
-                                       value: usageManager.isLoading)
-                        Text(statusText)
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        Button(action: refreshNow) {
+            HStack(spacing: 6) {
+                Image(systemName: statusIcon)
+                    .font(.system(size: 10))
+                    .foregroundColor(statusTint)
+                    .rotationEffect(.degrees(usageManager.isLoading ? 360 : 0))
+                    .animation(usageManager.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
+                               value: usageManager.isLoading)
+                Text(statusText)
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                Spacer(minLength: 0)
             }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private var statusText: String {

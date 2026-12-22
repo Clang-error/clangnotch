@@ -297,6 +297,12 @@ public final class UICoordinator: ObservableObject {
         notchPanel?.alphaValue = 0
         notchPanel?.ignoresMouseEvents = true
         fileDragCatcher.follow(buttonDown: false, frame: .zero)
+        // A hidden notch has no cursor over it: it closes, and lets go of the keys.
+        if cursorOverNotch {
+            cursorOverNotch = false
+            NotificationCenter.default.post(name: .notchCursorExited, object: nil)
+        }
+        KeyTester.shared.stop()
     }
 }
 

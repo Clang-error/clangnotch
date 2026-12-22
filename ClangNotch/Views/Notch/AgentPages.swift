@@ -1027,7 +1027,7 @@ enum LimitsSource {
         let showsPlan: Bool
         switch agent {
         case .claude:
-            // Per-model weekly caps block on their own, as on the Claude card.
+            // Per-model weekly caps block on their own.
             let models: [(String, ClaudeUsageData.LimitData?)] = [("Opus", claude.usageData.opus), ("Sonnet", claude.usageData.sonnet),
                                                                    ("Fable", claude.isMaxPlan ? claude.usageData.fable : nil)]
             for (name, limit) in models {
@@ -1282,9 +1282,9 @@ struct AgentActivityCard: View {
     private func months(_ weeks: [[Date]]) -> some View {
         HStack(spacing: Self.gap) {
             ForEach(weeks.indices, id: \.self) { column in
-                let month = Calendar.current.component(.month, from: weeks[column][0])
-                let starts = column == 0 || Calendar.current.component(.month, from: weeks[column - 1][0]) != month
-                Text(starts && column < weeks.count - 1 ? L("\(month)월", Self.monthName(month)) : "")
+                let month = Self.gregorian.component(.month, from: weeks[column][0])
+                let starts = column == 0 || Self.gregorian.component(.month, from: weeks[column - 1][0]) != month
+                Text(starts && column < weeks.count - 1 ? shortMonthName(month) : "")
                     .font(.system(size: 9))
                     .foregroundStyle(NotchPalette.ink.opacity(0.4))
                     .fixedSize()
@@ -1306,11 +1306,9 @@ struct AgentActivityCard: View {
     }
 
     private static func date(_ day: Date) -> String {
-        let parts = Calendar.current.dateComponents([.month, .day], from: day)
-        return L("\(parts.month ?? 0)월 \(parts.day ?? 0)일", "\(monthName(parts.month ?? 1)) \(parts.day ?? 0)")
+        let parts = gregorian.dateComponents([.month, .day], from: day)
+        return L("\(parts.month ?? 0)월 \(parts.day ?? 0)일", "\(shortMonthName(parts.month ?? 1)) \(parts.day ?? 0)")
     }
 
-    private static func monthName(_ month: Int) -> String {
-        DateFormatter().shortMonthSymbols[month - 1]
-    }
+    private static var gregorian: Calendar { Calendar(identifier: .gregorian) }
 }

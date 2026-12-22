@@ -243,7 +243,10 @@ private struct ClipboardPreview: View {
         .task(id: item.id) {
             image = nil
             guard let file = item.pictureFile else { return }
-            image = await Task.detached(priority: .userInitiated) { downsampledPicture(file, maxPixels: 640) }.value
+            let picture = await Task.detached(priority: .userInitiated) { downsampledPicture(file, maxPixels: 640) }.value
+            // The decode outlives the task: another item may be shown by now.
+            guard !Task.isCancelled else { return }
+            image = picture
         }
     }
 
