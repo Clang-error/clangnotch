@@ -9,6 +9,8 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var settingsToolbar: SettingsToolbarController?
     private var settingsNavigator: SettingsNavigator?
+    /// Another copy goes on running: what is on disk is that one's.
+    private var yieldedToOtherCopy = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.shared = self
@@ -34,10 +36,12 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
 
         #if !DEBUG
         if MainActor.assumeIsolated({ SingleInstance.thisCopyShouldQuit() }) {
+            yieldedToOtherCopy = true
             NSApp.terminate(nil)
             return
         }
         #endif
+        MainActor.assumeIsolated { ClipboardManager.removeLeftoverImages() }
 
         Task { @MainActor in
             UICoordinator.shared.setupUI()
@@ -98,6 +102,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard !yieldedToOtherCopy else { return }
         MainActor.assumeIsolated {
             ExitWatch.quitting()
             RemoteClaudeManager.shared.stopAll()

@@ -123,6 +123,8 @@ checks = [
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift"], ""),
     ("UpdateInstallerChecks", ["ClangNotch/Core/Update/UpdateInstaller.swift", "ClangNotch/Core/Update/AppVersion.swift"],
      "enum UpdateChecker { static func isNewer(_ a: String, than b: String) -> Bool { AppVersion(a) > AppVersion(b) } }\n"),
+    ("ClipboardImagesChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
+     L + DEMO + "final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("FuzzChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/PermissionText.swift",
                     "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Core/Update/AppVersion.swift"], L + LOG),
     ("DropdownNoticeOrderChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift"], ""),
