@@ -19,8 +19,26 @@ struct ShellSyntax {
     }
 
     struct Command {
-        var words: [Word]
-        var hereString: Word?
+        let words: [Word]
+        let hereString: Word?
+        /// Where a `cd` before it in the same shell went; nil when there was none.
+        let folder: String?
+        /// The word that names the program, past `sudo -u x`, `env A=1`, `nohup` and the like, with
+        /// the words after it.
+        let program: (word: Word?, args: ArraySlice<Word>)
+        /// nil when it is hidden.
+        let programName: String?
+        let runsAsAdmin: Bool
+
+        init(words: [Word], hereString: Word?, folder: String?) {
+            self.words = words
+            self.hereString = hereString
+            self.folder = folder
+            let (wrappers, rest) = Self.unwrapped(words)
+            program = (rest.first, rest.dropFirst())
+            programName = rest.first.flatMap { $0.nameIsOpaque ? nil : Self.baseName($0.text) }
+            runsAsAdmin = wrappers.contains("sudo") || programName == "sudoedit"
+        }
     }
 
     /// One side of a `|`: a command, or every command of a `( … )` or `{ … }` group.
@@ -31,6 +49,10 @@ struct ShellSyntax {
 
     let spelledOut: String
     let pipelines: [[Stage]]
+    /// Every command once, those in groups, `$(…)` and code handed to a shell too.
+    let commands: [Command]
+    /// The variables filled in came to more than is read: the rest of them stay as written.
+    let isCut: Bool
     /// The command as written, with the quoted text a program only prints, searches for or
     /// records (`echo "…"`, `grep "…"`, `git commit -m "…"`) emptied. Only where that text can't
     /// become a command or a file: the output goes to the screen or down a pipe of programs that
@@ -41,7 +63,7 @@ struct ShellSyntax {
 
     static func read(_ source: String) -> ShellSyntax? {
         guard source.utf8.count <= maxCharacters else { return nil }
-        let reader = Reader(source, variables: ["SHELL": "/bin/sh", "BASH": "/bin/bash"], depth: 0)
+        let reader = Reader(source, variables: ["SHELL": "/bin/sh", "BASH": "/bin/bash"], folder: nil, filled: Reader.Filled(), depth: 0)
         guard reader.run() else { return nil }
         var kept = ""
         var from = 0
@@ -51,30 +73,54 @@ struct ShellSyntax {
             from = range.upperBound
         }
         kept += String(characters[from...])
-        return ShellSyntax(spelledOut: reader.out, pipelines: reader.pipelines, withoutQuotedData: kept)
+        return ShellSyntax(spelledOut: reader.out, pipelines: reader.pipelines, commands: reader.commands,
+                           isCut: reader.filled.isOver, withoutQuotedData: kept)
+    }
+
+    /// A path as plain text, from `folder` when it is a relative one, with `//`, `/./` and `/../`
+    /// taken out. The file system isn't asked, and a part that isn't known (`$x`) isn't stepped out of.
+    static func path(_ path: String, from folder: String? = nil) -> String {
+        var whole = path
+        if let folder, let first = path.first, !"/~$`".contains(first) { whole = folder + "/" + path }
+        let isRooted = whole.hasPrefix("/")
+        var parts: [Substring] = []
+        for part in whole.split(separator: "/") where part != "." {
+            if part != ".." {
+                parts.append(part)
+            } else if let last = parts.last, last != "..", !last.contains(where: "~$`*?".contains) {
+                parts.removeLast()
+            } else if !parts.isEmpty || !isRooted {
+                parts.append(part)
+            }
+        }
+        if parts.isEmpty { return isRooted ? "/" : "." }
+        // `./~` is a file of that name, not the home folder.
+        let isNamedLikeHome = !whole.hasPrefix("~") && parts[0].hasPrefix("~")
+        return (isRooted ? "/" : isNamedLikeHome ? "./" : "") + parts.joined(separator: "/")
     }
 
     var fedCode: Set<FedCode> {
         var found: Set<FedCode> = []
-        func note(_ commands: some Sequence<Command>) {
-            for command in commands {
-                if command.isDownload { found.insert(.download) }
-                if command.isDecode { found.insert(.decoded) }
-            }
+        func made(by command: Command) -> Set<FedCode> {
+            command.isDownload ? [.download] : command.isDecode ? [.decoded] : []
         }
         for pipeline in pipelines {
-            for (index, stage) in pipeline.enumerated() {
+            var upstream: Set<FedCode> = []
+            for stage in pipeline {
+                var output: Set<FedCode> = []
                 for command in stage {
-                    let runner = command.stdinRunner
-                    if runner != .no, index > 0 {
-                        let upstream = pipeline[..<index].joined()
-                        note(upstream)
-                        if runner == .named, upstream.contains(where: { $0.program.word?.nameIsOpaque == true }) {
-                            found.insert(.hiddenCommand)
-                        }
+                    switch command.stdinRunner {
+                    case .no: break
+                    case .named: found.formUnion(upstream)
+                    case .hiddenName: found.formUnion(upstream.subtracting([.hiddenCommand]))
                     }
-                    for word in command.codeWords where word.isSubstitution { note(word.inner) }
+                    for word in command.codeWords where word.isSubstitution {
+                        word.inner.forEach { found.formUnion(made(by: $0)) }
+                    }
+                    output.formUnion(made(by: command))
+                    if command.program.word?.nameIsOpaque == true { output.insert(.hiddenCommand) }
                 }
+                upstream.formUnion(output)
             }
         }
         return found
@@ -97,7 +143,8 @@ extension ShellSyntax.Command {
     private static let shellValueOptions: Set<String> = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]
 
     private static func baseName(_ text: String) -> String {
-        String(text.split(separator: "/", omittingEmptySubsequences: true).last ?? "")
+        guard text.contains("/") else { return text }
+        return String(text.split(separator: "/", omittingEmptySubsequences: true).last ?? "")
     }
 
     private static func isAssignment(_ text: String) -> Bool {
@@ -105,9 +152,8 @@ extension ShellSyntax.Command {
         return text[..<eq].allSatisfy { $0 == "_" || $0.isLetter || $0.isNumber }
     }
 
-    /// The word that names the program, past `sudo -u x`, `env A=1`, `nohup` and the like, with
-    /// the words after it.
-    var program: (word: ShellSyntax.Word?, args: ArraySlice<ShellSyntax.Word>) {
+    private static func unwrapped(_ words: [ShellSyntax.Word]) -> (wrappers: [String], rest: ArraySlice<ShellSyntax.Word>) {
+        var wrappers: [String] = []
         var rest = words[...]
         while let first = rest.first {
             if !first.isOpaque, Self.reserved.contains(first.text) || Self.isAssignment(first.text) {
@@ -117,6 +163,9 @@ extension ShellSyntax.Command {
             guard !first.nameIsOpaque, let valueOptions = Self.wrappers[Self.baseName(first.text)] else { break }
             let wrapper = Self.baseName(first.text)
             rest = rest.dropFirst()
+            // `command -v sudo` only looks it up.
+            if wrapper == "command", let flag = rest.first?.text, flag == "-v" || flag == "-V" { return (wrappers, words[..<0]) }
+            wrappers.append(wrapper)
             var takesDuration = wrapper == "timeout"
             while let next = rest.first {
                 if next.text.hasPrefix("-") {
@@ -132,12 +181,7 @@ extension ShellSyntax.Command {
                 }
             }
         }
-        return (rest.first, rest.dropFirst())
-    }
-
-    var programName: String? {
-        guard let word = program.word, !word.nameIsOpaque else { return nil }
-        return Self.baseName(word.text)
+        return (wrappers, rest)
     }
 
     var isDownload: Bool {
@@ -145,7 +189,7 @@ extension ShellSyntax.Command {
     }
 
     var isDecode: Bool {
-        guard let name = programName else { return false }
+        guard let name = programName, ["base64", "base32", "xxd", "openssl"].contains(name) else { return false }
         let args = program.args.map(\.text)
         func flag(_ letters: Set<Character>) -> Bool {
             args.contains { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.dropFirst().contains(where: letters.contains) }
@@ -225,21 +269,39 @@ extension ShellSyntax.Command {
 }
 
 private final class Reader {
+    /// What variables put in, over a command and all the code inside it: `x=$x$x` doubles.
+    final class Filled {
+        private var bytes = 0
+        var isOver: Bool { bytes > ShellSyntax.maxCharacters }
+
+        func take(_ value: String?) -> String? {
+            guard let value, !isOver else { return nil }
+            bytes += value.utf8.count
+            return isOver ? nil : value
+        }
+    }
+
     private let s: [Character]
     private var i = 0
     private(set) var out = ""
     private var variables: [String: String]
     private(set) var pipelines: [[ShellSyntax.Stage]] = []
+    private(set) var commands: [ShellSyntax.Command] = []
+    let filled: Filled
+    private var folder: String?
     private var failed = false
     private let depth: Int
     private var nesting = 0
     private var pending: [(delimiter: String, stripTabs: Bool, command: Int)] = []
     private var nextCommand = 0
     private var lookahead = 0
+    /// The commands that wait for a heredoc.
     private var ended: [Int: (command: ShellSyntax.Command, pipeline: Int)] = [:]
     private(set) var quotedData: [Range<Int>] = []
     private var redirectsOutput = false
     private var openCompounds = 0
+    /// Off once `echo` and the like may no longer be what they are called, or print to a file.
+    private(set) var showsOnly = true
 
     private static let printers: Set<String> = ["echo", "printf"]
     private static let searchers: Set<String> = ["grep", "egrep", "fgrep", "rg", "ag", "ack"]
@@ -254,12 +316,17 @@ private final class Reader {
     private static let readers: Set<String> = ["head", "tail", "wc", "sort", "uniq", "cut", "tr", "cat", "less", "more",
                                                "column", "nl", "grep", "egrep", "fgrep", "rg"]
 
+    private static let shown = printers.union(searchers).union(agents).union(readers).union(["git"])
+
     private static let maxDepth = 6
     private static let maxNesting = 48
+    private static let longestPath = 1_024
 
-    init(_ source: String, variables: [String: String], depth: Int) {
+    init(_ source: String, variables: [String: String], folder: String?, filled: Filled, depth: Int) {
         s = Array(source)
         self.variables = variables
+        self.folder = folder
+        self.filled = filled
         self.depth = depth
     }
 
@@ -328,6 +395,8 @@ private final class Reader {
         /// Per stage: the quoted data of a command that only shows it, and whether the stage
         /// only reads what comes down the pipe.
         var stageData: [(data: [Range<Int>], reads: Bool)] = []
+        /// Where in `all` each loop, `if` and `case` still open began.
+        var compounds: [Int] = []
         let outerRedirect = redirectsOutput
         redirectsOutput = false
         defer { redirectsOutput = outerRedirect }
@@ -348,36 +417,41 @@ private final class Reader {
                 return
             }
             guard !words.isEmpty || hereString != nil else { return }
+            noteRedefinition(words)
             stageData.append(shownData(of: words))
-            var command = ShellSyntax.Command(words: [], hereString: hereString)
-            for parsed in words {
-                if parsed.splits {
-                    command.words.append(contentsOf: parsed.word.text.split(whereSeparator: \.isWhitespace)
-                        .map { ShellSyntax.Word(text: String($0)) })
-                } else {
-                    command.words.append(parsed.word)
-                }
-            }
+            let command = ShellSyntax.Command(words: words.flatMap { parsed in
+                parsed.splits ? parsed.word.text.split(whereSeparator: \.isWhitespace).map { ShellSyntax.Word(text: String($0)) } : [parsed.word]
+            }, hereString: hereString, folder: folder)
             remember(words, of: command)
             respell(words, of: command)
-            if let first = command.words.first, !first.isOpaque, ["done", "fi", "esac"].contains(first.text) {
-                stages.append(all)
+            changeFolder(command)
+            commands.append(command)
+            for word in command.words {
+                if Self.openers.contains(word.text) { compounds.append(all.count) }
+                guard Self.openers.contains(word.text) || Self.betweens.contains(word.text) else { break }
+            }
+            if let first = command.words.first, !first.isOpaque, ["done", "fi", "esac"].contains(first.text),
+               let start = compounds.popLast(), compounds.count < Self.maxNesting {
+                stages.append(Array(all[start...]))
             } else {
                 stages.append([command])
             }
             stageCommands.append([commandID])
             all.append(command)
-            ended[commandID] = (command, pipelines.count)
+            if pending.last(where: { $0.command <= commandID })?.command == commandID { ended[commandID] = (command, pipelines.count) }
         }
 
         func endPipeline() {
             endCommand()
-            for (index, stage) in stageData.enumerated() where stageData[(index + 1)...].allSatisfy(\.reads) {
+            for stage in stageData.reversed() {
                 quotedData.append(contentsOf: stage.data)
+                if !stage.reads { break }
             }
             stageData = []
             if !stages.isEmpty {
-                for id in stageCommands.joined() { ended[id]?.pipeline = pipelines.count }
+                if !ended.isEmpty {
+                    for id in stageCommands.joined() { ended[id]?.pipeline = pipelines.count }
+                }
                 pipelines.append(stages)
             }
             stages = []
@@ -426,7 +500,9 @@ private final class Reader {
                     words.append(Parsed(word: ShellSyntax.Word(text: "((")))
                 } else if words.isEmpty, group == nil {
                     copy()
+                    let outerFolder = folder
                     let inner = list(.paren)
+                    folder = outerFolder
                     guard peek() == ")" else {
                         failed = true
                         break
@@ -435,6 +511,7 @@ private final class Reader {
                     group = inner
                     all.append(contentsOf: inner)
                 } else {
+                    if words.count == 1, Self.shown.contains(words[0].word.text) { showsOnly = false }
                     endPipeline()
                     copy()
                 }
@@ -509,13 +586,43 @@ private final class Reader {
         return nil
     }
 
+    private static let openers: Set<String> = ["if", "while", "until", "for", "case", "select"]
+    private static let betweens: Set<String> = ["do", "then", "else", "elif", "{", "!", "time"]
+
+    /// `echo() { …; }`, `alias echo=…` and a bare `exec > file` make what follows more than shown.
+    private func noteRedefinition(_ words: [Parsed]) {
+        switch words.first?.word.text {
+        case "function":
+            if words.count > 1, Self.shown.contains(words[1].word.text) { showsOnly = false }
+        case "alias":
+            if words.contains(where: { Self.shown.contains(String($0.word.text.prefix { $0 != "=" })) }) { showsOnly = false }
+        case "exec", "builtin", "command":
+            if redirectsOutput, words.contains(where: { $0.word.text == "exec" }) { showsOnly = false }
+        default:
+            break
+        }
+    }
+
+    private func changeFolder(_ command: ShellSyntax.Command) {
+        switch command.programName {
+        case "cd", "pushd":
+            let target = command.program.args.map(\.text).first { !$0.hasPrefix("-") || $0 == "-" } ?? "~"
+            let path = ShellSyntax.path(target, from: folder)
+            folder = target == "-" || path.utf8.count > Self.longestPath ? nil : path
+        case "popd":
+            folder = nil
+        default:
+            break
+        }
+    }
+
     /// What a command at the top of the list holds as quoted data, and whether it only reads.
     private func shownData(of words: [Parsed]) -> (data: [Range<Int>], reads: Bool) {
         guard let first = words.first, !first.word.isOpaque, first.raw == first.word.text else { return ([], false) }
         let name = first.word.text
-        if ["if", "while", "until", "for", "case", "select"].contains(name) { openCompounds += 1 }
+        if Self.openers.contains(name) { openCompounds += 1 }
         if ["fi", "done", "esac"].contains(name) { openCompounds = max(0, openCompounds - 1) }
-        guard depth == 0, nesting == 1, openCompounds == 0 else { return ([], false) }
+        guard depth == 0, nesting == 1, openCompounds == 0, showsOnly, Self.shown.contains(name) else { return ([], false) }
         let args = Array(words.dropFirst())
         let raws = args.map(\.raw)
         if Self.agents.contains(name), name != "codex" || ["exec", "e"].contains(raws.first) {
@@ -557,7 +664,9 @@ private final class Reader {
         if peek(1) == "(" {
             if writes { redirectsOutput = true }
             copy(2)
+            let outerFolder = folder
             let inner = list(.paren)
+            folder = outerFolder
             guard peek() == ")" else {
                 failed = true
                 return
@@ -634,9 +743,11 @@ private final class Reader {
         }
         guard let index, !command.words[index].isOpaque else { return }
         let code = command.words[index].text
-        let inner = Reader(code, variables: variables, depth: depth + 1)
+        let inner = Reader(code, variables: variables, folder: folder, filled: filled, depth: depth + 1)
         guard inner.run() else { return }
         pipelines.append(contentsOf: inner.pipelines)
+        commands.append(contentsOf: inner.commands)
+        if !inner.showsOnly { showsOnly = false }
         guard inner.out != code else { return }
         let range = words[index].outRange
         let utf8 = out.utf8
@@ -664,9 +775,10 @@ private final class Reader {
                 body += line + (end < s.count ? "\n" : "")
             }
             if isShellCode(heredoc.command), depth < Self.maxDepth {
-                let inner = Reader(body, variables: variables, depth: depth + 1)
+                let inner = Reader(body, variables: variables, folder: folder, filled: filled, depth: depth + 1)
                 if inner.run() {
                     pipelines.append(contentsOf: inner.pipelines)
+                    commands.append(contentsOf: inner.commands)
                     body = inner.out
                 }
             }
@@ -702,6 +814,7 @@ private final class Reader {
         var nameOpaque = false
         var inner: [ShellSyntax.Command] = []
         var assignment: (name: String, appends: Bool, textStart: Int, pieceStart: Int, opaque: Bool)?
+        var hasEquals = false
 
         func flush() {
             if !literal.isEmpty {
@@ -817,7 +930,8 @@ private final class Reader {
             case "`":
                 expand(inQuotes: false)
             default:
-                if c == "=", assignment == nil, quoted == 0, !opaque, !escaped, pieces.isEmpty {
+                if c == "=", !hasEquals, quoted == 0, !opaque, !escaped, pieces.isEmpty {
+                    hasEquals = true
                     let appends = literal.hasSuffix("+")
                     let name = appends ? String(literal.dropLast()) : literal
                     if let first = name.first, first == "_" || first.isLetter,
@@ -918,13 +1032,13 @@ private final class Reader {
             i = index + 1
             let raw = String(s[start..<i])
             guard depth < Self.maxDepth else { return .raw(raw, commands: [], changed: false) }
-            let inner = Reader(code, variables: variables, depth: depth + 1)
+            let inner = Reader(code, variables: variables, folder: folder, filled: filled, depth: depth + 1)
             guard inner.run() else { return .raw(raw, commands: [], changed: false) }
             pipelines.append(contentsOf: inner.pipelines)
-            let commands = inner.pipelines.joined().flatMap { $0 }
+            commands.append(contentsOf: inner.commands)
             return inner.out == code
-                ? .raw(raw, commands: commands, changed: false)
-                : .raw("$(" + inner.out + ")", commands: commands, changed: true)
+                ? .raw(raw, commands: inner.commands, changed: false)
+                : .raw("$(" + inner.out + ")", commands: inner.commands, changed: true)
         }
         guard let next = peek(1) else {
             i += 1
@@ -937,8 +1051,10 @@ private final class Reader {
             }
             i += 2
             let saved = out
+            let outerFolder = folder
             out = ""
             let commands = list(.paren)
+            folder = outerFolder
             let spelled = out
             out = saved
             guard !failed, peek() == ")" else {
@@ -966,7 +1082,7 @@ private final class Reader {
             }
             let name = String(s[(i + 2)..<index])
             i = index + 1
-            if let value = variables[name] { return .known(value) }
+            if let value = filled.take(variables[name]) { return .known(value) }
             return .raw(String(s[start..<i]), commands: [], changed: false)
         }
         if next == "_" || next.isLetter {
@@ -974,7 +1090,7 @@ private final class Reader {
             while index < s.count, s[index] == "_" || (s[index].isASCII && (s[index].isLetter || s[index].isNumber)) { index += 1 }
             let name = String(s[(i + 1)..<index])
             i = index
-            if let value = variables[name] { return .known(value) }
+            if let value = filled.take(variables[name]) { return .known(value) }
             return .raw("$" + name, commands: [], changed: false)
         }
         if next.isNumber || "@*#?$!-".contains(next) {

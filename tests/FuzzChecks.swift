@@ -45,6 +45,7 @@ struct FuzzChecks {
         permissionText()
         permissionRisk()
         shellSyntax()
+        repeatedWords()
         appVersion()
         print("FuzzChecks: all properties hold (seed \(seed))")
     }
@@ -134,6 +135,28 @@ struct FuzzChecks {
             if let syntax = ShellSyntax.read(raw), let again = ShellSyntax.read(syntax.spelledOut), again.spelledOut != syntax.spelledOut,
                ShellSyntax.read(again.spelledOut)?.spelledOut != again.spelledOut {
                 fail("spelling a command out settles", raw)
+            }
+        }
+    }
+
+    /// The words the patterns start at, repeated: a pattern read again from each one takes seconds.
+    static func repeatedWords() {
+        let words = ["cp ", "mv ", "rm -r ", "rm --a ", "tee ", ">", "sed -i ", "git commit ", "git push ", "curl a | ", "curl -o a ", "curl https://a.b/ ",
+                     "wget https://a.b/c;", "nc ", "ssh -i k ", "ssh-add --a ", "find ~ ", "security find-generic-password ", "do shell script ",
+                     "saps x ", "irm x | ", "base64 -d|", "exec(", "sudo -a ", "sh|", "sh -i ", "bash -c \"", "sqlite3 TCC.db ", "lldb -p ", "zip -m ",
+                     "chmod 7 /a && ", "crontab ", "defaults write ", "osascript quit ", "ClangNotch/", "cd .claude && ", ".ssh/", "\\'", "'a' ", "$(a) ",
+                     "x=aa;x=$x$x;", "\n", "if a;fi;", "cat <<A\n", "../", "https://a@", "tools.exec_command({cmd:\"ls\"});", "tools.exec_command({cmd:`", "exec_command({cmd:`${", "socket.socket "]
+        // Few enough that a pattern trying every split of the blanks fails here instead of never ending.
+        let pipes = ["curl a", "base64 -d", "irm a"].map { ($0, $0 + String(repeating: " | tr a b", count: 24)) }
+        for (word, raw) in words.map({ ($0, String(repeating: $0, count: 12_000 / $0.utf8.count)) }) + pipes {
+            for (name, read) in [
+                ("inspect", { _ = TranscriptAudit.inspect(toolName: "Bash", command: raw, filePaths: [], priorSecretReadInTurn: true) }),
+                ("a written script", { _ = TranscriptAudit.stagedScriptPaths(toolName: "Write", command: nil, filePaths: ["/a.sh", "/b.py"], content: raw) }),
+            ] as [(String, () -> Void)] {
+                // Processor time: other builds on the Mac don't count.
+                let started = clock()
+                read()
+                if Double(clock() - started) / Double(CLOCKS_PER_SEC) > 0.6 { fail("a long command is read quickly (\(name))", word) }
             }
         }
     }
