@@ -50,7 +50,6 @@ final class AgentProcessWatch {
     private var calls: [(call: Call, at: Date)] = []
     /// Touched on `judging` only.
     private var reported: Set<String> = []
-    private(set) var programsSeen = 0
     private var lastSearch = Date.distantPast
 
     private static let maxFollowed = 4_096
@@ -165,7 +164,6 @@ final class AgentProcessWatch {
     private func started(_ pid: pid_t, arguments known: [String]? = nil) {
         guard let parent = parents[pid], let arguments = known ?? ProcessArguments.of(pid) ?? Self.path(of: pid).map({ [$0] }),
               !arguments.isEmpty else { return }
-        programsSeen += 1
         if roots.contains(parent), shells[pid] != nil {
             // A shell given one command becomes that command (`zsh -c 'python3 x.py'`), and
             // Codex's first shell only sets up and becomes the one with the call's command.

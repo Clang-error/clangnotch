@@ -76,10 +76,10 @@ struct SensitiveFilesChecks {
         try Data("export A=1\n".utf8).write(to: home.appendingPathComponent(".zshrc"))
         func current() -> Data? { FileManager.default.contents(atPath: settings.path) }
         let plain = SensitiveFiles.foreignHooks(in: current())
-        precondition(plain != nil && !SensitiveFiles.hasGuardHook(in: current()))
+        precondition(plain != nil && SensitiveFiles.guardHookPlace(in: current()) == nil)
         try SecurityGuardHooks.sync(in: settings, socket: "/tmp/hook.sock", maxTime: 65, enabled: true)
         try? FileManager.default.removeItem(at: settings.appendingPathExtension("clangnotch-secguard-bak"))
-        precondition(SensitiveFiles.hasGuardHook(in: current(), socket: "/tmp/hook.sock"), "the guard hook is seen")
+        precondition(SensitiveFiles.guardHookPlace(in: current(), socket: "/tmp/hook.sock") != nil, "the guard hook is seen")
         do {
             let codex = home.appendingPathComponent(".codex/hooks.json")
             func place() -> Int? { SensitiveFiles.guardHookPlace(in: FileManager.default.contents(atPath: codex.path), socket: "/tmp/hook.sock") }
@@ -94,9 +94,9 @@ struct SensitiveFilesChecks {
             try? FileManager.default.removeItem(at: codex.appendingPathExtension("clangnotch-secguard-bak"))
         }
         precondition(SensitiveFiles.foreignHooks(in: current(), socket: "/tmp/hook.sock") == plain, "our own hook is no change")
-        precondition(!SensitiveFiles.hasGuardHook(in: current(), socket: "/tmp/other.sock"), "a hook to another socket isn't ours")
+        precondition(SensitiveFiles.guardHookPlace(in: current(), socket: "/tmp/other.sock") == nil, "a hook to another socket isn't ours")
         let spoof = Data(#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"true # ClangNotch SecurityGuard"}]}]}}"#.utf8)
-        precondition(!SensitiveFiles.hasGuardHook(in: spoof, socket: "/tmp/hook.sock"), "the marker alone is no guard")
+        precondition(SensitiveFiles.guardHookPlace(in: spoof, socket: "/tmp/hook.sock") == nil, "the marker alone is no guard")
         precondition(SensitiveFiles.foreignHooks(in: spoof, socket: "/tmp/hook.sock") != SensitiveFiles.foreignHooks(in: Data("{}".utf8)),
                      "a command that only carries the marker is a foreign hook")
         try NextStepHooks.sync(in: settings, socket: "/tmp/hook.sock", maxTime: 600, enabled: true)
@@ -105,7 +105,7 @@ struct SensitiveFilesChecks {
         precondition(SensitiveFiles.foreignHooks(in: current(), socket: "/tmp/hook.sock") == plain, "every hook ClangNotch writes is its own")
         precondition(SensitiveFiles.foreignHooks(in: Data("{ not json".utf8)) == nil)
         precondition(SensitiveFiles.foreignHooks(in: nil) == "")
-        precondition(!SensitiveFiles.hasGuardHook(in: Data(#"{"disableAllHooks":true,"hooks":{"PreToolUse":[{"hooks":[{"command":"x # ClangNotch SecurityGuard"}]}]}}"#.utf8)),
+        precondition(SensitiveFiles.guardHookPlace(in: Data(#"{"disableAllHooks":true,"hooks":{"PreToolUse":[{"hooks":[{"command":"x # ClangNotch SecurityGuard"}]}]}}"#.utf8)) == nil,
                      "hooks switched off count as no guard")
 
         // The watch itself, on a folder standing in for home.
@@ -169,11 +169,11 @@ struct SensitiveFilesChecks {
         try Data(String(decoding: try Data(contentsOf: settings), as: UTF8.self)
             .replacingOccurrences(of: "\"model\" : \"x\"", with: "\"model\" : \"y\"").utf8).write(to: settings, options: .atomic)
         wait("a settings edit") { seen.contains { $0.file.path == ".claude/settings.json" } }
-        precondition(seen.allSatisfy { !$0.hooksChanged && SensitiveFiles.hasGuardHook(in: $0.data, socket: "/tmp/hook.sock") }, "a setting that isn't a hook")
+        precondition(seen.allSatisfy { !$0.hooksChanged && SensitiveFiles.guardHookPlace(in: $0.data, socket: "/tmp/hook.sock") != nil }, "a setting that isn't a hook")
         seen = []
 
         try SecurityGuardHooks.sync(in: settings, socket: "/tmp/hook.sock", maxTime: 65, enabled: false)
-        wait("our hook taken out") { seen.contains { $0.file.path == ".claude/settings.json" && !SensitiveFiles.hasGuardHook(in: $0.data, socket: "/tmp/hook.sock") } }
+        wait("our hook taken out") { seen.contains { $0.file.path == ".claude/settings.json" && SensitiveFiles.guardHookPlace(in: $0.data, socket: "/tmp/hook.sock") == nil } }
         precondition(seen.allSatisfy { !$0.hooksChanged }, "taking our own hook out is no foreign change")
         seen = []
 
@@ -195,8 +195,8 @@ struct SensitiveFilesChecks {
             let command = SecurityGuardHooks.command(socket: "/tmp/hook.sock", maxTime: 65)
             return try! JSONSerialization.data(withJSONObject: ["hooks": ["PreToolUse": [["matcher": matcher, "hooks": [["type": "command", "command": command]]]]]])
         }
-        precondition(SensitiveFiles.hasGuardHook(in: guarded(SecurityGuardHooks.defaultMatcher), socket: "/tmp/hook.sock"), "the hook as written")
-        precondition(!SensitiveFiles.hasGuardHook(in: guarded("NoSuchTool"), socket: "/tmp/hook.sock"), "a matcher that names no tool")
+        precondition(SensitiveFiles.guardHookPlace(in: guarded(SecurityGuardHooks.defaultMatcher), socket: "/tmp/hook.sock") != nil, "the hook as written")
+        precondition(SensitiveFiles.guardHookPlace(in: guarded("NoSuchTool"), socket: "/tmp/hook.sock") == nil, "a matcher that names no tool")
         precondition(SensitiveFiles.watched.contains { $0.path == SensitiveFiles.claudeLocalSettings }, "the local settings are watched")
 
         let off = Data(#"{"disableAllHooks":true,"model":"x","hooks":{}}"#.utf8)
