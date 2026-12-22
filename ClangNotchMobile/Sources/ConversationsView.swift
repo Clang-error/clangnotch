@@ -6,10 +6,14 @@ struct ConversationsView: View {
     @State private var shown: [String]
     /// The one a message is being written in.
     @State private var writing: String?
+    /// Another conversation opened over it.
+    @State private var covered = false
+    private let open: (String) -> Void
     @Environment(\.hidesTabBar) private var hidesTabBar
 
-    init(link: MacLink, session: String) {
+    init(link: MacLink, session: String, open: @escaping (String) -> Void) {
         self.link = link
+        self.open = open
         _shown = State(initialValue: [session] + Self.demoOthers)
     }
 
@@ -19,7 +23,7 @@ struct ConversationsView: View {
         let split = shown.count > 1
         PaneGrid(writing: shown.firstIndex { $0 == writing }) {
             ForEach(shown, id: \.self) { session in
-                TranscriptView(link: link, sessionID: session, pane: split ? .init(close: { close(session) }) : nil) { isWriting in
+                TranscriptView(link: link, sessionID: session, pane: split ? .init(close: { close(session) }) : nil, onPass: go) { isWriting in
                     if isWriting { writing = session } else if writing == session { writing = nil }
                 }
             }
@@ -40,8 +44,11 @@ struct ConversationsView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-        .onAppear { hidesTabBar.wrappedValue = true }
-        .onDisappear { hidesTabBar.wrappedValue = false }
+        .onAppear {
+            covered = false
+            hidesTabBar.wrappedValue = true
+        }
+        .onDisappear { if !covered { hidesTabBar.wrappedValue = false } }
     }
 
     private var others: [MobileSession] {
@@ -62,6 +69,14 @@ struct ConversationsView: View {
             Image(systemName: Self.most == 2 ? "rectangle.split.1x2" : "rectangle.split.2x2")
         }
         .accessibilityLabel(L("분할 화면", "Split View"))
+    }
+
+    /// To the session an answer was passed to, for the person's own words.
+    private func go(_ session: String) {
+        link.writesNext = session
+        guard !shown.contains(session) else { return }
+        covered = true
+        open(session)
     }
 
     private func close(_ session: String) {

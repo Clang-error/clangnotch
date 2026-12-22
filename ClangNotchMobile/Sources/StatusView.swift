@@ -39,7 +39,7 @@ struct StatusView: View {
             .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
-            .navigationDestination(for: TranscriptRoute.self) { ConversationsView(link: link, session: $0.session) }
+            .navigationDestination(for: TranscriptRoute.self) { ConversationsView(link: link, session: $0.session, open: open) }
             .refreshable { await link.refresh() }
             // 전체 reads it too: the latest finishes, today and the week's tokens.
             .task(id: page) {
@@ -63,6 +63,12 @@ struct StatusView: View {
     }
 
     /// `-demoSession 2` opens a demo session's conversation, in a DEBUG build.
+    /// Back to a conversation that is open below, else on to it.
+    private func open(_ session: String) {
+        let route = TranscriptRoute(session: session)
+        if let index = path.firstIndex(of: route) { path.removeSubrange((index + 1)...) } else { path.append(route) }
+    }
+
     private static var firstRoute: [TranscriptRoute] {
         #if DEBUG
         let arguments = CommandLine.arguments

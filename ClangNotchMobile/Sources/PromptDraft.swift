@@ -31,20 +31,26 @@ struct PromptDraft: Equatable {
     private static let longest: TimeInterval = 15
 
     var text = ""
+    /// Another session's answer that goes along, apart from the text.
+    private(set) var passed: PassedAnswer? { didSet { block = passed?.block } }
+    private var block: String?
     private(set) var outgoing: [Outgoing] = []
     /// The place in the session a message went to, or may have: nothing more goes there.
     private(set) var spent: String?
     /// The waiting message being changed, and what stood in the box before.
-    private(set) var editing: (item: String, before: String)?
+    private(set) var editing: (item: String, before: String, passed: PassedAnswer?)?
     /// Why a change didn't happen.
     private(set) var refusal: String?
 
     init(text: String = "") { self.text = text }
 
     static func == (a: PromptDraft, b: PromptDraft) -> Bool {
-        a.text == b.text && a.outgoing == b.outgoing && a.spent == b.spent && a.refusal == b.refusal
-            && a.editing?.item == b.editing?.item && a.editing?.before == b.editing?.before
+        a.text == b.text && a.passed == b.passed && a.outgoing == b.outgoing && a.spent == b.spent && a.refusal == b.refusal
+            && a.editing?.item == b.editing?.item && a.editing?.before == b.editing?.before && a.editing?.passed == b.editing?.passed
     }
+
+    /// What is sent.
+    var message: String { block.map { PassedAnswer.message(text, $0) } ?? text }
 
     var sending: Bool { outgoing.contains { $0.state == .sending } }
 
@@ -52,6 +58,25 @@ struct PromptDraft: Equatable {
         guard new != text else { return }
         text = new
         refusal = nil
+    }
+
+    mutating func pass(_ answer: PassedAnswer?) {
+        passed = answer
+        refusal = nil
+    }
+
+    /// Sent: nothing stands in the box.
+    mutating func clear() {
+        write("")
+        passed = nil
+    }
+
+    /// A message that didn't go, back under what stands in the box.
+    mutating func takeBack(_ message: String) {
+        let parsed = PassedAnswer.parse(message)
+        let words = parsed?.words ?? message
+        write(text.isEmpty ? words : text + "\n" + words)
+        if let answer = parsed?.passed { passed = answer }
     }
 
     /// `place`: a turn's own `target`, which takes one message; nil for a queue, which takes more.
@@ -89,14 +114,17 @@ struct PromptDraft: Equatable {
     }
 
     mutating func edit(_ item: String, text waiting: String) {
-        editing = (item, editing?.before ?? text)
-        text = waiting
+        editing = (item, editing?.before ?? text, editing == nil ? passed : editing?.passed)
+        let parsed = PassedAnswer.parse(waiting)
+        text = parsed?.words ?? waiting
+        passed = parsed?.passed
         refusal = nil
     }
 
     mutating func endEditing() {
         guard let editing else { return }
         text = editing.before
+        passed = editing.passed
         self.editing = nil
     }
 

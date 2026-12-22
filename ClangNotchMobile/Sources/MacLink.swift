@@ -138,14 +138,15 @@ final class MacLink {
 
     /// A page of a session's conversation, newest without `before`; nil when the Mac gave none,
     /// or with `ifNew` when the newest is still the one last read.
-    func transcript(_ session: String, before: Int?, ifNew: Bool = false) async -> MobileTranscript? {
+    /// Without `keeps` it doesn't count as the newest one read.
+    func transcript(_ session: String, before: Int?, ifNew: Bool = false, keeps: Bool = true) async -> MobileTranscript? {
         if demo {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             var page = Self.demoTranscript(session, before: before)
             if before == nil {
                 page.prompt = Self.demoPrompt(session)
-                if page.prompt != nil { page.items += demoSent }
-                if page.prompt?.queue != nil { page.queue = MobileQueue(items: demoQueue, together: Self.demoTogether) }
+                if page.prompt != nil { page.items += demoSent[session] ?? [] }
+                if page.prompt?.queue != nil { page.queue = MobileQueue(items: demoQueue[session] ?? [], together: Self.demoTogether) }
             }
             return page
         }
@@ -157,7 +158,7 @@ final class MacLink {
                                                      body: body),
               response.status == 200,
               let page = try? MobileWire.decoder.decode(MobileTranscript.self, from: response.body) else { return nil }
-        if before == nil { newestPage = (session, response.tag) }
+        if before == nil, keeps { newestPage = (session, response.tag) }
         return page
     }
 
@@ -233,6 +234,33 @@ final class MacLink {
         drafts[draftKey(session), default: PromptDraft()].write(text)
     }
 
+    func pass(_ answer: PassedAnswer?, to session: String) { drafts[draftKey(session), default: PromptDraft()].pass(answer) }
+
+    func clearBox(_ session: String) { drafts[draftKey(session)]?.clear() }
+
+    func takeBack(_ message: String, in session: String) { drafts[draftKey(session), default: PromptDraft()].takeBack(message) }
+
+    /// The answer being dragged.
+    @ObservationIgnored var dragged: PassedAnswer?
+    /// The session whose message box takes the keyboard once it shows.
+    var writesNext: String?
+
+    /// What the person asked before an answer, however far up the conversation.
+    func question(before item: String, in session: String) async -> String? {
+        var place: Int?
+        var found = false
+        for _ in 0..<20 {
+            guard let page = await transcript(session, before: place, keeps: false), !Task.isCancelled else { return nil }
+            for entry in page.items.reversed() {
+                if found, entry.kind == .prompt, !entry.text.isEmpty { return PassedAnswer.parse(entry.text)?.words ?? entry.text }
+                if entry.id == item { found = true }
+            }
+            guard let next = page.before, next != place else { return nil }
+            place = next
+        }
+        return nil
+    }
+
     /// The whole request as the Mac limits it, not the text alone.
     func fits(_ text: String, session: String) -> Bool {
         guard text.count <= MobilePromptRequest.maxCharacters else { return false }
@@ -277,14 +305,14 @@ final class MacLink {
                                           delivery: delivery?.rawValue, along: along.isEmpty ? nil : along)
         let state = await post("/prompt", request)
         drafts[key]?.end(id, state)
-        if demo, state == .taken { demoTake(text, id: id, waits: delivery == .queue) }
+        if demo, state == .taken { demoTake(text, id: id, in: session, waits: delivery == .queue) }
     }
 
     /// About messages waiting at the Mac.
     func act(_ action: MobileQueueRequest.Action, on items: [String], in session: String, text: String? = nil) async -> PromptDraft.Outgoing.State {
         let state = await post("/prompt/queue", MobileQueueRequest(session: session, requestID: UUID().uuidString, action: action.rawValue,
                                                                    items: items, text: text))
-        if demo, state == .taken { demoAct(action, on: items, text: text) }
+        if demo, state == .taken { demoAct(action, on: items, in: session, text: text) }
         return state
     }
 
@@ -334,27 +362,27 @@ final class MacLink {
         #endif
     }
 
-    private var demoQueue: [MobileQueue.Item] = []
-    private var demoSent: [MobileTranscriptItem] = []
+    private var demoQueue: [String: [MobileQueue.Item]] = [:]
+    private var demoSent: [String: [MobileTranscriptItem]] = [:]
 
-    private func demoTake(_ text: String, id: String, waits: Bool) {
+    private func demoTake(_ text: String, id: String, in session: String, waits: Bool) {
         if waits {
-            demoQueue.append(.init(id: id, text: text))
+            demoQueue[session, default: []].append(.init(id: id, text: text))
         } else {
-            demoAct(.now, on: demoQueue.map(\.id), text: nil)
-            demoSent.append(.init(id: id, kind: .prompt, text: text, at: Date()))
+            demoAct(.now, on: (demoQueue[session] ?? []).map(\.id), in: session, text: nil)
+            demoSent[session, default: []].append(.init(id: id, kind: .prompt, text: text, at: Date()))
         }
     }
 
-    private func demoAct(_ action: MobileQueueRequest.Action, on items: [String], text: String?) {
-        if action == .edit, let text, let index = demoQueue.firstIndex(where: { items.contains($0.id) }) {
-            demoQueue[index].text = text
+    private func demoAct(_ action: MobileQueueRequest.Action, on items: [String], in session: String, text: String?) {
+        if action == .edit, let text, let index = demoQueue[session]?.firstIndex(where: { items.contains($0.id) }) {
+            demoQueue[session]?[index].text = text
             return
         }
         if action == .now {
-            demoSent += demoQueue.filter { items.contains($0.id) }.map { .init(id: $0.id, kind: .prompt, text: $0.text, at: Date()) }
+            demoSent[session, default: []] += (demoQueue[session] ?? []).filter { items.contains($0.id) }.map { .init(id: $0.id, kind: .prompt, text: $0.text, at: Date()) }
         }
-        demoQueue.removeAll { items.contains($0.id) }
+        demoQueue[session]?.removeAll { items.contains($0.id) }
     }
 
     private static var demoTogether: Bool {
@@ -397,7 +425,7 @@ final class MacLink {
         #endif
         return switch session {
         case "5", "codex:8": MobilePromptState(target: "demo")
-        case "2": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
+        case "2", "3": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
         default: nil
         }
     }
@@ -758,8 +786,8 @@ final class MacLink {
     /// 데모 보기: the made-up sessions, nothing asked of a Mac, until 연결 끊기.
     func startDemo() {
         demo = true
-        demoQueue = []
-        demoSent = []
+        demoQueue = [:]
+        demoSent = [:]
         showDemo()
     }
 
@@ -854,7 +882,7 @@ final class MacLink {
             for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
         }
         if let count = Self.demoArgument("-demoWaiting").flatMap(Int.init) {
-            demoQueue = ["끝나면 테스트도 전부 돌려 줘.", "반올림은 원 단위로 맞추고, 바뀐 파일만 정리해서 알려 줘.", "커밋은 아직 하지 마."].prefix(count)
+            demoQueue["2"] = ["끝나면 테스트도 전부 돌려 줘.", "반올림은 원 단위로 맞추고, 바뀐 파일만 정리해서 알려 줘.", "커밋은 아직 하지 마."].prefix(count)
                 .enumerated().map { .init(id: "w\($0)", text: $1) }
         }
         if CommandLine.arguments.contains("-demoFinish") {

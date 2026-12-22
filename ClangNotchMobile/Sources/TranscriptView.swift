@@ -13,7 +13,16 @@ struct TranscriptView: View {
     let sessionID: String
     /// Set beside other conversations: it carries its own header then.
     var pane: Pane?
+    /// An answer was passed to that session.
+    let onPass: (String) -> Void
     let onWriting: (Bool) -> Void
+    @State private var passing: Passing?
+    @State private var passedTo: String?
+    /// The text to select from.
+    @State private var selecting: Selecting?
+    /// A dragged answer is over this conversation.
+    @State private var targeted = false
+    @State private var replacing: PassedAnswer?
     @State private var items: [MobileTranscriptItem] = []
     @State private var before: Int?
     @State private var loaded = false
@@ -46,6 +55,18 @@ struct TranscriptView: View {
     @State private var shownTarget: String?
     @FocusState private var writing: Bool
     @Environment(\.scenePhase) private var phase
+
+    private struct Passing: Identifiable {
+        let id = UUID()
+        let answer: PassedAnswer
+        /// The one in the message box, opened to change it.
+        var inBox = false
+    }
+
+    private struct Selecting: Identifiable {
+        let id: String
+        let text: String
+    }
 
     struct Pane {
         let close: () -> Void
@@ -83,6 +104,26 @@ struct TranscriptView: View {
                 }
             }
         }
+        .modifier(TakesAnswers(on: pane != nil && takesAnswer, session: sessionID, link: link, targeted: $targeted) { answer in
+            if link.draft(sessionID).passed == nil { link.pass(answer, to: sessionID) } else { replacing = answer }
+        })
+        .modifier(ReplacesPassed(asked: $replacing) { link.pass($0, to: sessionID) })
+        .sheet(item: $passing) {
+            guard let session = passedTo else { return }
+            passedTo = nil
+            onPass(session)
+        } content: { passing in
+            PassSheet(link: link, answer: passing.answer, box: passing.inBox ? sessionID : nil) { passedTo = $0 }
+        }
+        .sheet(item: $selecting) { SelectSheet(text: $0.text) }
+        .task(id: WritingCue(asked: link.writesNext == sessionID, ready: loaded && takesAnswer)) {
+            guard link.writesNext == sessionID, loaded, takesAnswer else { return }
+            // Once the page has slid in: a box still moving takes no keyboard.
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled else { return }
+            link.writesNext = nil
+            writing = true
+        }
         .onChange(of: writing) { onWriting(writing) }
         .task {
             await loadNewest()
@@ -111,6 +152,21 @@ struct TranscriptView: View {
                 if loaded, !scrolling, !loadingOlder { await loadNewest(showingEnd: atEnd, ifNew: true) }
             }
         }
+    }
+
+    private struct WritingCue: Equatable {
+        let asked: Bool
+        let ready: Bool
+    }
+
+    /// Its message box shows.
+    private var takesAnswer: Bool { prompt != nil && session?.state != .asking }
+
+    private func passed(_ item: MobileTranscriptItem) -> PassedAnswer? {
+        guard let agent = session?.agent ?? agent else { return nil }
+        let title = session?.title ?? session?.project ?? finish?.title ?? agent.name
+        return PassedAnswer(source: .init(agent: agent, title: title, project: session?.title == nil ? nil : session?.project, at: item.at,
+                                          session: sessionID, item: item.id), answer: item.text)
     }
 
     private var watch: Duration? {
@@ -173,7 +229,9 @@ struct TranscriptView: View {
                 VStack(spacing: 8) {
                     if pane == nil { stateCapsule }
                     if let prompt, session?.state != .asking {
-                        MessageBox(link: link, session: sessionID, prompt: prompt, writing: $writing) {
+                        MessageBox(link: link, session: sessionID, prompt: prompt, targeted: targeted, writing: $writing) {
+                            passing = Passing(answer: $0, inBox: true)
+                        } send: {
                             send($0)
                         }
                         .padding(.bottom, pane == nil ? 0 : 6)
@@ -242,11 +300,13 @@ struct TranscriptView: View {
                         send(.init(text: message.text, delivery: prompt?.target == nil ? .queue : nil))
                     }
                     .disabled(prompt?.target == nil && prompt?.queue == nil)
-                    Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
-                        link.removeOutgoing(message.id, in: sessionID)
-                        let box = link.draft(sessionID).text
-                        link.write(box.isEmpty ? message.text : box + "\n" + message.text, for: sessionID)
-                        writing = true
+                    // The box holds one answer: with two, one would be lost.
+                    if link.draft(sessionID).passed == nil || PassedAnswer.parse(message.text) == nil {
+                        Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
+                            link.removeOutgoing(message.id, in: sessionID)
+                            link.takeBack(message.text, in: sessionID)
+                            writing = true
+                        }
                     }
                 }
                 copy(message.text)
@@ -273,7 +333,7 @@ struct TranscriptView: View {
 
     private func deliver(_ message: MessageBox.Message, along: [String]) {
         guard let place = message.delivery == nil ? prompt?.target : prompt?.queue else { return }
-        if link.draft(sessionID).text == message.text { link.write("", for: sessionID) }
+        if link.draft(sessionID).message == message.text { link.clearBox(sessionID) }
         Task {
             endCue += 1
             await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, seen: shown(message.text))
@@ -464,7 +524,12 @@ struct TranscriptView: View {
                 let waiting = last && session?.state == .asking
                 QuestionTile(item: item, agent: agent ?? .claude, waiting: waiting)
             default:
-                AnswerLine(item: item, agent: agent ?? .claude, marked: !Self.isAnswer(previous), link: link, session: sessionID)
+                AnswerLine(item: item, agent: agent ?? .claude, marked: !Self.isAnswer(previous), link: link, session: sessionID,
+                           passed: passed(item), drags: pane != nil && UIDevice.current.userInterfaceIdiom == .pad) {
+                    passing = Passing(answer: $0)
+                } select: {
+                    selecting = Selecting(id: item.id, text: item.text)
+                }
             }
         case .tools(let tools):
             // By any of its tools: a run grows at both ends.
@@ -623,13 +688,15 @@ private struct MessageBox: View {
     let link: MacLink
     let session: String
     let prompt: MobilePromptState
+    let targeted: Bool
     /// The session is listed as at rest.
     var writing: FocusState<Bool>.Binding
+    let openPassed: (PassedAnswer) -> Void
     let send: (Message) -> Void
 
     private var draft: PromptDraft { link.draft(session) }
     private var blank: Bool { draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var fits: Bool { link.fits(draft.text, session: session) }
+    private var fits: Bool { link.fits(draft.message, session: session) }
     private var offline: Bool { link.fetchError != nil }
 
     var body: some View {
@@ -653,17 +720,24 @@ private struct MessageBox: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
             }
-            HStack(alignment: .bottom, spacing: 4) {
-                TextField(L("메시지", "Message"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused(writing)
-                    .padding(.leading, 16)
-                    .padding(.vertical, 11)
-                sendButton
-                    .buttonStyle(.plain)
-                    .disabled(!ready)
-                    .accessibilityLabel(L("보내기", "Send"))
-                    .padding(5)
+            VStack(spacing: 0) {
+                if targeted {
+                    PassedSlot(replaces: draft.passed != nil)
+                } else if let passed = draft.passed {
+                    PassedCard(answer: passed) { openPassed(passed) } remove: { link.pass(nil, to: session) }
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField(draft.passed == nil ? L("메시지", "Message") : L("추가 지시", "Your request"), text: Binding { draft.text } set: { link.write($0, for: session) }, axis: .vertical)
+                        .lineLimit(1...6)
+                        .focused(writing)
+                        .padding(.leading, 16)
+                        .padding(.vertical, 11)
+                    sendButton
+                        .buttonStyle(.plain)
+                        .disabled(!ready)
+                        .accessibilityLabel(L("보내기", "Send"))
+                        .padding(5)
+                }
             }
             .glassRounded(22)
             .modifier(PullsDown(writing: writing))
@@ -678,17 +752,17 @@ private struct MessageBox: View {
         let waits = prompt.target == nil && prompt.queue != nil && draft.editing == nil
         if waits, prompt.waitsOnly != true {
             Menu {
-                Button { send(.init(text: draft.text, delivery: .now)) } label: {
+                Button { send(.init(text: draft.message, delivery: .now)) } label: {
                     Label(L("바로 보내기", "Send Now"), systemImage: "bolt.fill")
                     Text(L("하던 작업에 바로 전달", "Goes into the running work"))
                 }
-                Button { send(.init(text: draft.text, delivery: .queue)) } label: {
+                Button { send(.init(text: draft.message, delivery: .queue)) } label: {
                     Label(L("대기열에 추가", "Add to Queue"), systemImage: "clock")
                     Text(L("현재 단계가 끝나면 전달", "Goes in once this step is done"))
                 }
-            } label: { arrow } primaryAction: { send(.init(text: draft.text, delivery: .queue)) }
+            } label: { arrow } primaryAction: { send(.init(text: draft.message, delivery: .queue)) }
         } else {
-            Button { send(.init(text: draft.text, delivery: waits ? .queue : nil)) } label: { arrow }
+            Button { send(.init(text: draft.message, delivery: waits ? .queue : nil)) } label: { arrow }
         }
     }
 
@@ -707,7 +781,10 @@ private struct MessageBox: View {
     }
 
     private var line: (text: String, waits: Bool)? {
-        if !fits { return (L("너무 길어서 보낼 수 없음.", "Too long to send."), true) }
+        if !fits {
+            let over = draft.message.count - MobilePromptRequest.maxCharacters
+            return (over > 0 ? L("\(over)자가 넘쳐 보낼 수 없음.", "\(over) characters too long to send.") : L("너무 길어서 보낼 수 없음.", "Too long to send."), true)
+        }
         if let refusal = draft.refusal { return (refusal, true) }
         if offline { return (L("맥과 연결이 끊김.", "The Mac can't be reached."), false) }
         switch prompt.blocked.flatMap(MobilePromptState.Block.init(rawValue:)) {
@@ -752,12 +829,16 @@ private struct MessageBubble<Actions: View>: View {
             HStack(alignment: .bottom, spacing: 7) {
                 Spacer(minLength: 31)
                 mark.frame(width: 18, height: 18).padding(.bottom, 10)
-                Text(text)
-                    .foregroundStyle(state == .waiting ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(BubbleShape(waiting: state == .waiting))
-                    .contentShape(.contextMenuPreview, BubbleShape.shape)
-                    .contextMenu { actions() }
+                let parsed = PassedAnswer.parse(text)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let parsed { PassedFold(answer: parsed.passed) }
+                    Text(parsed?.words ?? text)
+                        .foregroundStyle(state == .waiting ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .modifier(BubbleShape(waiting: state == .waiting))
+                        .contentShape(.contextMenuPreview, BubbleShape.shape)
+                        .contextMenu { actions() }
+                }
             }
             if let note {
                 Text(note)
@@ -833,21 +914,31 @@ private struct PromptBubble: View {
     let session: String
 
     var body: some View {
+        let parsed = PassedAnswer.parse(item.text)
+        let words = parsed?.words ?? item.text
+        // Files a passed answer names are not the person's.
+        let images = (item.images ?? []).filter { parsed == nil || Self.names($0, in: words) }
+        let videos = (item.videos ?? []).filter { parsed == nil || Self.names($0, in: words) }
         VStack(alignment: .trailing, spacing: 8) {
-            if item.images != nil || item.videos != nil {
-                MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: true, link: link, session: session)
+            if !images.isEmpty || !videos.isEmpty {
+                MediaStrip(images: images, videos: videos, trailing: true, link: link, session: session)
                     .padding(.leading, 56)
             }
-            if !item.text.isEmpty {
+            if let parsed { PassedFold(answer: parsed.passed) }
+            if !words.isEmpty {
                 HStack {
                     Spacer(minLength: 56)
-                    Text(item.text)
+                    Text(words)
                         .textSelection(.enabled)
                         .modifier(BubbleShape())
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private static func names(_ file: String, in words: String) -> Bool {
+        file.hasPrefix("#") || words.contains((file as NSString).lastPathComponent)
     }
 }
 
@@ -858,6 +949,10 @@ private struct AnswerLine: View {
     let marked: Bool
     let link: MacLink
     let session: String
+    let passed: PassedAnswer?
+    let drags: Bool
+    let pass: (PassedAnswer) -> Void
+    let select: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -865,7 +960,19 @@ private struct AnswerLine: View {
                 .opacity(marked ? 1 : 0)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 10) {
-                if !item.text.isEmpty { MarkdownText(text: item.text) }
+                if !item.text.isEmpty {
+                    MarkdownText(text: item.text)
+                        .contentShape(Rectangle())
+                        .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 16, style: .continuous).inset(by: -8))
+                        .contextMenu {
+                            if let passed {
+                                Button(L("다른 세션으로 전달", "Pass to Another Session"), systemImage: "arrowshape.turn.up.right") { pass(passed) }
+                            }
+                            Button(L("글자 선택", "Select Text"), systemImage: "text.cursor", action: select)
+                            Button(L("복사", "Copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+                        }
+                        .modifier(DragsAnswer(answer: drags ? passed : nil, link: link))
+                }
                 if item.images != nil || item.videos != nil {
                     MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: false, link: link, session: session)
                 }
@@ -1047,8 +1154,10 @@ private struct AnswerableQuestion: View {
 
 /// An answer's Markdown: `Text` reads inline marks only, so fenced code, tables, lists and
 /// headings are laid out here.
-private struct MarkdownText: View {
+struct MarkdownText: View {
     let text: String
+    /// At the footnote step, as in a preview.
+    var small = false
 
     private enum Block {
         case text([String])
@@ -1088,9 +1197,9 @@ private struct MarkdownText: View {
                 switch block {
                 case .text(let lines):
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, raw in
                             // Pressed for room, a stack cuts a line short instead of wrapping it.
-                            Self.line(line).fixedSize(horizontal: false, vertical: true)
+                            line(raw).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 case .fixed(let code):
@@ -1102,15 +1211,15 @@ private struct MarkdownText: View {
                     }
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.07)))
                 case .table(let table):
-                    Self.cards(table)
+                    cards(table)
                 }
             }
         }
-        .textSelection(.enabled)
+        .font(small ? .footnote : .body)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private static func cards(_ table: Table) -> some View {
+    private func cards(_ table: Table) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
@@ -1173,7 +1282,7 @@ private struct MarkdownText: View {
     }
 
     @ViewBuilder
-    private static func line(_ raw: String) -> some View {
+    private func line(_ raw: String) -> some View {
         let indent = CGFloat(raw.prefix { $0 == " " }.count / 2) * 14
         let line = raw.trimmingCharacters(in: .whitespaces)
         if ["- ", "* ", "+ "].contains(where: { line.hasPrefix($0) }) {
@@ -1196,11 +1305,11 @@ private struct MarkdownText: View {
     }
 
     /// Inline code a size down on a faint fill, as the draft's.
-    private static func inline(_ text: String) -> Text {
+    private func inline(_ text: String) -> Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         var styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         for run in styled.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            styled[run.range].font = .system(.subheadline, design: .monospaced)
+            styled[run.range].font = .system(small ? .caption : .subheadline, design: .monospaced)
             styled[run.range].backgroundColor = Color.primary.opacity(0.09)
         }
         return Text(styled)
