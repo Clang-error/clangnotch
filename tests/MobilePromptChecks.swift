@@ -73,6 +73,11 @@ final class Fake {
     var before: (Fake, String, Int) -> Void = { _, _, _ in }
     private var counts: [String: Int] = [:]
 
+    static func mark(_ text: String) -> String {
+        let breaks = text.count { $0 == "\n" }
+        return "[Pasted text #1" + (breaks == 0 ? "" : " +\(breaks) lines") + "]"
+    }
+
     private func step(_ name: String) {
         counts[name, default: 0] += 1
         before(self, name, counts[name]!)
@@ -90,7 +95,7 @@ final class Fake {
                     self.step("photo")
                     return true
                 }
-                self.pastes.append($0); self.screen.text = "[Pasted text #1 +\($0.count { $0 == "\n" }) lines]"; self.screen.footer = "  paste again to expand"; self.step("type"); return true
+                self.pastes.append($0); self.screen.text = Self.mark($0); self.screen.footer = "  paste again to expand"; self.step("type"); return true
             },
             submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(photos.isEmpty ? self.pastes.last ?? self.screen.text : self.screen.text); self.screen.text = "" }; return true },
             recorded: { self.log.contains($0) ? self.becomes : nil }, pause: { _ in }
@@ -108,6 +113,7 @@ struct MobilePromptChecks {
         text()
         composer()
         typer()
+        narrow()
         await ledger()
         versions()
         drafts()
@@ -422,6 +428,64 @@ struct MobilePromptChecks {
         silent.records = false
         silent.before = { fake, step, _ in if step == "enter" { fake.screen.text = ""; fake.standing = .ready("t2") } }
         expect(silent.send("hi") == .init(.unknown) && silent.entered == 1, "No word of it: unknown, and Enter isn't pressed again")
+    }
+
+    static func narrow() {
+        func fake(_ columns: Int, _ change: ((Fake) -> Void)? = nil) -> Fake {
+            let fake = Fake()
+            fake.screen.columns = columns
+            fake.before = { fake, step, _ in if step == "type" { change?(fake) } }
+            return fake
+        }
+        func stays(_ text: String, _ columns: Int, _ what: String, _ change: @escaping (Fake) -> Void) {
+            let fake = fake(columns, change)
+            let reply = fake.send(text)
+            expect(reply.outcome == MobilePromptReply(.typed).outcome && fake.entered == 0, "\(what), \(columns) wide: \(reply), Enter \(fake.entered)")
+        }
+
+        // A wide letter that doesn't fit leaves a column empty at a row's end.
+        let address = "https://example.com/" + String(repeating: "가a", count: 60)
+        var ways: Set<Bool> = []
+        for more in 0..<32 {
+            let text = address + String(repeating: "x", count: more) + " a  b"
+            expect(ClaudeComposer.layout(text, width: 32).rows == FakeScreen.wrap(text, 32).count, "Rows, \(more) more")
+            let fine = fake(36)
+            expect(fine.send(text) == .init(.sent) && fine.entered == 1 && fine.log == [text], "A long address, then two spaces, \(more) more")
+            ways.insert(fine.pastes.isEmpty)
+            stays(text, 36, "A key after it") { $0.screen.text += "Z" }
+            stays(text, 36, "A key before it") { $0.screen.text = "Z" + $0.screen.text }
+            stays(text, 36, "Its end is missing") { $0.screen.text.removeLast() }
+            stays(text, 36, "One letter of it is missing") { $0.screen.text = String(text.prefix(40) + text.dropFirst(41)) }
+            stays(text, 36, "Another message") { $0.screen.text = "https://example.com/other a b" }
+            stays(text, 36, "Another paste") { $0.screen.text = "[Pasted text #1 +3 lines]" }
+        }
+        expect(ways == [true, false], "Typed where the spaces show, else pasted")
+
+        let line = String(repeating: "w", count: 25) + "  tail"
+        for lines in [100, 101, 1001] {
+            let text = line + String(repeating: "\nrow", count: lines - 1)
+            let mark = Fake.mark(text)
+            expect(FakeScreen.wrap(mark, 26).count == (lines > 100 ? 2 : 1), "The mark's rows: \(mark)")
+            let fine = fake(30)
+            expect(fine.send(text) == .init(.sent) && fine.pastes == [text] && fine.typed == 0 && fine.entered == 1, "\(lines) lines pasted")
+            stays(text, 30, "A paste cut short") { $0.screen.text = Fake.mark(String(text.dropLast(4))) }
+            stays(text, 30, "A longer one") { $0.screen.text = Fake.mark(text + "\n") }
+            stays(text, 30, "A key after the mark") { $0.screen.text += "Z" }
+            stays(text, 30, "A word after it") { $0.screen.text += " Z" }
+            stays(text, 30, "A line after it") { $0.screen.text += "\n" }
+            stays(text, 30, "A key before it") { $0.screen.text = "Z" + mark }
+            stays(text, 30, "A key inside it") { $0.screen.text = mark.replacingOccurrences(of: " lines", with: " Zlines") }
+            stays(text, 30, "Two pastes") { $0.screen.text += mark }
+            stays(text, 30, "Half a mark") { $0.screen.text = String(mark.dropLast(7)) }
+            stays(text, 30, "Another message") { $0.screen.text = "another one" }
+            stays(text, 80, "Written by hand: it had room on one row") { $0.screen.text = mark.replacingOccurrences(of: " lines", with: "\nlines") }
+            for draft in [mark, "mine", text] {
+                let taken = fake(30)
+                taken.screen.text = draft
+                let reply = taken.send(text)
+                expect(reply.outcome == MobilePromptReply(.refused).outcome && taken.pastes.isEmpty && taken.typed == 0 && taken.entered == 0, "Something stood there: \(reply)")
+            }
+        }
     }
 
     @MainActor static func ledger() async {

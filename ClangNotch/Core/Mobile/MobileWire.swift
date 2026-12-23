@@ -40,6 +40,8 @@ enum MobileWire {
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        // The same contents give the same bytes, which the Mac's ETags are made of.
+        encoder.outputFormatting = .sortedKeys
         return encoder
     }()
 
@@ -662,6 +664,11 @@ struct MobileActivity: Codable, Equatable {
     var approvals: [MobileApprovalRecord]?
     /// The last seven days' events, newest first, `finished` among them; nil from an older Mac.
     var events: [MobileEvent]?
+    /// Daily session counts and durations from the Mac, keyed like days. Missing days have no record.
+    var recentWork: [String: MobileToday]?
+    /// The last 30 days' tokens by agent, day and project name; nil from an older Mac. An agent that
+    /// isn't there can't be told by project, and what a day has beyond its projects is of none known.
+    var projectTokens: [String: [String: [String: Int64]]]?
 }
 
 /// Something that happened in a session, as its conversation file says.

@@ -15,6 +15,8 @@ import Foundation
 /// - Gemini: a `PLANNER_RESPONSE` step's input, cache read and output (input leaves the cache
 ///   out), once per conversation and step.
 /// - A day is the local calendar day of the line's own time.
+/// - Project: the folder's name a transcript, thread or conversation was started in. Tokens whose
+///   folder isn't known are in `days` only.
 struct TokenLedger: Codable, Equatable {
     /// 1 counted a message at its first usage only.
     static let version = 2
@@ -45,9 +47,12 @@ struct TokenLedger: Codable, Equatable {
     struct Mark: Codable, Equatable {
         /// Bytes read: the end of the last whole line.
         var offset: Int64 = 0
-        /// Codex: the thread's tokens and how they were spread, replaced as the thread grows.
+        /// Codex: the thread's tokens, whose spread over `days` is replaced as the thread grows.
         var tokens: Int64?
+        /// Total tokens this file, thread or conversation added to the book's days.
         var days: [String: Int64]?
+        /// The folder's name, never its path: it goes to the phone. Empty for a folder that is no project.
+        var project: String?
         /// Claude: the last message counted, which can still grow in the lines after `offset`.
         var last: Message?
     }
@@ -63,6 +68,20 @@ struct TokenLedger: Codable, Equatable {
         var days: [String: Count] = [:]
         /// By path (Claude, Gemini) or thread id (Codex).
         var marks: [String: Mark] = [:]
+        /// nil in a book counted before its marks kept `days` and `project`.
+        var hasProjects: Bool? = true
+
+        /// Tokens by day and project; what a day has beyond their sum has no known project.
+        var projects: [String: [String: Int64]] {
+            var result: [String: [String: Int64]] = [:]
+            for mark in marks.values {
+                guard let project = mark.project, TokenLedgerReader.isProject(project) else { continue }
+                for (day, tokens) in mark.days ?? [:] where tokens > 0 {
+                    result[day, default: [:]][project, default: 0] += tokens
+                }
+            }
+            return result
+        }
 
         /// After counting anew: a day some of whose transcripts are gone by now keeps what it had.
         mutating func keepLarger(_ before: [String: Count]) {
@@ -90,17 +109,18 @@ enum TokenLedgerReader {
     /// counted messages stay counted once).
     static func read(_ agent: Agent, path: String, key: String, into book: inout TokenLedger.Book,
                      seen: inout Seen, calendar: DayKeys) -> Bool {
-        var mark = book.marks[key] ?? TokenLedger.Mark()
+        var mark = book.marks[key] ?? TokenLedger.Mark(days: [:])
         guard let handle = FileHandle(forReadingAtPath: path) else { return false }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()).map(Int64.init) ?? 0
         if size == mark.offset { return false }
-        if size < mark.offset { mark = TokenLedger.Mark(last: mark.last) }
+        if size < mark.offset { mark.offset = 0 }
         try? handle.seek(toOffset: UInt64(mark.offset))
 
         let needle = Array((agent == .claude ? #""usage":{"# : #""PLANNER_RESPONSE""#).utf8)
         var pending = Data()
         var read = mark.offset
+        var folder = SessionFolder(transcript: path)
         // Each chunk's Data and the lines' parses are autoreleased: without a pool per chunk a
         // 9 GB first read held all of it.
         while autoreleasepool(invoking: { () -> Bool in
@@ -115,8 +135,8 @@ enum TokenLedgerReader {
                     let line = UnsafeBufferPointer(start: base + start, count: end - start)
                     if contains(line, needle) {
                         switch agent {
-                        case .claude: addClaude(line, last: &mark.last, book: &book, seen: &seen, calendar: calendar)
-                        case .gemini: addGemini(line, conversation: key, book: &book, seen: &seen, calendar: calendar)
+                        case .claude: addClaude(line, mark: &mark, folder: &folder, book: &book, seen: &seen, calendar: calendar)
+                        case .gemini: addGemini(line, conversation: key, mark: &mark, book: &book, seen: &seen, calendar: calendar)
                         }
                     }
                     start = end + 1
@@ -132,25 +152,98 @@ enum TokenLedgerReader {
         return true
     }
 
-    /// Adds what `paths` grew by. An older version's ledger is counted again from the transcripts
-    /// still there; the messages it had seen stay seen, since a file can carry one whose own is gone.
+    /// Adds what `paths` grew by. A ledger of an older version, or from before projects, is counted anew.
     static func readClaude(_ paths: [String], into ledger: inout TokenLedger, seen: inout Seen, calendar: DayKeys) {
-        let before = ledger.version < TokenLedger.version ? ledger.claude.days : nil
-        var earlier = Seen()
-        if before != nil {
-            ledger.claude = TokenLedger.Book()
-            ledger.version = TokenLedger.version
-            swap(&earlier, &seen)
+        let anew = ledger.version < TokenLedger.version || ledger.claude.hasProjects == nil
+        ledger.version = TokenLedger.version
+        count(&ledger.claude, anew: anew, seen: &seen) { book, seen in
+            for path in paths { _ = read(.claude, path: path, key: path, into: &book, seen: &seen, calendar: calendar) }
         }
-        for path in paths { _ = read(.claude, path: path, key: path, into: &ledger.claude, seen: &seen, calendar: calendar) }
-        guard let before else { return }
-        ledger.claude.keepLarger(before)
+    }
+
+    /// `folders`: the conversations' folders. One that is known later places what was counted before.
+    static func readGemini(_ transcripts: [(path: String, conversation: String)], folders: [String: String],
+                           into book: inout TokenLedger.Book, seen: inout Seen, calendar: DayKeys) {
+        count(&book, anew: book.hasProjects == nil, seen: &seen) { book, seen in
+            for (path, conversation) in transcripts {
+                _ = read(.gemini, path: path, key: conversation, into: &book, seen: &seen, calendar: calendar)
+            }
+        }
+        for (conversation, folder) in folders {
+            if let project = project(at: folder) { book.marks[conversation]?.project = project }
+        }
+    }
+
+    /// Counting anew reads the transcripts still there from the start. The messages seen before
+    /// stay seen, since a file can carry one whose own is gone.
+    private static func count(_ book: inout TokenLedger.Book, anew: Bool, seen: inout Seen,
+                              _ read: (inout TokenLedger.Book, inout Seen) -> Void) {
+        guard anew else { return read(&book, &seen) }
+        let before = book.days
+        var earlier = Seen()
+        swap(&earlier, &seen)
+        book = TokenLedger.Book()
+        read(&book, &seen)
+        book.keepLarger(before)
         seen.formUnion(earlier)
+    }
+
+    // MARK: Projects
+
+    /// The folder's name; a Claude worktree's is its repository's. nil for a home and what `isProject` refuses.
+    static func project(at folder: String) -> String? {
+        let root = folder.range(of: "/.claude/worktrees/").map { folder[..<$0.lowerBound] } ?? folder[...]
+        let parts = root.split(separator: "/")
+        guard let name = parts.last.map(String.init), isProject(name),
+              !(parts.count == 2 && parts[0].lowercased() == "users") else { return nil }
+        return name
+    }
+
+    /// Whether a name may leave the Mac: not the account's, an id, or a path, also as Claude spells one.
+    static func isProject(_ name: String) -> Bool {
+        !name.isEmpty && name.caseInsensitiveCompare(account) != .orderedSame && !name.contains("/")
+            && !name.hasPrefix("-Users-") && UUID(uuidString: name) == nil
+    }
+
+    private static let account = FileManager.default.homeDirectoryForCurrentUser.lastPathComponent
+
+    /// Tells the folder a Claude session started in from the ones it went to later: the
+    /// transcript's own folder is named after it, with "-" for all but ASCII letters and digits.
+    struct SessionFolder {
+        private let parts: Set<Substring>
+        private var isFound = false
+        private var lastMiss: String?
+
+        init(transcript: String) { parts = Set(transcript.split(separator: "/")) }
+
+        mutating func place(_ mark: inout TokenLedger.Mark, _ line: UnsafeBufferPointer<UInt8>) {
+            let key = #""cwd":""#
+            // The line's own comes after its message, whose tool inputs can have one too.
+            guard !isFound, let at = lastIndex(of: Array(key.utf8), in: line),
+                  let cwd = string(after: key, in: UnsafeBufferPointer(rebasing: line[at...])), cwd != lastMiss else { return }
+            var folder = cwd[...]
+            while !folder.isEmpty {
+                let name = String(decoding: folder.utf16.map { unit -> UInt8 in
+                    switch unit {
+                    case 48...57, 65...90, 97...122: UInt8(unit)
+                    default: UInt8(ascii: "-")
+                    }
+                }, as: UTF8.self)
+                if parts.contains(name[...]) {
+                    isFound = true
+                    mark.project = project(at: String(folder)) ?? ""
+                    return
+                }
+                folder = folder[..<(folder.lastIndex(of: "/") ?? folder.startIndex)]
+            }
+            lastMiss = cwd
+            if mark.project == nil { mark.project = project(at: cwd) }
+        }
     }
 
     // MARK: Lines
 
-    static func addClaude(_ line: UnsafeBufferPointer<UInt8>, last: inout TokenLedger.Message?,
+    static func addClaude(_ line: UnsafeBufferPointer<UInt8>, mark: inout TokenLedger.Mark, folder: inout SessionFolder,
                           book: inout TokenLedger.Book, seen: inout Seen, calendar: DayKeys) {
         guard contains(line, Array(#""type":"assistant""#.utf8)),
               let usageAt = lastIndex(of: Array(#""usage":{"#.utf8), in: line),
@@ -161,24 +254,27 @@ enum TokenLedgerReader {
         let request = string(after: #""requestId":""#, in: line) ?? ""
         let key = hash(id + ":" + request)
         let isNew = seen.insert(key).inserted
-        guard isNew || last?.key == key else { return }
+        guard isNew || mark.last?.key == key else { return }
+        folder.place(&mark, line)
         var count = TokenLedger.Count()
         count.input = number(usage["input_tokens"])
         count.output = number(usage["output_tokens"])
         count.cacheRead = number(usage["cache_read_input_tokens"])
         count.cacheWrite = number(usage["cache_creation_input_tokens"])
-        if !isNew, let known = last {
+        if !isNew, let known = mark.last {
             let grown = count.larger(than: known.count)
             book.days[known.day, default: .init()] += grown
-            last?.count += grown
+            mark.days?[known.day, default: 0] += grown.total
+            mark.last?.count += grown
             return
         }
         book.days[day, default: .init()] += count
-        last = TokenLedger.Message(key: key, day: day, count: count)
+        mark.days?[day, default: 0] += count.total
+        mark.last = TokenLedger.Message(key: key, day: day, count: count)
     }
 
-    static func addGemini(_ line: UnsafeBufferPointer<UInt8>, conversation: String, book: inout TokenLedger.Book,
-                          seen: inout Seen, calendar: DayKeys) {
+    static func addGemini(_ line: UnsafeBufferPointer<UInt8>, conversation: String, mark: inout TokenLedger.Mark,
+                          book: inout TokenLedger.Book, seen: inout Seen, calendar: DayKeys) {
         guard let object = try? JSONSerialization.jsonObject(with: Data(buffer: line)) as? [String: Any],
               object["type"] as? String == "PLANNER_RESPONSE",
               let step = object["step_index"] as? Int,
@@ -189,6 +285,7 @@ enum TokenLedgerReader {
         count.output = number(object["output_tokens"])
         guard count.total > 0, seen.insert(hash("gemini:\(conversation):\(step)")).inserted else { return }
         book.days[day, default: .init()] += count
+        mark.days?[day, default: 0] += count.total
     }
 
     // MARK: Codex
@@ -197,15 +294,21 @@ enum TokenLedgerReader {
         let id: String
         let tokens: Int64
         let updatedAt: TimeInterval
+        var folder = ""
     }
 
     /// Replaces each grown thread's share of `book` and adds new threads; a thread no longer
     /// listed keeps what it had.
     static func spreadCodex(_ threads: [CodexThread], turnStarts: [String: [TimeInterval]],
                             into book: inout TokenLedger.Book, calendar: DayKeys) {
+        book.hasProjects = true
         for thread in threads where thread.tokens > 0 {
             let old = book.marks[thread.id]
-            guard old?.tokens != thread.tokens else { continue }
+            let project = project(at: thread.folder) ?? old?.project
+            guard old?.tokens != thread.tokens else {
+                book.marks[thread.id]?.project = project
+                continue
+            }
             var days: [String: Int64] = [:]
             let starts = turnStarts[thread.id] ?? []
             if starts.isEmpty {
@@ -226,7 +329,7 @@ enum TokenLedgerReader {
             // Codex gives one total: it goes in `input`.
             for (day, tokens) in old?.days ?? [:] { book.days[day]?.input -= tokens }
             for (day, tokens) in days { book.days[day, default: .init()].input += tokens }
-            book.marks[thread.id] = TokenLedger.Mark(offset: 0, tokens: thread.tokens, days: days)
+            book.marks[thread.id] = TokenLedger.Mark(offset: 0, tokens: thread.tokens, days: days, project: project)
         }
     }
 

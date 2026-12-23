@@ -11,6 +11,9 @@ final class TokenLedgerStore: ObservableObject {
 
     /// Total tokens by "yyyy-MM-dd" for each agent.
     @Published private(set) var days: [MobileAgent: [String: Int64]] = [:]
+    /// Total tokens by "yyyy-MM-dd" and project name. An agent not counted by project yet is
+    /// absent; what a day in `days` has beyond its projects' sum has no known project.
+    @Published private(set) var projectTokens: [MobileAgent: [String: [String: Int64]]] = [:]
     @Published private(set) var isReading = false
 
     private static let refreshGap: TimeInterval = 60
@@ -36,19 +39,22 @@ final class TokenLedgerStore: ObservableObject {
         let showsCodex = AppSettings.shared.showSourceCodex
         let showsGemini = AppSettings.shared.showSourceGemini
         queue.async {
-            let ledger = Self.update(claude: showsClaude, codex: showsCodex, gemini: showsGemini)
-            let totals: [MobileAgent: [String: Int64]] = [
-                .claude: ledger.claude.days.mapValues(\.total),
-                .codex: ledger.codex.days.mapValues(\.total),
-                .gemini: ledger.gemini.days.mapValues(\.total),
-            ]
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    let store = TokenLedgerStore.shared
-                    store.days = totals
-                    store.isReading = false
-                    store.lastRead = Date()
-                }
+            Self.publish(Self.update(claude: showsClaude, codex: showsCodex, gemini: showsGemini), isDone: true)
+        }
+    }
+
+    nonisolated private static func publish(_ ledger: TokenLedger, isDone: Bool) {
+        let books: [(MobileAgent, TokenLedger.Book)] = [(.claude, ledger.claude), (.codex, ledger.codex), (.gemini, ledger.gemini)]
+        let totals = Dictionary(uniqueKeysWithValues: books.map { ($0, $1.days.mapValues(\.total)) })
+        let projects = Dictionary(uniqueKeysWithValues: books.filter { $1.hasProjects == true }.map { ($0, $1.projects) })
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let store = TokenLedgerStore.shared
+                store.days = totals
+                store.projectTokens = projects
+                guard isDone else { return }
+                store.isReading = false
+                store.lastRead = Date()
             }
         }
     }
@@ -62,22 +68,26 @@ final class TokenLedgerStore: ObservableObject {
         var seen = fresh ? [] : loadSeen()
         let calendar = DayKeys()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if claude {
-            TokenLedgerReader.readClaude(files(under: home + "/.claude/projects"), into: &ledger, seen: &seen, calendar: calendar)
-        }
         if gemini {
+            var transcripts: [(path: String, conversation: String)] = []
+            var folders: [String: String] = [:]
             for host in ["antigravity", "antigravity-cli"] {
-                let brain = home + "/.gemini/\(host)/brain"
+                let root = home + "/.gemini/\(host)", brain = root + "/brain"
                 for path in files(under: brain) where path.hasSuffix("/.system_generated/logs/transcript_full.jsonl") {
-                    let conversation = String(path.dropFirst(brain.count + 1).prefix { $0 != "/" })
-                    _ = TokenLedgerReader.read(.gemini, path: path, key: conversation, into: &ledger.gemini,
-                                               seen: &seen, calendar: calendar)
+                    transcripts.append((path, String(path.dropFirst(brain.count + 1).prefix { $0 != "/" })))
                 }
+                folders.merge(geminiFolders(root + "/conversation_summaries.db")) { $1 }
             }
+            TokenLedgerReader.readGemini(transcripts, folders: folders, into: &ledger.gemini, seen: &seen, calendar: calendar)
         }
         if codex, let threads = codexThreads(home: home) {
             TokenLedgerReader.spreadCodex(threads, turnStarts: codexTurnStarts(home: home), into: &ledger.codex,
                                           calendar: calendar)
+        }
+        if claude {
+            // Counting anew by project reads every transcript once, minutes for many: the rest shows meanwhile.
+            if ledger.claude.hasProjects == nil { publish(ledger, isDone: false) }
+            TokenLedgerReader.readClaude(files(under: home + "/.claude/projects"), into: &ledger, seen: &seen, calendar: calendar)
         }
         save(ledger, seen: seen)
         return ledger
@@ -94,10 +104,11 @@ final class TokenLedgerStore: ObservableObject {
 
     nonisolated private static func codexThreads(home: String) -> [TokenLedgerReader.CodexThread]? {
         var threads: [TokenLedgerReader.CodexThread] = []
-        let read = query(home + "/.codex/state_5.sqlite", "SELECT id, tokens_used, updated_at FROM threads") { row in
+        let read = query(home + "/.codex/state_5.sqlite", "SELECT id, tokens_used, updated_at, cwd FROM threads") { row in
             guard let id = sqlite3_column_text(row, 0) else { return }
             threads.append(.init(id: String(cString: id), tokens: sqlite3_column_int64(row, 1),
-                                 updatedAt: TimeInterval(sqlite3_column_int64(row, 2))))
+                                 updatedAt: TimeInterval(sqlite3_column_int64(row, 2)),
+                                 folder: sqlite3_column_text(row, 3).map { String(cString: $0) } ?? ""))
         }
         return read ? threads : nil
     }
@@ -112,11 +123,28 @@ final class TokenLedgerStore: ObservableObject {
         return starts
     }
 
+    /// The folder of each conversation opened in just one.
+    nonisolated private static func geminiFolders(_ path: String) -> [String: String] {
+        var folders: [String: String] = [:]
+        let sql = "SELECT conversation_id, workspace_uris FROM conversation_summaries"
+        let add = { (row: OpaquePointer) in
+            guard let id = sqlite3_column_text(row, 0), let text = sqlite3_column_text(row, 1),
+                  let uris = try? JSONDecoder().decode([String].self, from: Data(String(cString: text).utf8)),
+                  uris.count == 1, let url = URL(string: uris[0]), url.isFileURL else { return }
+            folders[String(cString: id)] = url.path
+        }
+        // A WAL database no one has open can't be opened read-only, except as a file that won't change.
+        if !query(path, sql, row: add) {
+            _ = query(URL(fileURLWithPath: path).absoluteString + "?immutable=1", sql, row: add)
+        }
+        return folders
+    }
+
     /// Read-only, as `CodexManager` reads the same database; false when it can't be read.
     nonisolated private static func query(_ path: String, _ sql: String, row: (OpaquePointer) -> Void) -> Bool {
         var handle: OpaquePointer?
         defer { sqlite3_close(handle) }
-        guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return false }
+        guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return false }
         sqlite3_busy_timeout(handle, 200)
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }

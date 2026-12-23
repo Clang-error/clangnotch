@@ -185,7 +185,7 @@ final class MobileLink: ObservableObject {
         case ("GET", "/activity"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
-            return Self.reply(await activity(), ifNoneMatch: request.ifNoneMatch)
+            return Self.reply(body: Self.activityBody(await activity()), ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/transcript"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -645,26 +645,57 @@ final class MobileLink: ObservableObject {
                             (.gemini, settings.showSourceGemini)] where on {
             days[agent.rawValue] = store.days[agent] ?? [:]
         }
+        let monthAgo = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
+        let projectTokens = Self.projectTokens(store.projectTokens, shown: Set(days.keys),
+                                               since: DayKeys().day(seconds: monthAgo.timeIntervalSince1970))
         let log = AgentActivityLog.shared
         let today = log.totals(.today)
+        // The log drops old days only when it records, and a day with tokens alone has no sessions to tell.
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
+        let firstDay = DayKeys().day(seconds: weekAgo.timeIntervalSince1970)
+        var recentWork: [String: MobileToday] = [:]
+        for day in log.days where day.date >= firstDay && !day.sessions.isEmpty {
+            recentWork[day.date] = MobileToday(sessions: Set(day.sessions).count, seconds: day.seconds)
+        }
         let finished = log.finishes.map { entry in
             let agent: MobileAgent = switch entry.agent {
             case .claude: .claude
             case .codex: .codex
             case .gemini: .gemini
             }
-            return MobileFinish(session: entry.sessionKey, agent: agent, title: entry.title,
+            return MobileFinish(session: entry.sessionKey, agent: agent, title: Self.withoutAccount(entry.title),
                                 headline: entry.headline, finished: entry.finished,
                                 opens: transcriptSource(entry.sessionKey) != nil)
         }
         return MobileActivity(days: days, reading: store.isReading, finished: finished,
                               today: MobileToday(sessions: today.sessions, seconds: today.seconds),
                               approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil,
-                              events: await events(finished))
+                              events: await events(finished), recentWork: recentWork, projectTokens: projectTokens)
     }
 
-    /// Of the sessions `status()` lists and those that finished before. One whose file can't say
-    /// (Gemini's, over SSH) has only its finishes.
+    /// The phone drops a whole reply past 1 MiB, its head included: one too long goes without its projects.
+    private static func activityBody(_ activity: MobileActivity) -> Data? {
+        let body = try? MobileWire.encoder.encode(activity)
+        guard let body, body.count > (1 << 20) - 4096, activity.projectTokens != nil else { return body }
+        var rest = activity
+        rest.projectTokens = nil
+        return try? MobileWire.encoder.encode(rest)
+    }
+
+    private static func projectTokens(_ all: [MobileAgent: [String: [String: Int64]]], shown: Set<String>,
+                                      since first: String) -> [String: [String: [String: Int64]]] {
+        var result: [String: [String: [String: Int64]]] = [:]
+        for (agent, days) in all where shown.contains(agent.rawValue) {
+            result[agent.rawValue] = days.filter { $0.key >= first }.compactMapValues { projects in
+                let named = projects.filter { $0.value > 0 && TokenLedgerReader.isProject($0.key) }
+                return named.isEmpty ? nil : named
+            }
+        }
+        return result
+    }
+
+    /// Of the sessions `status()` lists and those that finished before. One with no file here
+    /// (over SSH) has only its finishes.
     private func events(_ finished: [MobileFinish]) async -> [MobileEvent] {
         var sessions: [ActivityEvents.Session] = [], seen: Set<String> = []
         let listed = status().sessions.map { (id: $0.id, agent: $0.agent, title: $0.title ?? $0.project) }
@@ -716,7 +747,14 @@ final class MobileLink: ObservableObject {
 
     private static func folderName(_ path: String?) -> String {
         guard let path, !path.isEmpty else { return L("알 수 없음", "Unknown") }
+        let parts = path.split(separator: "/")
+        if parts.count == 2, ["users", "home"].contains(parts[0].lowercased()) { return L("홈", "Home") }
         return URL(fileURLWithPath: path).lastPathComponent
+    }
+
+    /// A finish in the home folder was logged by its name, the account's.
+    private static func withoutAccount(_ title: String) -> String {
+        title == (NSHomeDirectory() as NSString).lastPathComponent ? L("홈", "Home") : title
     }
 
     private static func tag(_ body: Data) -> String {
@@ -772,7 +810,11 @@ final class MobileLink: ObservableObject {
     }
 
     private static func reply(_ value: some Encodable, ifNoneMatch: String?) -> MobileServer.Response {
-        guard let body = try? MobileWire.encoder.encode(value) else { return .status(500) }
+        reply(body: try? MobileWire.encoder.encode(value), ifNoneMatch: ifNoneMatch)
+    }
+
+    private static func reply(body: Data?, ifNoneMatch: String?) -> MobileServer.Response {
+        guard let body else { return .status(500) }
         let tag = tag(body)
         if ifNoneMatch == tag { return MobileServer.Response(status: 304, body: nil, tag: tag) }
         return MobileServer.Response(status: 200, body: body, tag: tag)

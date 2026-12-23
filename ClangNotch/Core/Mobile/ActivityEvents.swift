@@ -24,15 +24,21 @@ actor ActivityEvents {
     static let most = 200
     /// Of a file met for the first time.
     private static let firstRead: UInt64 = 20 << 20
+    /// Held of a file at once, or its longest line.
+    private static let chunk: UInt64 = 1 << 20
 
     private var logs: [URL: Log] = [:]
 
     private struct Log {
         var reader: any ActivityReader
         var offset: UInt64 = 0
+        /// The bytes before `offset`: others there now mean the file was written anew in place.
+        var end = Data()
         /// Identifies the file: one written anew is read anew.
         var inode: UInt64
         var since: Date
+        /// Gemini's: when the file was last written.
+        var changed: Date?
     }
 
     func read(_ sessions: [Session], now: Date = Date()) -> Reading {
@@ -58,43 +64,109 @@ actor ActivityEvents {
         switch source {
         case .claude(let url): (file, fresh) = (url, ClaudeActivityReader())
         case .codex(let url): (file, fresh) = (url, CodexActivityReader())
-        // `agy` rewrites the whole file and says no turn's end in it.
-        case .gemini: return nil
+        case .gemini(let url): (file, fresh) = (url, GeminiActivityReader())
         }
         guard let facts = try? FileManager.default.attributesOfItem(atPath: file.path), let size = facts[.size] as? UInt64,
               let inode = facts[.systemFileNumber] as? UInt64, let changed = facts[.modificationDate] as? Date,
               now.timeIntervalSince(changed) < Self.kept else { return nil }
+        if case .gemini = source { return rewritten(file, size: size, inode: inode, changed: changed) }
+        let known = logs[file].flatMap { $0.inode == inode && $0.offset <= size ? $0 : nil }
+        if let known, known.offset == size { return (file, known) }
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
         var log: Log
         var cut = false
-        if let known = logs[file], known.inode == inode, known.offset <= size {
+        if let known, Self.bytes(handle, before: known.offset) == known.end {
             log = known
         } else {
             log = Log(reader: fresh, inode: inode, since: .distantPast)
             cut = size > Self.firstRead
             log.offset = cut ? size - Self.firstRead : 0
         }
-        guard log.offset < size else { return (file, log) }
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: log.offset)) != nil, let data = try? handle.read(upToCount: Int(size - log.offset)),
-              let end = data.lastIndex(of: UInt8(ascii: "\n")) else { return (file, log) }
+        let from = log.offset
         var first = cut
-        for line in data[...end].split(separator: UInt8(ascii: "\n")) {
+        log.offset = Self.lines(handle, from: from, to: size) { line in
             if first {
                 first = false
-                continue
+                return
             }
-            autoreleasepool {
-                guard log.reader.wants(line), let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
-                let at = (json["timestamp"] as? String).flatMap(ClaudeLine.date)
-                if cut, log.since == .distantPast, let at { log.since = at }
-                if let at { log.reader.read(json, at: at) }
-            }
+            guard log.reader.wants(line), let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let at = (json["timestamp"] as? String).flatMap(ClaudeLine.date) else { return }
+            if cut, log.since == .distantPast { log.since = at }
+            log.reader.read(json, at: at)
         }
         if cut, log.since == .distantPast { log.since = now }
-        log.offset += UInt64(data.distance(from: data.startIndex, to: end) + 1)
+        if log.offset > from {
+            log.end = Self.bytes(handle, before: log.offset)
+            logs[file] = log
+        }
+        return (file, log)
+    }
+
+    private static func bytes(_ handle: FileHandle, before end: UInt64) -> Data {
+        let start = end - min(end, 256)
+        guard (try? handle.seek(toOffset: start)) != nil else { return Data() }
+        return (try? handle.read(upToCount: Int(end - start))) ?? Data()
+    }
+
+    /// Hands over the whole lines, a chunk at a time; returns where the unfinished one starts.
+    private static func lines(_ handle: FileHandle, from start: UInt64, to end: UInt64, _ body: (Data) -> Void) -> UInt64 {
+        guard (try? handle.seek(toOffset: start)) != nil else { return start }
+        var read = start, done = start, unfinished = Data()
+        while read < end {
+            let more = autoreleasepool { () -> Bool in
+                guard let piece = try? handle.read(upToCount: Int(min(chunk, end - read))), !piece.isEmpty else { return false }
+                read += UInt64(piece.count)
+                guard let newline = piece.lastIndex(of: UInt8(ascii: "\n")) else {
+                    unfinished.append(piece)
+                    return true
+                }
+                let rest = piece[piece.index(after: newline)...]
+                unfinished.append(piece[...newline])
+                for line in unfinished.split(separator: UInt8(ascii: "\n")) { autoreleasepool { body(line) } }
+                unfinished = Data(rest)
+                done = read - UInt64(rest.count)
+                return true
+            }
+            guard more else { break }
+        }
+        return done
+    }
+
+    /// `agy` writes the whole file anew at every step, so a changed one is read again from the start.
+    private func rewritten(_ file: URL, size: UInt64, inode: UInt64, changed: Date) -> (URL, Log)? {
+        let known = logs[file]
+        if let known, known.inode == inode, known.offset == size, known.changed == changed { return (file, known) }
+        // Met half-written: what was read before stands until the next look.
+        guard let steps = Self.steps(file, size: size), let first = steps.first else { return known.map { (file, $0) } }
+        var reader = GeminiActivityReader()
+        for (step, at) in steps { reader.read(step, at: at) }
+        // Without its first steps the file can't say what came before.
+        let since = first.step["step_index"] as? Int == 0 ? .distantPast : first.at
+        let log = Log(reader: reader, offset: size, inode: inode, since: since, changed: changed)
         logs[file] = log
         return (file, log)
+    }
+
+    /// In the order of `step_index`; nil when the last line isn't whole.
+    private static func steps(_ file: URL, size: UInt64) -> [(step: [String: Any], at: Date)]? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        let start = size > firstRead ? size - firstRead : 0
+        var first = start > 0
+        var steps: [(index: Int, step: [String: Any], at: Date)] = []
+        let end = lines(handle, from: start, to: size) { line in
+            if first {
+                first = false
+                return
+            }
+            guard var step = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let index = step["step_index"] as? Int,
+                  let at = (step["created_at"] as? String).flatMap(GeminiTranscript.date) else { return }
+            if !GeminiActivityReader.reads(step) { step = ["step_index": index] }
+            steps.append((index, step, at))
+        }
+        guard end == size else { return nil }
+        return steps.sorted { $0.index < $1.index }.map { ($0.step, $0.at) }
     }
 }
 
@@ -116,12 +188,15 @@ protocol ActivityReader: Sendable {
 /// A session's turns as events: it begins, is asked something, ends one way.
 struct ActivityTurns {
     private(set) var events: [ActivityEvent] = []
-    private var open = false
+    /// Names the events of a file read again from the start; the others are counted.
+    var step: Int?
+    private(set) var open = false
     private var count = 0
 
     private mutating func add(_ kind: MobileEvent.Kind, _ text: String?, _ check: CheckResult? = nil, at: Date) {
         count += 1
-        events.append(ActivityEvent(id: "\(Int(at.timeIntervalSince1970 * 1000)).\(count)", kind: kind, text: text.flatMap(Self.line), check: check, at: at))
+        let id = step.map { "\($0).\(kind.rawValue)" } ?? "\(Int(at.timeIntervalSince1970 * 1000)).\(count)"
+        events.append(ActivityEvent(id: id, kind: kind, text: text.flatMap(Self.line), check: check, at: at))
         if events.count > ActivityEvents.most * 2 { events.removeFirst(ActivityEvents.most) }
     }
 
@@ -146,11 +221,15 @@ struct ActivityTurns {
     mutating func ended(_ kind: MobileEvent.Kind, _ text: String?, at: Date) {
         if !open {
             guard kind == .finished else { return }
-            if events.last?.kind == .finished { events.removeLast() }
+            // A background build's result can stand between the two.
+            if let old = events.lastIndex(where: { $0.kind == .finished || $0.kind == .started }), events[old].kind == .finished { events.remove(at: old) }
         }
         open = false
         add(kind, text, at: at)
     }
+
+    /// The turn is over, and nothing says when or how.
+    mutating func dropped() { open = false }
 
     private static func line(_ text: String) -> String? {
         let first = text.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
@@ -255,6 +334,98 @@ struct CodexActivityReader: ActivityReader {
             turns.ended(.finished, CompletedTurn(sessionId: "", answer: ending.answer, elapsed: nil).headline, at: at)
         default: break
         }
+    }
+}
+
+/// Reads whole steps in order. The step of a response's nth call is the nth after the response.
+struct GeminiActivityReader: ActivityReader {
+    private var turns = ActivityTurns()
+    /// By the step that runs it.
+    private var commands: [Int: String] = [:]
+    /// By the background task it became.
+    private var tasks: [String: String] = [:]
+    private var last = -1
+    var events: [ActivityEvent] { turns.events }
+
+    func wants(_ line: Data) -> Bool { true }
+
+    /// A tool's step is only its command's result or the background task it became.
+    static func reads(_ step: [String: Any]) -> Bool {
+        guard step["source"] as? String == "MODEL", step["type"] as? String != "PLANNER_RESPONSE", let content = step["content"] as? String else { return true }
+        return GeminiTranscript.backgroundTaskId(in: content) != nil || exitCode(content) != nil
+    }
+
+    mutating func read(_ json: [String: Any], at: Date) {
+        guard let index = json["step_index"] as? Int else { return }
+        defer { last = index }
+        turns.step = index
+        let content = json["content"] as? String ?? "", status = json["status"] as? String
+        switch json["type"] as? String {
+        case "USER_INPUT":
+            guard json["source"] as? String == "USER_EXPLICIT" else { return }
+            // An Esc takes the running step out of the file, and nothing else is written of it.
+            if turns.open, index > last + 1 { turns.dropped() }
+            turns.prompt(GeminiTranscript.userRequest(content), at: at)
+        case "PLANNER_RESPONSE":
+            if status == "CANCELED" { return turns.ended(.stopped, nil, at: at) }
+            guard status == "DONE" else { return }
+            let calls = json["tool_calls"] as? [[String: Any]] ?? []
+            for (number, call) in calls.enumerated() {
+                let args = call["args"] as? [String: Any]
+                switch call["name"] as? String {
+                case "run_command":
+                    if let command = Self.decoded(args?["CommandLine"]) as? String, CheckResult.runs(command) != nil { commands[index + 1 + number] = command }
+                case "ask_question":
+                    if let question = (Self.decoded(args?["questions"]) as? [[String: Any]])?.first?["question"] as? String { turns.asked(question, at: at) }
+                default: break
+                }
+            }
+            guard calls.isEmpty, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            turns.ended(.finished, CompletedTurn(sessionId: "", answer: content, elapsed: nil).headline, at: at)
+        case "SYSTEM_MESSAGE":
+            guard let (id, end) = GeminiTranscript.taskEnd(in: content), let command = tasks.removeValue(forKey: id), end != .canceled,
+                  let code = Self.exitCode(content) else { return }
+            if let check = CheckResult(command: command, output: content, failed: code != 0) { turns.checked(check, at: at) }
+        case "ERROR_MESSAGE":
+            // The others are tried again.
+            guard let error = json["error"] as? String, error.hasPrefix(Self.gaveUp) else { return }
+            // What follows its first words can be an address.
+            let reason = error.dropFirst(Self.gaveUp.count).components(separatedBy: ": ")[0].trimmingCharacters(in: .whitespaces)
+            turns.ended(.failed, reason, at: at)
+        default:
+            guard let command = commands.removeValue(forKey: index) else { return }
+            if let id = GeminiTranscript.backgroundTaskId(in: content) {
+                tasks[id] = command
+            } else if status == "DONE", let code = Self.exitCode(content), let check = CheckResult(command: command, output: content, failed: code != 0) {
+                turns.checked(check, at: Self.completed(content) ?? at)
+            }
+        }
+    }
+
+    private static let gaveUp = "agent executor error:"
+
+    /// An argument's value: JSON, or JSON written as a string.
+    private static func decoded(_ value: Any?) -> Any? {
+        guard let text = value as? String else { return value }
+        return (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed)) ?? text
+    }
+
+    /// Said above the output, below a note when that was cut.
+    private static func exitCode(_ content: String) -> Int? {
+        for line in content.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: false).prefix(12) {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            // Older agy
+            if line.hasPrefix("The command completed successfully") { return 0 }
+            for words in ["Command exited with code ", "The command failed with exit code: "] where line.hasPrefix(words) {
+                return Int(line.dropFirst(words.count).prefix { $0.isNumber || $0 == "-" })
+            }
+        }
+        return nil
+    }
+
+    private static func completed(_ content: String) -> Date? {
+        guard let label = content.prefix(200).range(of: "Completed At: ") else { return nil }
+        return GeminiTranscript.date(String(content[label.upperBound...].prefix { !$0.isNewline }))
     }
 }
 

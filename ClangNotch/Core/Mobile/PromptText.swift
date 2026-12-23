@@ -198,7 +198,10 @@ struct ClaudeComposer: Equatable {
         if holds(text) { return true }
         let breaks = text.count { $0 == "\n" }
         let count = breaks == 0 ? "" : " \\+\(breaks) lines?"
-        return !cut && rows.count == 1 && rows[0].range(of: "^\\[Pasted text #[0-9]+\(count)\\]$", options: .regularExpression) != nil
+        // In a narrow terminal the mark takes two rows.
+        let mark = rows.joined(separator: " ")
+        return !cut && mark.range(of: "^\\[Pasted text #[0-9]+\(count)\\]$", options: .regularExpression) != nil
+            && Self.matches(rows, mark[...], columns: columns)
     }
 
     /// Claude Code's wrapping: words whole where they fit, longer ones cut at the edge.
@@ -220,10 +223,14 @@ struct ClaudeComposer: Equatable {
                 if used + gap + size <= width {
                     used += gap + size
                 } else if size > width {
-                    let all = used + gap + size
-                    rows += (all - 1) / width
-                    used = (all - 1) % width + 1
                     if gap > 1 { hides = true }
+                    used += gap
+                    // A wide letter with one column left goes on the next row.
+                    for letter in word {
+                        let size = Self.width(String(letter))
+                        if used + size > width { rows += 1; used = 0 }
+                        used += size
+                    }
                 } else {
                     if gap > 1 { hides = true }
                     rows += 1

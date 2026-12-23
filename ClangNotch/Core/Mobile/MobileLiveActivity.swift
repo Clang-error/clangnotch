@@ -86,6 +86,26 @@ final class MobileLiveActivity {
         var at = Date.distantPast
         var quietSince: Date?
         var startAsked: Date?
+        /// The last update's number: a late answer to an older one says nothing about what shows now.
+        var update = 0
+        /// Updates in a row that failed.
+        var failures = 0
+        var owed: Owed?
+    }
+
+    /// A failed update, to send again as the state then is.
+    private struct Owed {
+        var at: Date
+        var urgent: Bool
+        /// How many waited before its 답 대기 alert, when that surely went nowhere: more than this
+        /// still alerts.
+        var askingBefore: Int?
+    }
+
+    private enum Outcome {
+        case delivered, refused, failed, limited
+        /// No answer came: it may have arrived, so nothing that alerts goes again.
+        case unknown
     }
 
     private static let teamID = "TMWDQG6WXQ"
@@ -104,10 +124,16 @@ final class MobileLiveActivity {
     /// An activity may run 8 hours.
     private static let restartAfter: TimeInterval = 7.5 * 3600
     private static let doneFor: TimeInterval = 4
+    /// A failed push goes again this long after each failure, then no more.
+    private static let retryAfter: [TimeInterval] = [5, 15]
+    /// APNs' and the relay's limits are per minute.
+    private static let limitedWait: TimeInterval = 60
 
     private var sent: [UUID: Sent] = [:]
     private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
     private var watch: AnyCancellable?
+    private var questions: AnyCancellable?
+    private var updates = 0
     private var finishes: AnyCancellable?
     private var done: MobileAgent?
     private var doneEnd: Timer?
@@ -129,8 +155,19 @@ final class MobileLiveActivity {
             PermissionRequestCenter.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             SecurityAuditCenter.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
-        watch = Publishers.MergeMany(changes)
+        let changed = Publishers.MergeMany(changes)
+        watch = changed
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
+            .sink { _ in MobileLiveActivity.shared.check() }
+        // Other sessions' changes keep restarting that one: a question waits only for its own count
+        // to settle. Read a turn later, as `objectWillChange` comes before the change.
+        questions = changed
+            .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
+            .receive(on: DispatchQueue.main)
+            .filter { _ in MobileLink.shared.devices.contains { $0.activityToken != nil } }
+            .map { _ in MobileLink.shared.status().asking }
+            .removeDuplicates()
+            .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { _ in MobileLiveActivity.shared.check() }
         // The same turns the notch shows Done for, with the same agent switches.
         let settings = AppSettings.shared
@@ -154,6 +191,7 @@ final class MobileLiveActivity {
 
     func stop() {
         watch = nil
+        questions = nil
         finishes = nil
         doneEnd?.invalidate()
         doneEnd = nil
@@ -240,9 +278,12 @@ final class MobileLiveActivity {
         state.done = done?.rawValue
         let now = Date()
         alertResets(status.usage, now: now)
+        // Nothing goes out yet, so nothing is noted as sent.
+        guard signer != nil || AppSettings.shared.mobileRelayAllowed else { return }
         for device in MobileLink.shared.devices {
             var record = sent[device.id] ?? Sent()
             defer { sent[device.id] = record }
+            let owed = record.owed.map { now >= $0.at } ?? false
 
             if state.isQuiet, device.alwaysOn != true {
                 record.quietSince = record.quietSince ?? now
@@ -250,12 +291,11 @@ final class MobileLiveActivity {
                 if now.timeIntervalSince(record.quietSince!) >= Self.endAfterQuiet {
                     end(device)
                     record.state = nil
-                } else if record.state?.isQuiet == false || record.state?.done != state.done {
+                    record.owed = nil
+                } else if record.state?.isQuiet == false || record.state?.done != state.done || owed {
                     // The work just ended: say so now, not only at the end ten minutes on, or the
                     // Lock Screen goes on saying "작업 중".
-                    push(update: state, alerting: false, urgent: state.wakes(after: record.state), to: token, device: device)
-                    record.state = state
-                    record.at = now
+                    update(&record, to: state, token: token, device: device, now: now)
                 }
                 continue
             }
@@ -276,14 +316,54 @@ final class MobileLiveActivity {
                 // The next check starts a new one.
                 end(device)
                 record.state = nil
+                record.owed = nil
                 continue
             }
-            let newAsking = state.asking > (record.state?.asking ?? 0)
             let refreshEvery = state.isQuiet ? Self.quietRefreshEvery : Self.refreshEvery
-            guard state.pushed != record.state?.pushed || now.timeIntervalSince(record.at) > refreshEvery else { continue }
-            push(update: state, alerting: newAsking, urgent: state.wakes(after: record.state), to: token, device: device)
-            record.state = state
-            record.at = now
+            guard state.pushed != record.state?.pushed || now.timeIntervalSince(record.at) > refreshEvery || owed else { continue }
+            update(&record, to: state, token: token, device: device, now: now)
+        }
+    }
+
+    private func update(_ record: inout Sent, to state: State, token: String, device: MobileLink.Device, now: Date) {
+        let askingBefore = min(record.state?.asking ?? 0, record.owed?.askingBefore ?? .max)
+        let alerting = state.asking > askingBefore
+        let urgent = state.wakes(after: record.state) || record.owed?.urgent == true
+        updates += 1
+        let number = updates
+        record.update = number
+        record.owed = nil
+        record.state = state
+        record.at = now
+        push(update: state, alerting: alerting, urgent: urgent, to: token, device: device) { [self] outcome in
+            updateEnded(number, outcome, urgent: urgent, askingBefore: alerting ? askingBefore : nil, device: device.id)
+        }
+    }
+
+    private func updateEnded(_ number: Int, _ outcome: Outcome, urgent: Bool, askingBefore: Int?, device: UUID) {
+        guard var record = sent[device], record.state != nil else { return }
+        let latest = number == record.update
+        let lostAlert = outcome == .unknown ? nil : askingBefore
+        if let wait = Self.wait(after: outcome, failures: record.failures) {
+            // A newer update already carries the state, but not this one's alert.
+            guard latest || lostAlert != nil else { return }
+            record.failures += 1
+            record.owed = Owed(at: Date().addingTimeInterval(wait), urgent: urgent || record.owed?.urgent == true,
+                               askingBefore: [lostAlert, record.owed?.askingBefore].compactMap { $0 }.min())
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { MobileLiveActivity.shared.check() }
+        } else if latest {
+            record.failures = 0
+        }
+        sent[device] = record
+    }
+
+    /// nil when it isn't to be sent again.
+    private static func wait(after outcome: Outcome, failures: Int) -> TimeInterval? {
+        guard failures < retryAfter.count else { return nil }
+        switch outcome {
+        case .delivered, .refused: return nil
+        case .limited: return limitedWait
+        case .failed, .unknown: return retryAfter[failures]
         }
     }
 
@@ -322,19 +402,28 @@ final class MobileLiveActivity {
         guard !due.isEmpty else { return }
         for device in MobileLink.shared.devices {
             guard let token = device.alertToken, let chosen = device.resetAlerts else { continue }
-            for window in due where chosen.contains(window.agent) {
-                let id = MobileResetAlert.id(window.agent, minutes: window.minutes)
-                let aps: [String: Any] = ["alert": ["title": MobileResetAlert.title(window.agent),
-                                                    "body": MobileResetAlert.body(minutes: window.minutes)],
-                                          "sound": "default", "content-available": 1]
-                send(aps, extra: [MobileResetAlert.idKey: id], collapseID: id,
-                     relay: ["kind": "reset", "agent": window.agent.rawValue, "minutes": window.minutes],
-                     to: token, priority: 10, device: device, kind: .alert)
-            }
+            for window in due where chosen.contains(window.agent) { push(reset: window, to: token, device: device) }
         }
     }
 
     // MARK: Payloads
+
+    private func push(reset window: MobileResetAlerts.Window, to token: String, device: MobileLink.Device, failures: Int = 0) {
+        let id = MobileResetAlert.id(window.agent, minutes: window.minutes)
+        let aps: [String: Any] = ["alert": ["title": MobileResetAlert.title(window.agent),
+                                            "body": MobileResetAlert.body(minutes: window.minutes)],
+                                  "sound": "default", "content-available": 1]
+        send(aps, extra: [MobileResetAlert.idKey: id], collapseID: id,
+             relay: ["kind": "reset", "agent": window.agent.rawValue, "minutes": window.minutes],
+             to: token, priority: 10, device: device, kind: .alert) { outcome in
+            guard outcome != .unknown, let wait = Self.wait(after: outcome, failures: failures) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
+                guard watch != nil, let now = MobileLink.shared.devices.first(where: { $0.id == device.id }),
+                      now.alertToken == token, now.resetAlerts?.contains(window.agent) == true else { return }
+                push(reset: window, to: token, device: now, failures: failures + 1)
+            }
+        }
+    }
 
     private func push(start state: State, to token: String, device: MobileLink.Device) {
         let now = Int(Date().timeIntervalSince1970)
@@ -353,7 +442,8 @@ final class MobileLiveActivity {
              to: token, priority: 10, device: device, kind: .start)
     }
 
-    private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device) {
+    private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device,
+                      then: @escaping @MainActor (Outcome) -> Void) {
         var aps = Self.aps(state, event: "update")
         aps["stale-date"] = Int(Date().timeIntervalSince1970) + Int(state.isQuiet ? Self.quietStaleAfter : Self.staleAfter)
         if alerting {
@@ -363,15 +453,26 @@ final class MobileLiveActivity {
                             "sound": "default"]
         }
         send(aps, relay: ["kind": "update", "state": aps["content-state"] ?? [:], "staleDate": aps["stale-date"] ?? 0, "alerting": alerting],
-             to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update)
+             to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update, then: then)
     }
 
     private func end(_ device: MobileLink.Device) {
         guard let token = device.activityToken else { return }
+        push(endTo: token, device: device)
+        MobileLink.shared.setActivityToken(nil, for: device.id)
+    }
+
+    private func push(endTo token: String, device: MobileLink.Device, failures: Int = 0) {
         var aps = Self.aps(.quiet, event: "end")
         aps["dismissal-date"] = Int(Date().timeIntervalSince1970)
-        send(aps, relay: ["kind": "end", "state": aps["content-state"] ?? [:]], to: token, priority: 10, device: device, kind: .end)
-        MobileLink.shared.setActivityToken(nil, for: device.id)
+        send(aps, relay: ["kind": "end", "state": aps["content-state"] ?? [:]], to: token, priority: 10, device: device, kind: .end) { outcome in
+            guard let wait = Self.wait(after: outcome, failures: failures) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
+                // Named again by the phone meanwhile: `check` decides on it.
+                guard MobileLink.shared.devices.first(where: { $0.id == device.id })?.activityToken != token else { return }
+                push(endTo: token, device: device, failures: failures + 1)
+            }
+        }
     }
 
     private static func aps(_ state: State, event: String) -> [String: Any] {
@@ -386,7 +487,8 @@ final class MobileLiveActivity {
     /// Without the APNs key (every Mac but the developer's) the push goes through `PushRelay`, which
     /// builds the same payload from `relay` and signs it.
     private func send(_ aps: [String: Any], extra: [String: Any] = [:], collapseID: String? = nil, relay: [String: Any],
-                      to token: String, priority: Int, device: MobileLink.Device, kind: Kind) {
+                      to token: String, priority: Int, device: MobileLink.Device, kind: Kind,
+                      then: @escaping @MainActor (Outcome) -> Void = { _ in }) {
         let viaRelay = signer == nil
         guard !viaRelay || AppSettings.shared.mobileRelayAllowed else { return }
         var request: URLRequest
@@ -427,17 +529,38 @@ final class MobileLiveActivity {
                 (\(sandbox ? "sandbox" : "production", privacy: .public)) -> \(status) \(reason ?? error?.localizedDescription ?? "", privacy: .public) \
                 \(counts, privacy: .public)
                 """)
+            let outcome = Self.outcome(status, error)
+            Task { @MainActor in then(outcome) }
             guard status == 400 || status == 410, let reason, Self.forgetReasons.contains(reason) else { return }
             // The token is no good any more (the activity was dismissed, the app reinstalled):
-            // forget it, so a start comes next rather than updates nobody gets.
+            // forget it, so a start comes next rather than updates nobody gets. Not one the phone
+            // gave since.
             Task { @MainActor in
+                guard let device = MobileLink.shared.devices.first(where: { $0.id == deviceID }) else { return }
                 switch kind {
-                case .start: MobileLink.shared.setPushToStartToken(nil, for: deviceID)
-                case .update, .end: MobileLink.shared.setActivityToken(nil, for: deviceID)
-                case .alert: MobileLink.shared.setAlertToken(nil, for: deviceID)
+                case .start where device.pushToStartToken == token: MobileLink.shared.setPushToStartToken(nil, for: deviceID)
+                case .update where device.activityToken == token, .end where device.activityToken == token:
+                    MobileLink.shared.setActivityToken(nil, for: deviceID)
+                case .alert where device.alertToken == token: MobileLink.shared.setAlertToken(nil, for: deviceID)
+                default: break
                 }
             }
         }.resume()
+    }
+
+    /// `status` is APNs' own, or the relay's refusal below zero (-1: no answer).
+    private nonisolated static func outcome(_ status: Int, _ error: Error?) -> Outcome {
+        switch status {
+        case 200: return .delivered
+        case 429, -429: return .limited
+        case 500, 503: return .failed
+        case -1:
+            switch (error as? URLError)?.code {
+            case .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost: return .failed
+            default: return .unknown
+            }
+        default: return status <= -500 ? .unknown : .refused
+        }
     }
 
     /// The provider token is renewed every 50 minutes: APNs turns away one older than an hour,

@@ -3,6 +3,7 @@ import Network
 
 /// Plain HTTP for ClangNotch Mobile, listening on the Mac's Tailscale address only: WireGuard
 /// keeps it private on the way, the pairing token keeps the tailnet's other devices out.
+/// Started and stopped on the main thread.
 final class MobileServer {
     struct Request: Sendable {
         let method: String
@@ -30,12 +31,17 @@ final class MobileServer {
     static let photoLimit: TimeInterval = 60
     /// Bodies are read before the token is checked: anyone could fill the memory with photos.
     static let photosAtOnce = 4
+    /// A listener that failed (its port in use) is tried again after this, then twice as long each time.
+    private static let firstRetry: TimeInterval = 2
+    private static let longestRetry: TimeInterval = 60
 
     /// Set before `start`.
     var onRequest: (@MainActor (Request) async -> Response)?
     var onError: ((String) -> Void)?
 
     private var listener: NWListener?
+    private var retry: DispatchWorkItem?
+    private var retryDelay = firstRetry
     private let queue = DispatchQueue(label: "com.clangerror.ClangNotch.mobile.server")
     private var connections: [ObjectIdentifier: MobileConnection] = [:]
 
@@ -44,12 +50,29 @@ final class MobileServer {
     func start(host: String, port: UInt16) throws {
         stop()
         guard let port = NWEndpoint.Port(rawValue: port) else { return }
+        retryDelay = Self.firstRetry
+        try listen(on: .hostPort(host: NWEndpoint.Host(host), port: port))
+    }
+
+    private func listen(on endpoint: NWEndpoint) throws {
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: port)
+        params.requiredLocalEndpoint = endpoint
         params.allowLocalEndpointReuse = true
         let listener = try NWListener(using: params)
-        listener.stateUpdateHandler = { [weak self] state in
-            if case .failed(let error) = state { self?.onError?("listener failed: \(error)") }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            DispatchQueue.main.async {
+                guard let self, let listener, listener === self.listener else { return }
+                switch state {
+                case .ready:
+                    self.retryDelay = Self.firstRetry
+                case .failed(let error):
+                    listener.cancel()
+                    self.listener = nil
+                    self.listenLater(on: endpoint, after: error)
+                default:
+                    break
+                }
+            }
         }
         let answer = onRequest
         listener.newConnectionHandler = { [weak self] connection in
@@ -66,7 +89,20 @@ final class MobileServer {
         self.listener = listener
     }
 
+    private func listenLater(on endpoint: NWEndpoint, after error: Error) {
+        onError?("listener failed: \(error)")
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            do { try self.listen(on: endpoint) } catch { self.listenLater(on: endpoint, after: error) }
+        }
+        retry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + retryDelay, execute: work)
+        retryDelay = min(retryDelay * 2, Self.longestRetry)
+    }
+
     func stop() {
+        retry?.cancel()
+        retry = nil
         listener?.cancel()
         listener = nil
     }

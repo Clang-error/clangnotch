@@ -4,9 +4,10 @@ import Foundation
 struct TokenLedgerChecks {
     static let utc = DayKeys(timeZone: TimeZone(identifier: "UTC")!)
 
-    static func claude(_ id: String, request: String, time: String, input: Int, output: Int, read: Int = 0, write: Int = 0) -> String {
+    static func claude(_ id: String, request: String, time: String, input: Int, output: Int, read: Int = 0, write: Int = 0,
+                       cwd: String? = nil) -> String {
         let usage = #"{"input_tokens":\#(input),"cache_creation_input_tokens":\#(write),"cache_read_input_tokens":\#(read),"output_tokens":\#(output)}"#
-        return #"{"parentUuid":"p","type":"assistant","message":{"model":"claude","id":"\#(id)","type":"message","role":"assistant","content":[{"type":"text","text":"a \"usage\":{\"input_tokens\":999} in text"}],"usage":\#(usage)},"requestId":"\#(request)","timestamp":"\#(time)","uuid":"u"}"#
+        return #"{"parentUuid":"p","type":"assistant","message":{"model":"claude","id":"\#(id)","type":"message","role":"assistant","content":[{"type":"text","text":"a \"usage\":{\"input_tokens\":999} in text"}],"usage":\#(usage)},"requestId":"\#(request)","timestamp":"\#(time)","uuid":"u"\#(cwd.map { #","cwd":"\#($0)""# } ?? "")}"#
     }
 
     static func write(_ path: String, _ lines: [String], newlineAtEnd: Bool = true) {
@@ -129,6 +130,104 @@ struct TokenLedgerChecks {
         TokenLedgerReader.spreadCodex([quiet], turnStarts: [:], into: &codex, calendar: utc)
         precondition(codex.days["2026-12-02"]!.total == 1050, "No turns: the day it was last updated")
 
-        print("PASS: token ledger counts each message once, waits for whole lines, reads on from its mark, spreads Codex threads by turn")
+        projects(folder)
+        print("PASS: token ledger counts each message once, waits for whole lines, reads on from its mark, spreads Codex threads by turn, places tokens by project")
+    }
+
+    static func projects(_ folder: String) {
+        precondition(TokenLedgerReader.project(at: "/Users/u/work/app") == "app")
+        precondition(TokenLedgerReader.project(at: "/Users/u/work/app/.claude/worktrees/calm-fox") == "app")
+        precondition(TokenLedgerReader.project(at: "/tmp/01234567-89AB-CDEF-0123-456789ABCDEF") == nil && TokenLedgerReader.project(at: "") == nil
+                     && TokenLedgerReader.project(at: "/") == nil)
+
+        // The home's name is the account's: never a project, however the folder is spelled.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path, account = (home as NSString).lastPathComponent
+        for path in [home, home + "/", home.uppercased(), home + "/.claude/worktrees/calm-fox", "/Volumes/disk/" + account, "/Users/someone",
+                     home + "/.claude/projects/-Users-someone-app"] {
+            precondition(TokenLedgerReader.project(at: path) == nil, "Not a project")
+        }
+        precondition(TokenLedgerReader.project(at: home + "/app") == "app" && TokenLedgerReader.project(at: "/Users/someone/한글 폴더") == "한글 폴더")
+        var counted = TokenLedger.Book()
+        for (index, name) in [account, "", "/Users/u/app", "01234567-89AB-CDEF-0123-456789ABCDEF", "app"].enumerated() {
+            counted.marks["\(index)"] = .init(days: ["2026-12-10": 5], project: name)
+        }
+        precondition(counted.projects == ["2026-12-10": ["app": 5]], "Names counted before are left out too")
+
+        // A session started at home stays without a project where it goes to, also in a later read.
+        let atHome = folder + "/projects/-Users-someone"
+        try! FileManager.default.createDirectory(atPath: atHome, withIntermediateDirectories: true)
+        let h = atHome + "/h.jsonl"
+        var homely = TokenLedger(), homeSeen = TokenLedgerReader.Seen()
+        write(h, [claude("msg_h1", request: "1", time: "2026-12-10T10:00:00.000Z", input: 3, output: 0, cwd: "/Users/someone")])
+        TokenLedgerReader.readClaude([h], into: &homely, seen: &homeSeen, calendar: utc)
+        append(h, claude("msg_h2", request: "2", time: "2026-12-10T10:00:00.000Z", input: 4, output: 0, cwd: "/tmp/elsewhere") + "\n")
+        TokenLedgerReader.readClaude([h], into: &homely, seen: &homeSeen, calendar: utc)
+        precondition(homely.claude.projects.isEmpty && homely.claude.days["2026-12-10"]!.total == 7, "\(homely.claude.projects)")
+
+        // Claude: the folder the session started in, not one it went to; none for lines without one.
+        let sessions = folder + "/projects/-Users-u-04-Side-app"
+        try! FileManager.default.createDirectory(atPath: sessions + "/s/subagents", withIntermediateDirectories: true)
+        let a = sessions + "/a.jsonl", sub = sessions + "/s/subagents/b.jsonl", bare = folder + "/bare.jsonl"
+        let day = "2026-12-10", time = day + "T10:00:00.000Z", app = "/Users/u/04.Side/app"
+        write(a, [claude("msg_a1", request: "1", time: time, input: 1, output: 1, cwd: "/Users/u/other"),
+                  claude("msg_a2", request: "2", time: time, input: 10, output: 10, cwd: app + "/Sources"),
+                  claude("msg_a3", request: "3", time: time, input: 100, output: 100, cwd: "/Users/u/other")])
+        write(sub, [claude("msg_b", request: "4", time: time, input: 1000, output: 0, cwd: app),
+                    claude("msg_a2", request: "2", time: time, input: 10, output: 10, cwd: app)])
+        write(bare, [claude("msg_c", request: "5", time: time, input: 7, output: 0)])
+        let paths = [a, sub, bare]
+        var ledger = TokenLedger(), seen = TokenLedgerReader.Seen()
+        TokenLedgerReader.readClaude(paths, into: &ledger, seen: &seen, calendar: utc)
+        precondition(ledger.claude.projects == [day: ["app": 1222]] && ledger.claude.days[day]!.total == 1229, "\(ledger.claude.projects)")
+
+        // Growth and a rewrite keep the day and its projects in step.
+        append(a, claude("msg_a3", request: "3", time: time, input: 100, output: 150, cwd: "/Users/u/other") + "\n")
+        TokenLedgerReader.readClaude(paths, into: &ledger, seen: &seen, calendar: utc)
+        write(a, [claude("msg_a4", request: "6", time: time, input: 5, output: 0, cwd: app)])
+        TokenLedgerReader.readClaude(paths, into: &ledger, seen: &seen, calendar: utc)
+        precondition(ledger.claude.projects == [day: ["app": 1277]] && ledger.claude.days[day]!.total == 1284, "\(ledger.claude.projects)")
+
+        // A ledger from before projects: counted anew once, its days and gone transcripts kept.
+        let planned = #"{"type":"PLANNER_RESPONSE","step_index":1,"created_at":"2026-12-10T10:00:00Z","input_tokens":4,"output_tokens":1}"#
+        let steps = folder + "/project-steps.jsonl"
+        write(steps, [planned])
+        TokenLedgerReader.readGemini([(steps, "talk")], folders: [:], into: &ledger.gemini, seen: &seen, calendar: utc)
+        let thread = TokenLedgerReader.CodexThread(id: "t", tokens: 1000, updatedAt: 1_796_169_600)
+        TokenLedgerReader.spreadCodex([thread], turnStarts: [:], into: &ledger.codex, calendar: utc)
+        ledger.claude.days["2026-11-01"] = .init(output: 9)
+        precondition(ledger.gemini.projects.isEmpty && ledger.codex.projects.isEmpty, "No folder known: no project, not a zero")
+        var stored = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as! [String: Any]
+        for agent in ["claude", "codex", "gemini"] {
+            var book = stored[agent] as! [String: Any]
+            book["hasProjects"] = nil
+            book["marks"] = (book["marks"] as! [String: [String: Any]]).mapValues { mark in
+                mark.filter { $0.key != "project" && (agent == "codex" || $0.key != "days") }
+            }
+            stored[agent] = book
+        }
+        var old = try! JSONDecoder().decode(TokenLedger.self, from: JSONSerialization.data(withJSONObject: stored))
+        precondition(old.claude.hasProjects == nil && old.claude.days == ledger.claude.days && old.claude.projects.isEmpty)
+        for _ in 0..<2 {
+            TokenLedgerReader.readClaude(paths, into: &old, seen: &seen, calendar: utc)
+            TokenLedgerReader.readGemini([(steps, "talk")], folders: ["talk": app], into: &old.gemini, seen: &seen, calendar: utc)
+            TokenLedgerReader.spreadCodex([.init(id: "t", tokens: 1000, updatedAt: 0, folder: app)], turnStarts: [:], into: &old.codex, calendar: utc)
+            precondition(old.claude.hasProjects == true && paths.allSatisfy {
+                !TokenLedgerReader.read(.claude, path: $0, key: $0, into: &old.claude, seen: &seen, calendar: utc)
+            }, "Counted anew once: nothing is left to read")
+            precondition(old.claude.days == ledger.claude.days && old.gemini.days == ledger.gemini.days && old.codex.days == ledger.codex.days,
+                         "The days stay as they were: \(old.claude.days)")
+            // The rewrite took msg_a1 and msg_a3 with it: their tokens have no project now.
+            precondition(old.claude.projects == [day: ["app": 1025]], "\(old.claude.projects)")
+            precondition(old.gemini.projects == [day: ["app": 5]] && old.codex.projects == ["2026-12-02": ["app": 1000]])
+        }
+
+        // Codex: a grown thread's share is replaced in its project too, and one no longer listed keeps it.
+        let start = 1_796_169_600.0
+        TokenLedgerReader.spreadCodex([.init(id: "t", tokens: 3000, updatedAt: 0, folder: app)],
+                                      turnStarts: ["t": [start, start + 86_400]], into: &old.codex, calendar: utc)
+        TokenLedgerReader.spreadCodex([], turnStarts: [:], into: &old.codex, calendar: utc)
+        precondition(old.codex.projects == ["2026-12-02": ["app": 1500], "2026-12-03": ["app": 1500]])
+        let kept = old.claude.marks.values.compactMap(\.project) + old.codex.marks.values.compactMap(\.project)
+        precondition(kept.allSatisfy { !$0.contains("/") }, "Names, never paths")
     }
 }
