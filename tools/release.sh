@@ -63,7 +63,7 @@ if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; the
 fi
 echo "Signing as: $identity"
 
-for check in "$ROOT"/tests/*.py; do
+for check in "$ROOT"/tests/run_*_checks.py; do
     python3 "$check" >/dev/null || { echo "Check failed: $check" >&2; exit 1; }
 done
 "$ROOT"/tools/check.sh --all >/dev/null || { "$ROOT"/tools/check.sh --all >&2; exit 1; }
