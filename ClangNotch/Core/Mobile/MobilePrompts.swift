@@ -8,8 +8,11 @@ import Foundation
 /// from.
 /// A message's text is kept nowhere and never logged.
 @MainActor
-final class MobilePrompts {
+final class MobilePrompts: ObservableObject {
     static let shared = MobilePrompts()
+
+    /// Claude Code takes no messages without the helper; Codex needs none.
+    @Published private(set) var helperFailure: TerminalHelper.Failure?
 
     private let ledger = PromptLedger()
     private let secret = UUID().uuidString
@@ -55,15 +58,15 @@ final class MobilePrompts {
 
     private func syncTerminalHelper() {
         guard !DemoMode.isActive else { return }
-        let settings = AppSettings.shared
         do {
             try TerminalHelper.sync(on: isOn, bundled: Bundle.main.url(forAuxiliaryExecutable: "ClangNotchTerminalHelper"),
                                     app: Bundle.main.bundleURL,
                                     shellFile: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zshrc"),
                                     korean: L("ko", "en") == "ko")
+            helperFailure = nil
         } catch {
             TerminalDiagnostics.note("setup failed", ["why": String(describing: error as? TerminalHelper.Failure)])
-            settings.mobilePrompts = false
+            helperFailure = error as? TerminalHelper.Failure ?? .noHelper
         }
     }
 

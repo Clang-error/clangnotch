@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MobileSettingsTab: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject private var prompts = MobilePrompts.shared
     @State private var askingPrompts = false
 
     var body: some View {
@@ -32,6 +33,13 @@ struct MobileSettingsTab: View {
                                    "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code receives messages in new zsh tabs. Disabling this removes the line."))
                         }
                     if settings.mobilePrompts {
+                        if let failure = prompts.helperFailure {
+                            Text(failure == .shellFile
+                                 ? L("~/.zshrc를 수정하지 못해 Claude Code에는 보낼 수 없음.", "Can't send to Claude Code: ~/.zshrc could not be changed.")
+                                 : L("터미널 도우미를 설치하지 못해 Claude Code에는 보낼 수 없음.", "Can't send to Claude Code: the terminal helper could not be installed."))
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
                         LabeledContent(L("진단 기록", "Diagnostics")) {
                             Button(L("Finder에서 보기", "Show in Finder")) {
                                 let file = TerminalDiagnostics.file
