@@ -16,312 +16,329 @@ struct AgentLiveActivity: Widget {
                 .activityBackgroundTint(nil)
         } dynamicIsland: { context in
             let state = context.state
+            let stage = LiveStage(state, stale: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Text(context.attributes.macName)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .padding(.leading, Expanded.inset)
                         .padding(.top, 4)
                 }
-                // The camera leaves this side room for the battery only: the time is in the counts line.
                 DynamicIslandExpandedRegion(.trailing) {
                     MacBatteryLabel(state: state)
-                        .font(.subheadline)
+                        .font(.footnote)
                         .padding(.trailing, Expanded.inset)
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The island's corners round off its edges: kept clear of them.
-                    Details(state: state, tight: true)
+                    ExpandedDetails(state: state, stage: stage)
                         .padding(.horizontal, Expanded.inset)
                         .padding(.bottom, 6)
                 }
             } compactLeading: {
-                // A question hides the Done, as on the notch's wings.
-                if state.asking == 0, let done = state.doneAgent {
-                    AgentGlyph(agent: done, size: Compact.glyph)
-                } else {
-                    WorkingGlyphs(state: state)
-                }
+                CompactLeading(state: state, stage: stage)
             } compactTrailing: {
-                // 2026-12-05, 시안 A (idle from C): a bare count didn't say what it counted, and
-                // a question only turned it orange. No padding of their own on either side: the
-                // island's margin is the one inset for every state.
-                if state.asking > 0 {
-                    WaitingPill(count: state.asking)
-                } else if state.doneAgent != nil {
-                    DoneCheck(largest: Compact.glyph)
-                } else if state.working > 0, let since = state.sinceDate {
-                    Text(since, style: .timer)
-                        .font(.system(size: 14, weight: .semibold))
-                        .monospacedDigit()
-                        .multilineTextAlignment(.trailing)
-                        // A timer takes all the width it is offered: held to the island's side.
-                        .frame(width: 52, alignment: .trailing)
-                } else if state.working > 0 {
-                    Text("\(state.working)")
-                        .font(.system(size: 14, weight: .semibold))
-                        .monospacedDigit()
-                } else {
-                    UsageBars(lines: UsageLines.shown(state))
-                }
+                CompactTrailing(state: state, stage: stage)
             } minimal: {
-                Group {
-                    if state.asking > 0 {
-                        Image(systemName: "bubble.left.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(StatePalette.waiting)
-                    } else if state.doneAgent != nil {
-                        DoneCheck(largest: Compact.glyph)
-                    } else if let agent = WorkingGlyphs.agents(state).first {
-                        AgentGlyph(agent: agent, size: Compact.glyph)
-                    } else {
-                        RestMark()
-                    }
-                }
-                .frame(width: Compact.glyph, height: Compact.glyph)
+                MinimalMark(state: state, stage: stage)
             }
         }
     }
 }
 
-private struct LockScreenView: View {
+struct LockScreenView: View {
     let macName: String
     let state: AgentActivityAttributes.ContentState
     let stale: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        let stage = LiveStage(state, stale: stale)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
                 Image("Logo")
                     .resizable()
                     .frame(width: 18, height: 18)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                 Text(macName)
-                    .font(.subheadline.weight(.semibold))
+                    .fontWeight(.medium)
                     .lineLimit(1)
-                Spacer()
-                if stale {
-                    Text(L("맥 응답 없음", "Mac not answering"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 10) {
-                        Elapsed(since: state.sinceDate)
-                        MacBatteryLabel(state: state)
-                    }
-                    .font(.footnote)
-                }
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                MacBatteryLabel(state: state)
+                    .opacity(stale ? 0.56 : 1)
             }
-            Details(state: state)
+            .font(.footnote)
+            StageRow(state: state, stage: stage, timerWidth: 84)
+                .font(.title3)
+                .padding(.top, 11)
+            AgentCells(state: state, stage: stage)
+                .opacity(stale ? 0.56 : 1)
         }
-        .padding(16)
-        .foregroundStyle(scheme == .dark ? Color.white : IconPalette.ink)
+        .padding(.horizontal, 17)
+        .padding(.vertical, 15)
+        // The system cuts a Lock Screen activity off at 160 points.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        // `.secondary` set straight on a `Text` misses the second colour: set it after a view's
+        // modifier such as `lineLimit`.
+        .foregroundStyle(scheme == .dark ? Color.white : IconPalette.ink,
+                         scheme == .dark ? Color(red: 0.7, green: 0.76, blue: 0.91) : Color(red: 0.28, green: 0.36, blue: 0.52))
         // Opaque, in the content's own scheme: the system's tint let the wallpaper through, and a
         // tint of `.systemBackground` resolved light on an iPad whose card drew dark.
-        .background(LinearGradient(colors: scheme == .dark ? [IconPalette.night, IconPalette.sea] : [IconPalette.paper, IconPalette.mist],
-                                   startPoint: .top, endPoint: .bottom))
-        .opacity(stale ? 0.6 : 1)
+        .background(CardBackground(dark: scheme == .dark))
     }
 }
 
-private struct Details: View {
-    let state: AgentActivityAttributes.ContentState
-    /// The expanded island's 160 points: three agents, two usage lines and the shells line
-    /// ran over them.
-    var tight = false
+private struct CardBackground: View {
+    let dark: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: tight ? 6 : 10) {
-            HStack(spacing: 20) {
-                if state.working == 0, state.asking == 0 {
-                    Text(L("쉬는 중", "Idle"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+        LinearGradient(colors: dark
+                           ? [Color(red: 0.03, green: 0.07, blue: 0.21), Color(red: 0.04, green: 0.1, blue: 0.27), Color(red: 0.07, green: 0.15, blue: 0.36)]
+                           : [Color(red: 0.98, green: 0.99, blue: 1), Color(red: 0.89, green: 0.93, blue: 1)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                EllipticalGradient(colors: [dark ? Color(red: 0.24, green: 0.37, blue: 0.66).opacity(0.53) : Color(red: 0.8, green: 0.87, blue: 1), .clear],
+                                   center: UnitPoint(x: 0.93, y: -0.1), startRadiusFraction: 0, endRadiusFraction: 0.8)
+            }
+    }
+}
+
+struct ExpandedDetails: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
+
+    var body: some View {
+        let readings = UsageReading.shown(state)
+        VStack(alignment: .leading, spacing: 8) {
+            StageRow(state: state, stage: stage, timerWidth: 70)
+                .font(.headline)
+            if !readings.isEmpty {
+                Grid(horizontalSpacing: 7, verticalSpacing: 3) {
+                    ForEach(readings, id: \.agent) { UsageBar(reading: $0) }
                 }
-                ForEach(WorkingGlyphs.agents(state), id: \.self) { agent in
-                    HStack(spacing: 7) {
-                        AgentGlyph(agent: agent, size: tight ? 16 : 18)
-                        Text("\(state.count(agent))")
-                            .font(.system(size: tight ? 21 : 24, weight: .semibold))
-                            .monospacedDigit()
-                    }
+                .opacity(stage == .silent ? 0.56 : 1)
+            }
+        }
+        // The system cuts the expanded island off at 160 points.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+}
+
+/// The state on the left; the time, the sessions or the limit's window on the right.
+private struct StageRow: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
+    let timerWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                if let symbol = stage.symbol { Image(systemName: symbol) }
+                Text(stage.title)
+            }
+            .fontWeight(.bold)
+            .foregroundStyle(stage.tone)
+            .fixedSize()
+            if stage.showsWork, let extras = Self.extras(state) {
+                ViewThatFits(in: .horizontal) {
+                    Text(extras)
+                    if let shells = Self.shells(state) { Text(shells) }
+                    Color.clear.frame(width: 0, height: 0)
                 }
-                Spacer(minLength: 0)
-                // The expanded island has no room for a line under the usage: its rounded bottom
-                // cut "셸 1" off (user, 2026-12-06), so there it sits up here, beside the counts.
-                // Three agents and a question leave little: the whole line, else the shells alone, else nothing.
-                if tight, let extras = Self.extras(state) {
-                    ViewThatFits(in: .horizontal) {
-                        Text(extras)
-                        if let shells = Self.shellsOnly(state) { Text(shells) }
-                        Color.clear.frame(width: 0)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if case .working = stage {
+            if let since = state.sinceDate {
+                Text(since, style: .timer)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
                     .lineLimit(1)
-                }
-                // A question takes the time's place, as on the compact island.
-                if tight, state.asking == 0 { Elapsed(since: state.sinceDate).font(.subheadline) }
-                if state.asking > 0 { AskingTag(count: state.asking).fixedSize() }
+                    .minimumScaleFactor(0.7)
+                    // A timer takes all the width it is offered.
+                    .frame(width: timerWidth, alignment: .trailing)
             }
-            let lines = UsageLines.shown(state)
-            if !lines.isEmpty {
-                VStack(spacing: tight ? 4 : 6) {
-                    ForEach(lines, id: \.agent) { UsageLine(agent: $0.agent, usage: $0.usage) }
-                }
-            }
-            if !tight, let extras = Self.extras(state) {
-                Text(extras)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        } else if let note {
+            Text(note)
+                .font(.footnote.weight(.medium))
+                .fixedSize()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var note: String? {
+        switch stage {
+        case .asking: state.working > 0 ? sessionsText(state.working) : nil
+        case .done: state.working > 0 ? L("\(state.working)개 작업 중", "\(state.working) working") : nil
+        case .limit(_, let window): window.name
+        case .idle: UsageReading.windowName(UsageReading.shown(state))
+        case .silent, .working: nil
         }
     }
 
     private static func extras(_ state: AgentActivityAttributes.ContentState) -> String? {
         guard LiveActivityPrefs.shows(LiveActivityPrefs.extrasKey) else { return nil }
-        var parts: [String] = []
-        if let shells = state.shells, shells > 0 { parts.append(L("셸 \(shells)", shells == 1 ? "1 shell" : "\(shells) shells")) }
+        var parts = [shells(state)].compactMap { $0 }
         if let subagents = state.subagents, subagents > 0 {
             parts.append(L("서브에이전트 \(subagents)", subagents == 1 ? "1 subagent" : "\(subagents) subagents"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private static func shellsOnly(_ state: AgentActivityAttributes.ContentState) -> String? {
-        guard let shells = state.shells, shells > 0, state.subagents ?? 0 > 0 else { return nil }
+    private static func shells(_ state: AgentActivityAttributes.ContentState) -> String? {
+        guard let shells = state.shells, shells > 0 else { return nil }
         return L("셸 \(shells)", shells == 1 ? "1 shell" : "\(shells) shells")
     }
 }
 
-private enum UsageLines {
-    struct Line {
-        let agent: AgentGlyph.Agent
-        let usage: AgentActivityAttributes.Usage
-    }
-
-    static func shown(_ state: AgentActivityAttributes.ContentState) -> [Line] {
-        [(AgentGlyph.Agent.claude, state.claudeUsage, LiveActivityPrefs.claudeKey),
-         (.codex, state.codexUsage, LiveActivityPrefs.codexKey),
-         (.gemini, state.geminiUsage, LiveActivityPrefs.geminiKey)]
-            .compactMap { agent, usage, key in
-                guard let usage, LiveActivityPrefs.shows(key), usage.five != nil || usage.week != nil else { return nil }
-                return Line(agent: agent, usage: usage)
-            }
-    }
-}
-
-private struct UsageLine: View {
-    let agent: AgentGlyph.Agent
-    let usage: AgentActivityAttributes.Usage
+/// A column for each agent with a usage to show or a session at work.
+private struct AgentCells: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
 
     var body: some View {
-        let window = LiveActivityPrefs.window
-        let useWeek = window == .week || usage.five == nil
-        let percent = (useWeek ? usage.week : usage.five) ?? 0
-        let tier = useWeek ? usage.weekTier : usage.fiveTier
-        let landing = useWeek ? usage.weekAt : usage.fiveAt
+        let readings = UsageReading.shown(state)
+        let agents = [AgentGlyph.Agent.claude, .codex, .gemini].filter { agent in
+            readings.contains { $0.agent == agent } || sessions(agent) > 0
+        }
+        if !agents.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(agents, id: \.self) { agent in
+                    if agent != agents.first {
+                        Rectangle().fill(Color.primary.opacity(0.14)).frame(width: 1, height: 32)
+                    }
+                    cell(agent, readings.first { $0.agent == agent })
+                        .frame(maxWidth: .infinity, alignment: agents.count == 1 ? .leading : .center)
+                }
+            }
+            .padding(.top, 13)
+        }
+    }
+
+    private func sessions(_ agent: AgentGlyph.Agent) -> Int {
+        stage.showsWork ? state.count(agent) : 0
+    }
+
+    private func cell(_ agent: AgentGlyph.Agent, _ reading: UsageReading?) -> some View {
         HStack(spacing: 8) {
-            AgentGlyph(agent: agent, size: 11, lit: false)
-            Text(agent.name)
-                .font(.caption.weight(.medium))
-                .frame(width: 46, alignment: .leading)
-            GeometryReader { geo in
-                let color = Self.color(tier, percent: percent)
-                let used = geo.size.width * CGFloat(min(percent, 100)) / 100
-                let ahead = landing.map { geo.size.width * CGFloat(min($0, 100)) / 100 } ?? 0
-                ZStack(alignment: .leading) {
-                    Self.track
-                    if percent < 100, ahead > used + 2 {
-                        Capsule().fill(color.opacity(0.28)).frame(width: ahead)
-                    }
-                    if percent > 0 {
-                        Self.usedPart(color).frame(width: max(Self.height, used))
-                    }
-                }
+            if let reading {
+                UsageRing(reading: reading, size: 39, line: 2.9, glyph: 20)
+            } else {
+                AgentGlyph(agent: agent, size: 24, lit: false).frame(width: 39, height: 39)
             }
-            .frame(height: Self.height)
-            Text("\(percent)%")
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .frame(width: 36, alignment: .trailing)
-            if window == .both, !useWeek, let week = usage.week {
-                Text(L("주간 \(week)%", "wk \(week)%"))
-                    .font(.caption)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(reading.map { "\($0.percent)%" } ?? agent.name)
+                    .font(.callout.weight(.semibold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                Text(reading?.weekText ?? (sessions(agent) > 0 ? sessionsText(sessions(agent)) : agent.name))
+                    .font(.caption2.weight(.medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
-                    .frame(width: 54, alignment: .trailing)
             }
-        }
-    }
-
-    private static var glass: Bool { if #available(iOS 26, *) { true } else { false } }
-    private static var height: CGFloat { glass ? 8 : 5 }
-
-    /// Clear glass on iOS 26, as the app's bar. The fill is its own layer above the glass, so the
-    /// bar stays if the Lock Screen draws no glass.
-    private static var track: some View {
-        ZStack {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.clear.tint(Color(.systemBackground).opacity(0.2)), in: Capsule())
-            }
-            Capsule().fill(glass ? Color(.systemBackground).opacity(0.22) : Color.primary.opacity(0.15))
-        }
-    }
-
-    private static func usedPart(_ color: Color) -> some View {
-        ZStack {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.clear.tint(color.opacity(0.75)), in: Capsule())
-            }
-            Capsule().fill(glass ? color.opacity(0.6) : color)
-        }
-    }
-
-    /// The icon's lamp while easy, amber a bit fast, red fast or spent, as the notch's states.
-    static func color(_ tier: Int?, percent: Int) -> Color {
-        if percent >= 100 { return StatePalette.danger }
-        switch tier {
-        case 1: return StatePalette.waiting
-        case 2: return StatePalette.danger
-        default: return IconPalette.lamp
+            .minimumScaleFactor(0.8)
         }
     }
 }
 
-/// The compact island at rest: a bar for each agent shown, as tall as the share of its limit used,
-/// its icon under it so the bars can be told apart.
-private struct UsageBars: View {
-    let lines: [UsageLines.Line]
+struct CompactLeading: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 5) {
-            ForEach(lines, id: \.agent) { line in
-                let usage = line.usage
-                let useWeek = LiveActivityPrefs.window == .week || usage.five == nil
-                let percent = (useWeek ? usage.week : usage.five) ?? 0
-                VStack(spacing: 2) {
-                    ZStack(alignment: .bottom) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        // Nothing used, nothing drawn: a 3 pt grey stub read as a little used (user, 2026-12-06).
-                        if percent > 0 {
-                            Capsule()
-                                .fill(UsageLine.color(useWeek ? usage.weekTier : usage.fiveTier, percent: percent))
-                                .frame(height: max(3, Self.height * CGFloat(min(percent, 100)) / 100))
-                        }
-                    }
-                    .frame(width: 4, height: Self.height)
-                    AgentGlyph(agent: line.agent, size: 7, lit: false)
+        switch stage {
+        case .done(let agent), .limit(let agent, _): AgentGlyph(agent: agent, size: Compact.glyph)
+        case .asking, .working: WorkingGlyphs(agents: state.busyAgents)
+        case .silent, .idle: RestMark()
+        }
+    }
+}
+
+/// No padding of its own: the island's margin is the one inset for every state.
+struct CompactTrailing: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
+
+    var body: some View {
+        switch stage {
+        case .silent:
+            StageSymbol(name: "wifi.slash", size: Compact.glyph).foregroundStyle(.secondary)
+        case .asking(let count):
+            WaitingPill(count: count)
+        case .done:
+            StageSymbol(name: "checkmark", size: 14).foregroundStyle(StatePalette.done)
+        case .working(let count):
+            if let since = state.sinceDate {
+                Text(since, style: .timer)
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    // A timer takes all the width it is offered: held to the island's side.
+                    .frame(width: 52, alignment: .trailing)
+            } else {
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+            }
+        case .limit:
+            Text("100%")
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(StatePalette.danger)
+        case .idle:
+            HStack(spacing: 2) {
+                ForEach(UsageReading.shown(state), id: \.agent) {
+                    UsageRing(reading: $0, size: Compact.height, line: 1.8, glyph: 10, showsForecast: false)
                 }
             }
         }
     }
+}
 
-    /// With the icon under it, as tall as the other states' content.
-    private static let height: CGFloat = Compact.height - 9
+struct MinimalMark: View {
+    let state: AgentActivityAttributes.ContentState
+    let stage: LiveStage
+
+    var body: some View {
+        if let symbol = stage.symbol {
+            StageSymbol(name: symbol, size: Compact.glyph).foregroundStyle(stage.tone)
+        } else if let agent = state.busyAgents.first {
+            AgentGlyph(agent: agent, size: Compact.glyph)
+        } else {
+            RestMark()
+        }
+    }
+}
+
+/// Fitted to a set side: at a font's size some symbols run past the room the island gives and are cut.
+private struct StageSymbol: View {
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.bold)
+            .frame(width: size, height: size)
+    }
 }
 
 /// A question waiting: an amber pill with the count, in place of the timer.
@@ -343,56 +360,8 @@ private struct WaitingPill: View {
     }
 }
 
-/// The notch's green Done check (`DoneCheckmarkView`), drawn whole: an island can't play its stroke.
-private struct DoneCheck: View {
-    static let color = StatePalette.done
-    let largest: CGFloat
-
-    var body: some View {
-        GeometryReader { proxy in
-            let side = min(proxy.size.width, proxy.size.height)
-            let unit = side / 14
-            ZStack {
-                Circle()
-                    .inset(by: 0.8 * unit)
-                    .stroke(Self.color, lineWidth: 1.6 * unit)
-                Checkmark()
-                    .stroke(Self.color, style: StrokeStyle(lineWidth: 1.8 * unit, lineCap: .round, lineJoin: .round))
-                    .padding(3.8 * unit)
-            }
-            .frame(width: side, height: side)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .frame(idealWidth: largest, maxWidth: largest, idealHeight: largest, maxHeight: largest)
-    }
-
-    private struct Checkmark: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.55))
-            path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.minY + rect.height * 0.88))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.15))
-            return path
-        }
-    }
-}
-
-private struct AskingTag: View {
-    let count: Int
-
-    var body: some View {
-        Text(L("응답 대기 \(count)", "\(count) waiting"))
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(StatePalette.waiting)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(StatePalette.waiting.opacity(0.18), in: Capsule())
-    }
-}
-
-/// The Mac's battery (2026-12-04, 시안 C), top right in the expanded island and on the Lock Screen: a laptop, a green bolt on the adapter, the percent,
-/// red at 20% or less off the adapter. Nothing on a Mac without a battery.
+/// A laptop, a green bolt on the adapter, the percent, red at 20% or less off the adapter.
+/// Nothing on a Mac without a battery.
 private struct MacBatteryLabel: View {
     let state: AgentActivityAttributes.ContentState
 
@@ -409,47 +378,27 @@ private struct MacBatteryLabel: View {
                         .padding(.trailing, -2)
                 }
                 Text("\(percent)%")
-                    .fontWeight(.semibold)
+                    .fontWeight(.medium)
                     .monospacedDigit()
-                    .foregroundStyle(!plugged && percent <= 20 ? StatePalette.danger : Color.primary)
+                    .lineLimit(1)
+                    .foregroundStyle(!plugged && percent <= 20 ? AnyShapeStyle(StatePalette.danger) : AnyShapeStyle(.secondary))
             }
             .fixedSize()
         }
     }
 }
 
-private struct Elapsed: View {
-    let since: Date?
-
-    var body: some View {
-        if let since {
-            Text(since, style: .timer)
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: 70, alignment: .trailing)
-        }
-    }
-}
-
 private struct WorkingGlyphs: View {
-    let state: AgentActivityAttributes.ContentState
+    let agents: [AgentGlyph.Agent]
 
     private static let ring: CGFloat = 2
 
-    static func agents(_ state: AgentActivityAttributes.ContentState) -> [AgentGlyph.Agent] {
-        [AgentGlyph.Agent.claude, .codex, .gemini]
-            .filter { state.count($0) > 0 }
-            .sorted { state.count($0) > state.count($1) }
-    }
-
     var body: some View {
-        let agents = Self.agents(state)
         if agents.isEmpty {
             RestMark()
         } else {
-            // Overlapping, as the notch's wing stack: three side by side ran to the island's edge.
-            // The black ring parts them; the first one's ring lies outside the inset.
+            let names = agents.map(\.name).joined(separator: ", ")
+            // The black ring parts the overlapping icons; the first one's ring lies outside the inset.
             HStack(spacing: -5) {
                 ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
                     AgentGlyph(agent: agent, size: Compact.glyph)
@@ -459,11 +408,13 @@ private struct WorkingGlyphs: View {
                 }
             }
             .padding(.leading, -Self.ring)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L("\(names) 작업 중", "\(names) working"))
         }
     }
 }
 
-/// The compact island at rest with no limit shown: the app icon, small.
+/// The island at rest or out of touch: the app icon, small.
 private struct RestMark: View {
     var body: some View {
         Image("Logo")
@@ -482,27 +433,4 @@ enum Compact {
 /// The expanded island's one inset, its top corners and its bottom alike.
 enum Expanded {
     static let inset: CGFloat = 12
-}
-
-private extension AgentActivityAttributes.ContentState {
-    var doneAgent: AgentGlyph.Agent? {
-        switch done {
-        case "claude": .claude
-        case "codex": .codex
-        case "gemini": .gemini
-        default: nil
-        }
-    }
-
-    func count(_ agent: AgentGlyph.Agent) -> Int {
-        switch agent {
-        case .claude: claude
-        case .codex: codex
-        case .gemini: gemini
-        }
-    }
-}
-
-func L(_ korean: String, _ english: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
 }
