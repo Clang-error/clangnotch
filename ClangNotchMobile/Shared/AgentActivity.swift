@@ -60,7 +60,7 @@ enum LiveActivityPrefs {
     static let windowKey = "liveUsageWindow"
     static let extrasKey = "liveShowShells"
     static let alwaysOnKey = "liveAlwaysOn"
-    /// 알림 켜기: off, nothing comes, neither the Live Activity nor 한도 초기화 알림.
+    /// 알림 활성화: off, nothing comes, neither the Live Activity nor 한도 초기화 알림.
     static let alertsKey = "alertsOn"
     /// 다이내믹 아일랜드 표시하기: the Live Activity, which iOS shows on the Lock Screen and in the
     /// island together.

@@ -71,7 +71,7 @@ final class LiveActivityLink {
                                                 alwaysOn: LiveActivityPrefs.alwaysOn))
     }
 
-    /// 알림 켜기 or 다이내믹 아일랜드 표시하기 changed.
+    /// 알림 활성화 or 다이내믹 아일랜드 표시하기 changed.
     func runningChanged() async {
         if !LiveActivityPrefs.running { endAll() }
         await resendTokens()

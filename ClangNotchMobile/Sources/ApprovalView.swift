@@ -36,7 +36,7 @@ extension MobileApprovalSettled {
             return kind == .hold ? L("시간이 지나 차단됨", "Blocked: time ran out") : L("시간이 지나 맥의 승인 창으로 넘어감", "Time ran out: now asked on the Mac")
         case .expiredRan: return L("시간이 지나 실행됨", "Ran when the time was up")
         case .answered: return L("맥에서 이미 처리함", "Already answered on the Mac")
-        case .off: return L("맥에서 명령 승인이 꺼짐", "Command approval is off on the Mac")
+        case .off: return L("맥에서 명령 승인이 비활성화됨", "Command approval is off on the Mac")
         case .ended: return L("요청이 끝남", "The request is over")
         }
     }

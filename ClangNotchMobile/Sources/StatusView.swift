@@ -353,7 +353,7 @@ private struct SettingsSheet: View {
                     Toggle(L("화면 자동 꺼짐 방지", "Keep screen on"), isOn: $keepsAwake)
                 }
                 Section {
-                    Toggle(L("알림 켜기", "Notifications"), isOn: $alertsOn)
+                    Toggle(L("알림 활성화", "Notifications"), isOn: $alertsOn)
                     if alertsOn {
                         Toggle(Self.hasIsland ? L("다이내믹 아일랜드 표시하기", "Show in the Dynamic Island") : L("잠금화면에 표시하기", "Show on the Lock Screen"), isOn: $liveEnabled)
                             .padding(.leading, 18)
