@@ -229,7 +229,8 @@ enum CodexDaemonIPC {
         case "notLoaded" where rollout != nil:
             activity = last?["status"] as? String != "interrupted" ? .idle : wasStopped(rollout!) ? .stopped : .working
         case _ where rollout != nil: return nil
-        case "idle": activity = .idle
+        // The last turn failed, as at the usage limit: the next message starts one again.
+        case "idle", "systemError": activity = .idle
         case "active": activity = (status["activeFlags"] as? [String])?.isEmpty == false ? .asking : .working
         default: return nil
         }

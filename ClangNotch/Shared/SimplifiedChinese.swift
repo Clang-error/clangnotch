@@ -660,7 +660,7 @@ enum SimplifiedChinese {
         "Send iPhone alerts through the relay?": "要通过中继服务器发送 iPhone 提醒吗？",
         "Send to Notification Center": "发送到通知中心",
         "Sending": "正在发送",
-        "Sends messages written on a paired device to sessions. Codex sessions have to run in Rex or the Codex app.": "将已配对设备上撰写的消息发送到会话。Codex 会话需在 Rex 或 Codex 应用中运行。",
+        "Sends messages written on a paired device to sessions. Claude Code also needs the setting below.": "将已配对设备上撰写的消息发送到会话。Claude Code 还需开启下方的设置。",
         "Sends to Claude Code in any terminal. Adds a line to ~/.zshrc and applies to new zsh tabs. Turning it off removes the line.": "可发送到任意终端中运行的 Claude Code。会在 ~/.zshrc 中添加一行，对新打开的 zsh 标签页生效。关闭后会移除该行。",
         "Sent": "已发送",
         "Session list": "会话列表",

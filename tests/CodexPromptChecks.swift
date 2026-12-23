@@ -117,11 +117,13 @@ struct CodexPromptChecks {
         reset()
         expect(send("0") == .refused(.init(activity: .idle, lastTurn: "1")) && daemon.starts == 0, "Another turn since")
         for (what, status) in [("Working", ["type": "active"]), ("Asking", ["type": "active", "activeFlags": ["waitingOnApproval"]]),
-                               ("Unknown state", ["type": "systemError"])] as [(String, [String: Any])] {
+                               ("Unknown state", ["type": "other"])] as [(String, [String: Any])] {
             reset { var thread = $0; thread["status"] = status; return thread }
             guard case .refused = send() else { fatalError(what) }
             expect(daemon.starts == 0, what)
         }
+        reset { var thread = $0; thread["status"] = ["type": "systemError"]; return thread }
+        expect(CodexDaemonIPC.threadState("t", socketPath: daemon.path) == .init(activity: .idle, lastTurn: "1"), "After a failed turn")
         for (key, value) in [("ephemeral", true), ("canAcceptDirectInput", false), ("threadSource", "thread_title")] as [(String, Any)] {
             reset { var thread = $0; thread[key] = value; return thread }
             expect(send() == .refused(nil) && daemon.starts == 0, key)

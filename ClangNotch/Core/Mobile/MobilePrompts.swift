@@ -4,8 +4,8 @@ import Foundation
 
 /// Messages from ClangNotch Mobile (`POST /prompt`), off until 모바일 앱에서 메시지 보내기 is on.
 /// Claude Code takes them typed into its prompt box, where it runs under the terminal helper
-/// (`TerminalLink`); Codex through the server its TUI in Rex shares, or the queue the Codex app takes
-/// messages from.
+/// (`TerminalLink`); Codex through the server its TUIs share, or the queue the Codex app takes messages
+/// from.
 /// A message's text is kept nowhere and never logged.
 @MainActor
 final class MobilePrompts {

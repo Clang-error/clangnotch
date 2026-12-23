@@ -16,8 +16,8 @@ struct MobileSettingsTab: View {
                     .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
                     SettingToggle(L("모바일 앱에서 메시지 보내기", "Messages from the mobile app"),
-                                  L("연결된 기기에서 쓴 메시지를 세션으로 전송. Codex는 Rex나 Codex 앱에서 실행한 세션만 가능.",
-                                    "Sends messages written on a paired device to sessions. Codex sessions have to run in Rex or the Codex app."),
+                                  L("연결된 기기에서 쓴 메시지를 세션으로 전송. Claude Code는 아래 설정도 켜야 함.",
+                                    "Sends messages written on a paired device to sessions. Claude Code also needs the setting below."),
                                   isOn: $settings.mobilePrompts)
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
                         .settingsRow("mobilePrompts")
@@ -52,8 +52,8 @@ struct MobileSettingsTab: View {
                 } header: {
                     Text(L("에이전트별 지원 범위", "Support by agent"))
                 } footer: {
-                    Text(L("메시지는 새로 연 zsh 탭에서 시작한 터미널 세션부터 받으며, tmux 안의 세션은 받지 않음.",
-                           "Terminal sessions take messages once started in a new zsh tab, except inside tmux."))
+                    Text(L("Claude Code는 새로 연 zsh 탭에서 시작한 세션부터 메시지를 받으며, tmux 안의 세션은 받지 않음.",
+                           "Claude Code takes messages in sessions started in a new zsh tab, except inside tmux."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

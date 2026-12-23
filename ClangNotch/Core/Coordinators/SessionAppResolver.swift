@@ -378,7 +378,7 @@ enum SessionAppResolver {
 
     // MARK: - Messages from the phone
 
-    /// The Codex TUI in Rex that has a thread open: its process, and its connection to the server.
+    /// The Codex TUI that has a thread open: its process, and its connection to the server.
     struct CodexScreen: Equatable, Sendable {
         let pid: pid_t
         let started: Date
@@ -388,7 +388,7 @@ enum SessionAppResolver {
         let opened: Double
     }
 
-    /// nil unless the log still tells which TUI opened the thread, and it runs in Rex.
+    /// nil unless the log still tells which TUI opened the thread.
     static func codexScreen(sessionId: String, cwd: String) -> CodexScreen? {
         guard UUID(uuidString: sessionId) != nil else { return nil }
         let folder = URL(fileURLWithPath: cwd).standardizedFileURL.path
@@ -403,8 +403,7 @@ enum SessionAppResolver {
                     or feedback_log_body like 'app_server.request{%app_server.connection_id=\(connection) %')
                 """)
             guard let date = TimeInterval(first).map(Date.init(timeIntervalSince1970:)),
-                  let pid = lastStarted(clients, before: date), let started = startDate(pid: pid),
-                  terminal(pid: pid)?.rexPane != nil else { continue }
+                  let pid = lastStarted(clients, before: date), let started = startDate(pid: pid) else { continue }
             // A client that had connected by then has its own connection: this one's TUI is gone.
             let others = codexLog("""
                 select count(*) from logs where process_uuid = '\(server)'
