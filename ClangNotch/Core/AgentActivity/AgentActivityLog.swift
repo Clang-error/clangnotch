@@ -99,6 +99,8 @@ final class AgentActivityLog: ObservableObject {
     private static let terminalKey = "agentActivityLastTerminal"
     private static let finishesKey = "agentActivityFinishes"
     private static let keptFinishes = 20
+    /// Past those, the last finish of each session: ClangNotch Mobile still opens it.
+    private static let keptSessions = 60
     private static let keptDays = 7
 
     private init() {
@@ -166,8 +168,19 @@ final class AgentActivityLog: ObservableObject {
         let entry = Finish(agent: agent, sessionId: turn.sessionId, conversationId: conversationId, title: title,
                            folder: folder, model: model, inApp: inApp, headline: turn.headline, finished: Date(),
                            transcript: transcript?.path)
-        finishes = Array(([entry] + finishes).prefix(Self.keptFinishes))
+        finishes = Self.kept([entry] + finishes)
         save()
+    }
+
+    /// What the notch shows.
+    var latestFinishes: [Finish] { Array(finishes.prefix(Self.keptFinishes)) }
+
+    private static func kept(_ entries: [Finish]) -> [Finish] {
+        var sessions: Set<String> = []
+        return entries.enumerated().filter { index, entry in
+            let isLast = sessions.insert(entry.sessionKey).inserted
+            return index < keptFinishes || isLast && sessions.count <= keptSessions
+        }.map(\.element)
     }
 
     /// Replayed history must never come here: callers count only lines that arrive while the app runs.

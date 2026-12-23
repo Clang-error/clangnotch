@@ -211,6 +211,10 @@ checks = [
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                     "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
+    ("ActivityEventsChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                                *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
+                                  for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
+                                *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
     ("MobileTranscriptChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],

@@ -660,6 +660,36 @@ struct MobileActivity: Codable, Equatable {
     var today: MobileToday?
     /// What became of the approvals, newest first; nil while the Mac's switch is off, or from an older Mac.
     var approvals: [MobileApprovalRecord]?
+    /// The last seven days' events, newest first, `finished` among them; nil from an older Mac.
+    var events: [MobileEvent]?
+}
+
+/// Something that happened in a session, as its conversation file says.
+struct MobileEvent: Codable, Equatable, Identifiable {
+    enum Kind: String {
+        case started, finished
+        /// The person stopped it.
+        case stopped
+        case failed
+        case asked
+        case build, test
+        /// Another session's answer came along; `text` names that session.
+        case passed
+    }
+
+    var id: String
+    /// As `MobileSession.id`.
+    var session: String
+    var agent: MobileAgent
+    var title: String
+    /// A `Kind`; one a newer Mac says is passed over.
+    var kind: String
+    var text: String?
+    /// Of a build or a test run.
+    var ok: Bool?
+    var passed: Int?
+    var failed: Int?
+    var at: Date
 }
 
 /// A session that finished its work (`AgentActivityLog.Finish`).

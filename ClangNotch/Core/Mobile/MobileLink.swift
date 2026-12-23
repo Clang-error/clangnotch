@@ -185,7 +185,7 @@ final class MobileLink: ObservableObject {
         case ("GET", "/activity"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
-            return Self.reply(activity(), ifNoneMatch: request.ifNoneMatch)
+            return Self.reply(await activity(), ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/transcript"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -636,7 +636,7 @@ final class MobileLink: ObservableObject {
     /// nil while 배터리 잔량 is off.
     /// Asks the ledger to read on (at most once a minute) and gives what it has: the phone asks
     /// only while one of its agent pages shows.
-    private func activity() -> MobileActivity {
+    private func activity() async -> MobileActivity {
         let store = TokenLedgerStore.shared
         store.refresh()
         let settings = AppSettings.shared
@@ -659,7 +659,27 @@ final class MobileLink: ObservableObject {
         }
         return MobileActivity(days: days, reading: store.isReading, finished: finished,
                               today: MobileToday(sessions: today.sessions, seconds: today.seconds),
-                              approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil)
+                              approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil,
+                              events: await events(finished))
+    }
+
+    /// Of the sessions `status()` lists and those that finished before. One whose file can't say
+    /// (Gemini's, over SSH) has only its finishes.
+    private func events(_ finished: [MobileFinish]) async -> [MobileEvent] {
+        var sessions: [ActivityEvents.Session] = [], seen: Set<String> = []
+        let listed = status().sessions.map { (id: $0.id, agent: $0.agent, title: $0.title ?? $0.project) }
+        for (id, agent, title) in listed + finished.map({ ($0.session, $0.agent, $0.title) }) where seen.insert(id).inserted {
+            guard !HiddenSessions.contains(Self.split(id).session), let source = transcriptSource(id) else { continue }
+            sessions.append(.init(id: id, agent: agent, title: title, source: source))
+        }
+        let reading = await ActivityEvents.shared.read(sessions)
+        let rest = finished.filter { finish in
+            !HiddenSessions.contains(Self.split(finish.session).session) && reading.since[finish.session].map { finish.finished < $0 } ?? true
+        }.map {
+            MobileEvent(id: $0.id, session: $0.session, agent: $0.agent, title: $0.title, kind: MobileEvent.Kind.finished.rawValue,
+                        text: $0.headline, at: $0.finished)
+        }
+        return Array((reading.events + rest).sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }.prefix(ActivityEvents.most))
     }
 
     private func battery() -> MobileBattery? {

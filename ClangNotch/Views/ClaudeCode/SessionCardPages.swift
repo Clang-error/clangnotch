@@ -317,8 +317,8 @@ struct SessionCardPages<Sessions: View>: View {
     // MARK: 완료 기록
 
     private var finished: some View {
-        let hidden = log.finishes.count - Self.shownFinishes
-        let entries = showsAllFinishes ? log.finishes : Array(log.finishes.prefix(Self.shownFinishes))
+        let finishes = log.latestFinishes, hidden = finishes.count - Self.shownFinishes
+        let entries = showsAllFinishes ? finishes : Array(finishes.prefix(Self.shownFinishes))
         return VStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 {
