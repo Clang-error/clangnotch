@@ -14,7 +14,7 @@
 
 <p align="center">
   <strong>谁想直接在刘海里盯着 Agent 干活？🗣️🗣️</strong><br>
-  在刘海里直接回复 Claude Code、Codex 和 Gemini，在危险命令执行前将其拦截，还能在 iPhone 灵动岛上实时查看进度。
+  在刘海里直接回复 Claude Code、Codex 和 Gemini，在危险命令执行前将其拦截，还能在 iPhone 上继续工作。
 </p>
 
 <p align="center">
@@ -41,7 +41,7 @@
 - 支持 Claude Code（CLI、桌面客户端、VS Code）、Codex（CLI、桌面客户端）和 Gemini（Antigravity CLI 及应用）。直接读取它们本地已生成的会话文件，开箱即用，无需配置
 - 刘海收起时显示当前运行的工具，回复完成或 Agent 等待你回应时会滑出下拉卡片
 - 查看 5 小时和每周额度、每日 Token 用量以及 SSH 远程主机上的会话
-- 搭配 ClangNotch Mobile（测试版），在 iPhone 上也能同步查看
+- 搭配 ClangNotch Mobile（测试版），在 iPhone 和 iPad 上也能使用：发送消息、回答问题、审批命令
 
 ## 刘海里的更多功能
 
@@ -155,7 +155,7 @@ Mac 电量分别降至 20% 和 10% 时，也会以同样方式弹出低电量下
 
 ## ClangNotch Mobile（测试版）
 
-通过 Tailscale 扫码配对，在 iPhone 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容并回答问题。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上）。
+通过 Tailscale 扫码配对，在 iPhone 和 iPad 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容、回答问题，或发送带照片的消息。无需回到 Mac 前即可批准或拒绝命令。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上，发送消息和命令审批需 2.3.0 及以上）。
 
 <p align="center">
   <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
