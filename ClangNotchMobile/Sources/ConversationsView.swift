@@ -94,9 +94,7 @@ struct ConversationsView: View {
                     RefreshButton(title: L("모두 새로고침", "Refresh All"), running: !refreshing.isEmpty) { refreshes += 1 }
                 }
             }
-            if shown.count < Self.most, !others.isEmpty || link.workspaces.last.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) { adder }
-            }
+            ToolbarItem(placement: .topBarTrailing) { adder }
         }
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $picking) {
@@ -106,6 +104,7 @@ struct ConversationsView: View {
             }
         }
         .onChange(of: shown, initial: true) { link.workspaces.noteLast(shown) }
+        .task { await link.refreshActivity() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                   let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
@@ -142,20 +141,31 @@ struct ConversationsView: View {
         }
     }
 
-    private var others: [MobileSession] {
-        (link.status?.sessions ?? []).filter { $0.hasTranscript && !shown.contains($0.id) }
-    }
-
     private var adder: some View {
-        Menu {
-            Section(L("함께 볼 세션", "Show beside it")) {
-                ForEach(others) { session in
-                    Button {
-                        enlarged = nil
-                        shown.append(session.id)
-                    } label: {
-                        Text(session.title ?? session.project)
-                        Text([session.agent.name, session.title == nil ? nil : session.project].compactMap { $0 }.joined(separator: " · "))
+        let full = shown.count >= Self.most
+        let now = (link.status?.sessions ?? []).filter { !shown.contains($0.id) }
+        let past = link.pastSessions.filter { !shown.contains($0.session) }
+        return Menu {
+            if full {
+                Section { Button(L("\(Self.most)개까지 함께 볼 수 있음", "Shows \(Self.most) at most")) {}.disabled(true) }
+            } else if now.isEmpty, past.isEmpty {
+                Section { Button(L("추가할 세션 없음", "No session to add")) {}.disabled(true) }
+            }
+            if !now.isEmpty {
+                Section(L("현재 세션", "Current Sessions")) {
+                    ForEach(now) { session in
+                        add(session.id, session.title ?? session.project,
+                            session.hasTranscript ? [session.agent.name, session.title == nil ? nil : session.project].compactMap { $0 }.joined(separator: " · ")
+                                : L("SSH 세션은 맥에 대화가 없음", "An SSH session's conversation isn't on the Mac"))
+                            .disabled(full || !session.hasTranscript)
+                    }
+                }
+            }
+            if !past.isEmpty {
+                Section(L("최근 기록", "Recent History")) {
+                    ForEach(past) { finish in
+                        add(finish.session, finish.title, "\(finish.agent.name) · \(finish.finished.formatted(.relative(presentation: .named)))")
+                            .disabled(full)
                     }
                 }
             }
@@ -163,7 +173,19 @@ struct ConversationsView: View {
         } label: {
             Image(systemName: Self.most == 2 ? "rectangle.split.1x2" : "rectangle.split.2x2")
         }
+        // In the order written: from the bottom of the screen iOS would turn it over.
+        .menuOrder(.fixed)
         .accessibilityLabel(L("분할 화면", "Split View"))
+    }
+
+    private func add(_ session: String, _ title: String, _ detail: String) -> some View {
+        Button {
+            enlarged = nil
+            if !shown.contains(session), shown.count < Self.most { shown.append(session) }
+        } label: {
+            Text(title)
+            Text(detail)
+        }
     }
 
     /// To the session an answer was passed to, for the person's own words.

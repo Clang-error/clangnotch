@@ -9,6 +9,8 @@ struct PromptDraft: Equatable {
         case typed
         /// Only its beginning does.
         case part
+        /// The conversation has a prompt that is only its beginning, this much of it.
+        case cut(percent: Int)
         case offline
     }
 
@@ -34,11 +36,31 @@ struct PromptDraft: Equatable {
         var state: State
         /// How often the conversation showed this text before.
         let seen: Int
+        /// By the Mac's clock, as the conversation's times are.
+        let begun: Date
+        /// The conversation's newest prompt then.
+        var last: Date?
         var ended: Date?
+
+        /// It stays where it was sent, and the conversation goes on under it; any other waits at the end.
+        var stays: Bool {
+            switch state {
+            case .failed, .unknown: true
+            case .sending, .taken: false
+            }
+        }
+    }
+
+    /// A prompt of the conversation.
+    struct Prompt {
+        let text: String
+        let at: Date?
     }
 
     /// Delivered together with others it never shows as itself.
     private static let longest: TimeInterval = 15
+    /// A shorter beginning can be another message of the person's.
+    private static let shortestCut = 40
 
     var text = ""
     /// Another session's answer that goes along, apart from the text.
@@ -100,8 +122,9 @@ struct PromptDraft: Equatable {
     }
 
     /// `place`: a turn's own `target`, which takes one message; nil for a queue, which takes more.
-    mutating func begin(_ id: String, text message: String, photos: [Photo] = [], place: String?, seen: Int) {
-        outgoing.append(.init(id: id, text: message, photos: photos, state: .sending, seen: seen))
+    mutating func begin(_ id: String, text message: String, photos: [Photo] = [], place: String?, seen: Int,
+                        at begun: Date = Date(), last: Date? = nil) {
+        outgoing.append(.init(id: id, text: message, photos: photos, state: .sending, seen: seen, begun: begun, last: last))
         if let place { spent = place }
     }
 
@@ -113,8 +136,8 @@ struct PromptDraft: Equatable {
     }
 
     /// One that left the Mac's queue without being delivered.
-    mutating func add(_ text: String, _ state: Outgoing.State, seen: Int) {
-        outgoing.append(.init(id: UUID().uuidString, text: text, state: state, seen: seen))
+    mutating func add(_ text: String, _ state: Outgoing.State, seen: Int, at begun: Date = Date()) {
+        outgoing.append(.init(id: UUID().uuidString, text: text, state: state, seen: seen, begun: begun))
     }
 
     mutating func remove(_ id: String) {
@@ -122,15 +145,42 @@ struct PromptDraft: Equatable {
     }
 
     /// `shown`: how often the conversation and its queue show a text now. One in doubt is settled
-    /// only by being there.
-    mutating func settle(at now: Date = Date(), shown: (String) -> Int) {
+    /// only by being there, and one the conversation has only the beginning of says so.
+    mutating func settle(at now: Date = Date(), prompts: [Prompt] = [], shown: (String) -> Int) {
+        for index in outgoing.indices {
+            switch outgoing[index].state {
+            case .taken, .unknown, .failed(.typed), .failed(.part):
+                if shown(outgoing[index].text) <= outgoing[index].seen, let percent = Self.cut(outgoing[index], in: prompts) {
+                    outgoing[index].state = .failed(.cut(percent: percent))
+                }
+            case .sending, .failed: break
+            }
+        }
         outgoing.removeAll { message in
             switch message.state {
             case .taken: shown(message.text) > message.seen || now.timeIntervalSince(message.ended ?? now) > Self.longest
-            case .unknown, .failed(.typed): shown(message.text) > message.seen
+            case .unknown, .failed(.typed), .failed(.part), .failed(.cut): shown(message.text) > message.seen
             case .sending, .failed: false
             }
         }
+    }
+
+    /// How much of it a prompt that came after it has, when that is only its beginning.
+    private static func cut(_ message: Outgoing, in prompts: [Prompt]) -> Int? {
+        let whole = plain(message.text)
+        // The conversation's times have no fractions.
+        let part = prompts.lazy.filter { $0.at.map { $0 > message.last ?? .distantPast && $0 >= message.begun.addingTimeInterval(-2) } ?? false }
+            // Cut within a letter, it ends in what stands for a broken one.
+            .map { String(plain($0.text).reversed().drop { $0 == "\u{FFFD}" }.reversed()) }.first { $0.count >= shortestCut && $0.count < whole.count && whole.hasPrefix($0) }
+        return part.map { max(1, $0.count * 100 / whole.count) }
+    }
+
+    /// Where among the conversation's rows, by their times, one sent `begun` stands. A row without
+    /// a time is as old as the one before it.
+    static func place(_ begun: Date, among times: [Date?]) -> Int {
+        times.lastIndex { $0.map { $0 <= begun } ?? false }.map { last in
+            last + 1 + times[(last + 1)...].prefix { $0 == nil }.count
+        } ?? 0
     }
 
     mutating func edit(_ item: String, text waiting: String) {

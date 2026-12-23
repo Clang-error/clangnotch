@@ -111,9 +111,64 @@ struct MobilePromptChecks {
         await ledger()
         versions()
         drafts()
+        cut()
         queue()
         passed()
         print("MobilePromptChecks: all passed")
+    }
+
+    /// A message of 1885 bytes of which the session got the first 1195.
+    static func cut() {
+        let sentence = "세션 목록과 기록을 나누고, 보내지 못한 글은 보낸 자리에 그대로 둔다. "
+        func bytes(_ count: Int) -> String {
+            var text = ""
+            var next = String(repeating: sentence, count: 40).makeIterator()
+            while let character = next.next(), text.utf8.count + String(character).utf8.count <= count { text.append(character) }
+            return text + String(repeating: ".", count: count - text.utf8.count)
+        }
+        let whole = bytes(1885), start = Date(timeIntervalSince1970: 1_000_000)
+        let part = String(decoding: whole.utf8.prefix(1195), as: UTF8.self)
+        expect(whole.utf8.count == 1885 && part.hasSuffix("\u{FFFD}"), "Cut within a letter")
+
+        typealias State = PromptDraft.Outgoing.State
+        func settled(_ state: State, _ prompts: [(String, TimeInterval)], last: TimeInterval? = nil, after: TimeInterval = 1) -> PromptDraft {
+            var draft = PromptDraft()
+            draft.begin("a", text: whole, place: "1", seen: 0, at: start, last: last.map { start + $0 })
+            draft.end("a", state, at: start)
+            draft.settle(at: start + after, prompts: prompts.map { .init(text: $0.0, at: start + $0.1) }) { text in
+                prompts.count { PromptDraft.same($0.0, text) }
+            }
+            return draft
+        }
+        for state in [State.taken, .unknown, .failed(.part), .failed(.typed)] {
+            let draft = settled(state, [(part, 1)], after: 900)
+            guard case .failed(.cut(let percent))? = draft.outgoing.first?.state else { fatalError("\(state): only a part arrived") }
+            expect((60...66).contains(percent) && draft.outgoing[0].text == whole && draft.outgoing.count == 1, "It keeps the whole text")
+            expect(settled(state, [(part, 1), (whole, 2)]).outgoing.isEmpty, "The whole one came after all")
+        }
+        expect(settled(.failed(.part), []).outgoing.map(\.state) == [.failed(.part)], "In the prompt box only: not the same as arrived")
+        expect(settled(.failed(.offline), [(part, 1)]).outgoing.map(\.state) == [.failed(.offline)], "Never left the phone")
+        expect(settled(.unknown, [(part, -60)]).outgoing.map(\.state) == [.unknown], "An older prompt with the same beginning")
+        expect(settled(.unknown, [(part, -1)], last: -1).outgoing.map(\.state) == [.unknown], "The one that was there already")
+        expect(settled(.unknown, [(String(whole.prefix(8)), 1)]).outgoing.map(\.state) == [.unknown], "Too short to tell")
+        expect(settled(.unknown, [(part + " 끝", 1)]).outgoing.map(\.state) == [.unknown], "Another message")
+
+        var draft = settled(.taken, [(part, 1)])
+        draft.takeBack(draft.outgoing[0].text)
+        draft.remove("a")
+        expect(draft.text == whole.trimmingCharacters(in: .whitespaces) || draft.text == whole, "Taken back whole")
+
+        // Sent at 10; the answer at 20 goes under it.
+        let times: [Date?] = [0, 5, nil, 20, nil].map { $0.map { start + $0 } }
+        expect(PromptDraft.place(start + 10, among: times) == 3 && PromptDraft.place(start + 30, among: times) == 5, "By time")
+        expect(PromptDraft.place(start - 1, among: times) == 0 && PromptDraft.place(start, among: []) == 0, "Before them all")
+        let kinds: [(State, Bool)] = [(.sending, false), (.taken, false), (.unknown, true), (.failed(.offline), true), (.failed(.cut(percent: 63)), true)]
+        for (state, stays) in kinds {
+            draft = PromptDraft()
+            draft.begin("b", text: "x", place: nil, seen: 0)
+            draft.end("b", state)
+            expect(draft.outgoing[0].stays == stays, "\(state)")
+        }
     }
 
     static func drafts() {

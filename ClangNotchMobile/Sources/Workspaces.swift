@@ -50,12 +50,19 @@ extension MacLink {
             ?? session.split(separator: ":", maxSplits: 1).first.flatMap { MobileAgent(rawValue: String($0)) }
     }
 
-    /// What a split view opens with: the last one, else the sessions that need the person first.
+    /// The sessions of 기록 that open and are off the list, the one that finished last first.
+    var pastSessions: [MobileFinish] {
+        var seen = Set((status?.sessions ?? []).filter(\.hasTranscript).map(\.id))
+        return (activity?.finished ?? []).filter { $0.opens == true && seen.insert($0.session).inserted }
+    }
+
+    /// What a split view opens with: the last one, else the sessions that need the person first,
+    /// then past ones up to two.
     var splitStart: [String] {
         let last = workspaces.last.filter(opens)
         if last.count > 1 { return Array(last.prefix(ConversationsView.most)) }
-        let sessions = (status?.sessions ?? []).filter(\.hasTranscript)
-        return Array(sessions.prefix(ConversationsView.most).map(\.id))
+        let sessions = (status?.sessions ?? []).filter(\.hasTranscript).prefix(ConversationsView.most).map(\.id)
+        return sessions + pastSessions.prefix(max(0, 2 - sessions.count)).map(\.session)
     }
 }
 
@@ -116,10 +123,11 @@ struct WorkspaceSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .task { await link.refreshActivity() }
     }
 
     private var suggested: String {
-        let projects = shown.compactMap { id in link.status?.sessions.first { $0.id == id }?.project }
+        let projects = shown.compactMap { id in link.status?.sessions.first { $0.id == id }?.project ?? link.activity?.finished?.first { $0.session == id }?.title }
         return projects.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(2).joined(separator: ", ")
     }
 

@@ -1,60 +1,48 @@
 import SwiftUI
 
-/// The 에이전트 tab, as the open notch: the header's counts, then 전체 (every agent's limits and
-/// sessions, 요약) or an agent's page (its limits, sessions at work, 토큰 and 작업량).
+/// The 에이전트 tab: 세션 (the limits, then the sessions by what they need), 기록 (what happened in
+/// them) and 통계, of every agent or one. Where it is wide 기록 stands beside the sessions.
 struct StatusView: View {
     let link: MacLink
+    enum Page: String, CaseIterable {
+        case sessions, history, stats
+
+        var title: String {
+            switch self {
+            case .sessions: L("세션", "Sessions")
+            case .history: L("기록", "History")
+            case .stats: L("통계", "Stats")
+            }
+        }
+    }
+
     @AppStorage("agentsLimitWindow") private var limitWindow = "five"
-    @AppStorage("agentsActivityUnit") private var activityUnit = "day"
+    @AppStorage("historyOrder") private var order = HistoryOrder.session
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.hidesTabBar) private var hidesTabBar
-    @State private var page: MobileAgent? = Self.firstPage
+    @Environment(\.tabBarHeight) private var tabBarHeight
+    @State private var page = Self.firstPage
+    @State private var picked: MobileAgent? = Self.firstAgent
     @State private var path: [AgentsRoute] = Self.firstRoute
-    /// Questions whose NEEDS YOU card was closed here; the Mac's own card stays.
-    @State private var dismissed: Set<String> = []
+    @State private var wide = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let status = link.status {
-                        AgentsHeader(sessions: status.sessions)
-                        let agents = Self.agents(status)
-                        if agents.count > 1 {
-                            AgentPageBar(agents: agents, page: $page)
-                        }
-                        needsYou(status, agent: page.flatMap { agents.contains($0) ? $0 : nil })
-                        if let agent = page, agents.contains(agent) {
-                            agentPage(agent, status)
-                        } else {
-                            overview(status)
-                        }
-                    }
-                    FetchedLine(link: link, fetchedAt: \.fetchedAt)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+            Group {
+                if let status = link.status {
+                    let agents = Self.agents(status), agent = picked.flatMap { agents.contains($0) ? $0 : nil }
+                    if wide { columns(status, agents, agent) } else { column(status, agents, agent) }
+                } else {
+                    ScrollView { UpdatedLine(link: link).frame(maxWidth: .infinity).tabPage() }
                 }
-                .tabPage()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= TwoColumns.width } action: { wide = $0 }
             .background { ScreenWash() }
-            .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
+            .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
-            .toolbar {
-                if sizeClass == .regular {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink(value: AgentsRoute.dashboard) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "rectangle.3.group")
-                                Text(L("대시보드", "Dashboard"))
-                            }
-                            .font(TextStep.title)
-                            .padding(.horizontal, 6)
-                        }
-                    }
-                }
-            }
+            .toolbar { bar }
             .navigationDestination(for: AgentsRoute.self) { route in
                 switch route {
                 case .dashboard: DashboardView(link: link)
@@ -63,45 +51,196 @@ struct StatusView: View {
                 case .split(let sessions): ConversationsView(link: link, sessions: sessions, open: open)
                 }
             }
-            .refreshable { await link.refresh() }
-            // 전체 reads it too: the latest finishes, today and the week's tokens.
-            .task(id: page) {
+            .refreshable {
+                await link.refresh()
+                await link.refreshActivity()
+            }
+            // Anew when a session begins, asks or ends: that is an event.
+            .task(id: link.status?.sessions.map { "\($0.id)\($0.state.rawValue)" }) {
                 while !Task.isCancelled {
                     await link.refreshActivity()
                     try? await Task.sleep(for: .seconds(link.activity?.reading == true ? 5 : 60))
                 }
             }
         }
+        .modifier(CopiedToast(count: link.copiedID))
         .onChange(of: path.isEmpty, initial: true) { hidesTabBar.wrappedValue = !path.isEmpty }
     }
 
-    /// `-demoPage claude` (or codex, gemini) in a DEBUG build.
-    private static var firstPage: MobileAgent? {
-        #if DEBUG
-        let arguments = CommandLine.arguments
-        if let index = arguments.firstIndex(of: "-demoPage"), index + 1 < arguments.count {
-            return MobileAgent(rawValue: arguments[index + 1])
+    private var name: String { link.status?.macName ?? link.mac?.name ?? "Mac" }
+
+    @ToolbarContentBuilder
+    private var bar: some ToolbarContent {
+        let agents = link.status.map(Self.agents) ?? []
+        // The title stands at the left; the middle is the filter's, where there is room for it.
+        ToolbarItem(placement: .principal) {
+            if wide, agents.count > 1 { AgentPageBar(agents: agents, page: $picked).frame(width: 420) } else { Color.clear.frame(width: 1, height: 1) }
         }
-        #endif
-        return nil
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarLeading) { macName }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { macName }
+        }
+        if sizeClass == .regular {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: AgentsRoute.dashboard) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.3.group")
+                        Text(L("대시보드", "Dashboard"))
+                    }
+                    .font(TextStep.title)
+                    .padding(.horizontal, 6)
+                }
+            }
+        }
     }
 
-    /// `-demoSession 2` opens a demo session's conversation, in a DEBUG build.
+    private var macName: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(link.fetchError == nil ? StatePalette.done : StatePalette.danger)
+                .frame(width: 7, height: 7)
+            Text(name).font(.headline).lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    private func column(_ status: MobileStatus, _ agents: [MobileAgent], _ agent: MobileAgent?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                heading
+                if agents.count > 1 { AgentPageBar(agents: agents, page: $picked) }
+                switch page {
+                case .sessions:
+                    limits(status, agent)
+                    SessionGroups(link: link, status: status, agent: agent)
+                case .history: HistoryList(link: link, agent: agent, order: order)
+                case .stats:
+                    TodayStats(link: link, agent: agent)
+                    AllLimits(usage: status.usage, agent: agent)
+                    TokenStats(link: link, agent: agent)
+                }
+            }
+            .tabPage()
+        }
+    }
+
+    private func columns(_ status: MobileStatus, _ agents: [MobileAgent], _ agent: MobileAgent?) -> some View {
+        VStack(spacing: 6) {
+            heading.padding(.horizontal, 28)
+            HStack(spacing: 0) {
+                side {
+                    switch page {
+                    case .sessions:
+                        limits(status, agent)
+                        SessionGroups(link: link, status: status, agent: agent)
+                    case .history: HistoryList(link: link, agent: agent, order: .session)
+                    case .stats:
+                        TodayStats(link: link, agent: agent)
+                        AllLimits(usage: status.usage, agent: agent)
+                    }
+                }
+                Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
+                side {
+                    switch page {
+                    case .sessions:
+                        HStack {
+                            Text(L("활동 기록", "Activity")).font(TextStep.figure)
+                            Spacer()
+                            HistoryOrderButton(order: $order)
+                        }
+                        .padding(.horizontal, 4)
+                        HistoryList(link: link, agent: agent, order: order)
+                    case .history: HistoryList(link: link, agent: agent, order: .time)
+                    case .stats: TokenStats(link: link, agent: agent)
+                    }
+                }
+            }
+        }
+    }
+
+    private func side(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12, content: content)
+                .padding(.horizontal, 28)
+                .padding(.bottom, 16 + tabBarHeight)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                ForEach(Page.allCases, id: \.self) { choice in
+                    Button { withAnimation(.smooth(duration: 0.25)) { page = choice } } label: {
+                        Text(choice.title)
+                            .font(choice == page ? .title.weight(.bold) : .title3.weight(.medium))
+                            .foregroundStyle(Color.primary.opacity(choice == page ? 1 : 0.5))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(minHeight: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(choice == page ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
+                if page == .history, !wide {
+                    HistoryOrderButton(order: $order)
+                } else if link.fetchError == nil {
+                    UpdatedLine(link: link)
+                }
+            }
+            if let error = link.fetchError {
+                Text(error).font(TextStep.body).foregroundStyle(StatePalette.danger)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder
+    private func limits(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
+        if let agent {
+            if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty { AgentLimits(usage: usage) }
+        } else if !status.usage.isEmpty {
+            OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                withAnimation(.smooth) { picked = agent }
+            }
+        }
+    }
+
     /// Back to a conversation that is open below, else on to it.
     private func open(_ session: String) {
         let route = AgentsRoute.conversation(session)
         if let index = path.firstIndex(of: route) { path.removeSubrange((index + 1)...) } else { path.append(route) }
     }
 
+    /// `-demoTab history` (or stats) in a DEBUG build.
+    private static var firstPage: Page {
+        #if DEBUG
+        MacLink.demoArgument("-demoTab").flatMap(Page.init) ?? .sessions
+        #else
+        .sessions
+        #endif
+    }
+
+    /// `-demoPage claude` (or codex, gemini) in a DEBUG build.
+    private static var firstAgent: MobileAgent? {
+        #if DEBUG
+        MacLink.demoArgument("-demoPage").flatMap(MobileAgent.init)
+        #else
+        nil
+        #endif
+    }
+
+    /// `-demoSession 2` opens a demo session's conversation, in a DEBUG build.
     private static var firstRoute: [AgentsRoute] {
         #if DEBUG
-        let arguments = CommandLine.arguments
-        if arguments.contains("-demoDashboard") { return [.dashboard] }
-        if let index = arguments.firstIndex(of: "-demoSession"), index + 1 < arguments.count {
-            return [.conversation(arguments[index + 1])]
-        }
+        if CommandLine.arguments.contains("-demoDashboard") { return [.dashboard] }
+        return MacLink.demoArgument("-demoSession").map { [.conversation($0)] } ?? []
+        #else
+        []
         #endif
-        return []
     }
 
     /// The agents the Mac reports on: with a limit read or a session listed.
@@ -110,79 +249,27 @@ struct StatusView: View {
             status.usage.contains { $0.agent == agent } || status.sessions.contains { $0.agent == agent }
         }
     }
+}
 
-    /// The NEEDS YOU cards above the rest, as on the notch: every agent's on 전체, its own on an
-    /// agent's page.
-    @ViewBuilder
-    private func needsYou(_ status: MobileStatus, agent: MobileAgent?) -> some View {
-        let waiting = status.sessions.filter { session in
-            guard let question = session.question, !dismissed.contains(question.id) else { return false }
-            return agent == nil || session.agent == agent
-        }
-        ForEach(link.approvals.filter { agent == nil || $0.agent == agent }) { ApprovalCard(link: link, approval: $0) }
-        ForEach(waiting) { session in
-            if let question = session.question {
-                NeedsYouCard(link: link, session: session, question: question,
-                             opens: status.features?.transcripts == true) {
-                    withAnimation(.smooth) { _ = dismissed.insert(question.id) }
-                }
-                .id(question.id)
+/// Reads the link itself, as `FetchedLine`.
+private struct UpdatedLine: View {
+    let link: MacLink
+
+    var body: some View {
+        let fetchedAt = link.fetchedAt
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text(fetchedAt.map { Self.text(max(0, Int(context.date.timeIntervalSince($0)))) } ?? L("받는 중", "Loading"))
             }
+            .supportText()
+            .lineLimit(1)
         }
     }
 
-    /// The Mac's card order: 한도, then 세션 with its pages (할 일 has no phone card).
-    @ViewBuilder
-    private func overview(_ status: MobileStatus) -> some View {
-        let opens = status.features?.transcripts == true
-        ForEach(Self.cards(status.features), id: \.self) { card in
-            switch card {
-            case "limits":
-                if !status.usage.isEmpty {
-                    OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
-                        withAnimation(.smooth) { page = agent }
-                    }
-                }
-            case "sessions":
-                SessionsCard(sessions: status.sessions, finishing: link.finishing, activity: link.activity,
-                             pages: Self.sessionPages(status.features), opens: opens)
-            default:
-                EmptyView()
-            }
-        }
-    }
-
-    private static func cards(_ features: MobileFeatures?) -> [String] {
-        let known = ["limits", "sessions"]
-        let order = (features?.cardOrder ?? []).filter(known.contains)
-        return order + known.filter { !order.contains($0) }
-    }
-
-    /// 요약 and 기록 in the Mac's order; 시작 stays on the Mac.
-    private static func sessionPages(_ features: MobileFeatures?) -> [SessionsCard.Page] {
-        let order = (features?.sessionPages ?? []).compactMap(SessionsCard.Page.init(rawValue:))
-        return order + SessionsCard.Page.allCases.filter { !order.contains($0) }
-    }
-
-    @ViewBuilder
-    private func agentPage(_ agent: MobileAgent, _ status: MobileStatus) -> some View {
-        if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty {
-            AgentLimits(usage: usage)
-        }
-        let busy = status.sessions.filter { $0.agent == agent && ($0.state != .idle || link.finishing.contains($0.id)) }
-        if !busy.isEmpty {
-            DesignSection(title: L("세션", "Sessions")) {
-                ForEach(busy) { session in
-                    OpensTranscript(session: session, opens: status.features?.transcripts == true) {
-                        SessionTile(session: session, done: link.finishing.contains(session.id))
-                    }
-                }
-            }
-            .animation(.smooth, value: link.finishing)
-        }
-        let days = link.activity?.days[agent.rawValue] ?? [:]
-        AgentTokens(days: days, reading: link.activity?.reading == true)
-        AgentActivity(days: days, unit: $activityUnit)
+    private static func text(_ seconds: Int) -> String {
+        if seconds < 10 { return L("방금 업데이트", "Just updated") }
+        return seconds < 60 ? L("\(seconds)초 전", "\(seconds)s ago") : L("\(seconds / 60)분 전", "\(seconds / 60)m ago")
     }
 }
 
@@ -237,372 +324,6 @@ private struct SettingsButton: ViewModifier {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsSheet(link: link) }
-    }
-}
-
-/// The notch header's left side: at work an ink pill with the working agents' marks and 작업 중 N,
-/// at rest an outlined 대기 중; each agent's session count; answers waiting, an amber pill. Short of
-/// room the pills keep only their numbers, as the notch's compact header.
-private struct AgentsHeader: View {
-    let sessions: [MobileSession]
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            line(compact: false)
-            line(compact: true)
-        }
-        .font(.subheadline.weight(.bold))
-        .monospacedDigit()
-        .lineLimit(1)
-    }
-
-    private func line(compact: Bool) -> some View {
-        let busy = sessions.filter { $0.state != .idle }
-        let working = MobileAgent.allCases.filter { agent in busy.contains { $0.agent == agent } }
-        let asking = sessions.filter { $0.state == .asking }.count
-        return HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                if working.isEmpty {
-                    Circle().fill(Color.secondary).frame(width: 7, height: 7)
-                    Text(L("대기 중", "Quiet")).foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 2) {
-                        ForEach(working, id: \.self) { AgentMark(agent: $0, size: 15) }
-                    }
-                    Text(compact ? "\(busy.count)" : L("작업 중 \(busy.count)", "Working \(busy.count)"))
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .inkPill(!working.isEmpty)
-            .overlay { if working.isEmpty { Capsule().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1) } }
-            ForEach(MobileAgent.allCases, id: \.self) { agent in
-                let count = sessions.filter { $0.agent == agent }.count
-                if count > 0 {
-                    HStack(spacing: 4) {
-                        AgentMark(agent: agent, size: 14)
-                        Text("\(count)")
-                    }
-                }
-            }
-            if asking > 0 {
-                HStack(spacing: 6) {
-                    Image(systemName: "bubble.left.fill").font(.caption.weight(.semibold))
-                    Text(compact ? "\(asking)" : L("응답 대기 \(asking)", "\(asking) waiting"))
-                }
-                .foregroundStyle(.black)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule().fill(StatePalette.waiting))
-            }
-        }
-        .fixedSize()
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// A session at work: a tile of its own, its outline tracing in the agent's colour, in amber
-/// while it waits for an answer; green and still for a moment once it is done.
-private struct SessionTile: View {
-    let session: MobileSession
-    var done = false
-    private static let radius: CGFloat = 20
-
-    var body: some View {
-        SessionBlock(session: session, done: done)
-            .tilePadding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tile(cornerRadius: Self.radius)
-            .overlay {
-                if done {
-                    RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                        .strokeBorder(StatePalette.done.opacity(0.7), lineWidth: 1.5)
-                } else {
-                    GlowOutline(cornerRadius: Self.radius,
-                                colors: session.state == .asking ? [StatePalette.waiting] : [session.agent.color],
-                                since: session.since)
-                }
-            }
-    }
-}
-
-private struct SessionBlock: View {
-    let session: MobileSession
-    var done = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            SessionRow(session: session, done: done)
-            // Two at most; the rest as "+N": six of them pushed the next session under the tab bar.
-            let subagents = session.subagentList ?? [], shells = session.shells ?? []
-            let shownSubagents = Array(subagents.prefix(2))
-            let shownShells = Array(shells.prefix(max(0, 2 - shownSubagents.count)))
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(shownSubagents) { SubagentRow(subagent: $0) }
-                ForEach(shownShells) { ShellRow(shell: $0) }
-                let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
-                if hidden > 0 {
-                    Text("+\(hidden)")
-                        .supportText()
-                }
-            }
-            .padding(.leading, 24)
-        }
-    }
-}
-
-/// A session row that opens its conversation, when the Mac gives one: a Claude session over SSH
-/// has none on the Mac.
-private struct OpensTranscript<Content: View>: View {
-    let session: MobileSession
-    let opens: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        Group {
-            if opens, session.hasTranscript {
-                NavigationLink(value: AgentsRoute.conversation(session.id)) { content }
-                    .buttonStyle(.plain)
-            } else {
-                content
-            }
-        }
-        .contextMenu {
-            if let conversation = session.conversation {
-                Button(L("대화 ID 복사", "Copy Conversation ID"), systemImage: "doc.on.doc") { UIPasteboard.general.string = conversation }
-            }
-            NavigationLink(value: AgentsRoute.history(session.id)) {
-                Label(L("이 세션 기록", "This Session's History"), systemImage: "clock.arrow.circlepath")
-            }
-        }
-    }
-}
-
-/// The notch's 세션 카드: the sessions, then 요약 or 기록, picked in its header as on the notch.
-private struct SessionsCard: View {
-    enum Page: String, CaseIterable {
-        case today, finished
-
-        var title: String {
-            switch self {
-            case .today: L("요약", "Summary")
-            case .finished: L("기록", "History")
-            }
-        }
-    }
-
-    let sessions: [MobileSession]
-    /// Just done: still among the busy ones, with a check, for a moment.
-    let finishing: Set<String>
-    let activity: MobileActivity?
-    let pages: [Page]
-    let opens: Bool
-    @AppStorage("sessionsPage") private var stored = ""
-    @AppStorage("summaryTokenSpan") private var span = "week"
-
-    /// "작업 중 2, 응답 대기 1", as the notch's.
-    static func counts(working: Int, asking: Int) -> String {
-        var parts: [String] = []
-        if working > 0 { parts.append(L("작업 중 \(working)", "\(working) working")) }
-        if asking > 0 { parts.append(L("응답 대기 \(asking)", "\(asking) waiting")) }
-        return parts.joined(separator: ", ")
-    }
-
-    /// 기록 only with a finish in it, as on the notch.
-    private var shown: [Page] { pages.filter { $0 != .finished || activity.map(HistoryEntry.all)?.isEmpty == false } }
-
-    private var page: Page { Page(rawValue: stored).flatMap { shown.contains($0) ? $0 : nil } ?? shown[0] }
-
-    private var pagePicker: some View {
-        ChoiceChips(options: shown.map { ($0.rawValue, $0.title) },
-                    selection: Binding { page.rawValue } set: { stored = $0 })
-    }
-
-    private var spanPicker: some View {
-        ChoiceChips(options: [("week", L("7일", "7 days")), ("all", L("전체", "All"))], selection: $span)
-    }
-
-    var body: some View {
-        let busy = sessions.filter { $0.state != .idle || finishing.contains($0.id) }
-        let idle = sessions.filter { $0.state == .idle && !finishing.contains($0.id) }
-        let asking = busy.filter { $0.state == .asking }.count
-        let working = busy.filter { $0.state == .working }.count
-        DesignSection(title: L("세션", "Sessions")) {
-            Text(Self.counts(working: working, asking: asking))
-                .supportText()
-                .lineLimit(1)
-            if activity != nil {
-                Spacer(minLength: 0)
-                pagePicker
-            }
-        } content: {
-            if busy.isEmpty {
-                Text(L("일하는 세션 없음", "Nothing running"))
-                    .bodyText()
-                    .padding(.horizontal, 4)
-            } else {
-                ForEach(busy) { session in
-                    OpensTranscript(session: session, opens: opens) {
-                        SessionTile(session: session, done: finishing.contains(session.id))
-                    }
-                }
-            }
-            // At rest: rows on the wash, no tile.
-            ForEach(idle) { session in
-                OpensTranscript(session: session, opens: opens) {
-                    SessionBlock(session: session)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-            }
-            if let activity {
-                if page == .today {
-                    HStack {
-                        Spacer(minLength: 0)
-                        spanPicker
-                    }
-                    .padding(.top, 4)
-                }
-                pageContent(activity)
-            }
-        }
-        .animation(.smooth, value: finishing)
-    }
-
-    @ViewBuilder
-    private func pageContent(_ activity: MobileActivity) -> some View {
-        switch page {
-        case .today: SummaryPage(activity: activity, all: span == "all")
-        case .finished: HistoryPage(entries: HistoryEntry.all(activity), sessions: sessions, opens: opens)
-        }
-    }
-}
-
-/// At work: the title, the model and where it runs in grey, then the folder and the state. At
-/// rest one line: the title, the folder, when it last worked.
-private struct SessionRow: View {
-    let session: MobileSession
-    var done = false
-
-    var body: some View {
-        if session.state == .idle && !done {
-            HStack(spacing: 8) {
-                AgentMark(agent: session.agent, size: 15).opacity(0.55)
-                Text(session.title ?? session.project)
-                    .font(TextStep.title)
-                    .foregroundStyle(Color.primary.opacity(0.8))
-                    .lineLimit(1)
-                if session.title != nil {
-                    Text(session.project).supportText().lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                if let last = session.lastActivity {
-                    Text(last, format: .relative(presentation: .named))
-                        .supportText()
-                        .layoutPriority(1)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) {
-                    AgentMark(agent: session.agent, size: 17)
-                    Text(session.title ?? session.project)
-                        .font(TextStep.title)
-                        .lineLimit(1)
-                    let facts = [session.model, session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
-                    if !facts.isEmpty {
-                        Text(facts).supportText().lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                HStack(spacing: 6) {
-                    if session.title != nil {
-                        Text(session.project).lineLimit(1)
-                        Text("·")
-                    }
-                    state
-                }
-                .bodyText()
-                .padding(.leading, 24)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var state: some View {
-        if done {
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark.circle.fill")
-                Text(L("완료", "Done"))
-            }
-            .fontWeight(.semibold)
-            .foregroundStyle(StatePalette.done)
-            .fixedSize()
-        } else if session.state == .asking {
-            Text(L("응답 대기", "Waiting"))
-                .fontWeight(.semibold)
-                .foregroundStyle(StatePalette.waiting)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(StatePalette.waiting.opacity(0.18)))
-                .fixedSize()
-        } else {
-            HStack(spacing: 5) {
-                Circle().fill(Color.primary.opacity(0.6)).frame(width: 7, height: 7)
-                Text(L("작업 중", "Working"))
-                if let since = session.since {
-                    Text(since, style: .timer).monospacedDigit()
-                }
-            }
-            .fixedSize()
-        }
-    }
-}
-
-/// A background shell or Monitor under its session's row.
-private struct ShellRow: View {
-    let shell: MobileShell
-
-    var body: some View {
-        SubLine(title: shell.title,
-                detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")) + Text(shell.lastEvent.map { "  " + $0 } ?? ""),
-                since: shell.since)
-    }
-}
-
-/// A subagent under its session's row, as the notch's 서브에이전트 줄: its task, then its type
-/// and the tool it runs; how long it has run.
-private struct SubagentRow: View {
-    let subagent: MobileSubagent
-
-    var body: some View {
-        SubLine(title: subagent.title,
-                detail: Text(subagent.type) + Text("  " + (subagent.tool ?? L("생각 중", "Thinking"))),
-                since: subagent.since)
-    }
-}
-
-private struct SubLine: View {
-    let title: String
-    let detail: Text
-    let since: Date?
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "arrow.turn.down.right")
-                .font(TextStep.support)
-                .foregroundStyle(Color.primary.opacity(0.35))
-            Text(title).font(TextStep.body.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.8)).lineLimit(1)
-            detail.supportText().lineLimit(1)
-            Spacer(minLength: 6)
-            if let since {
-                Text(since, style: .timer)
-                    .monospacedDigit()
-                    .supportText()
-                    .layoutPriority(1)
-            }
-        }
     }
 }
 
@@ -731,17 +452,6 @@ private struct SettingsSheet: View {
     }
 }
 
-extension MobileSession {
-    /// A Claude session over SSH has none on the Mac.
-    var hasTranscript: Bool { !(agent == .claude && host != nil) }
-
-    /// The agent's own id for the conversation: a Claude session's stands after the folder's `#`.
-    var conversation: String? {
-        guard agent == .claude else { return id.split(separator: ":", maxSplits: 1).last.map(String.init) }
-        return id.lastIndex(of: "#").map { String(id[id.index(after: $0)...]) }
-    }
-}
-
 extension MobileAgent {
     var name: String {
         switch self {
@@ -763,29 +473,91 @@ extension MobileAgent {
 }
 
 
-/// 요약: today's sessions, time and tokens, then the tokens chart.
-private struct SummaryPage: View {
-    let activity: MobileActivity
-    let all: Bool
+/// Today's sessions, time and tokens; of one agent the tokens alone are told.
+private struct TodayStats: View {
+    let link: MacLink
+    let agent: MobileAgent?
 
     var body: some View {
-        if let today = activity.today {
-            let key = DayKey.of(Date())
-            let tokens = activity.days.values.reduce(Int64(0)) { $0 + ($1[key] ?? 0) }
-            HStack(spacing: 8) {
-                StatTile(label: L("오늘 세션", "Sessions today"), value: "\(today.sessions)")
-                StatTile(label: L("작업 시간", "Time at work"), value: Self.duration(today.seconds))
-                StatTile(label: L("오늘 토큰", "Tokens today"), value: AgentTokens.short(tokens))
+        if let activity = link.activity {
+            DesignSection(title: L("오늘", "Today")) {
+                Spacer(minLength: 0)
+                Text(Date(), format: .dateTime.month().day()).supportText()
+            } content: {
+                if let agent {
+                    AgentTokens(days: activity.days[agent.rawValue] ?? [:], reading: activity.reading)
+                } else {
+                    let key = DayKey.of(Date())
+                    HStack(spacing: 0) {
+                        if let today = activity.today {
+                            stat(L("세션", "Sessions"), "\(today.sessions)")
+                            divider
+                            stat(L("작업 시간", "Time at Work"), Self.duration(today.seconds))
+                            divider
+                        }
+                        stat(L("토큰", "Tokens"), AgentTokens.short(activity.days.values.reduce(Int64(0)) { $0 + ($1[key] ?? 0) }))
+                    }
+                    .padding(.vertical, 13)
+                    .tile()
+                }
             }
         }
-        WeekTokens(days: activity.days, all: all)
-            .tilePadding()
-            .tile()
     }
 
-    static func duration(_ seconds: Double) -> String {
+    private var divider: some View { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 36) }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(label).supportText()
+            Text(value).font(TextStep.figure).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func duration(_ seconds: Double) -> String {
         let minutes = Int(seconds / 60), hours = minutes / 60
         return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
+    }
+}
+
+/// Every window and model of every agent.
+private struct AllLimits: View {
+    let usage: [MobileUsage]
+    let agent: MobileAgent?
+
+    var body: some View {
+        let shown = usage.filter { (agent == nil || $0.agent == agent) && !$0.windows.isEmpty }
+        if !shown.isEmpty {
+            DesignSection(title: L("한도 사용량", "Limits Used")) {
+                ForEach(shown, id: \.agent) { AgentLimits(usage: $0, title: $0.agent.name) }
+            }
+        }
+    }
+}
+
+private struct TokenStats: View {
+    let link: MacLink
+    let agent: MobileAgent?
+    @AppStorage("summaryTokenSpan") private var span = "week"
+    @AppStorage("agentsActivityUnit") private var unit = "day"
+
+    var body: some View {
+        if let activity = link.activity {
+            if let agent {
+                AgentActivity(days: activity.days[agent.rawValue] ?? [:], unit: $unit)
+            } else {
+                DesignSection(title: L("토큰 사용량", "Tokens Used")) {
+                    Spacer(minLength: 0)
+                    ChoiceChips(options: [("week", L("7일", "7 days")), ("all", L("전체", "All"))], selection: $span)
+                } content: {
+                    WeekTokens(days: activity.days, all: span == "all").tilePadding().tile()
+                }
+            }
+        } else {
+            Text(L("받는 중", "Loading")).bodyText().frame(maxWidth: .infinity).padding(.vertical, 30)
+        }
     }
 }
 

@@ -255,7 +255,8 @@ struct TranscriptView: View {
     }
 
     private var conversation: some View {
-        let rows = Self.rows(Self.dropping(question, from: items))
+        let rows = Self.rows(Self.dropping(question, from: items), and: link.draft(sessionID).outgoing.filter(\.stays))
+        let last = rows.last { $0.outgoing == nil }?.id
         return ScrollViewReader { scroll in
             ScrollView {
                 // Not a lazy one: opened at its end, it can stop where it has built no rows.
@@ -267,7 +268,7 @@ struct TranscriptView: View {
                             .modifier(InView(shown: $olderInView))
                     }
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        view(row, after: index > 0 ? rows[index - 1] : nil, last: index == rows.count - 1)
+                        view(row, after: index > 0 ? rows[index - 1] : nil, last: row.id == last)
                     }
                     if let question {
                         AnswerableQuestion(question: question) { picks in
@@ -377,27 +378,29 @@ struct TranscriptView: View {
                 }
             }
         }
-        ForEach(link.draft(sessionID).outgoing) { message in
-            MessageBubble(text: message.text, photos: message.photos, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
-                if message.state != .sending, message.state != .taken {
-                    Button(message.state == .unknown ? L("한 번 더 보내기", "Send Again") : L("다시 보내기", "Try Again"), systemImage: "arrow.clockwise") {
+        ForEach(link.draft(sessionID).outgoing.filter { !$0.stays }) { bubble($0) }
+    }
+
+    private func bubble(_ message: PromptDraft.Outgoing) -> some View {
+        MessageBubble(text: message.text, photos: message.photos, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
+            if message.state != .sending, message.state != .taken {
+                Button(message.state == .unknown ? L("한 번 더 보내기", "Send Again") : L("다시 보내기", "Try Again"), systemImage: "arrow.clockwise") {
+                    link.removeOutgoing(message.id, in: sessionID)
+                    send(.init(text: message.text, photos: message.photos, delivery: prompt?.target == nil ? .queue : nil))
+                }
+                .disabled(prompt?.target == nil && prompt?.queue == nil || link.draft(sessionID).sending || link.draft(sessionID).editing != nil)
+                // The box holds one answer: with two, one would be lost.
+                if link.draft(sessionID).passed == nil || PassedAnswer.parse(message.text) == nil {
+                    Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                         link.removeOutgoing(message.id, in: sessionID)
-                        send(.init(text: message.text, photos: message.photos, delivery: prompt?.target == nil ? .queue : nil))
-                    }
-                    .disabled(prompt?.target == nil && prompt?.queue == nil)
-                    // The box holds one answer: with two, one would be lost.
-                    if link.draft(sessionID).passed == nil || PassedAnswer.parse(message.text) == nil {
-                        Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
-                            link.removeOutgoing(message.id, in: sessionID)
-                            link.takeBack(message, in: sessionID)
-                            writing = true
-                        }
+                        link.takeBack(message, in: sessionID)
+                        writing = true
                     }
                 }
-                copy(message.text)
-                if message.state != .sending, message.state != .taken {
-                    Button(L("삭제", "Delete"), systemImage: "trash", role: .destructive) { link.removeOutgoing(message.id, in: sessionID) }
-                }
+            }
+            copy(message.text)
+            if message.state != .sending, message.state != .taken {
+                Button(L("삭제", "Delete"), systemImage: "trash", role: .destructive) { link.removeOutgoing(message.id, in: sessionID) }
             }
         }
     }
@@ -421,7 +424,8 @@ struct TranscriptView: View {
         if link.draft(sessionID).message == message.text { link.clearBox(sessionID) }
         Task {
             endCue += 1
-            await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, photos: message.photos, seen: shown(message.text))
+            await link.sendPrompt(message.text, to: sessionID, target: place, delivery: message.delivery, along: along, photos: message.photos,
+                                  seen: shown(message.text), last: items.last { $0.kind == .prompt }?.at)
             await link.refresh()
             await loadNewest()
         }
@@ -475,6 +479,10 @@ struct TranscriptView: View {
         }
     }
 
+    private func settle() {
+        link.settle(sessionID, prompts: items.filter { $0.kind == .prompt }.map { .init(text: $0.text, at: $0.at) }, shown: shown)
+    }
+
     /// How often the conversation and its queue show a text.
     private func shown(_ text: String) -> Int {
         items.count { $0.kind == .prompt && PromptDraft.same($0.text, text) } + (queue?.items ?? []).count { PromptDraft.same($0.text, text) }
@@ -515,7 +523,7 @@ struct TranscriptView: View {
             page = new
         case .same:
             guard sync.took(turn, tag: sync.tag) else { return }
-            link.settle(sessionID, shown: shown)
+            settle()
             if showingEnd, !ifNew {
                 position = nil
                 endCue += 1
@@ -538,7 +546,7 @@ struct TranscriptView: View {
         // An empty state: the Mac couldn't read the session in time.
         if page.prompt != MobilePromptState() || prompt == nil { prompt = page.prompt }
         if page.queue != nil || page.prompt != MobilePromptState() { queue = page.queue }
-        link.settle(sessionID, shown: shown)
+        settle()
         if let target = page.prompt?.target { shownTarget = target }
         loaded = true
         if !first, showingEnd {
@@ -572,23 +580,30 @@ struct TranscriptView: View {
     private enum Row: Identifiable {
         case item(MobileTranscriptItem)
         case tools([MobileTranscriptItem])
+        case outgoing(PromptDraft.Outgoing)
 
         var id: String {
             switch self {
             case .item(let item): item.id
             case .tools(let tools): "tools." + (tools.last?.id ?? "")
+            case .outgoing(let message): "outgoing." + message.id
             }
+        }
+
+        var outgoing: PromptDraft.Outgoing? {
+            if case .outgoing(let message) = self { message } else { nil }
         }
 
         var at: Date? {
             switch self {
             case .item(let item): item.at
             case .tools(let tools): tools.first?.at
+            case .outgoing(let message): message.begun
             }
         }
     }
 
-    private static func rows(_ items: [MobileTranscriptItem]) -> [Row] {
+    private static func rows(_ items: [MobileTranscriptItem], and outgoing: [PromptDraft.Outgoing]) -> [Row] {
         var rows: [Row] = []
         for item in items {
             if item.kind == .tool {
@@ -600,6 +615,9 @@ struct TranscriptView: View {
             } else {
                 rows.append(.item(item))
             }
+        }
+        for message in outgoing {
+            rows.insert(.outgoing(message), at: PromptDraft.place(message.begun, among: rows.map(\.at)))
         }
         return rows
     }
@@ -629,6 +647,7 @@ struct TranscriptView: View {
                     selecting = Selecting(id: item.id, text: item.text)
                 }
             }
+        case .outgoing(let message): bubble(message)
         case .tools(let tools):
             // By any of its tools: a run grows at both ends.
             let ids = Set(tools.map(\.id)), open = !openTools.isDisjoint(with: ids)
@@ -1047,6 +1066,7 @@ private struct MessageBubble<Actions: View>: View {
             Image(systemName: "clock").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .accessibilityLabel(L("대기 중", "Waiting"))
         case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityHidden(true)
+        case .partly: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(StatePalette.waiting).accessibilityHidden(true)
         case .unknown: Image(systemName: "questionmark.circle.fill").foregroundStyle(StatePalette.waiting).accessibilityHidden(true)
         case .taken: Color.clear
         }
@@ -1055,11 +1075,14 @@ private struct MessageBubble<Actions: View>: View {
 
 private enum MessageState {
     case sending, waiting, taken, failed, unknown
+    /// Some of it, or all of it unsent, is at the Mac.
+    case partly
 
     init(_ state: PromptDraft.Outgoing.State) {
         self = switch state {
         case .sending: .sending
         case .taken: .taken
+        case .failed(.typed), .failed(.part), .failed(.cut): .partly
         case .failed: .failed
         case .unknown: .unknown
         }
@@ -1072,6 +1095,7 @@ extension MessageBubble where Actions == EmptyView {
         case .sending, .taken: nil
         case .unknown: L("전송 여부 확인 필요.", "Check whether it was sent.")
         case .failed(.part): L("일부만 맥 입력칸에 들어감. 맥에서 지운 뒤 다시 보내야 함.", "Only a part is in the Mac's prompt box. Clear it on the Mac, then send again.")
+        case .failed(.cut(let percent)): L("앞부분 \(percent)%만 전달됨.", "Only the first \(percent)% arrived.")
         case .failed(.typed): L("맥 입력칸에 들어갔지만 전송되지 않음. 맥에서 확인 필요.", "It's in the Mac's prompt box, not sent. Check on the Mac.")
         case .failed(.offline): L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent.")
         case .failed(.refused(let reason)): refusal(reason)

@@ -155,12 +155,13 @@ struct OverviewLimits: View {
 /// An agent's 한도: the plan beside the title, a line a window.
 struct AgentLimits: View {
     let usage: MobileUsage
+    var title = L("한도", "Limits")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 AgentMark(agent: usage.agent, size: 15)
-                Text(L("한도", "Limits")).labelText()
+                Text(title).labelText()
                 if let plan = usage.plan {
                     Text(plan).supportText()
                 }

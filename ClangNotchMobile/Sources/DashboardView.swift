@@ -24,8 +24,8 @@ struct DashboardView: View {
                             if !status.usage.isEmpty {
                                 OverviewLimits(usage: status.usage, window: $limitWindow)
                             }
-                            let events = DashboardEvent.latest(status.sessions, link.activity?.finished ?? [])
-                            if !events.isEmpty { RecentActivity(events: events) }
+                            let entries = HistoryEntry.all(link)
+                            if !entries.isEmpty { RecentActivity(entries: Array(entries.prefix(8))) }
                         }
                         .frame(width: wide ? Self.side : nil)
                     }
@@ -50,17 +50,16 @@ struct DashboardView: View {
                 }
             }
             let start = link.splitStart
-            if start.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: AgentsRoute.split(start)) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "rectangle.split.2x2")
-                            Text(L("분할 화면", "Split View"))
-                        }
-                        .font(TextStep.title)
-                        .padding(.horizontal, 6)
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: AgentsRoute.split(start)) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.split.2x2")
+                        Text(L("분할 화면", "Split View"))
                     }
+                    .font(TextStep.title)
+                    .padding(.horizontal, 6)
                 }
+                .disabled(start.isEmpty)
             }
         }
         .toolbar(.hidden, for: .tabBar)
@@ -234,45 +233,24 @@ private struct DashboardCard: View {
     }
 }
 
-/// Something the Mac reported: a turn that runs now began, or one finished.
-private struct DashboardEvent: Identifiable {
-    let id: String
-    let agent: MobileAgent
-    let at: Date
-    let text: String
-
-    static func latest(_ sessions: [MobileSession], _ finished: [MobileFinish]) -> [DashboardEvent] {
-        let begun = sessions.filter { $0.state != .idle }.compactMap { session in
-            session.since.map {
-                let title = session.title ?? session.project
-                return DashboardEvent(id: "\(session.id)#begun", agent: session.agent, at: $0, text: L("\(title) 시작", "\(title) started"))
-            }
-        }
-        let done = finished.map {
-            DashboardEvent(id: $0.id, agent: $0.agent, at: $0.finished, text: L("\($0.title) 완료", "\($0.title) finished"))
-        }
-        return Array((begun + done).sorted { $0.at > $1.at }.prefix(8))
-    }
-}
-
 private struct RecentActivity: View {
-    let events: [DashboardEvent]
-
-    private static let clock = Date.VerbatimFormatStyle(
-        format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-        timeZone: .autoupdatingCurrent, calendar: .autoupdatingCurrent)
+    let entries: [HistoryEntry]
 
     var body: some View {
         DesignSection(title: L("최근 활동", "Recent Activity")) {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(events) { event in
+                ForEach(entries) { entry in
                     HStack(spacing: 10) {
-                        Text(event.at, format: Self.clock)
+                        Text(entry.at, format: ClockText.format)
                             .supportText()
                             .monospacedDigit()
-                        AgentMark(agent: event.agent, size: 15)
-                        Text(event.text).bodyText().lineLimit(1)
+                        AgentMark(agent: entry.agent, size: 15)
+                        Text(entry.line).bodyText().lineLimit(1)
                         Spacer(minLength: 0)
+                        Image(systemName: entry.symbol)
+                            .font(TextStep.support)
+                            .foregroundStyle(entry.tone.color)
+                            .accessibilityLabel(entry.meaning)
                     }
                 }
             }

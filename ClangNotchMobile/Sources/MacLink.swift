@@ -31,6 +31,8 @@ final class MacLink {
     /// Counts the times the Mac, or the network, came back.
     private(set) var reconnects = 0
     /// How far the Mac's clock is ahead of this phone's.
+    /// Counts the session ids copied.
+    var copiedID = 0
     @ObservationIgnored private var clockAhead: TimeInterval = 0
     /// The approval whose sheet shows.
     var openApproval: MobileApproval?
@@ -368,10 +370,11 @@ final class MacLink {
     /// `delivery` with the session's `queue` place, none with its `target`. Sent once: a lost reply is
     /// told as unknown, never sent again by itself.
     func sendPrompt(_ text: String, to session: String, target: String, delivery: MobilePromptRequest.Delivery?,
-                    along: [String], photos: [PromptDraft.Photo] = [], seen: Int) async {
+                    along: [String], photos: [PromptDraft.Photo] = [], seen: Int, last: Date?) async {
         let key = draftKey(session), id = UUID().uuidString
         guard !draft(session).sending else { return }
-        drafts[key, default: PromptDraft()].begin(id, text: text, photos: photos, place: delivery == nil ? target : nil, seen: seen)
+        drafts[key, default: PromptDraft()].begin(id, text: text, photos: photos, place: delivery == nil ? target : nil, seen: seen,
+                                                  at: macNow, last: last)
         var request = MobilePromptRequest(session: session, text: text, requestID: id, target: target,
                                           delivery: delivery?.rawValue, along: along.isEmpty ? nil : along)
         if !photos.isEmpty {
@@ -428,15 +431,17 @@ final class MacLink {
         }
     }
 
-    func settle(_ session: String, shown: (String) -> Int) {
+    private var macNow: Date { Date().addingTimeInterval(clockAhead) }
+
+    func settle(_ session: String, prompts: [PromptDraft.Prompt], shown: (String) -> Int) {
         guard draft(session).outgoing.isEmpty == false else { return }
-        drafts[draftKey(session)]?.settle(shown: shown)
+        drafts[draftKey(session)]?.settle(prompts: prompts, shown: shown)
     }
 
     func removeOutgoing(_ id: String, in session: String) { drafts[draftKey(session)]?.remove(id) }
 
     func addOutgoing(_ text: String, _ state: PromptDraft.Outgoing.State, in session: String, seen: Int) {
-        drafts[draftKey(session), default: PromptDraft()].add(text, state, seen: seen)
+        drafts[draftKey(session), default: PromptDraft()].add(text, state, seen: seen, at: macNow)
     }
 
     func edit(_ item: MobileQueue.Item, in session: String) {
@@ -507,6 +512,7 @@ final class MacLink {
             case "unknown": .unknown
             case "typed": .failed(.typed)
             case "part": .failed(.part)
+            case "cut": .failed(.cut(percent: 63))
             case "offline": .failed(.offline)
             default: .failed(.refused(outcome))
             }
@@ -883,7 +889,39 @@ final class MacLink {
             MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
                          headline: L("쓰지 않는 라우트 3개를 지웠어요", "Removed three unused routes"),
                          finished: now.addingTimeInterval(-15000), opens: true),
-        ], today: MobileToday(sessions: 9, seconds: 18_720))
+        ], today: MobileToday(sessions: 9, seconds: 18_720), approvals: [
+            MobileApprovalRecord(id: "h1", kind: .request, session: "2", agent: .claude, title: L("인보이스에 지역 세금", "Regional tax on invoices"),
+                                 result: .allowed, device: "iPhone", at: now.addingTimeInterval(-1_000)),
+            MobileApprovalRecord(id: "h2", kind: .hold, session: "codex:8", agent: .codex, title: "atlas-cli",
+                                 result: .denied, device: nil, at: now.addingTimeInterval(-1_700)),
+        ], events: demoEvents(now))
+    }
+
+    private static func demoEvents(_ now: Date) -> [MobileEvent] {
+        func event(_ minutes: Double, _ session: String, _ agent: MobileAgent, _ title: String, _ kind: MobileEvent.Kind,
+                   _ text: String? = nil, ok: Bool? = nil, passed: Int? = nil, failed: Int? = nil) -> MobileEvent {
+            MobileEvent(id: "\(session)#\(minutes)", session: session, agent: agent, title: title, kind: kind.rawValue, text: text,
+                        ok: ok, passed: passed, failed: failed, at: now.addingTimeInterval(-minutes * 60))
+        }
+        let toggle = L("다크 모드 토글", "Dark mode toggle"), tax = L("인보이스에 지역 세금", "Regional tax on invoices"), first = L("온보딩 화면", "Onboarding screens")
+        return [
+            event(1, "1", .claude, toggle, .asked, L("토글은 어디에 둘까요?", "Where should the toggle go?")),
+            event(3, "claude:9", .claude, "orbit-api", .finished, L("라우터 테스트 14개 모두 통과했어요", "All 14 router tests pass")),
+            event(4, "claude:9", .claude, "orbit-api", .test, ok: true, passed: 14, failed: 0),
+            event(7, "1", .claude, toggle, .started, L("설정에 다크 모드 토글 넣어 줘", "Add a dark mode toggle to Settings")),
+            event(9, "2", .claude, tax, .started, L("인보이스에 지역 세금 넣어 줘", "Put the regional tax on invoices")),
+            event(12, "claude:9", .claude, "orbit-api", .started, L("라우터 테스트 고쳐 줘", "Fix the router tests")),
+            event(21, "codex:8", .codex, "atlas-cli", .finished, L("4xx는 재시도하지 않게 했어요", "4xx errors are no longer retried")),
+            event(23, "codex:8", .codex, "atlas-cli", .build, ok: true),
+            event(34, "codex:8", .codex, "atlas-cli", .started, L("이 결과대로 재시도 규칙 바꿔 줘", "Change the retry rule to match this")),
+            event(34.1, "codex:8", .codex, "atlas-cli", .passed, "orbit-api"),
+            event(50, "5", .claude, first, .stopped),
+            event(58, "5", .claude, first, .test, ok: false, passed: 21, failed: 2),
+            event(75, "5", .claude, first, .started, L("온보딩 문구 줄여 줘", "Shorten the onboarding copy")),
+            event(123, "claude:6", .claude, first, .finished, L("첫 화면 애니메이션을 줄였어요", "Toned down the first screen's animation")),
+            event(1500, "codex:8", .codex, "atlas-cli", .failed, L("사용 한도에 도달함", "Usage limit reached")),
+            event(1530, "codex:8", .codex, "atlas-cli", .started, L("재시도 간격 확인해 줘", "Check the retry interval")),
+        ]
     }
 
     /// 데모 보기: the made-up sessions, nothing asked of a Mac, until 연결 끊기.
@@ -985,6 +1023,9 @@ final class MacLink {
         if status?.approvals?.count == 1 { openApproval = status?.approvals?.first }
         if let text = Self.demoArgument("-demoDraft") {
             for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
+        }
+        if let text = Self.demoArgument("-demoFailed") {
+            drafts[draftKey("2"), default: PromptDraft()].add(text, Self.demoOutcome, seen: 0, at: now.addingTimeInterval(-150))
         }
         if let count = Self.demoArgument("-demoWaiting").flatMap(Int.init) {
             demoQueue["2"] = ["끝나면 테스트도 전부 돌려 줘.", "반올림은 원 단위로 맞추고, 바뀐 파일만 정리해서 알려 줘.", "커밋은 아직 하지 마."].prefix(count)
