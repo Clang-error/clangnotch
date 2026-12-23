@@ -168,7 +168,7 @@ struct OrbNotice: Equatable {
 
     static func typingSounds(on: Bool) -> OrbNotice {
         OrbNotice(symbol: on ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                  label: on ? L("입력 효과음 켜짐", "Typing sounds on") : L("입력 효과음 꺼짐", "Typing sounds off"),
+                  label: on ? L("입력 효과음 활성화됨", "Typing sounds on") : L("입력 효과음 비활성화됨", "Typing sounds off"),
                   dimmed: !on)
     }
 }

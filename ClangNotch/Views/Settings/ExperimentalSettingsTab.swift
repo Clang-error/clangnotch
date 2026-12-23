@@ -32,7 +32,7 @@ struct ExperimentalSettingsTab: View {
                     .settingsRow("typingSounds")
                 // Stays while the switch is off: the shortcut is what turns it back on.
                 if settings.experimentalTypingSounds || settings.experimentalTypingSoundsShortcutKey >= 0 {
-                    ShortcutRecorderRow(title: L("켜고 끄는 단축키", "Shortcut to turn on and off"),
+                    ShortcutRecorderRow(title: L("활성화 전환 단축키", "Shortcut to turn on and off"),
                                         key: $settings.experimentalTypingSoundsShortcutKey,
                                         modifiers: $settings.experimentalTypingSoundsShortcutModifiers,
                                         label: $settings.experimentalTypingSoundsShortcutLabel,
@@ -71,7 +71,7 @@ struct ExperimentalSettingsTab: View {
             } header: {
                 Text(L("소리", "Sound"))
             } footer: {
-                Text(L("앱에 기본 효과음은 포함되지 않음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣은 뒤 기능을 껐다 켜면 불러옴. 파일이 없는 입력은 무음. 입력한 키는 효과음 선택에만 쓰며 저장하지 않음.",
+                Text(L("앱에 기본 효과음은 포함되지 않음. 소리 팩 폴더에 letter.wav, punctuation.wav, space.wav, special.wav, mouse.wav를 넣은 뒤 기능을 비활성화했다가 다시 활성화하면 불러옴. 파일이 없는 입력은 무음. 입력한 키는 효과음 선택에만 쓰며 저장하지 않음.",
                        "No sounds come with the app. Put letter.wav, punctuation.wav, space.wav, special.wav and mouse.wav in the sound pack folder, then turn the switch off and on to read them. A kind without its file is silent. The key pressed only picks the sound and is not kept."))
                     .font(.caption)
                     .foregroundStyle(.secondary)

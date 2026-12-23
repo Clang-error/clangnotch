@@ -73,7 +73,7 @@ struct BatteryView: View {
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
                 if snoozed {
-                    Text(L("20% 넘으면 다시 켜짐", "Back on above 20%"))
+                    Text(L("20% 넘으면 다시 활성화", "Back on above 20%"))
                         .font(.system(size: 10.5))
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
@@ -103,7 +103,7 @@ struct BatteryView: View {
                 Text(L("\(device.name): USB 없이 보기", "\(device.name): without USB"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.85))
-                Text(L("Finder → 이 \(model) → 'Wi-Fi에 연결되어 있을 때 이 \(model) 보기' 켜기",
+                Text(L("Finder → 이 \(model) → 'Wi-Fi에 연결되어 있을 때 이 \(model) 보기' 활성화",
                        "Finder, this \(model) → 'Show this \(model) when on Wi-Fi'"))
                     .font(.system(size: 11))
                     .foregroundColor(NotchPalette.ink.opacity(0.65))

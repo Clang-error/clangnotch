@@ -71,7 +71,7 @@ struct NotchTabOrderView: View {
             SettingToggle(L("클립보드", "Clipboard"),
                           L("최근 복사한 텍스트, 이미지, 파일 표시. 파일은 경로만 저장하며 이미지는 앱 종료 시 삭제.",
                             "Recently copied text, images and files. Files by their location; images are deleted when the app quits."),
-                          note: L(" 끄면 복사 기록 삭제.", " Turning it off clears the history."),
+                          note: L(" 비활성화하면 복사 기록 삭제.", " Turning it off clears the history."),
                           isOn: $settings.enableClipboardHistory)
                 .onChange(of: settings.enableClipboardHistory) { SettingEffects.clipboardHistoryChanged() }
         case .battery:

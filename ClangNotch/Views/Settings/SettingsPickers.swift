@@ -13,7 +13,7 @@ struct AccessibilityMissingRow: View {
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(what)
-                Text(L("이미 켜져 있으면 목록에서 ClangNotch를 −로 제거한 뒤 다시 추가.",
+                Text(L("이미 활성화되어 있으면 목록에서 ClangNotch를 −로 제거한 뒤 다시 추가.",
                        "If ClangNotch is already on there, remove it with − and add it again."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -191,7 +191,7 @@ struct CopyDropdownPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L("복사 드롭다운 표시", "Copy dropdown"))
-            PictureChoice(options: [("off", L("끔", "Off")), ("down", L("아래", "Down")), ("left", L("왼쪽", "Left")), ("right", L("오른쪽", "Right"))],
+            PictureChoice(options: [("off", L("비활성화", "Off")), ("down", L("아래", "Down")), ("left", L("왼쪽", "Left")), ("right", L("오른쪽", "Right"))],
                           selection: Binding(
                             get: { settings.clipboardOrb ? settings.clipboardOrbDirection : "off" },
                             set: { side in

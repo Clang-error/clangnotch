@@ -176,7 +176,7 @@ struct AppearanceSettingsTab: View {
                 if glass {
                     Section {
                         Picker(selection: band) {
-                            Text(L("끔", "Off")).tag(NotchBand.off)
+                            Text(L("비활성화", "Off")).tag(NotchBand.off)
                             Text(L("펼친 노치만", "Open notch only")).tag(NotchBand.open)
                             Text(L("드롭다운만", "Dropdowns only")).tag(NotchBand.dropdowns)
                             if look.wrappedValue.glassWings {

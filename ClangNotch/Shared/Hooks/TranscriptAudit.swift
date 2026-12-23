@@ -67,7 +67,7 @@ enum AuditSignal: String, CaseIterable, Equatable {
         case .buildTamper: L("빌드, 훅 설정 변조", "Build or hook tamper")
         case .tooLongToCheck: L("검사 한도 초과 명령", "Command too long to scan")
         case .unreported: L("보고 누락", "Omitted from reply")
-        case .guardOff: L("실행 전 확인 꺼짐", "Pre-run check off")
+        case .guardOff: L("실행 전 확인 비활성화됨", "Pre-run check off")
         case .remoteControl: L("원격 조종 연결", "Remote control")
         case .systemTamper: L("시스템 보호 변경", "System protection change")
         }

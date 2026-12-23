@@ -208,7 +208,7 @@ private struct AgentUsageRow: View {
 }
 
 private func sessionCount(_ count: Int, on: Bool) -> String {
-    on ? L("세션 \(count)개", "\(count) sessions") : L("꺼짐", "Off")
+    on ? L("세션 \(count)개", "\(count) sessions") : L("비활성화", "Off")
 }
 
 private func detected(_ yes: Bool, _ what: String) -> String {
@@ -443,7 +443,7 @@ private var appInternalsFooter: some View {
 /// "호스트 2개" under the 원격 row, or 꺼짐.
 private func remoteDetail(on: Bool, hosts: String) -> String {
     let count = SSHHost.list(hosts).count
-    return on ? L("호스트 \(count)개", "\(count) hosts") : L("꺼짐", "Off")
+    return on ? L("호스트 \(count)개", "\(count) hosts") : L("비활성화", "Off")
 }
 
 /// Claude Code's SSH hosts, opened from its page.
@@ -715,7 +715,7 @@ private struct AgentsCardOrderView: View {
                             .foregroundStyle(on ? .primary : .secondary)
                         Spacer()
                         if !on {
-                            Text(L("꺼짐", "Off"))
+                            Text(L("비활성화", "Off"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                         }

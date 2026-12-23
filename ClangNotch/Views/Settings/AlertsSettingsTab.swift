@@ -85,7 +85,7 @@ struct AlertsSettingsTab: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    PictureChoice(options: [(false, L("끔", "Off")), (true, L("분리", "Detached"))],
+                    PictureChoice(options: [(false, L("비활성화", "Off")), (true, L("분리", "Detached"))],
                                   selection: $settings.macLowBatteryDropdown) { MacLowBatteryTile(shown: $0) }
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -167,7 +167,7 @@ struct AlertsSettingsTab: View {
     private var airPodsDropdownsOn: Bool { settings.enableAirPodsDropdown || settings.airPodsLowBatteryDropdown }
 
     private var batteryTabFooter: some View {
-        Text(L("노치 → 탭에서 배터리를 켜야 적용됨.", "Needs the Battery tab in Notch → Tabs."))
+        Text(L("노치 → 탭에서 배터리를 활성화해야 적용됨.", "Needs the Battery tab in Notch → Tabs."))
             .font(.caption)
             .foregroundStyle(.secondary)
     }

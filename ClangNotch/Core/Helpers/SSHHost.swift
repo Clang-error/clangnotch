@@ -94,7 +94,7 @@ enum SSHHost {
             return Failure(message: L("호스트 이름을 찾을 수 없습니다", "Can't find a host by that name"), needsUser: false)
         }
         if text.contains("connection refused") {
-            return Failure(message: L("연결 거부됨 — 그 컴퓨터에서 SSH 서버가 켜져 있는지 확인", "Connection refused — is the SSH server on there?"), needsUser: false)
+            return Failure(message: L("연결 거부됨 — 그 컴퓨터에서 SSH 서버가 활성화되어 있는지 확인", "Connection refused — is the SSH server on there?"), needsUser: false)
         }
         if text.contains("timed out") || text.contains("no route to host") || text.contains("network is unreachable") {
             return Failure(message: L("응답 없음 — 꺼져 있거나 네트워크가 닿지 않음", "No answer — it is off or out of reach"), needsUser: false)

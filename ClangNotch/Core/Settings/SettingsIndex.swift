@@ -213,7 +213,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("externalIsland", .experimental, W("외부 모니터에서 다이내믹 아일랜드", "Dynamic Island on external displays")),
             SettingsItem("externalIslandIdle", .experimental, W("대기 중에도 표시", "Show while idle"), ["다이내믹 아일랜드", "dynamic island"]),
             SettingsItem("typingSounds", .experimental, W("입력 효과음", "Typing sounds"), ["키보드", "keyboard"]),
-            SettingsItem("typingShortcut", .experimental, W("켜고 끄는 단축키", "Shortcut to turn on and off"), ["입력 효과음", "단축키", "typing sounds", "shortcut"], shown: { $0.experimentalTypingSounds || $0.experimentalTypingSoundsShortcutKey >= 0 }),
+            SettingsItem("typingShortcut", .experimental, W("활성화 전환 단축키", "Shortcut to turn on and off"), ["입력 효과음", "단축키", "typing sounds", "shortcut"], shown: { $0.experimentalTypingSounds || $0.experimentalTypingSoundsShortcutKey >= 0 }),
             SettingsItem("typingHeadphonesOnly", .experimental, W("헤드폰, 이어폰 연결 시에만", "Only on headphones"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),
             SettingsItem("typingKeyVolume", .experimental, W("키보드 효과음 크기", "Key sound volume"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),
             SettingsItem("typingClickVolume", .experimental, W("클릭 효과음 크기", "Click sound volume"), ["입력 효과음", "typing sounds"], shown: { $0.experimentalTypingSounds }),

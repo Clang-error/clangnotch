@@ -10,7 +10,7 @@ struct DevicesSettingsTab: View {
         Form {
             Section {
                 SettingToggle(L("Wi-Fi 이름 표시", "Show Wi-Fi name"),
-                              L("Network 탭에 Wi-Fi 이름 표시. 끄면 Network 탭의 앱별 사용량, SKT 공유 데이터도 숨김. 위치 권한 필요.",
+                              L("Network 탭에 Wi-Fi 이름 표시. 비활성화하면 Network 탭의 앱별 사용량, SKT 공유 데이터도 숨김. 위치 권한 필요.",
                                 "Shows the Wi-Fi name in the Network tab. Off, the Network tab hides data by app and SKT shared data too. Needs Location access."),
                               isOn: $settings.enableNetworkName)
                     .onChange(of: settings.enableNetworkName) { _, on in

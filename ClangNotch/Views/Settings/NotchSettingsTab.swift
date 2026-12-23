@@ -53,7 +53,7 @@ struct NotchSettingsTab: View {
                 Text(L("복사 드롭다운", "Copy dropdown"))
             } footer: {
                 if !settings.enableClipboardHistory {
-                    Text(L("노치 → 탭에서 클립보드를 켜야 적용됨.", "Needs the Clipboard tab in Notch → Tabs."))
+                    Text(L("노치 → 탭에서 클립보드를 활성화해야 적용됨.", "Needs the Clipboard tab in Notch → Tabs."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

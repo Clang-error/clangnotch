@@ -168,7 +168,7 @@ struct TutorialView: View {
     private var tabsPage: some View {
         page(.tabs,
              title: L("유틸 탭", "Utility tabs"),
-             caption: L("켜 둔 기능마다 노치에 탭 추가.", "Each feature turned on gets a tab in the notch.")) {
+             caption: L("활성화한 기능마다 노치에 탭 추가.", "Each feature turned on gets a tab in the notch.")) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow {
                     switchRow(L("클립보드", "Clipboard"), $settings.enableClipboardHistory)
