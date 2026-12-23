@@ -50,7 +50,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String { L(titles.korean, titles.english) }
 
-    /// Both, so a search in either language finds the page.
+    /// Both, so a search in either finds the page whatever language shows.
     private var titles: (korean: String, english: String) {
         switch self {
         case .about:    return ("정보", "About")
@@ -139,7 +139,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return true }
-        return ([titles.korean, titles.english] + keywords).contains { $0.lowercased().contains(q) }
+        return ([title, titles.korean, titles.english] + keywords).contains { $0.lowercased().contains(q) }
     }
 }
 

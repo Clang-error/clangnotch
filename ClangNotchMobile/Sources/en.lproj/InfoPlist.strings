@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Scans the pairing QR code that ClangNotch shows on your Mac.";
+"NSFaceIDUsageDescription" = "Confirms it's you before running a script or allowing a risky command on your Mac.";

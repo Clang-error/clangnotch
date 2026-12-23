@@ -14,6 +14,7 @@ struct AppGeneralSettingsTab: View {
                     Text(L("시스템 언어를 따름", "Follow system")).tag("system")
                     Text("한국어").tag("ko")
                     Text("English").tag("en")
+                    Text("简体中文").tag("zh-Hans")
                 }
                 .settingsRow("language")
                 Picker(L("설정 창 색상", "Settings window color"), selection: $settings.settingsAppearance) {

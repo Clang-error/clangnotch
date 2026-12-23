@@ -8,8 +8,8 @@ struct SettingsItem: Identifiable {
     let page: SettingsPage
     let advanced: Bool
     let title: String
-    /// The title in the language not shown, so a search in either finds the row.
-    let otherTitle: String
+    /// The Korean and English titles, so a search in either finds the row whatever language shows.
+    let searchTitles: [String]
     var keywords: [String] = []
     /// The id to scroll to when the row sits inside a list of its own (the tab list).
     var anchor: String?
@@ -19,17 +19,16 @@ struct SettingsItem: Identifiable {
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return false }
-        return ([title, otherTitle] + keywords).contains { $0.lowercased().contains(q) }
+        return ([title] + searchTitles + keywords).contains { $0.lowercased().contains(q) }
     }
 
     private struct Title {
         let shown: String
-        let other: String
+        let search: [String]
     }
 
     private static func W(_ korean: String, _ english: String) -> Title {
-        let shown = L(korean, english)
-        return Title(shown: shown, other: shown == korean ? english : korean)
+        Title(shown: L(korean, english), search: [korean, english])
     }
 
     private init(_ id: String, _ page: SettingsPage, advanced: Bool = false, _ title: Title,
@@ -39,7 +38,7 @@ struct SettingsItem: Identifiable {
         self.page = page
         self.advanced = advanced
         self.title = title.shown
-        self.otherTitle = title.other
+        self.searchTitles = title.search
         self.keywords = keywords
         self.anchor = anchor
         self.shown = shown
@@ -60,7 +59,7 @@ struct SettingsItem: Identifiable {
     @MainActor static var all: [SettingsItem] {
         [
             // 일반
-            SettingsItem("language", .general, W("표시 언어", "Display language"), ["언어", "language", "english", "한국어"]),
+            SettingsItem("language", .general, W("표시 언어", "Display language"), ["언어", "language", "english", "한국어", "简体中文", "中文", "chinese"]),
             SettingsItem("settingsAppearance", .general, W("설정 창 색상", "Settings window color"), ["라이트", "다크", "light", "dark"]),
             SettingsItem("launchAtLogin", .general, W("로그인 시 실행", "Launch at login")),
             SettingsItem("checkForUpdates", .general, W("업데이트 자동으로 받기", "Download updates automatically"), ["업데이트", "update"]),

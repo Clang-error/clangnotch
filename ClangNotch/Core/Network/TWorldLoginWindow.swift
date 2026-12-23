@@ -7,8 +7,10 @@ final class TWorldLoginWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavig
     static let profileID = UUID(uuidString: "CF39EEA1-589E-47C6-944B-74DAD045D923")!
     private let window: NSWindow
     private let webView: WKWebView
-    private let status = NSTextField(wrappingLabelWithString: "T world 로그인 후 아래 ‘연결 확인’을 눌러 주세요. 설정에 T ID 아이디와 비밀번호를 저장하면 세션 만료 시 자동으로 다시 로그인합니다.")
-    private let confirm = NSButton(title: "로그인 후 연결 확인", target: nil, action: nil)
+    private let status = NSTextField(wrappingLabelWithString: L(
+        "T world 로그인 후 아래 ‘연결 확인’을 눌러 주세요. 설정에 T ID 아이디와 비밀번호를 저장하면 세션 만료 시 자동으로 다시 로그인합니다.",
+        "Sign in to T world, then click Check Connection. Save your T ID username and password in Settings to be signed in again when the session expires."))
+    private let confirm = NSButton(title: L("로그인 후 연결 확인", "Check Connection"), target: nil, action: nil)
     private var popups: [NSWindow] = []
     private let onCookies: ([HTTPCookie], TWorldHeaderCapture.Capture) async throws -> Void
     private let onClosed: () -> Void
@@ -25,7 +27,7 @@ final class TWorldLoginWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavig
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 760),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         super.init()
-        window.title = "ClangNotch · T world 로그인"
+        window.title = L("ClangNotch · T world 로그인", "ClangNotch · T world Sign-In")
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
@@ -69,7 +71,8 @@ final class TWorldLoginWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavig
 
     @objc private func connect() {
         confirm.isEnabled = false
-        status.stringValue = "브라우저 밖에서 잔여량 조회 및 세션 저장을 확인하고 있습니다…"
+        status.stringValue = L("브라우저 밖에서 잔여량 조회 및 세션 저장을 확인하고 있습니다…",
+                               "Checking the balance and the saved session outside the browser…")
         Task {
             do {
                 let capture = await TWorldHeaderCapture.read(from: webView)
@@ -106,7 +109,7 @@ final class TWorldLoginWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavig
         popup.navigationDelegate = self
         let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720),
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        panel.title = "T world · 인증"
+        panel.title = L("T world · 인증", "T world · Verification")
         panel.isReleasedWhenClosed = false
         panel.contentView = popup
         panel.center()
@@ -138,8 +141,8 @@ final class TWorldLoginWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavig
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "확인")
-        alert.addButton(withTitle: "취소")
+        alert.addButton(withTitle: L("확인", "OK"))
+        alert.addButton(withTitle: L("취소", "Cancel"))
         alert.beginSheetModal(for: webView.window ?? window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 }

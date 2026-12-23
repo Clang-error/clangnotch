@@ -75,6 +75,7 @@ struct TutorialView: View {
             HStack(spacing: 12) {
                 languageButton("ko", title: "한국어", subtitle: "Korean")
                 languageButton("en", title: "English", subtitle: "영어")
+                languageButton("zh-Hans", title: "简体中文", subtitle: "Simplified Chinese")
             }
             .padding(.top, 28)
         }
@@ -299,7 +300,7 @@ struct TutorialView: View {
     }
 
     private func languageButton(_ code: String, title: String, subtitle: String) -> some View {
-        let picked = L("ko", "en") == code
+        let picked = appLanguage == code
         return Button {
             settings.settingsLanguage = code
         } label: {
