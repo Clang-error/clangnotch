@@ -28,8 +28,8 @@ struct MobileSettingsTab: View {
                             Button(L("켜기", "Turn On")) { settings.mobilePrompts = true }
                             Button(L("취소", "Cancel"), role: .cancel) {}
                         } message: {
-                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 넣음. 새로 연 zsh 탭에서 시작한 Claude Code부터 메시지를 받음. 끄면 추가한 줄을 지움.",
-                                   "Adds a line to ~/.zshrc that puts a ClangNotch folder on the PATH environment variable. Claude Code started in a new zsh tab takes messages. Turning it off removes the line."))
+                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 추가함. 새 zsh 탭의 Claude Code부터 메시지를 받음. 끄면 그 줄을 제거함.",
+                                   "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code receives messages in new zsh tabs. Turning this off removes the line."))
                         }
                     if settings.mobilePrompts {
                         LabeledContent(L("진단 기록", "Diagnostics")) {
