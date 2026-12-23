@@ -46,7 +46,7 @@ BUF(toSide, 1 << 20);
 BUF(fromSide, 1 << 19);
 static int m = -1, side = -1;
 static pid_t kid, sidePid;
-static double born;
+static double born, sideSince;
 static bool gap;
 static int sides, sideEnd;
 static char self[PROC_PIDPATHINFO_MAXSIZE], nonce[17], **program;
@@ -83,6 +83,7 @@ static void startSide(void) {
         return;
     }
     side = s[0];
+    sideSince = now();
     nonblocking(side);
     int size = 1 << 18;
     setsockopt(side, SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
@@ -322,6 +323,7 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                 close(side);
                 side = -1;
                 if (holdUntil) holdUntil = now();
+                if (now() - sideSince >= 30) sidePause = 1;
                 sideAgain = now() + sidePause;
                 sidePause = sidePause < 60 ? sidePause * 2 : 60;
             }
