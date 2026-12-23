@@ -23,13 +23,13 @@ struct MobileSettingsTab: View {
                                                 set: { on in if on { askingPrompts = true } else { settings.mobilePrompts = false } }))
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
                         .settingsRow("mobilePrompts")
-                        .alert(L("모바일 앱에서 메시지 보내기를 켤까요?", "Turn on messages from the mobile app?"),
+                        .alert(L("모바일 앱에서 메시지 보내기를 활성화할까요?", "Enable messages from the mobile app?"),
                                isPresented: $askingPrompts) {
-                            Button(L("켜기", "Turn On")) { settings.mobilePrompts = true }
+                            Button(L("활성화", "Enable")) { settings.mobilePrompts = true }
                             Button(L("취소", "Cancel"), role: .cancel) {}
                         } message: {
-                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 추가함. 새 zsh 탭의 Claude Code부터 메시지를 받음. 끄면 그 줄을 제거함.",
-                                   "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code receives messages in new zsh tabs. Turning this off removes the line."))
+                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 추가함. 새 zsh 탭의 Claude Code부터 메시지를 받음. 비활성화하면 그 줄을 제거함.",
+                                   "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code receives messages in new zsh tabs. Disabling this removes the line."))
                         }
                     if settings.mobilePrompts {
                         LabeledContent(L("진단 기록", "Diagnostics")) {
