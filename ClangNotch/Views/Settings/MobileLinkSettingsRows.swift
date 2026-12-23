@@ -149,7 +149,7 @@ private struct MobileSupportMatrixView: View {
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, true, true, true]),
                 .init(name: "Gemini CLI (agy)", marks: [true, false, false, false]),
                 .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, false, false, false]),
-                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [false, false, false, false]),
+                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [false, true, false, false]),
             ])
     }
 }
