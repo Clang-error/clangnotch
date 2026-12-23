@@ -16,15 +16,15 @@ struct MobileSettingsTab: View {
                     .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
                     SettingToggle(L("모바일 앱에서 메시지 보내기", "Messages from the mobile app"),
-                                  L("연결된 기기에서 쓴 메시지를 Rex에서 실행한 Claude Code, Codex 세션으로 전송.",
-                                    "Sends messages written on a paired device to Claude Code and Codex sessions running in Rex."),
+                                  L("연결된 기기에서 쓴 메시지를 세션으로 전송. Codex는 Rex나 Codex 앱에서 실행한 세션만 가능.",
+                                    "Sends messages written on a paired device to sessions. Codex sessions have to run in Rex or the Codex app."),
                                   isOn: $settings.mobilePrompts)
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
                         .settingsRow("mobilePrompts")
                     if settings.mobilePrompts {
-                        SettingToggle(L("모든 터미널에서 메시지 받기", "Messages in every terminal"),
-                                      L("Claude Code를 Rex뿐 아니라 어느 터미널에서 실행해도 전송. ~/.zshrc에 한 줄을 추가하고, 새로 연 zsh 탭부터 적용. 끄면 추가한 줄을 지움.",
-                                        "Sends to Claude Code in any terminal, not only Rex. Adds a line to ~/.zshrc and applies to new zsh tabs. Turning it off removes the line."),
+                        SettingToggle(L("Claude Code에 메시지 보내기", "Messages to Claude Code"),
+                                      L("어느 터미널에서 실행한 Claude Code에도 전송. ~/.zshrc에 한 줄을 추가하고, 새로 연 zsh 탭부터 적용. 끄면 추가한 줄을 지움.",
+                                        "Sends to Claude Code in any terminal. Adds a line to ~/.zshrc and applies to new zsh tabs. Turning it off removes the line."),
                                       isOn: $settings.terminalHelper)
                             .onChange(of: settings.terminalHelper) { _, _ in MobilePrompts.shared.syncWithSettings() }
                             .settingsRow("terminalHelper")

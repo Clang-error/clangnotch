@@ -3,9 +3,9 @@ import CryptoKit
 import Foundation
 
 /// Messages from ClangNotch Mobile (`POST /prompt`), off until 모바일 앱에서 메시지 보내기 is on.
-/// Claude Code takes them typed into its prompt box, where it is a Rex pane's own program
-/// (`RexRoute.pane`) or runs under the terminal helper (`TerminalLink`); Codex through the server its TUI in Rex shares, or
-/// the queue the Codex app takes messages from.
+/// Claude Code takes them typed into its prompt box, where it runs under the terminal helper
+/// (`TerminalLink`); Codex through the server its TUI in Rex shares, or the queue the Codex app takes
+/// messages from.
 /// A message's text is kept nowhere and never logged.
 @MainActor
 final class MobilePrompts {
@@ -202,7 +202,7 @@ final class MobilePrompts {
         }
         switch route {
         case .claude(let conversation, let transcript):
-            guard let claude = ClaudeProcess.running(conversation, forReading: true, asking: looking), let place = claude.place else { return nil }
+            guard let claude = ClaudeProcess.running(conversation), let link = claude.link else { return nil }
             // Kept through a dialog in the middle of the work.
             let queue = claude.isResting ? ClaudeQueue() : ClaudeQueue.read(transcript)
             var reading = Reading(state: .init(), queue: MobileQueue(items: queue.items, together: true))
@@ -212,7 +212,7 @@ final class MobilePrompts {
             }
             // No screen says nothing: what is on it is asked again before a message goes in.
             if looking {
-                switch place.terminal.look(listing: false) {
+                switch HelperPrompt(link).look(listing: false) {
                 case .covered:
                     reading.state = blocked(.covered)
                     return reading
@@ -282,9 +282,9 @@ final class MobilePrompts {
         guard let action = MobileQueueRequest.Action(rawValue: request.action), let item = request.items.first else { return .init(.refused, .unavailable) }
         switch route {
         case .claude(let conversation, let transcript):
-            guard action == .now, let claude = ClaudeProcess.running(conversation), let place = claude.place else { return .init(.refused, .unavailable) }
+            guard action == .now, let claude = ClaudeProcess.running(conversation), let link = claude.link else { return .init(.refused, .unavailable) }
             guard claude.isWorking else { return .init(.refused, claude.status == "waiting" ? .asking : .gone) }
-            let terminal = place.terminal
+            let terminal = HelperPrompt(link)
             guard let box = terminal.box() else { return .init(.refused, .covered) }
             // It goes out with whatever stands in the box.
             guard box.isEmpty else { return .init(.refused, .draft) }
@@ -293,7 +293,7 @@ final class MobilePrompts {
             let start = (try? FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? UInt64) ?? 0
             let pressed = terminal.sendNow()
             // Out of the queue can also be back in the Mac's box.
-            for _ in 0..<50 where pressed || !place.isHelper {
+            for _ in 0..<50 where pressed {
                 if Set(ClaudeQueue.read(transcript).items.map(\.id)).isDisjoint(with: request.items),
                    texts.allSatisfy({ ClaudeProcess.took($0, transcript: transcript, after: start) == .sent }) {
                     return terminal.finish(.init(.sent))
@@ -331,15 +331,15 @@ final class MobilePrompts {
         guard delivery != nil || request.delivery == nil else { return .init(.refused, .unavailable) }
         switch route {
         case .claude(let conversation, let transcript):
-            guard let claude = ClaudeProcess.running(conversation), let place = claude.place else { return .init(.refused, .unavailable) }
-            let terminal = place.terminal
+            guard let claude = ClaudeProcess.running(conversation), let link = claude.link else { return .init(.refused, .unavailable) }
+            let terminal = HelperPrompt(link)
             let began = Date()
             let start = (try? FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? Int) ?? 0
             if delivery == .now, ClaudeQueue.read(transcript).items.map(\.id) != request.along ?? [] { return .init(.refused, .gone) }
             var stop: [String: Any] = [:]
             let reply = ClaudePromptTyper(
                 standing: {
-                    guard let now = ClaudeProcess.running(conversation), now.pid == claude.pid, now.place == place else { return .blocked(.unavailable) }
+                    guard let now = ClaudeProcess.running(conversation), now.pid == claude.pid, now.link?.id == link.id else { return .blocked(.unavailable) }
                     let standing = now.standing(secret: secret)
                     guard delivery != nil else { return standing }
                     // The work may end meanwhile: then it starts the next turn.
@@ -359,7 +359,12 @@ final class MobilePrompts {
             var told = terminal.finish(reply)
             // Nothing read is no other screen.
             if told == .init(.refused, .covered), case .nothing = terminal.look(listing: false) { told = .init(.refused, .unavailable) }
-            place.note(told, delivery: delivery, bytes: text.utf8.count, began: began, by: terminal, stop: stop)
+            var fields: [String: Any] = ["id": link.id, "outcome": told.outcome, "delivery": delivery?.rawValue ?? "turn", "bytes": text.utf8.count,
+                                         "milliseconds": Int(Date().timeIntervalSince(began) * 1000)]
+            fields.merge(stop) { mine, _ in mine }
+            if let reason = told.reason { fields["reason"] = reason }
+            if let refusal = terminal.refusal { fields["helper said"] = refusal }
+            TerminalDiagnostics.note("message", fields)
             return told
         case .codex(let thread, let screen, let untied):
             if let delivery {
@@ -405,53 +410,14 @@ final class MobilePrompts {
         let status: String
         let waitingFor: String?
         let changedAt: Double
-        let place: Place?
-
-        /// Where its prompt box is. `rex` is for sessions started without the helper.
-        enum Place: Equatable, Sendable {
-            case rex(TerminalLocation.RexPane)
-            case helper(TerminalLink)
-
-            var isHelper: Bool { if case .helper = self { true } else { false } }
-
-            var terminal: any ClaudeTerminal {
-                switch self {
-                case .rex(let pane): RexPrompt(pane: pane)
-                case .helper(let link): HelperPrompt(link)
-                }
-            }
-
-            static func == (one: Place, other: Place) -> Bool {
-                switch (one, other) {
-                case (.rex(let one), .rex(let other)): one == other
-                case (.helper(let one), .helper(let other)): one.id == other.id
-                default: false
-                }
-            }
-
-            func note(_ reply: MobilePromptReply, delivery: MobilePromptRequest.Delivery?, bytes: Int, began: Date, by terminal: any ClaudeTerminal, stop: [String: Any]) {
-                guard isHelper || UserDefaults.standard.bool(forKey: TerminalHelper.settingKey) else { return }
-                var fields: [String: Any] = ["outcome": reply.outcome, "delivery": delivery?.rawValue ?? "turn", "bytes": bytes,
-                                             "milliseconds": Int(Date().timeIntervalSince(began) * 1000), "by terminal": isHelper ? "helper" : "rex"]
-                fields.merge(stop) { mine, _ in mine }
-                if let reason = reply.reason { fields["reason"] = reason }
-                if let refusal = (terminal as? HelperPrompt)?.refusal { fields["helper said"] = refusal }
-                if case .helper(let link) = self { fields["id"] = link.id }
-                TerminalDiagnostics.note("message", fields)
-            }
-        }
+        /// nil when it doesn't run under the terminal helper.
+        let link: TerminalLink?
 
         /// The first version whose submit chord never reaches an open dialog.
         private static let oldest = "2.1.323"
 
-        private static func place(of pid: pid_t, since start: Double, forReading: Bool, asking: Bool) -> Place? {
-            if let link = TerminalLink.to(claude: pid) { return .helper(link) }
-            return RexRoute.pane(of: pid, since: start, forReading: forReading, asking: asking).map(Place.rex)
-        }
-
-        /// nil also when two run the same conversation. `forReading`: the pane may be one found
-        /// before, without asking Rex again unless `asking`. Never to type into.
-        static func running(_ conversation: String, forReading: Bool = false, asking: Bool = true) -> ClaudeProcess? {
+        /// nil also when two run the same conversation.
+        static func running(_ conversation: String) -> ClaudeProcess? {
             let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
             guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return nil }
             let records = files.compactMap { file -> [String: Any]? in
@@ -470,7 +436,7 @@ final class MobilePrompts {
                   version.compare(oldest, options: .numeric) != .orderedAscending else { return nil }
             return ClaudeProcess(pid: pid_t(pid), conversation: conversation, status: status,
                                  waitingFor: record["waitingFor"] as? String, changedAt: changed,
-                                 place: place(of: pid_t(pid), since: record["startedAt"] as? Double ?? 0, forReading: forReading, asking: asking))
+                                 link: TerminalLink.to(claude: pid_t(pid)))
         }
 
         func standing(secret: String) -> ClaudePromptTyper.Standing {

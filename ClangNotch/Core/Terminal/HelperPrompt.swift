@@ -1,18 +1,5 @@
 import Foundation
 
-/// The terminal a Claude Code runs in, as far as a message from the phone needs it: a Rex pane, or any
-/// terminal with the helper in it. Which one is settled by the session, never tried in turn.
-protocol ClaudeTerminal: Sendable {
-    func look(listing: Bool) -> TerminalLook
-    func type(_ text: String) -> Bool
-    /// Ctrl+X Return.
-    func submit() -> Bool
-    /// Ctrl+X Ctrl+S: the box and everything queued, into the running work.
-    func sendNow() -> Bool
-    /// The outcome, once a message is through.
-    func finish(_ reply: MobilePromptReply) -> MobilePromptReply
-}
-
 enum TerminalLook {
     /// It didn't answer, which says nothing about what is on the screen.
     case nothing
@@ -21,23 +8,9 @@ enum TerminalLook {
     case box(ClaudeComposer)
 }
 
-extension ClaudeTerminal {
-    func box(listing: Bool = false) -> ClaudeComposer? {
-        if case .box(let box) = look(listing: listing) { box } else { nil }
-    }
-
-    /// Nothing in `text` can end it: `PromptText` lets no escape through.
-    func paste(_ text: String) -> Bool { type("\u{1B}[200~" + text + "\u{1B}[201~") }
-
-    /// Whole even after a `\` or with a file list open, into the queue during work, and nothing in a dialog.
-    func submit() -> Bool { type("\u{18}\r") }
-
-    func sendNow() -> Bool { type("\u{18}\u{13}") }
-}
-
-/// Through the helper. One message's worth: it knows the screen last looked at, and a write goes in only
-/// if no key was pressed since.
-final class HelperPrompt: ClaudeTerminal, @unchecked Sendable {
+/// Claude Code's prompt box, through the helper. One message's worth: it knows the screen last looked at,
+/// and a write goes in only if no key was pressed since.
+final class HelperPrompt: @unchecked Sendable {
     private let link: TerminalLink
     private var input = -1
     private var wrote = false
@@ -59,8 +32,20 @@ final class HelperPrompt: ClaudeTerminal, @unchecked Sendable {
         return .nothing
     }
 
+    func box(listing: Bool = false) -> ClaudeComposer? {
+        if case .box(let box) = look(listing: listing) { box } else { nil }
+    }
+
     func type(_ text: String) -> Bool { write(text, holdsKeyboard: true) }
+
+    /// Nothing in `text` can end it: `PromptText` lets no escape through.
+    func paste(_ text: String) -> Bool { type("\u{1B}[200~" + text + "\u{1B}[201~") }
+
+    /// Ctrl+X Return. Whole even after a `\` or with a file list open, into the queue during work, and
+    /// nothing in a dialog.
     func submit() -> Bool { write("\u{18}\r", holdsKeyboard: false) }
+
+    /// Ctrl+X Ctrl+S: the box and everything queued, into the running work.
     func sendNow() -> Bool { write("\u{18}\u{13}", holdsKeyboard: false) }
 
     private func write(_ text: String, holdsKeyboard: Bool) -> Bool {
@@ -78,6 +63,7 @@ final class HelperPrompt: ClaudeTerminal, @unchecked Sendable {
         }
     }
 
+    /// The outcome, once a message is through.
     func finish(_ reply: MobilePromptReply) -> MobilePromptReply {
         if wrote { link.releaseKeyboard() }
         // The person was typing at the Mac: known not to be in.

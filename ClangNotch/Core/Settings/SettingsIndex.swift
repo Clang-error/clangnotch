@@ -196,7 +196,7 @@ struct SettingsItem: Identifiable {
             SettingsItem("mobileLink", .mobile, W("모바일 앱 연결", "Mobile app"), ["아이폰", "아이패드", "tailscale", "iphone", "ipad"]),
             SettingsItem("mobilePrompts", .mobile, W("모바일 앱에서 메시지 보내기", "Messages from the mobile app"), ["아이폰", "아이패드", "claude", "codex", "rex", "iphone", "ipad"], shown: { $0.experimentalMobileLink }),
             SettingsItem("mobileApprovals", .mobile, W("모바일 앱에서 명령 승인", "Command approval in the mobile app"), ["아이폰", "아이패드", "권한", "허용", "차단", "보안", "iphone", "ipad", "permission", "allow", "block", "security"], shown: { $0.experimentalMobileLink }),
-            SettingsItem("terminalHelper", .mobile, W("모든 터미널에서 메시지 받기", "Messages in every terminal"), ["터미널", "claude", "zsh", "진단", "terminal", "iterm", "vscode", "diagnostics"], shown: { $0.experimentalMobileLink && $0.mobilePrompts }),
+            SettingsItem("terminalHelper", .mobile, W("Claude Code에 메시지 보내기", "Messages to Claude Code"), ["터미널", "claude", "zsh", "진단", "terminal", "iterm", "vscode", "diagnostics"], shown: { $0.experimentalMobileLink && $0.mobilePrompts }),
 
             // 개인정보와 보안
             SettingsItem("securityAudit", .security, W("실행 명령 보안 감시", "Audit executed commands"), ["보안", "경고", "은폐", "감사", "security", "alert", "audit"]),
