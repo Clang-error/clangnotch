@@ -3,9 +3,9 @@
 from two sides. Built from the sources; `claude`, the terminal app and the app's side are stand-ins, in a
 folder of their own. Signals go only to processes whose program is the build in that folder.
 
-  run_terminal_helper_recovery_checks.py --folder SHORT_EMPTY_FOLDER [--helper BUILT] [--only name,name]
+  run_terminal_helper_recovery_checks.py [--folder SHORT_EMPTY_FOLDER] [--helper BUILT] [--only name,name]
 
-Leaves result.json in the folder."""
+Leaves result.json in the folder; with no --folder it uses a new one under /tmp and removes it when all pass."""
 import argparse
 import ctypes
 import fcntl
@@ -14,23 +14,25 @@ import os
 import pty
 import random
 import select
+import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import time
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--folder", required=True)
+parser.add_argument("--folder")
 parser.add_argument("--helper", help="an earlier -DTESTING build, instead of building the sources")
 parser.add_argument("--only", default="")
 options = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-base = Path(options.folder).resolve()
+base = Path(options.folder or tempfile.mkdtemp(prefix="cn-th-", dir="/tmp")).resolve()
 base.mkdir(parents=True, exist_ok=True)
 if any(base.iterdir()):
     sys.exit(f"{base} is not empty")
@@ -662,4 +664,6 @@ check(not left, "no process is left", left)
 (base / "result.json").write_text(json.dumps(dict(failures=failures, **result), ensure_ascii=False, indent=1))
 print(json.dumps(result, ensure_ascii=False, indent=1))
 print("Terminal helper recovery checks: " + ("passed" if not failures else f"{len(failures)} failed"))
+if not options.folder and not failures:
+    shutil.rmtree(base, ignore_errors=True)
 sys.exit(bool(failures))
