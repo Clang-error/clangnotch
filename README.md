@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Who wants to watch their agents work from the notch? 🗣️🗣️</strong><br>
-  Answer Claude Code, Codex and Gemini from the notch, stop risky commands before they run, and follow along on your iPhone's Dynamic Island.
+  Answer Claude Code, Codex and Gemini from the notch, stop risky commands before they run, and keep working from your iPhone.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 - Works with Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app). It reads the session files they already write, so there's nothing to set up
 - The closed notch shows the running tool, and a dropdown comes down when a reply finishes or an agent is waiting on you
 - 5-hour and weekly limits, daily token usage, and sessions on SSH hosts
-- On your iPhone too, with ClangNotch Mobile (beta)
+- On your iPhone and iPad too, with ClangNotch Mobile (beta): send messages, answer questions, approve commands
 
 ## More in the notch
 
@@ -151,7 +151,7 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 
 ## ClangNotch Mobile (beta)
 
-Your Mac's sessions, limits, and token usage on your iPhone, paired via QR code over Tailscale. Open a session to read its conversation and answer questions. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations).
+Your Mac's sessions, limits, and token usage on your iPhone and iPad, paired via QR code over Tailscale. Open a session to read its conversation, answer its questions, or send it a message with photos. Approve or deny commands without going back to your Mac. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations, 2.3.0 for messages and approvals).
 
 <p align="center">
   <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">

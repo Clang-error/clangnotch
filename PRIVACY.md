@@ -4,7 +4,7 @@
 
 # ClangNotch Privacy Policy
 
-Effective: December 22, 2026
+Effective: December 24, 2026
 
 This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account [Clang-error](https://github.com/Clang-error) ("the developer"). It follows Korea's Personal Information Protection Act.
 
@@ -25,7 +25,8 @@ No folder or session names, questions or answers, code or file contents pass thr
 Between your Mac and your iPhone, with no server in between:
 
 - When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone. Tool output and full commands are not sent. There is no setting to turn this off; no conversation is sent for a session you don't open. Pictures and videos in the conversation go to the iPhone only when they show on its screen, and a video only when you tap it.
-- When a question waits, the Mac sends its text and options with the session list. The iPhone can send back one of that question's own options. It can't approve permission requests.
+- When a question waits, the Mac sends its text and options with the session list, and the iPhone can send back one of them. With command approval on, the Mac also sends commands waiting for approval and held security alerts (the command, its folder and the reasons), and the iPhone sends back allow or deny.
+- With messages on, what you type in a session's message box and the photos you attach go to the Mac, which types the message into that session. Photos are kept on the Mac for a day so the agent can read them, then deleted.
 - In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, and a volume to set. The Mac sends back its Tray scripts with their text and output, its volume levels, and, in the Network and Battery tabs, its data usage (with the SKT data left, when that is on) and battery levels.
 - This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.
 

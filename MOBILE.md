@@ -4,7 +4,7 @@
 
 # ClangNotch Mobile (beta)
 
-The iPhone app for ClangNotch: what your Mac's Claude Code, Codex and Gemini sessions are doing, their limits and your tokens, on your iPhone.
+The iPhone and iPad app for ClangNotch: what your Mac's Claude Code, Codex and Gemini sessions are doing, their limits and your tokens, and a way to keep them moving while you're away.
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z)
 
@@ -36,16 +36,44 @@ The last reading stays on the iPhone, so the app shows it at once when it opens 
 
 Tap a session to read its conversation: your prompts, the agent's replies, and each run of tools folded into one capsule you can open. The Mac sends it only when you open the session; scroll to the top for earlier messages. Claude, Codex and Gemini sessions open this way, except Claude sessions over SSH. Needs ClangNotch 2.1.0 or later on the Mac.
 
-When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex. Permission requests are answered on the Mac.
+When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex.
 
 <p align="center">
   <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
   <img src="assets/mobile/en-8-answer-1218.webp" width="30%" alt="A waiting question with options to pick">
 </p>
 
-## Network and Battery
+## Messages
 
-**Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards.
+Type in a session's message box to send it to Claude Code or Codex on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code started in a new zsh tab after that takes messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. Needs ClangNotch 2.3.0 or later on the Mac.
+
+On the iPad, split view shows up to 4 conversations side by side.
+
+## Approvals
+
+Commands waiting for approval and held security alerts show on the iPhone too, to allow or deny. A risky command opens in full first and asks for Face ID once. Turn on **Command approval in the mobile app** in the Mac's Settings → Mobile; it's off by default. Needs ClangNotch 2.3.0 or later on the Mac.
+
+## Sessions and history
+
+The Sessions tab lists sessions by what they need, past sessions by day, and statistics. History shows each session's work in order: tasks started and finished, questions, approvals, and build and test results.
+
+## Support by agent
+
+| Client | Conversation | Questions | Messages | Approvals |
+|---|---|---|---|---|
+| Claude Code CLI | ✓ | ✓ | ✓ | ✓ |
+| Claude Code app | ✓ | ✓ | – | ✓ |
+| Codex CLI | ✓ | ✓ | ✓ | ✓ |
+| Codex app | ✓ | ✓ | ✓ | ✓ |
+| Gemini CLI (agy) | ✓ | – | – | – |
+| Antigravity app | ✓ | – | – | – |
+| SSH remote | – | ✓ | – | – |
+
+Claude Code takes messages once started in a new zsh tab, except inside tmux.
+
+## Network, Battery, Volume and Scripts
+
+**Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards. **Volume** sets each app's volume on the Mac and controls the Mac's media player. **Scripts** runs the Mac's Tray scripts.
 
 <p align="center">
   <img src="assets/mobile/en-4-network-1218.webp" width="30%" alt="Network: data by app on Wi-Fi">
