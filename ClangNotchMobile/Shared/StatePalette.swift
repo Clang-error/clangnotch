@@ -11,12 +11,24 @@ enum StatePalette {
     /// Done, charging, connected.
     static let done = dynamic(dark: (0.32, 0.84, 0.5), light: (0.13, 0.6, 0.3))
 
-    private static func dynamic(dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)) -> Color {
+    static func dynamic(dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)) -> Color {
         Color(uiColor: UIColor { traits in
             let c = traits.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
         })
     }
+}
+
+/// A usage bar's colour by what is used: blue with room left (Codex's green), amber from 75%, red at the limit.
+enum LimitTone {
+    static func color(percent: Double, green: Bool) -> Color {
+        if percent >= 100 { return StatePalette.danger }
+        return percent >= 75 ? amber : green ? Self.green : blue
+    }
+
+    private static let blue = StatePalette.dynamic(dark: (0.47, 0.75, 1.0), light: (0.05, 0.4, 0.85))
+    private static let green = StatePalette.dynamic(dark: (0.4, 0.85, 0.75), light: (0.04, 0.53, 0.42))
+    private static let amber = StatePalette.dynamic(dark: (1.0, 0.73, 0.46), light: (0.8, 0.45, 0.0))
 }
 
 /// The lighthouse icon's colours: its night sky, its sea and its lamp.

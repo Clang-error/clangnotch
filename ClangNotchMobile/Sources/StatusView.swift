@@ -115,8 +115,7 @@ struct StatusView: View {
                 if agents.count > 1 { AgentPageBar(agents: agents, page: $picked) }
                 switch page {
                 case .sessions:
-                    limits(status, agent)
-                    SessionGroups(link: link, status: status, agent: agent)
+                    sessions(status, agent)
                 case .history: HistoryPage(link: link, agent: agent, wide: false, order: $order, filter: $historyFilter)
                 case .stats: ActivityStatistics(link: link, agent: agent)
                 }
@@ -129,7 +128,7 @@ struct StatusView: View {
         VStack(spacing: 6) {
             heading
             switch page {
-            case .sessions: WideSessions(link: link, status: status, agent: agent) { limits(status, agent) }
+            case .sessions: sessions(status, agent)
             case .history: HistoryPage(link: link, agent: agent, wide: true, order: $order, filter: $historyFilter)
             case .stats:
                 ScrollView {
@@ -143,30 +142,29 @@ struct StatusView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: wide ? 24 : 18) {
-                ForEach(Page.allCases, id: \.self) { choice in
-                    Button { withAnimation(.smooth(duration: 0.25)) { page = choice } } label: {
-                        Text(choice.title)
-                            .font(choice == page ? .title.weight(.bold) : .title3.weight(.medium))
-                            .foregroundStyle(Color.primary.opacity(choice == page ? 1 : 0.5))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(minHeight: 40)
-                            .padding(.vertical, wide ? 6 : 0)
-                            .overlay(alignment: .bottom) {
-                                if wide, choice == page { Capsule().fill(Color.accentColor).frame(height: 3) }
-                            }
-                            .contentShape(Rectangle())
+            if page == .sessions, link.status?.usage.contains(where: { !$0.windows.isEmpty }) == true {
+                // Under the titles where the text is too large.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        titles
+                        Spacer(minLength: 0)
+                        windows
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(choice == page ? .isSelected : [])
+                    VStack(alignment: .leading, spacing: 4) {
+                        titles
+                        windows
+                    }
                 }
-                Spacer(minLength: 0)
-                if link.fetchError == nil {
-                    // The largest text leaves it no room.
-                    ViewThatFits(in: .horizontal) {
-                        UpdatedLine(link: link)
-                        Color.clear.frame(width: 0, height: 0)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    titles
+                    Spacer(minLength: 0)
+                    if link.fetchError == nil {
+                        // The largest text leaves it no room.
+                        ViewThatFits(in: .horizontal) {
+                            UpdatedLine(link: link)
+                            Color.clear.frame(width: 0, height: 0)
+                        }
                     }
                 }
             }
@@ -177,20 +175,35 @@ struct StatusView: View {
         .padding(.horizontal, wide ? Self.margin : 4)
     }
 
-    @ViewBuilder
-    private func limits(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
-        if let agent {
-            if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty {
-                if wide {
-                    DesignSection(title: L("한도", "Limits")) { AgentLimits(usage: usage, title: agent.name) }
-                } else {
-                    AgentLimits(usage: usage)
+    private var windows: some View {
+        ChoiceChips(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))], selection: $limitWindow)
+    }
+
+    private var titles: some View {
+        HStack(alignment: .firstTextBaseline, spacing: wide ? 24 : 18) {
+            ForEach(Page.allCases, id: \.self) { choice in
+                Button { withAnimation(.smooth(duration: 0.25)) { page = choice } } label: {
+                    Text(choice.title)
+                        .font(choice == page ? .title.weight(.bold) : .title3.weight(.medium))
+                        .foregroundStyle(Color.primary.opacity(choice == page ? 1 : 0.5))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minHeight: 40)
+                        .padding(.vertical, wide ? 6 : 0)
+                        .overlay(alignment: .bottom) {
+                            if wide, choice == page { Capsule().fill(Color.accentColor).frame(height: 3) }
+                        }
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(choice == page ? .isSelected : [])
             }
-        } else if !status.usage.isEmpty {
-            OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
-                withAnimation(.smooth) { picked = agent }
-            }
+        }
+    }
+
+    private func sessions(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
+        SessionsView(link: link, status: status, agent: agent, window: limitWindow, wide: wide) {
+            withAnimation(.smooth(duration: 0.25)) { page = .history }
         }
     }
 

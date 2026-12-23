@@ -173,14 +173,8 @@ struct OverviewLimits: View {
         }
     }
 
-    private func picked(_ line: MobileUsage) -> MobileUsage.Window? {
-        let week = window == "week"
-        return line.windows.first { $0.minutes == (week ? 10_080 : 300) }
-            ?? line.windows.first { ($0.minutes ?? 0) >= 1_440 ? week : !week && $0.minutes != nil }
-    }
-
     private func row(_ line: MobileUsage) -> some View {
-        let shown = picked(line)
+        let shown = line.window(week: window == "week")
         // Reached: when the window that blocks lifts.
         let reset = line.limitReached ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
         return LimitLine(agent: line.agent, title: Pace.windowTitle(shown?.minutes ?? (window == "week" ? 10_080 : 300)),

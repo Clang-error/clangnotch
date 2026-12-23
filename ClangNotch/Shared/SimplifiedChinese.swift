@@ -855,7 +855,7 @@ enum SimplifiedChinese {
         "Weekly average": "周均 Token",
         "Weekly limit reset.": "每周限额已重置。",
         "What it gets is deleted as soon as it goes to Apple; only each request's kind and result stay in its log, for 3 days. Everything travels over encrypted connections, and your data is handled safely.": "中继服务器收到的内容转交给 Apple 后会立即删除；日志仅保留每次请求的类型和结果，保存 3 天。所有传输均通过加密连接进行，你的数据会得到安全处理。",
-        "What passes through: counts of sessions at work and waiting, limit percentages, the Mac's battery and its name. No folder or session names, questions or code.": "经过中继的内容：正在工作和等待回复的会话数量、限额百分比、Mac 的电量和名称。不包括文件夹名称、会话名称、提问或代码。",
+        "What passes through: counts of sessions at work and waiting, how many tasks finished today, today's total working time, when the last task finished, limit percentages, the Mac's battery and its name. No folder or session names, questions or code.": "经过中继的内容：正在工作和等待回复的会话数量、今天完成的任务数、今天的总工作时间、最后一次完成的时间、限额百分比、Mac 的电量和名称。不包括文件夹名称、会话名称、提问或代码。",
         "What's New": "新功能",
         "What's in this beta": "此测试版的更新内容",
         "What's new": "更新内容",

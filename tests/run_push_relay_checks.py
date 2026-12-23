@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the push relay's Worker in node with a made-up key: the Mac names it sends on to Apple."""
+"""Runs the push relay's Worker in node with a made-up key: the Mac names and the states it sends on to Apple."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -44,6 +44,32 @@ for (const [name, expected] of [
   [" \u200b\u200d ", "Mac"],
 ]) {
   assert.deepEqual(await start(name), { status: 200, name: expected });
+}
+const base = { claude: 1, codex: 0, gemini: 0, asking: 1, shells: 0, subagents: 0 };
+async function update(more, kind = "update") {
+  sent = null;
+  const now = Math.floor(Date.now() / 1000);
+  const input = { kind, token: "ab".repeat(16), sandbox: false, priority: 10, lang: "ko", state: { ...base, ...more }, macName: "Mac", staleDate: now + 600 };
+  const response = await relay.fetch(new Request("https://relay.invalid/push", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+  }), env);
+  return { status: response.status, reason: (await response.json()).reason, state: sent?.aps["content-state"] };
+}
+const passed = (state) => ({ status: 200, reason: null, state });
+const refused = (reason) => ({ status: 422, reason, state: undefined });
+const today = { todayDone: 32, todayMinutes: 261, lastDone: 1766550000 };
+assert.deepEqual(await update({}), passed(base), "an older Mac's state");
+for (const kind of ["start", "update", "end"]) assert.deepEqual(await update(today, kind), passed({ ...base, ...today }));
+assert.deepEqual(await update({ todayDone: 0, lastDone: null }), passed({ ...base, todayDone: 0 }), "each by itself");
+assert.deepEqual(await update({ todayDone: 10000, todayMinutes: 100000 }), passed({ ...base, todayDone: 10000, todayMinutes: 100000 }));
+const ahead = await update({ lastDone: 2 ** 32 });
+assert.ok(ahead.status === 200 && ahead.state.lastDone <= Date.now() / 1000, "not after now");
+for (const [key, most] of [["todayDone", 10000], ["todayMinutes", 100000], ["lastDone", 2 ** 32]]) {
+  for (const bad of [-1, most + 1, 1.5, "32", "secret-project", true, [1], { a: 1 }]) assert.deepEqual(await update({ [key]: bad }), refused(`Bad ${key}`));
+}
+for (const key of ["title", "project", "session", "userName", "lastTitle", "todayDone2"]) {
+  assert.deepEqual(await update({ ...today, [key]: "secret-project" }), refused("BadStateKey"));
+  assert.deepEqual(await update({ ...today, [key]: 1 }), refused("BadStateKey"));
 }
 for (const name of [undefined, null, 5, { a: 1 }]) assert.deepEqual(await start(name), { status: 422, name: undefined });
 """

@@ -186,6 +186,13 @@ final class MobileLink: ObservableObject {
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
             return Self.reply(body: Self.activityBody(await activity()), ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/history"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileHistoryRequest.self, from: request.body) else { return .status(400) }
+            let reading = await events(finishes(), only: asked.session, history: true)
+            guard let page = ActivityEvents.page(reading.events, since: reading.since, for: asked) else { return .status(400) }
+            return Self.reply(page, ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/transcript"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -581,9 +588,9 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
-                                scripts: settings.enableTray, volume: true, longPrompts: true, photos: true),
+                                scripts: settings.enableTray, volume: true, longPrompts: true, photos: true, history: true),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) },
-                            approvals: MobileApprovals.shared.list())
+                            approvals: MobileApprovals.shared.list(), today: Self.today())
     }
 
     /// nil with both switches off and no SKT 공유 데이터 to show.
@@ -633,6 +640,25 @@ final class MobileLink: ObservableObject {
         }
     }
 
+    private static func today() -> MobileToday {
+        let log = AgentActivityLog.shared, day = log.today
+        return MobileToday(sessions: Set(day.sessions).count, seconds: day.seconds,
+                           finished: day.sessions.isEmpty ? 0 : day.turns, last: log.finishes.first?.finished)
+    }
+
+    private func finishes() -> [MobileFinish] {
+        AgentActivityLog.shared.finishes.map { entry in
+            let agent: MobileAgent = switch entry.agent {
+            case .claude: .claude
+            case .codex: .codex
+            case .gemini: .gemini
+            }
+            return MobileFinish(session: entry.sessionKey, agent: agent, title: Self.withoutAccount(entry.title),
+                                headline: entry.headline, finished: entry.finished,
+                                opens: transcriptSource(entry.sessionKey) != nil)
+        }
+    }
+
     /// nil while 배터리 잔량 is off.
     /// Asks the ledger to read on (at most once a minute) and gives what it has: the phone asks
     /// only while one of its agent pages shows.
@@ -649,7 +675,6 @@ final class MobileLink: ObservableObject {
         let projectTokens = Self.projectTokens(store.projectTokens, shown: Set(days.keys),
                                                since: DayKeys().day(seconds: monthAgo.timeIntervalSince1970))
         let log = AgentActivityLog.shared
-        let today = log.totals(.today)
         // The log drops old days only when it records, and a day with tokens alone has no sessions to tell.
         let weekAgo = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
         let firstDay = DayKeys().day(seconds: weekAgo.timeIntervalSince1970)
@@ -657,20 +682,11 @@ final class MobileLink: ObservableObject {
         for day in log.days where day.date >= firstDay && !day.sessions.isEmpty {
             recentWork[day.date] = MobileToday(sessions: Set(day.sessions).count, seconds: day.seconds)
         }
-        let finished = log.finishes.map { entry in
-            let agent: MobileAgent = switch entry.agent {
-            case .claude: .claude
-            case .codex: .codex
-            case .gemini: .gemini
-            }
-            return MobileFinish(session: entry.sessionKey, agent: agent, title: Self.withoutAccount(entry.title),
-                                headline: entry.headline, finished: entry.finished,
-                                opens: transcriptSource(entry.sessionKey) != nil)
-        }
+        let finished = finishes()
         return MobileActivity(days: days, reading: store.isReading, finished: finished,
-                              today: MobileToday(sessions: today.sessions, seconds: today.seconds),
+                              today: Self.today(),
                               approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil,
-                              events: await events(finished), recentWork: recentWork, projectTokens: projectTokens)
+                              events: Array(await events(finished).events.prefix(ActivityEvents.most)), recentWork: recentWork, projectTokens: projectTokens)
     }
 
     /// The phone drops a whole reply past 1 MiB, its head included: one too long goes without its projects.
@@ -696,21 +712,22 @@ final class MobileLink: ObservableObject {
 
     /// Of the sessions `status()` lists and those that finished before. One with no file here
     /// (over SSH) has only its finishes.
-    private func events(_ finished: [MobileFinish]) async -> [MobileEvent] {
+    private func events(_ finished: [MobileFinish], only: String? = nil, history: Bool = false) async -> ActivityEvents.Reading {
         var sessions: [ActivityEvents.Session] = [], seen: Set<String> = []
         let listed = status().sessions.map { (id: $0.id, agent: $0.agent, title: $0.title ?? $0.project) }
         for (id, agent, title) in listed + finished.map({ ($0.session, $0.agent, $0.title) }) where seen.insert(id).inserted {
             guard !HiddenSessions.contains(Self.split(id).session), let source = transcriptSource(id) else { continue }
             sessions.append(.init(id: id, agent: agent, title: title, source: source))
         }
-        let reading = await ActivityEvents.shared.read(sessions)
+        var reading = await ActivityEvents.shared.read(sessions, only: only, history: history)
         let rest = finished.filter { finish in
-            !HiddenSessions.contains(Self.split(finish.session).session) && reading.since[finish.session].map { finish.finished < $0 } ?? true
+            (only == nil || finish.session == only) && !HiddenSessions.contains(Self.split(finish.session).session) && reading.since[finish.session].map { finish.finished < $0 } ?? true
         }.map {
             MobileEvent(id: $0.id, session: $0.session, agent: $0.agent, title: $0.title, kind: MobileEvent.Kind.finished.rawValue,
                         text: $0.headline, at: $0.finished)
         }
-        return Array((reading.events + rest).sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }.prefix(ActivityEvents.most))
+        reading.events = (reading.events + rest).sorted(by: ActivityEvents.newer)
+        return reading
     }
 
     private func battery() -> MobileBattery? {

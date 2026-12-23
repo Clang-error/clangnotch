@@ -25,6 +25,11 @@ struct AgentActivityAttributes: ActivityAttributes {
         /// "claude", "codex" or "gemini" for a few seconds after that agent's session finished
         /// its work; nil otherwise and from an older Mac. Only the Mac's push sets it.
         var done: String?
+        /// Today's finishes, the minutes at work they add up to, and the latest finish in seconds
+        /// since 1970; nil from an older Mac and in what comes through the push relay.
+        var todayDone: Int?
+        var todayMinutes: Int?
+        var lastDone: Int?
 
         var working: Int { claude + codex + gemini }
         var sinceDate: Date? { since.map { Date(timeIntervalSince1970: TimeInterval($0)) } }

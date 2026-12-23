@@ -114,6 +114,58 @@ struct ApprovalCard: View {
     }
 }
 
+/// The same in one line, where it is wide.
+struct ApprovalLine: View {
+    let link: MacLink
+    let approval: MobileApproval
+    private static let radius: CGFloat = 20
+
+    var body: some View {
+        let tint = approval.tint, shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        Button { link.openApproval = approval } label: {
+            HStack(spacing: 16) {
+                Image(systemName: approval.reasons.isEmpty ? "checkmark.shield.fill" : approval.symbol)
+                    .font(.title)
+                    .foregroundStyle(tint)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(approval.kind == .hold ? approval.heading : L("승인 필요", "Approval Needed"))
+                        .font(.headline)
+                        .foregroundStyle(tint)
+                    Text(asked).font(.subheadline).foregroundStyle(Color.primary.opacity(0.85)).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                if let deadline = link.deadline(of: approval) {
+                    SecondsLeft(deadline: deadline).font(TextStep.title).foregroundStyle(tint).fixedSize()
+                }
+                HStack(spacing: 7) {
+                    Text(L("명령 확인", "Review"))
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                }
+                .font(TextStep.title)
+                .foregroundStyle(tint)
+                .fixedSize()
+                .padding(.horizontal, 17)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(tint.opacity(0.15)))
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 15)
+            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            .background { LinearGradient(colors: [tint.opacity(0.14), .clear], startPoint: .leading, endPoint: .trailing).clipShape(shape) }
+            .tile(cornerRadius: Self.radius)
+            .overlay { shape.strokeBorder(tint.opacity(0.4), lineWidth: 1) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var asked: String {
+        let who = L("\(approval.project)에서 \(approval.agent.name)가 \(approval.tool) 실행을 요청했어요.",
+                    "\(approval.agent.name) wants to run \(approval.tool) in \(approval.project).")
+        return approval.reasons.first.map { "\($0) · \(who)" } ?? who
+    }
+}
+
 struct SecondsLeft: View {
     let deadline: Date
     var unit = true

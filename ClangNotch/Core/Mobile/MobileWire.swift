@@ -70,6 +70,8 @@ struct MobileStatus: Codable, Equatable {
     var power: MobilePower?
     /// nil while the Mac's 명령 승인 switch is off, or from an older Mac.
     var approvals: [MobileApproval]?
+    /// Today's work, for the Live Activity and a page with no sessions; nil from an older Mac.
+    var today: MobileToday?
 }
 
 struct MobilePower: Codable, Equatable {
@@ -95,6 +97,8 @@ struct MobileFeatures: Codable, Equatable {
     var longPrompts: Bool?
     /// The Mac takes `POST /photo`; nil from an older Mac.
     var photos: Bool?
+    /// The Mac answers `POST /history`; nil from an older Mac.
+    var history: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -715,6 +719,33 @@ struct MobileFinish: Codable, Equatable, Identifiable {
 struct MobileToday: Codable, Equatable {
     var sessions: Int
     var seconds: Double
+    /// How many times a session finished its work; nil where the Mac didn't count, or from an older Mac.
+    var finished: Int?
+    /// The latest finish, today's or not.
+    var last: Date?
+}
+
+/// `POST /history`: a page of 기록, the newest without `before`.
+struct MobileHistoryRequest: Codable, Equatable {
+    /// `MobileSession.id`; nil for every session.
+    var session: String?
+    /// "yyyy-MM-dd" in `zone`; nil for every day the Mac keeps.
+    var day: String?
+    /// The phone's time zone: its days, not the Mac's.
+    var zone: String
+    /// The `before` of the page the phone has.
+    var before: String?
+}
+
+struct MobileHistory: Codable, Equatable {
+    /// Newest first.
+    var events: [MobileEvent]
+    /// The Mac's place below this page, to ask for the next one; nil at the end.
+    var before: String?
+    /// Of every session: each agent's events by day, over all the Mac keeps.
+    var days: [String: [String: Int]]?
+    /// Some conversation was too long to be read back that far.
+    var partial: Bool
 }
 
 extension MobileStatus {

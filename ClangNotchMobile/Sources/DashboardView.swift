@@ -110,8 +110,8 @@ struct DashboardView: View {
     }
 }
 
-/// An agent's 한도 as its page has it, over the dashboard.
-private struct LimitsSheet: View {
+/// An agent's 한도 as its page has it, over the dashboard or 세션.
+struct LimitsSheet: View {
     let usage: MobileUsage
     @Environment(\.dismiss) private var dismiss
 

@@ -31,16 +31,26 @@ struct HistoryEntry: Identifiable {
     /// Of one that still waits for a decision.
     let approval: MobileApproval?
 
-    /// Newest first: what waits for a decision, what was decided, and the Mac's events or, from
-    /// an older Mac, its finishes.
+    /// Newest first: what waits for a decision, what was decided, and the Mac's events.
     @MainActor
-    static func all(_ link: MacLink) -> [HistoryEntry] {
-        let activity = link.activity
-        let events = activity?.events?.compactMap(Self.init) ?? (activity?.finished ?? []).map {
+    static func all(_ link: MacLink, in place: HistoryPlace? = nil) -> [HistoryEntry] {
+        (happened(link, in: place) + approvals(link)).sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }
+    }
+
+    /// `place`'s events once the Mac gave them; before that, and from an older Mac, the latest it
+    /// sent of all, or its finishes.
+    @MainActor
+    private static func happened(_ link: MacLink, in place: HistoryPlace?) -> [HistoryEntry] {
+        if let read = place.flatMap({ link.history[$0] }) { return read.events.compactMap(Self.init) }
+        return link.activity?.events?.compactMap(Self.init) ?? (link.activity?.finished ?? []).map {
             HistoryEntry(id: $0.id, session: $0.session, agent: $0.agent, title: $0.title, line: $0.headline ?? L("작업 완료", "Finished"),
                          symbol: "checkmark.circle.fill", tone: .done, meaning: L("완료", "Done"), at: $0.finished, type: .finished)
         }
-        let decided = (activity?.approvals ?? []).map { record in
+    }
+
+    @MainActor
+    static func approvals(_ link: MacLink) -> [HistoryEntry] {
+        let decided = (link.activity?.approvals ?? []).map { record in
             let info = MobileApprovalSettled(result: record.result, device: record.device, at: record.at)
             let kind = record.kind == .hold ? L("위험 명령", "Flagged command") : L("명령 승인", "Permission")
             let tone: Tone = switch record.result {
@@ -56,7 +66,7 @@ struct HistoryEntry: Identifiable {
             HistoryEntry(id: $0.id, session: $0.session ?? $0.id, agent: $0.agent, title: $0.title, line: $0.heading,
                          symbol: "bubble.left.fill", tone: .waiting, meaning: L("응답 대기", "Waiting"), at: $0.at, type: .asked, approval: $0)
         }
-        return (events + decided + waiting).sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }
+        return decided + waiting
     }
 
     private init(id: String, session: String, agent: MobileAgent, title: String, line: String, symbol: String, tone: Tone, meaning: String, at: Date,
@@ -271,12 +281,14 @@ struct HistoryPage: View {
 
     var body: some View {
         let calendar = Calendar.current, today = calendar.startOfDay(for: now), day = calendar.startOfDay(for: filter.picked ?? now)
-        let days = Dictionary(grouping: HistoryEntry.all(link).filter { agent == nil || $0.agent == agent }) {
-            // One that still waits is today's, even asked before midnight.
-            $0.approval == nil ? calendar.startOfDay(for: $0.at) : today
-        }
-        let counts = Dictionary(grouping: days[day] ?? [], by: \.type).mapValues(\.count)
-        let shown = (days[day] ?? []).filter { filter.type == nil || $0.type == filter.type }
+        let place = HistoryPlace.day(DayKey.of(day))
+        // One that still waits is today's, even asked before midnight.
+        let date: (HistoryEntry) -> Date = { $0.approval == nil ? calendar.startOfDay(for: $0.at) : today }
+        let entries = HistoryEntry.all(link, in: place).filter { (agent == nil || $0.agent == agent) && date($0) == day }
+        let days = days(day, entries.count, date: date)
+        let counts = Dictionary(grouping: entries, by: \.type).mapValues(\.count)
+        let shown = entries.filter { filter.type == nil || $0.type == filter.type }
+        let note = note(place)
         Group {
             if wide {
                 GeometryReader { geometry in
@@ -285,7 +297,7 @@ struct HistoryPage: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 dates(days, day, today: today)
                                 HistoryHeading(title: L("활동 유형", "Activity Type")) {
-                                    Text(L("최근 기록만 받음", "Recent history only")).supportText()
+                                    if let note { Text(note).supportText() }
                                 }
                                 .padding(.top, 8)
                                 HistoryTypes(counts: counts, picked: $filter.type)
@@ -293,7 +305,7 @@ struct HistoryPage: View {
                             .padding(.bottom, 16 + tabBarHeight)
                         }
                         .frame(width: max(0, geometry.size.width - Self.gap) * 0.3)
-                        timeline(shown, day, today: today)
+                        timeline(shown, day, today: today, place)
                     }
                 }
                 .padding(.horizontal, 28)
@@ -302,16 +314,47 @@ struct HistoryPage: View {
                     dates(days, day, today: today)
                     HistoryTypeChips(counts: counts, picked: $filter.type).padding(.vertical, 12)
                     HistoryHeading(title: Self.name(day, today: today), count: shown.isEmpty ? nil : shown.count) { orders }
-                    list(shown)
+                    if let note { Text(note).supportText().padding(.horizontal, 4).padding(.bottom, 8) }
+                    list(shown, place)
                 }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = Date() }
+        // Again with each reading of `activity`, which comes when a session begins, asks or ends.
+        .task(id: Reading(place: place, asked: link.activityFetchedAt)) { await link.loadHistory(place) }
+    }
+
+    private struct Reading: Equatable {
+        let place: HistoryPlace
+        let asked: Date?
+    }
+
+    /// How much each day holds, `picked` as it shows.
+    private func days(_ picked: Date, _ shown: Int, date: (HistoryEntry) -> Date) -> [Date: Int] {
+        var days: [Date: Int] = [:]
+        let entries: [HistoryEntry]
+        if let told = link.historyDays {
+            for (name, counts) in told where agent == nil || name == agent?.rawValue {
+                for (key, count) in counts { if let day = DayKey.date(key) { days[day, default: 0] += count } }
+            }
+            entries = HistoryEntry.approvals(link)
+        } else {
+            entries = HistoryEntry.all(link)
+        }
+        for entry in entries where agent == nil || entry.agent == agent { days[date(entry), default: 0] += 1 }
+        days[picked] = shown > 0 ? shown : nil
+        return days
+    }
+
+    /// Why the day may hold more than what shows; nil when all of it is here.
+    private func note(_ place: HistoryPlace) -> String? {
+        if let read = link.history[place] { return read.partial ? L("일부 기록만 받음", "Part of the history only") : nil }
+        return link.demo || link.status?.features?.history == true && link.fetchError == nil ? nil : L("최근 기록만 받음", "Recent history only")
     }
 
     // MARK: Filters
 
-    private func dates(_ days: [Date: [HistoryEntry]], _ day: Date, today: Date) -> some View {
+    private func dates(_ days: [Date: Int], _ day: Date, today: Date) -> some View {
         let first = Self.month(of: min(days.keys.min() ?? day, day)), last = Self.month(of: today)
         let folded = !wide && !unfolded
         let month = min(max(Self.month(of: folded ? day : filter.browsed ?? day), first), last)
@@ -335,7 +378,7 @@ struct HistoryPage: View {
                     if !wide { fold }
                 }
             }
-            HistoryCalendar(month: month, counts: days.mapValues(\.count), picked: day, folded: folded) { show($0 == today ? nil : $0) }
+            HistoryCalendar(month: month, counts: days, picked: day, folded: folded) { show($0 == today ? nil : $0) }
         }
     }
 
@@ -385,11 +428,11 @@ struct HistoryPage: View {
 
     // MARK: Timeline
 
-    private func timeline(_ entries: [HistoryEntry], _ day: Date, today: Date) -> some View {
+    private func timeline(_ entries: [HistoryEntry], _ day: Date, today: Date, _ place: HistoryPlace) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HistoryHeading(title: Self.name(day, today: today), count: entries.isEmpty ? nil : entries.count) { orders }
             ZStack(alignment: .top) {
-                ScrollView { list(entries) }
+                ScrollView { list(entries, place) }
                     .id(Shown(day: day, type: filter.type, agent: agent, order: order))
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Self.radius, bottomTrailingRadius: Self.radius, style: .continuous))
@@ -418,9 +461,10 @@ struct HistoryPage: View {
     }
 
     @ViewBuilder
-    private func list(_ entries: [HistoryEntry]) -> some View {
+    private func list(_ entries: [HistoryEntry], _ asked: HistoryPlace) -> some View {
         if entries.isEmpty {
-            Text(link.activity == nil ? L("받는 중", "Loading") : L("받은 기록 없음", "No history received"))
+            let coming = link.history[asked].map { !$0.complete } ?? (link.status?.features?.history == true && link.fetchError == nil && !link.demo)
+            Text(link.activity == nil || coming ? L("받는 중", "Loading") : L("받은 기록 없음", "No history received"))
                 .bodyText()
                 .frame(maxWidth: .infinity)
                 .padding(40)
@@ -535,7 +579,8 @@ struct SessionHistory: View {
     let session: String
 
     var body: some View {
-        let entries = HistoryEntry.all(link).filter { $0.session == session }
+        let place = HistoryPlace.session(session)
+        let entries = HistoryEntry.all(link, in: place).filter { $0.session == session }
         let listed = link.status?.sessions.first { $0.id == session }
         ScrollView {
             Timeline(link: link, entries: entries).tabPage()
@@ -546,7 +591,10 @@ struct SessionHistory: View {
         .background { ScreenWash() }
         .navigationTitle(listed?.title ?? entries.first?.title ?? listed?.project ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await link.refreshActivity() }
+        .task {
+            await link.refreshActivity()
+            await link.loadHistory(place)
+        }
     }
 }
 

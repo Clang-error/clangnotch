@@ -1,103 +1,159 @@
 import SwiftUI
 
-/// 세션 where it is wide: the limits and the last split view on 35% of it, the groups beside them.
-/// One under the other in the largest text.
-struct WideSessions<Limits: View>: View {
+/// 세션: every agent's limits across the top, then the sessions by what they need. Where it is wide
+/// those at work and those at rest stand side by side.
+struct SessionsView: View {
     let link: MacLink
     let status: MobileStatus
     /// nil: every agent's.
     let agent: MobileAgent?
-    @ViewBuilder let limits: Limits
-    @Environment(\.dynamicTypeSize) private var textSize
+    let window: String
+    let wide: Bool
+    let showHistory: () -> Void
     @Environment(\.tabBarHeight) private var tabBarHeight
 
     var body: some View {
-        let margin = StatusView.margin, gutter: CGFloat = 13
-        if textSize.isAccessibilitySize {
-            pane(leading: margin, trailing: margin) {
-                side
-                groups
-            }
-        } else {
+        if wide {
             GeometryReader { geometry in
-                HStack(spacing: 0) {
-                    if hasSide {
-                        pane(leading: margin, trailing: gutter) { side }
-                            .frame(width: margin + gutter + max(0, geometry.size.width - 2 * (margin + gutter)) * 0.35)
-                    }
-                    pane(leading: hasSide ? gutter : margin, trailing: margin) { groups }
+                ScrollView {
+                    content(room: geometry.size.width - 2 * StatusView.margin)
+                        .padding(.horizontal, StatusView.margin)
+                        .padding(.top, 5)
+                        .padding(.bottom, 16 + tabBarHeight)
                 }
             }
+        } else {
+            content(room: nil)
         }
     }
 
-    /// The last split view's sessions that still open.
-    private var recent: [String] { link.workspaces.last.filter(link.opens) }
-
-    private var hasSide: Bool {
-        !recent.isEmpty || status.usage.contains { agent == nil || $0.agent == agent && !$0.windows.isEmpty }
-    }
-
-    @ViewBuilder
-    private var side: some View {
-        limits
-        if !recent.isEmpty {
-            DesignSection(title: L("워크스페이스", "Workspaces")) { RecentSplit(link: link, sessions: recent) }
-        }
-    }
-
-    private var groups: some View { SessionGroups(link: link, status: status, agent: agent, wide: true) }
-
-    private func pane(leading: CGFloat, trailing: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12, content: content)
-                .padding(.leading, leading)
-                .padding(.trailing, trailing)
-                .padding(.bottom, 16 + tabBarHeight)
+    private func content(room: CGFloat?) -> some View {
+        let usage = status.usage.filter { !$0.windows.isEmpty }
+        return VStack(alignment: .leading, spacing: 12) {
+            if !usage.isEmpty { LimitStrip(usage: usage, window: window, wide: wide) }
+            // Before the filter: a session only the filter hides is still open.
+            if status.sessions.isEmpty, link.approvals.isEmpty {
+                NoSessions(link: link, status: status, wide: wide).padding(.top, 6)
+                RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
+            } else {
+                SessionGroups(link: link, status: status, agent: agent, room: room, showHistory: showHistory)
+            }
         }
     }
 }
 
-private struct RecentSplit: View {
+/// No session open on the Mac: that, and what today came to.
+private struct NoSessions: View {
     let link: MacLink
-    let sessions: [String]
+    let status: MobileStatus
+    let wide: Bool
 
     var body: some View {
-        let all = link.workspaces.last.count
-        NavigationLink(value: AgentsRoute.split(Array(sessions.prefix(ConversationsView.most)))) {
-            HStack(spacing: 14) {
-                places
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L("최근 분할 화면", "Recent Split View")).font(TextStep.title)
-                    Text(sessions.count == all ? L("세션 \(all)개", "\(all) sessions")
-                         : L("세션 \(all)개 중 \(sessions.count)개 열 수 있음", "\(sessions.count) of \(all) sessions left"))
-                        .supportText()
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L("열려 있는 세션이 없어요", "No Open Sessions"))
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                TimelineView(.everyMinute) { _ in
+                    if let today { Text(today).font(.subheadline).foregroundStyle(Color.primary.opacity(0.65)) }
                 }
-                Spacer(minLength: 6)
-                Chevron()
             }
-            .tilePadding()
-            .contentShape(Rectangle())
+            Spacer(minLength: 0)
+            // The split view is the iPad's.
+            let recent = link.workspaces.last.filter(link.opens)
+            if wide, recent.count > 1 {
+                NavigationLink(value: AgentsRoute.split(Array(recent.prefix(ConversationsView.most)))) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.3.group")
+                        Text(L("최근 분할 화면 보기", "Open the Recent Split View"))
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(IconPalette.lamp)
+                    .frame(minHeight: 38)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 18)
+        .padding(.vertical, wide ? 17 : 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .tile()
     }
 
-    /// As the split view lays them out: two to a line, an odd last one across.
-    private var places: some View {
-        VStack(spacing: 3) {
-            ForEach(Array(stride(from: 0, to: sessions.count, by: 2)), id: \.self) { start in
-                HStack(spacing: 3) {
-                    ForEach(sessions[start..<min(start + 2, sessions.count)], id: \.self) { session in
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.primary.opacity(0.1))
-                            .overlay { if let agent = link.agent(of: session) { AgentMark(agent: agent, size: 15) } }
+    /// Only what the Mac told: an older one counts no finishes.
+    private var today: String? {
+        let last = status.today?.last ?? link.activity?.finished?.first?.finished
+        let parts = [status.today?.finished.flatMap { $0 > 0 ? L("오늘 작업 \($0)개 완료", "\($0) finished today") : nil },
+                     last.map { let ago = $0.formatted(.relative(presentation: .numeric)); return L("마지막 작업 \(ago)", "last one \(ago)") }]
+            .compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The latest work off the list whose conversation the Mac still opens; nothing without any.
+private struct RecentWork: View {
+    let link: MacLink
+    let agent: MobileAgent?
+    let wide: Bool
+    let showHistory: () -> Void
+
+    var body: some View {
+        let recent = Array(link.pastSessions.filter { agent == nil || $0.agent == agent }.prefix(3))
+        if !recent.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HistoryHeading(title: L("최근 작업", "Recent Work")) {
+                    Button(action: showHistory) {
+                        HStack(spacing: 5) {
+                            Text(L("기록 전체 보기", "All History"))
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IconPalette.lamp)
+                        .frame(minHeight: 38)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
+                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 10))
+                layout {
+                    ForEach(recent) { finish in
+                        NavigationLink(value: AgentsRoute.conversation(finish.session)) { card(finish) }.buttonStyle(.plain)
+                    }
+                    // One or two keep a card's width.
+                    if wide { ForEach(recent.count..<3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) } }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 75, height: 52)
-        .accessibilityHidden(true)
+    }
+
+    private func card(_ finish: MobileFinish) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                AgentMark(agent: finish.agent, size: 18)
+                Text(finish.agent.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary.opacity(0.8))
+                Spacer(minLength: 6)
+                Text(finish.finished, format: .relative(presentation: .numeric)).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65))
+            }
+            Text(finish.title).font(.headline).lineLimit(1).padding(.top, wide ? 15 : 9)
+            HStack(spacing: 8) {
+                Text(finish.headline ?? L("작업 완료", "Finished"))
+                    .font(.subheadline)
+                    .foregroundStyle(Color.primary.opacity(0.65))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Chevron()
+            }
+            .padding(.top, 5)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, wide ? 17 : 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tile()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -107,12 +163,14 @@ struct SessionGroups: View {
     let status: MobileStatus
     /// nil: every agent's.
     let agent: MobileAgent?
-    /// Beside the limits, with room for two sessions at rest to a line.
-    var wide = false
-    /// The least room one of the two takes.
-    @ScaledMetric(relativeTo: .subheadline) private var half: CGFloat = 300
+    /// The width there is where it is wide; nil where it is narrow.
+    let room: CGFloat?
+    let showHistory: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Questions open for an answer right here.
     @State private var answering: Set<String> = []
+
+    private var wide: Bool { room != nil }
 
     var body: some View {
         let sessions = status.sessions.filter { agent == nil || $0.agent == agent }
@@ -124,35 +182,44 @@ struct SessionGroups: View {
         let bare = asking.filter { session in session.question != nil || !approvals.contains { $0.session == session.id && $0.kind != .warning } }
         VStack(alignment: .leading, spacing: 12) {
             if !approvals.isEmpty || !bare.isEmpty {
-                DesignSection(title: L("확인 필요", "Needs You")) {
-                    count(approvals.count + bare.count)
-                } content: {
-                    ForEach(approvals) { ApprovalCard(link: link, approval: $0) }
+                VStack(alignment: .leading, spacing: 10) {
+                    if !wide { HistoryHeading(title: L("확인 필요", "Needs You"), count: approvals.count + bare.count).padding(.bottom, -10) }
+                    ForEach(approvals) { approval in
+                        if wide, approval.kind != .warning, link.overApprovals[approval.id] == nil {
+                            ApprovalLine(link: link, approval: approval)
+                        } else {
+                            ApprovalCard(link: link, approval: approval)
+                        }
+                    }
                     ForEach(bare) { needing($0) }
                 }
+                .padding(.top, wide ? 6 : 0)
             }
-            if !working.isEmpty {
-                DesignSection(title: L("작업 중", "Working")) {
-                    count(working.count)
-                    if wide {
-                        Spacer(minLength: 0)
-                        splitLink(working.filter(\.hasTranscript))
-                    }
-                } content: {
-                    tile(working)
-                        .overlay {
-                            GlowOutline(cornerRadius: Self.radius, colors: MobileAgent.allCases.filter { agent in working.contains { $0.agent == agent } }.map(\.color),
-                                        since: working.compactMap(\.since).min())
-                        }
+            if let room, !working.isEmpty, !resting.isEmpty, !textSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: 22) {
+                    workingGroup(working)
+                    restingGroup(resting).frame(width: max(0, room - 22) * 0.34)
+                }
+            } else {
+                if !working.isEmpty { workingGroup(working) }
+                if resting.count == 1, working.isEmpty {
+                    group(L("대기 중", "At Rest"), 1) { focus(resting[0]) }
+                } else if !resting.isEmpty {
+                    restingGroup(resting)
                 }
             }
-            if !resting.isEmpty {
-                DesignSection(title: L("대기 중", "At Rest")) { count(resting.count) } content: {
-                    if wide { pairs(resting) } else { tile(resting) }
-                }
+            if sessions.isEmpty, approvals.isEmpty, let agent {
+                Text(L("열려 있는 \(agent.name) 세션이 없어요", "No open \(agent.name) sessions"))
+                    .font(.headline)
+                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 138)
+                    .padding(.horizontal, 16)
+                    .tile(cornerRadius: Self.radius)
+                    .padding(.top, 6)
             }
-            if sessions.isEmpty, approvals.isEmpty {
-                Text(L("세션 없음", "No sessions")).bodyText().padding(.horizontal, 4)
+            if working.isEmpty, asking.isEmpty, !approvals.contains(where: { $0.kind != .warning }) {
+                RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
             }
         }
         .animation(.smooth, value: link.finishing)
@@ -162,10 +229,31 @@ struct SessionGroups: View {
     private static let radius: CGFloat = 20
     private var opens: Bool { status.features?.transcripts == true }
 
-    /// Beside every agent's limits as high as their 5시간 · 주간 choice, so that the tiles start level.
-    private func count(_ number: Int) -> some View {
-        Text("\(number)").font(TextStep.label).monospacedDigit().foregroundStyle(Color.primary.opacity(0.8))
-            .frame(minHeight: wide && agent == nil ? 32 : nil)
+    private func group(_ title: String, _ count: Int, @ViewBuilder _ content: () -> some View) -> some View {
+        group(title, count, trailing: { EmptyView() }, content)
+    }
+
+    private func group(_ title: String, _ count: Int, @ViewBuilder trailing: () -> some View, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HistoryHeading(title: title, count: count, trailing: trailing)
+            content()
+        }
+    }
+
+    private func workingGroup(_ sessions: [MobileSession]) -> some View {
+        group(L("작업 중", "Working"), sessions.count) {
+            if wide { splitLink(sessions.filter(\.hasTranscript)) }
+        } _: {
+            tile(sessions)
+                .overlay {
+                    GlowOutline(cornerRadius: Self.radius, colors: MobileAgent.allCases.filter { agent in sessions.contains { $0.agent == agent } }.map(\.color),
+                                since: sessions.compactMap(\.since).min())
+                }
+        }
+    }
+
+    private func restingGroup(_ sessions: [MobileSession]) -> some View {
+        group(L("대기 중", "At Rest"), sessions.count) { tile(sessions) }
     }
 
     /// The sessions at work side by side.
@@ -173,12 +261,11 @@ struct SessionGroups: View {
     private func splitLink(_ sessions: [MobileSession]) -> some View {
         if opens, sessions.count > 1 {
             NavigationLink(value: AgentsRoute.split(sessions.prefix(ConversationsView.most).map(\.id))) {
-                Label(L("분할 보기", "Split View"), systemImage: "rectangle.split.2x2")
-                    .font(TextStep.toggle)
-                    .foregroundStyle(Color.primary.opacity(0.6))
+                Label(L("분할 보기", "Split View"), systemImage: "rectangle.3.group")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(IconPalette.lamp)
                     .fixedSize()
-                    .padding(.horizontal, 4)
-                    .frame(minHeight: 30)
+                    .frame(minHeight: 38)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -188,36 +275,8 @@ struct SessionGroups: View {
     private func tile(_ sessions: [MobileSession]) -> some View {
         VStack(spacing: 0) {
             ForEach(sessions) { session in
-                if session.id != sessions.first?.id { Hairline().padding(.leading, 46) }
+                if session.id != sessions.first?.id { Hairline() }
                 row(session)
-            }
-        }
-        .tile(cornerRadius: Self.radius)
-    }
-
-    /// Two to a line where both have room, an odd last one across.
-    private func pairs(_ sessions: [MobileSession]) -> some View {
-        let lines = stride(from: 0, to: sessions.count, by: 2).map { Array(sessions[$0..<min($0 + 2, sessions.count)]) }
-        return VStack(spacing: 0) {
-            ForEach(lines, id: \.first?.id) { line in
-                if line.first?.id != sessions.first?.id { Hairline().padding(.leading, 46) }
-                if line.count == 1 {
-                    row(line[0])
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 0) {
-                            row(line[0]).frame(minWidth: half, idealWidth: half, maxWidth: .infinity)
-                            Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
-                            row(line[1]).frame(minWidth: half, idealWidth: half, maxWidth: .infinity)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        VStack(spacing: 0) {
-                            row(line[0])
-                            Hairline().padding(.leading, 46)
-                            row(line[1])
-                        }
-                    }
-                }
             }
         }
         .tile(cornerRadius: Self.radius)
@@ -225,9 +284,61 @@ struct SessionGroups: View {
 
     private func row(_ session: MobileSession) -> some View {
         OpensTranscript(link: link, session: session, opens: opens) {
-            SessionRow(session: session, done: link.finishing.contains(session.id), chevron: opens && session.hasTranscript)
-                .tilePadding()
+            SessionRow(session: session, line: line(session), done: link.finishing.contains(session.id), chevron: opens && session.hasTranscript)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
                 .contentShape(Rectangle())
+        }
+    }
+
+    /// Its title, or what the person last asked of it; then the model and where it runs.
+    private func line(_ session: MobileSession) -> String {
+        let asked = link.activity?.events?.first { $0.session == session.id && $0.kind == MobileEvent.Kind.started.rawValue }?.text
+        return [session.title ?? asked, session.model, session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The only session open: what it did last, and a way on into it where the Mac has its conversation.
+    private func focus(_ session: MobileSession) -> some View {
+        let goesOn = opens && session.hasTranscript
+        let headline = link.activity?.finished?.first { $0.session == session.id }?.headline
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 19)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
+        return OpensTranscript(link: link, session: session, opens: opens) {
+            layout {
+                HStack(spacing: wide ? 19 : 14) {
+                    AgentSquare(agent: session.agent, side: wide ? 64 : 52, mark: wide ? 37 : 29)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 0) {
+                            Text([session.agent.name, session.environment, session.host].compactMap { $0 }.joined(separator: " · "))
+                            if let last = session.lastActivity { Text(" · ") + Text(last, format: .relative(presentation: .numeric)) }
+                        }
+                        .font(TextStep.body.weight(.medium))
+                        .foregroundStyle(Color.primary.opacity(0.65))
+                        .lineLimit(1)
+                        Text(session.project).font(wide ? .title2.weight(.semibold) : .title3.weight(.semibold)).lineLimit(1)
+                        if let said = headline ?? session.title {
+                            Text(said).font(.subheadline).foregroundStyle(Color.primary.opacity(0.8)).lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if goesOn {
+                    HStack(spacing: 8) {
+                        Text(L("대화 이어보기", "Continue"))
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    }
+                    .font(TextStep.title)
+                    .foregroundStyle(IconPalette.lamp)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: wide ? nil : .infinity, minHeight: 44)
+                    .background(Capsule().fill(IconPalette.lamp.opacity(0.14)))
+                    .overlay { Capsule().strokeBorder(IconPalette.lamp.opacity(0.2), lineWidth: 1) }
+                }
+            }
+            .padding(.horizontal, wide ? 25 : 16)
+            .padding(.vertical, 17)
+            .frame(maxWidth: .infinity, minHeight: wide ? 138 : nil, alignment: .leading)
+            .tile(cornerRadius: Self.radius)
+            .contentShape(Rectangle())
         }
     }
 
@@ -298,19 +409,34 @@ struct Chevron: View {
     }
 }
 
+private struct AgentSquare: View {
+    let agent: MobileAgent
+    let side: CGFloat
+    let mark: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: side * 0.3, style: .continuous)
+        AgentMark(agent: agent, size: mark)
+            .frame(width: side, height: side)
+            .background(shape.fill(Color.primary.opacity(0.07)))
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
+    }
+}
+
 private struct SessionRow: View {
     let session: MobileSession
+    let line: String
     let done: Bool
     let chevron: Bool
 
     var body: some View {
         let resting = session.state == .idle && !done
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                AgentMark(agent: session.agent, size: 20).opacity(resting ? 0.6 : 1)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.title ?? session.project).font(TextStep.title).lineLimit(1)
-                    Text(session.place).supportText().lineLimit(1)
+            HStack(spacing: 13) {
+                AgentSquare(agent: session.agent, side: 42, mark: 25).opacity(resting ? 0.8 : 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session.project).font(.headline).lineLimit(1)
+                    if !line.isEmpty { Text(line).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)).lineLimit(1) }
                 }
                 Spacer(minLength: 6)
                 state.layoutPriority(1)
@@ -326,7 +452,7 @@ private struct SessionRow: View {
                     let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
                     if hidden > 0 { Text("+\(hidden)").supportText() }
                 }
-                .padding(.leading, 32)
+                .padding(.leading, 55)
             }
         }
     }
@@ -338,14 +464,14 @@ private struct SessionRow: View {
                 .font(TextStep.toggle)
                 .foregroundStyle(StatePalette.done)
         } else if session.state == .idle {
-            if let last = session.lastActivity { Text(last, format: .relative(presentation: .named)).supportText() }
+            if let last = session.lastActivity { Text(last, format: .relative(presentation: .numeric)).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)) }
         } else {
             HStack(spacing: 5) {
                 Image(systemName: "waveform").accessibilityLabel(L("작업 중", "Working"))
                 if let since = session.since { Text(since, style: .timer).monospacedDigit() }
             }
-            .font(TextStep.body.weight(.semibold))
-            .foregroundStyle(Color.primary.opacity(0.8))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(IconPalette.lamp)
         }
     }
 }

@@ -134,7 +134,7 @@ function activity(priority, aps) {
 
 function checkState(state, now) {
   if (typeof state !== "object" || state === null) throw new Error("BadState");
-  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "done"]);
+  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "done", "todayDone", "todayMinutes", "lastDone"]);
   for (const key of Object.keys(state)) if (!allowed.has(key)) throw new Error("BadStateKey");
   const out = {};
   for (const key of COUNTS) out[key] = int(state[key], 0, 10000, key);
@@ -156,6 +156,9 @@ function checkState(state, now) {
     if (!AGENTS.includes(state.done)) throw new Error("Bad done");
     out.done = state.done;
   }
+  if (state.todayDone != null) out.todayDone = int(state.todayDone, 0, 10000, "todayDone");
+  if (state.todayMinutes != null) out.todayMinutes = int(state.todayMinutes, 0, 100000, "todayMinutes");
+  if (state.lastDone != null) out.lastDone = Math.min(int(state.lastDone, 0, 2 ** 32, "lastDone"), now);
   return out;
 }
 

@@ -28,6 +28,15 @@ struct ActivityUsageChecks {
         precondition(log.totals(.week).usage == usage && log.totals(.all).usage == usage)
         log.reset()
 
+        // Today's finishes count each turn, not each session; a day begun before they were counted says nothing.
+        precondition(day.turns == nil && log.today.turns == nil)
+        for _ in 0..<3 {
+            log.record(CompletedTurn(sessionId: "a", answer: "done", elapsed: 60), agent: .claude, conversationId: nil, title: "t",
+                       folder: "f", model: nil, inApp: false, transcript: nil)
+        }
+        precondition(log.today.turns == 3 && log.today.sessions.count == 1)
+        log.reset()
+
         // The unchanged lines Claude quotes around an edit to place it aren't changes.
         let edit = ToolChange.claude(toolName: "Edit", input: ["file_path": "/a", "old_string": "top\nold\nbottom",
                                                                 "new_string": "top\nnew\nnewer\nbottom"])

@@ -47,13 +47,14 @@ enum AgentLimits { static func reread(_ agent: MobileAgent) {} }
 
     func status() -> MobileStatus {
         func session(_ index: Int, _ state: MobileSession.State) -> MobileSession {
-            MobileSession(id: "claude:\(state)\(index)", agent: .claude, project: "", title: nil, state: state,
+            MobileSession(id: "claude:\(state)\(index)", agent: .claude, project: "secret-project", title: "secret title", state: state,
                           since: nil, lastActivity: nil, host: nil)
         }
         return MobileStatus(macName: "", sentAt: Date(),
                             sessions: (0..<asking).map { session($0, .asking) } + (0..<working).map { session($0, .working) },
-                            usage: usage)
+                            usage: usage, today: today)
     }
+    let today: MobileToday? = MobileToday(sessions: 9, seconds: 15_660, finished: 32, last: Date(timeIntervalSince1970: 1_766_550_000))
     func syncWithSettings() {}
     func set(_ id: UUID, _ change: (inout Device) -> Void) {
         if let index = devices.firstIndex(where: { $0.id == id }) { change(&devices[index]) }
@@ -70,7 +71,7 @@ func NSHomeDirectory() -> String { home.path }
 /// Answers every request itself: nothing leaves the process.
 final class FakePushService: URLProtocol {
     enum Answer {
-        case apns(Int, String? = nil), relay(Int), error(URLError.Code)
+        case apns(Int, String? = nil), relay(Int, String = "Refused"), cut(Int), error(URLError.Code)
         indirect case late(TimeInterval, Answer)
     }
     struct Push {
@@ -80,6 +81,7 @@ final class FakePushService: URLProtocol {
         let alerting: Bool
         let priority: Int
         let asking: Int
+        let state: [String: Any]
     }
     /// Read and written on the main thread only. What a token has no more answers for is delivered.
     static var answers: [String: [Answer]] = [:]
@@ -105,11 +107,13 @@ final class FakePushService: URLProtocol {
                 let aps = json["aps"] as? [String: Any] ?? [:]
                 push = Push(token: request.url!.lastPathComponent, kind: aps["event"] as? String ?? "reset", alerting: aps["alert"] != nil,
                             priority: Int(request.value(forHTTPHeaderField: "apns-priority") ?? "") ?? 0,
-                            asking: (aps["content-state"] as? [String: Any])?["asking"] as? Int ?? 0)
+                            asking: (aps["content-state"] as? [String: Any])?["asking"] as? Int ?? 0,
+                            state: aps["content-state"] as? [String: Any] ?? [:])
             } else {
                 push = Push(token: json["token"] as? String ?? "", kind: json["kind"] as? String ?? "", alerting: json["alerting"] as? Bool ?? false,
                             priority: json["priority"] as? Int ?? 0,
-                            asking: (json["state"] as? [String: Any])?["asking"] as? Int ?? 0)
+                            asking: (json["state"] as? [String: Any])?["asking"] as? Int ?? 0,
+                            state: json["state"] as? [String: Any] ?? [:])
             }
             Self.pushes.append(push)
             let next = Self.answers[push.token]?.isEmpty == false ? Self.answers[push.token]!.removeFirst() : .apns(200)
@@ -127,7 +131,8 @@ final class FakePushService: URLProtocol {
         switch answer {
         case .apns(let status, let reason):
             reply(direct ? status : 200, ["status": status, "reason": reason ?? NSNull()])
-        case .relay(let status): reply(status, ["status": status, "reason": "Refused"])
+        case .relay(let status, let reason): reply(status, ["status": status, "reason": reason])
+        case .cut(let status): reply(status, [:])
         case .error(let code): client?.urlProtocol(self, didFailWithError: URLError(code))
         case .late(let seconds, let answer):
             DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [self] in give(answer, direct: direct) }
@@ -176,6 +181,7 @@ struct MobileActivityDeliveryChecks {
     static let groups: [(String, () -> Void)] = [
         ("busy", busySessions), ("failures", failures), ("overtaken", overtaken), ("ends", ends),
         ("resets", resetAlerts), ("consent", consent), ("direct", direct),
+        ("new relay", newRelay), ("old relay", oldRelay), ("old relay overtaken", oldRelayOvertaken), ("unclear", unclear),
     ]
 
     /// Each group mostly waits, so each runs in a process of its own, all at once.
@@ -328,6 +334,74 @@ struct MobileActivityDeliveryChecks {
         expect(pushes("consent").count == 1, "Goes once allowed, \(pushes("consent").count)")
     }
 
+    static let today: Set = ["todayDone", "todayMinutes", "lastDone"]
+    /// All the relay of this source allows in a state.
+    static let allowed: Set = today.union(["claude", "codex", "gemini", "asking", "since", "shells", "subagents", "claudeUsage", "codexUsage",
+                                           "geminiUsage", "macBattery", "macPlugged", "done"])
+    /// Whether each push had today's numbers: all three or none.
+    static func full(_ pushes: [FakePushService.Push]) -> [Bool] {
+        pushes.map { push in
+            let numbers = today.intersection(push.state.keys)
+            expect(numbers.isEmpty || numbers == today, "All or none: \(numbers)")
+            expect(!push.state.isEmpty && Set(push.state.keys).isSubset(of: allowed), "Only what the relay allows: \(push.state.keys.sorted())")
+            expect(!"\(push.state)".contains("secret"), "No session's name in a push")
+            return !numbers.isEmpty
+        }
+    }
+    static let refusal = FakePushService.Answer.relay(422, "BadStateKey")
+
+    static func newRelay() {
+        ask([("new", [])])
+        wait(6)
+        expect(full(pushes("new")) == [true], "Today's numbers, once, \(full(pushes("new")))")
+        let state = pushes("new").first?.state ?? [:]
+        expect(state["todayDone"] as? Int == 32 && state["todayMinutes"] as? Int == 261 && state["lastDone"] as? Int == 1_766_550_000, "As they are")
+    }
+
+    static func oldRelay() {
+        ask([("old", [refusal])])
+        wait(6)
+        expect(full(pushes("old")) == [true, false], "Refused, then once without them, \(full(pushes("old")))")
+        expect(pushes("old").map(\.alerting) == [true, true] && pushes("old").allSatisfy { $0.priority == 10 && $0.asking == 1 }, "With its alert, as urgent")
+        link.working = 2
+        activity.check()
+        wait(0.5)
+        expect(full(pushes("old")) == [true, false, false], "The relay is known from then on, \(full(pushes("old")))")
+
+        // Even that refused: no more.
+        ask([("old twice", [refusal, refusal])])
+        wait(6)
+        expect(full(pushes("old twice")) == [false], "Without the numbers a refusal is final, \(full(pushes("old twice")))")
+    }
+
+    /// Two updates and a start on their way when the first refusal comes.
+    static func oldRelayOvertaken() {
+        let begins = MobileLink.Device(name: "start", pushToStartToken: token("start"))
+        ask([("both", [.late(1, refusal), .late(1.5, refusal)])])
+        FakePushService.answers[token("start")] = [.late(1, refusal)]
+        link.devices.append(begins)
+        wait(0.3)
+        link.working = 2
+        activity.check()
+        wait(7)
+        expect(full(pushes("both")) == [true, true, false], "One in place of both, \(full(pushes("both")))")
+        expect(pushes("both").map(\.alerting) == [true, false, true], "The question alerts once more, only as it never went out")
+        expect(pushes("both").last?.state["claude"] as? Int == 3, "The newest state")
+        expect(full(pushes("start", "start")) == [true, false], "A start too, \(full(pushes("start", "start")))")
+    }
+
+    /// Only the relay's own refusal of a key is a reason to send less.
+    static func unclear() {
+        ask([("cut", [.cut(422)]), ("other", [.relay(422, "Bad since")]), ("status", [.relay(400, "BadStateKey")]),
+             ("apple", [.apns(422, "BadStateKey")]), ("gateway", [.relay(502, "BadStateKey")]), ("timeout", [.error(.timedOut)]),
+             ("lost", [.error(.networkConnectionLost)])])
+        wait(7)
+        for name in ["cut", "other", "status", "apple"] { expect(full(pushes(name)) == [true], "\(name): once, \(full(pushes(name)))") }
+        for name in ["gateway", "timeout", "lost"] {
+            expect(full(pushes(name)).allSatisfy { $0 } && pushes(name).filter(\.alerting).count == 1, "\(name): never less, never a second alert")
+        }
+    }
+
     /// With the APNs key the push goes to Apple itself.
     static func direct() {
         activity.stop()
@@ -338,6 +412,10 @@ struct MobileActivityDeliveryChecks {
         ask([("direct", [.apns(500, "InternalServerError")]), ("direct limited", [.apns(429, "TooManyRequests")])])
         wait(6)
         expect(activity.relayHost == nil, "Signed on this Mac")
+        let state = pushes("direct").first?.state ?? [:]
+        expect(state["todayDone"] as? Int == 32 && state["todayMinutes"] as? Int == 261 && state["lastDone"] as? Int == 1_766_550_000,
+               "Today's work goes along: \(state)")
+        expect(!"\(state)".contains("secret"), "No session's name in a push")
         expect(pushes("direct").map(\.alerting) == [true, true], "Sent again with its alert, \(pushes("direct").map(\.alerting))")
         expect(pushes("direct limited").count == 1, "Over Apple's limit: not again within the minute")
         activity.stop()

@@ -72,9 +72,9 @@ struct LockScreenView: View {
                     .opacity(stale ? 0.56 : 1)
             }
             .font(.footnote)
-            StageRow(state: state, stage: stage, timerWidth: 84)
+            WorkSummary(state: state, stage: stage, timerWidth: 84)
                 .font(.title3)
-                .padding(.top, 11)
+                .padding(.top, 9)
             AgentCells(state: state, stage: stage)
                 .opacity(stale ? 0.56 : 1)
         }
@@ -114,7 +114,7 @@ struct ExpandedDetails: View {
     var body: some View {
         let readings = UsageReading.shown(state)
         VStack(alignment: .leading, spacing: 8) {
-            StageRow(state: state, stage: stage, timerWidth: 70)
+            WorkSummary(state: state, stage: stage, timerWidth: 70)
                 .font(.headline)
             if !readings.isEmpty {
                 Grid(horizontalSpacing: 7, verticalSpacing: 3) {
@@ -128,35 +128,59 @@ struct ExpandedDetails: View {
     }
 }
 
-/// The state on the left; the time, the sessions or the limit's window on the right.
-private struct StageRow: View {
+/// What the sessions do, never a limit: those are said once, below. The state on the left, its time or
+/// the sessions at work on the right, and a line on it under them where there is something to say.
+private struct WorkSummary: View {
     let state: AgentActivityAttributes.ContentState
     let stage: LiveStage
     let timerWidth: CGFloat
 
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                if let symbol = stage.symbol { Image(systemName: symbol) }
-                Text(stage.title)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                if let symbol { Image(systemName: symbol).foregroundStyle(tone) }
+                Text(title)
+                    .fontWeight(.bold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                trailing
             }
-            .fontWeight(.bold)
-            .foregroundStyle(stage.tone)
-            .fixedSize()
-            if stage.showsWork, let extras = Self.extras(state) {
-                ViewThatFits(in: .horizontal) {
-                    Text(extras)
-                    if let shells = Self.shells(state) { Text(shells) }
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .font(.caption)
+            detail
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .layoutPriority(1)
-            }
-            Spacer(minLength: 0)
-            trailing
         }
+    }
+
+    /// Nothing at work and nothing that waits: what today came to, once the Mac has told.
+    private var rests: Bool {
+        switch stage {
+        case .limit, .idle: true
+        case .silent, .asking, .done, .working: false
+        }
+    }
+
+    private var today: String? {
+        state.todayDone.flatMap { $0 > 0 ? L("오늘 작업 \($0)개 완료", "\($0) finished today") : nil }
+    }
+
+    private var title: String {
+        switch stage {
+        case .working(let count): L("세션 \(count)개 작업 중", count == 1 ? "1 session working" : "\(count) sessions working")
+        case .limit, .idle: today ?? L("쉬는 중", "Idle")
+        case .silent, .asking, .done: stage.title
+        }
+    }
+
+    private var symbol: String? {
+        if case .working = stage { return "terminal.fill" }
+        return rests ? today.map { _ in "checkmark.circle.fill" } : stage.symbol
+    }
+
+    private var tone: AnyShapeStyle {
+        if case .working = stage { return AnyShapeStyle(IconPalette.lamp) }
+        return rests ? AnyShapeStyle(StatePalette.done) : stage.tone
     }
 
     @ViewBuilder
@@ -164,44 +188,75 @@ private struct StageRow: View {
         if case .working = stage {
             if let since = state.sinceDate {
                 Text(since, style: .timer)
-                    .fontWeight(.medium)
+                    .fontWeight(.semibold)
                     .monospacedDigit()
                     .multilineTextAlignment(.trailing)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     // A timer takes all the width it is offered.
                     .frame(width: timerWidth, alignment: .trailing)
+                    .foregroundStyle(tone)
             }
         } else if let note {
             Text(note)
-                .font(.footnote.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .fixedSize()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tone)
         }
     }
 
     private var note: String? {
         switch stage {
-        case .asking: state.working > 0 ? sessionsText(state.working) : nil
-        case .done: state.working > 0 ? L("\(state.working)개 작업 중", "\(state.working) working") : nil
-        case .limit(_, let window): window.name
-        case .idle: UsageReading.windowName(UsageReading.shown(state))
-        case .silent, .working: nil
+        case .silent, .working: return nil
+        case .asking, .done:
+            // One that waits is among those counted as at work.
+            let others = state.working - state.asking
+            return others > 0 ? L("세션 \(others)개 작업 중", "\(others) working") : nil
+        case .limit, .idle:
+            guard today != nil, let minutes = state.todayMinutes, minutes > 0 else { return nil }
+            let hours = minutes / 60
+            return hours > 0 ? L("총 \(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("총 \(minutes)분", "\(minutes)m")
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if stage.showsWork {
+            if let extras = Self.extras(state) {
+                Text(extras)
+            } else if case .done = stage, let today {
+                Text(today)
+            }
+        } else if rests, let last = state.lastDone {
+            FinishedAgo(date: Date(timeIntervalSince1970: TimeInterval(last)))
+                .environment(\.locale, Locale(identifier: widgetLanguage))
         }
     }
 
     private static func extras(_ state: AgentActivityAttributes.ContentState) -> String? {
         guard LiveActivityPrefs.shows(LiveActivityPrefs.extrasKey) else { return nil }
-        var parts = [shells(state)].compactMap { $0 }
+        var parts: [String] = []
+        if let shells = state.shells, shells > 0 {
+            parts.append(L("터미널 \(shells)개 실행 중", shells == 1 ? "1 terminal running" : "\(shells) terminals running"))
+        }
         if let subagents = state.subagents, subagents > 0 {
-            parts.append(L("서브에이전트 \(subagents)", subagents == 1 ? "1 subagent" : "\(subagents) subagents"))
+            parts.append(L("서브에이전트 \(subagents)개", subagents == 1 ? "1 subagent" : "\(subagents) subagents"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+}
 
-    private static func shells(_ state: AgentActivityAttributes.ContentState) -> String? {
-        guard let shells = state.shells, shells > 0 else { return nil }
-        return L("셸 \(shells)", shells == 1 ? "1 shell" : "\(shells) shells")
+/// Counts on by itself: nothing is pushed for the time passing.
+private struct FinishedAgo: View {
+    let date: Date
+
+    var body: some View {
+        if #available(iOS 18, *) {
+            Text(L("마지막 작업 완료 · ", "Last finished "))
+                + Text(TimeDataSource<Date>.currentDate, format: .reference(to: date, allowedFields: [.day, .hour, .minute], maxFieldCount: 1))
+        } else {
+            Text(L("마지막 작업 완료 · ", "Last finished ")) + Text(date, style: .time)
+        }
     }
 }
 
@@ -216,6 +271,7 @@ private struct AgentCells: View {
             readings.contains { $0.agent == agent } || sessions(agent) > 0
         }
         if !agents.isEmpty {
+            Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1).padding(.top, 10)
             HStack(spacing: 0) {
                 ForEach(agents, id: \.self) { agent in
                     if agent != agents.first {
@@ -225,7 +281,7 @@ private struct AgentCells: View {
                         .frame(maxWidth: .infinity, alignment: agents.count == 1 ? .leading : .center)
                 }
             }
-            .padding(.top, 13)
+            .padding(.top, 10)
         }
     }
 
@@ -236,9 +292,9 @@ private struct AgentCells: View {
     private func cell(_ agent: AgentGlyph.Agent, _ reading: UsageReading?) -> some View {
         HStack(spacing: 8) {
             if let reading {
-                UsageRing(reading: reading, size: 39, line: 2.9, glyph: 20)
+                UsageRing(reading: reading, size: 40, line: 3, glyph: 21)
             } else {
-                AgentGlyph(agent: agent, size: 24, lit: false).frame(width: 39, height: 39)
+                AgentGlyph(agent: agent, size: 24, lit: false).frame(width: 40, height: 40)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(reading.map { "\($0.percent)%" } ?? agent.name)

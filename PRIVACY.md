@@ -18,7 +18,7 @@ This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone ap
 
 | | Items | Purpose |
 |---|---|---|
-| Push relay | The iPhone's push token, the Mac's name, counts of sessions at work and waiting, counts of shells and subagents, each agent's limit usage (%), the Mac's battery level and whether it is charging, which agent just finished | Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed |
+| Push relay | The iPhone's push token, the Mac's name, counts of sessions at work and waiting, counts of shells and subagents, each agent's limit usage (%), the Mac's battery level and whether it is charging, which agent just finished, how many tasks finished today, today's total working time, when the last task finished | Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed |
 
 No folder or session names, questions or answers, code or file contents pass through the relay.
 

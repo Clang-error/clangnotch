@@ -417,4 +417,5 @@ enum DayKey {
     }()
 
     static func of(_ date: Date) -> String { formatter.string(from: date) }
+    static func date(_ key: String) -> Date? { formatter.date(from: key).map(Calendar.current.startOfDay) }
 }

@@ -22,8 +22,11 @@ actor ActivityEvents {
 
     static let kept: TimeInterval = 7 * 86_400
     static let most = 200
+    /// 기록 by day (`POST /history`) goes back this far.
+    static let historyKept: TimeInterval = 30 * 86_400
     /// Of a file met for the first time.
     private static let firstRead: UInt64 = 20 << 20
+    private static let historyRead: UInt64 = 256 << 20
     /// Held of a file at once, or its longest line.
     private static let chunk: UInt64 = 1 << 20
 
@@ -36,42 +39,89 @@ actor ActivityEvents {
         var end = Data()
         /// Identifies the file: one written anew is read anew.
         var inode: UInt64
+        /// What it was first read with: a longer look back reads a file cut at less anew.
+        var limit: UInt64
         var since: Date
         /// Gemini's: when the file was last written.
         var changed: Date?
+
+        func reaches(_ other: UInt64) -> Bool { since == .distantPast || limit >= other }
     }
 
-    func read(_ sessions: [Session], now: Date = Date()) -> Reading {
+    /// Newest first. `history`: as far back as 기록 by day goes. `only`: one of `sessions`, the others' logs kept.
+    func read(_ sessions: [Session], only: String? = nil, history: Bool = false, now: Date = Date()) -> Reading {
         var reading = Reading()
-        var used: Set<URL> = []
-        for session in sessions {
-            guard let (file, log) = advance(session.source, now: now) else { continue }
-            used.insert(file)
-            reading.since[session.id] = log.since
-            reading.events += log.reader.events.filter { now.timeIntervalSince($0.at) < Self.kept }.map {
+        let kept = history ? Self.historyKept : Self.kept, limit = history ? Self.historyRead : Self.firstRead
+        for session in sessions where only == nil || session.id == only {
+            guard let log = advance(session.source, kept: kept, limit: limit, now: now) else { continue }
+            reading.since[session.id] = max(log.since, log.reader.since)
+            reading.events += log.reader.events.filter { now.timeIntervalSince($0.at) < kept }.map {
                 MobileEvent(id: "\(session.id)#\($0.id)", session: session.id, agent: session.agent, title: session.title,
                             kind: $0.kind.rawValue, text: $0.text, ok: $0.check?.ok, passed: $0.check?.passed, failed: $0.check?.failed, at: $0.at)
             }
         }
-        logs = logs.filter { used.contains($0.key) }
-        reading.events.sort { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }
-        reading.events = Array(reading.events.prefix(Self.most))
+        let files = Set(sessions.map { Self.file($0.source) })
+        logs = logs.filter { files.contains($0.key) }
+        reading.events.sort(by: Self.newer)
         return reading
     }
 
-    private func advance(_ source: MobileTranscriptReader.Source, now: Date) -> (URL, Log)? {
-        let file: URL, fresh: any ActivityReader
+    static func newer(_ one: MobileEvent, _ other: MobileEvent) -> Bool {
+        one.at == other.at ? one.id > other.id : one.at > other.at
+    }
+
+    /// `events` newest first. A page goes on from the last event of the one before it, not from a
+    /// count, so what happens in between neither repeats nor hides any. nil for a request that makes no sense.
+    static func page(_ events: [MobileEvent], since: [String: Date], for asked: MobileHistoryRequest, now: Date = Date()) -> MobileHistory? {
+        guard let zone = TimeZone(identifier: asked.zone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = zone
+        format.dateFormat = "yyyy-MM-dd"
+
+        var shown = events, first = now.addingTimeInterval(-historyKept)
+        if let day = asked.day {
+            guard let noon = format.date(from: day), let span = calendar.dateInterval(of: .day, for: noon) else { return nil }
+            shown = shown.filter { $0.at >= span.start && $0.at < span.end }
+            first = max(first, span.start)
+        }
+        if let before = asked.before {
+            let parts = before.split(separator: "|", maxSplits: 1)
+            guard parts.count == 2, let time = Double(parts[0]) else { return nil }
+            let at = Date(timeIntervalSinceReferenceDate: time), id = String(parts[1])
+            shown = shown.filter { $0.at == at ? $0.id < id : $0.at < at }
+        }
+        var days: [String: [String: Int]]?
+        if asked.before == nil, asked.session == nil {
+            days = events.reduce(into: [:]) { $0[$1.agent.rawValue, default: [:]][format.string(from: $1.at), default: 0] += 1 }
+        }
+        let page = Array(shown.prefix(most))
+        let next = shown.count > page.count ? page.last.map { "\($0.at.timeIntervalSinceReferenceDate)|\($0.id)" } : nil
+        return MobileHistory(events: page, before: next, days: days, partial: since.values.contains { $0 > first })
+    }
+
+    private static func file(_ source: MobileTranscriptReader.Source) -> URL {
         switch source {
-        case .claude(let url): (file, fresh) = (url, ClaudeActivityReader())
-        case .codex(let url): (file, fresh) = (url, CodexActivityReader())
-        case .gemini(let url): (file, fresh) = (url, GeminiActivityReader())
+        case .claude(let url), .codex(let url), .gemini(let url): url
+        }
+    }
+
+    private func advance(_ source: MobileTranscriptReader.Source, kept: TimeInterval, limit: UInt64, now: Date) -> Log? {
+        let file = Self.file(source)
+        let fresh: any ActivityReader = switch source {
+        case .claude: ClaudeActivityReader()
+        case .codex: CodexActivityReader()
+        case .gemini: GeminiActivityReader()
         }
         guard let facts = try? FileManager.default.attributesOfItem(atPath: file.path), let size = facts[.size] as? UInt64,
               let inode = facts[.systemFileNumber] as? UInt64, let changed = facts[.modificationDate] as? Date,
-              now.timeIntervalSince(changed) < Self.kept else { return nil }
-        if case .gemini = source { return rewritten(file, size: size, inode: inode, changed: changed) }
-        let known = logs[file].flatMap { $0.inode == inode && $0.offset <= size ? $0 : nil }
-        if let known, known.offset == size { return (file, known) }
+              now.timeIntervalSince(changed) < kept else { return nil }
+        if case .gemini = source { return rewritten(file, size: size, inode: inode, changed: changed, limit: limit) }
+        let known = logs[file].flatMap { $0.inode == inode && $0.offset <= size && $0.reaches(limit) ? $0 : nil }
+        if let known, known.offset == size { return known }
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         var log: Log
@@ -79,9 +129,9 @@ actor ActivityEvents {
         if let known, Self.bytes(handle, before: known.offset) == known.end {
             log = known
         } else {
-            log = Log(reader: fresh, inode: inode, since: .distantPast)
-            cut = size > Self.firstRead
-            log.offset = cut ? size - Self.firstRead : 0
+            log = Log(reader: fresh, inode: inode, limit: limit, since: .distantPast)
+            cut = size > limit
+            log.offset = cut ? size - limit : 0
         }
         let from = log.offset
         var first = cut
@@ -100,7 +150,7 @@ actor ActivityEvents {
             log.end = Self.bytes(handle, before: log.offset)
             logs[file] = log
         }
-        return (file, log)
+        return log
     }
 
     private static func bytes(_ handle: FileHandle, before end: UInt64) -> Data {
@@ -134,25 +184,25 @@ actor ActivityEvents {
     }
 
     /// `agy` writes the whole file anew at every step, so a changed one is read again from the start.
-    private func rewritten(_ file: URL, size: UInt64, inode: UInt64, changed: Date) -> (URL, Log)? {
+    private func rewritten(_ file: URL, size: UInt64, inode: UInt64, changed: Date, limit: UInt64) -> Log? {
         let known = logs[file]
-        if let known, known.inode == inode, known.offset == size, known.changed == changed { return (file, known) }
+        if let known, known.inode == inode, known.offset == size, known.changed == changed, known.reaches(limit) { return known }
         // Met half-written: what was read before stands until the next look.
-        guard let steps = Self.steps(file, size: size), let first = steps.first else { return known.map { (file, $0) } }
+        guard let steps = Self.steps(file, size: size, limit: limit), let first = steps.first else { return known }
         var reader = GeminiActivityReader()
         for (step, at) in steps { reader.read(step, at: at) }
         // Without its first steps the file can't say what came before.
         let since = first.step["step_index"] as? Int == 0 ? .distantPast : first.at
-        let log = Log(reader: reader, offset: size, inode: inode, since: since, changed: changed)
+        let log = Log(reader: reader, offset: size, inode: inode, limit: limit, since: since, changed: changed)
         logs[file] = log
-        return (file, log)
+        return log
     }
 
     /// In the order of `step_index`; nil when the last line isn't whole.
-    private static func steps(_ file: URL, size: UInt64) -> [(step: [String: Any], at: Date)]? {
+    private static func steps(_ file: URL, size: UInt64, limit: UInt64) -> [(step: [String: Any], at: Date)]? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
-        let start = size > firstRead ? size - firstRead : 0
+        let start = size > limit ? size - limit : 0
         var first = start > 0
         var steps: [(index: Int, step: [String: Any], at: Date)] = []
         let end = lines(handle, from: start, to: size) { line in
@@ -180,6 +230,8 @@ struct ActivityEvent: Equatable {
 
 protocol ActivityReader: Sendable {
     var events: [ActivityEvent] { get }
+    /// From when on `events` has them all.
+    var since: Date { get }
     /// By its bytes, before it is parsed.
     func wants(_ line: Data) -> Bool
     mutating func read(_ json: [String: Any], at: Date)
@@ -188,6 +240,8 @@ protocol ActivityReader: Sendable {
 /// A session's turns as events: it begins, is asked something, ends one way.
 struct ActivityTurns {
     private(set) var events: [ActivityEvent] = []
+    private(set) var since = Date.distantPast
+    private static let most = 10_000
     /// Names the events of a file read again from the start; the others are counted.
     var step: Int?
     private(set) var open = false
@@ -197,7 +251,10 @@ struct ActivityTurns {
         count += 1
         let id = step.map { "\($0).\(kind.rawValue)" } ?? "\(Int(at.timeIntervalSince1970 * 1000)).\(count)"
         events.append(ActivityEvent(id: id, kind: kind, text: text.flatMap(Self.line), check: check, at: at))
-        if events.count > ActivityEvents.most * 2 { events.removeFirst(ActivityEvents.most) }
+        if events.count > Self.most {
+            events.removeFirst(Self.most / 2)
+            since = events[0].at
+        }
     }
 
     /// What the person wrote; more of it during the work begins nothing.
@@ -249,6 +306,7 @@ struct ClaudeActivityReader: ActivityReader {
     private var commands: [String: String] = [:]
     private var answered: String?
     var events: [ActivityEvent] { turns.events }
+    var since: Date { turns.since }
 
     private static let wanted = [#""type":"user""#, #""type":"assistant""#].map { Data($0.utf8) }
 
@@ -302,6 +360,7 @@ struct ClaudeActivityReader: ActivityReader {
 struct CodexActivityReader: ActivityReader {
     private var turns = ActivityTurns()
     var events: [ActivityEvent] { turns.events }
+    var since: Date { turns.since }
 
     private static let wanted = [#""type":"message""#, #""type":"task_complete""#, #""type":"turn_aborted""#, #""type":"CommandExecution""#,
                                  #""name":"request_user_input"#].map { Data($0.utf8) }
@@ -346,6 +405,7 @@ struct GeminiActivityReader: ActivityReader {
     private var tasks: [String: String] = [:]
     private var last = -1
     var events: [ActivityEvent] { turns.events }
+    var since: Date { turns.since }
 
     func wants(_ line: Data) -> Bool { true }
 

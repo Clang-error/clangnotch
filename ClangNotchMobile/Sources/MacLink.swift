@@ -75,6 +75,12 @@ final class MacLink {
     /// When the phone asked for what `activity` holds, so an answer that crosses midnight stays the
     /// day before's; nil when not known.
     private(set) var activityFetchedAt: Date?
+    /// 기록 as the Mac pages it, by what was asked for; empty with an older Mac.
+    private(set) var history: [HistoryPlace: HistoryRead] = [:]
+    /// Each agent's events by day, over all the Mac keeps; nil from an older Mac.
+    private(set) var historyDays: [String: [String: Int]]?
+    /// The first page's `ETag`: a day that got nothing new isn't read again.
+    @ObservationIgnored private var historyTags: [HistoryPlace: String] = [:]
     private(set) var scripts: MobileScripts?
     private(set) var scriptsFetchedAt: Date?
     private var scriptsTag: String?
@@ -1034,7 +1040,8 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"))
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"),
+        today: MobileToday(sessions: 9, seconds: 312 * 60, finished: 32, last: now.addingTimeInterval(-180)))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
             list.map { MobileNetwork.App(id: $0.0, name: $0.0, bytes: $0.1) }
@@ -1076,9 +1083,14 @@ final class MacLink {
         volumeFetchedAt = now
         volumeReadAt = now
         #if DEBUG
+        if let shown = Self.demoSessions(status?.sessions ?? [], now) {
+            status?.sessions = shown.sessions
+            status?.approvals = shown.approvals
+        } else {
+            status?.approvals = Self.demoApprovals(now)
+            if status?.approvals?.count == 1 { openApproval = status?.approvals?.first }
+        }
         // `-demoDraft <text>`, for the message box; `-demoWaiting <n>`, for the queue.
-        status?.approvals = Self.demoApprovals(now)
-        if status?.approvals?.count == 1 { openApproval = status?.approvals?.first }
         if let text = Self.demoArgument("-demoDraft") {
             for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
         }
@@ -1353,6 +1365,57 @@ final class MacLink {
         }
     }
 
+    /// Reads all of `place`, page after page. The first time each page shows as it comes; after
+    /// that the old reading stands until the new one is whole.
+    func loadHistory(_ place: HistoryPlace) async {
+        #if DEBUG
+        if demo { return demoLoadHistory(place) }
+        #endif
+        guard status?.features?.history == true, let mac, let token = Keychain.token() else { return }
+        let pairing = pairings
+        var read = HistoryRead(), tag: String?
+        repeat {
+            let before = read.before
+            let known = before == nil && history[place]?.complete == true ? historyTags[place] : nil
+            guard let body = try? MobileWire.encoder.encode(place.request(before: before)),
+                  let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/history", token: token,
+                                                      ifNoneMatch: known, body: body, timeout: Self.historyTimeout),
+                  pairing == pairings, !Task.isCancelled, reply.status == 200,
+                  let page = try? MobileWire.decoder.decode(MobileHistory.self, from: reply.body),
+                  read.take(page, asked: before) else { return }
+            if before == nil { tag = reply.tag }
+            if let days = page.days { historyDays = days }
+            if history[place]?.complete != true, read.events.count >= history[place]?.events.count ?? 0 { history[place] = read }
+        } while !read.complete
+        if history.count > 20 { history = [:] }
+        history[place] = read
+        historyTags[place] = tag
+    }
+
+    #if DEBUG
+    private func demoLoadHistory(_ place: HistoryPlace) {
+        let all = Self.demoHistoryEvents
+        guard !all.isEmpty else { return }
+        historyDays = all.reduce(into: [:]) { $0[$1.agent.rawValue, default: [:]][DayKey.of($1.at), default: 0] += 1 }
+        let shown = all.filter { event in
+            switch place {
+            case .day(let day): DayKey.of(event.at) == day
+            case .session(let session): event.session == session
+            }
+        }
+        var read = HistoryRead()
+        while !read.complete {
+            let start = read.before.flatMap(Int.init) ?? 0, end = min(start + 200, shown.count)
+            guard read.take(MobileHistory(events: Array(shown[start..<end]), before: end < shown.count ? "\(end)" : nil, days: nil,
+                                          partial: Self.demoArgument("-demoHistory") == "partial"), asked: read.before) else { return }
+        }
+        history[place] = read
+    }
+    #endif
+
+    /// The Mac may have a month of conversations to read first.
+    private static let historyTimeout: TimeInterval = 30
+
     func refreshBattery() async {
         if demo { batteryFetchedAt = Date(); return }
         switch await fetch("/battery", MobileBattery.self, tag: battery == nil ? nil : batteryTag) {
@@ -1467,6 +1530,9 @@ final class MacLink {
         activity = nil
         activityTag = nil
         activityFetchedAt = nil
+        history = [:]
+        historyDays = nil
+        historyTags = [:]
         liveActivity.endAll()
         Task { await ResetAlerts.schedule([]) }
         Keychain.setToken(nil)

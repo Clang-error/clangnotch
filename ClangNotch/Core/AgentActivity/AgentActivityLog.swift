@@ -17,6 +17,8 @@ final class AgentActivityLog: ObservableObject {
         var seconds: Double = 0
         var folders: [String: Double] = [:]
         var usage = Usage()
+        /// How many turns they finished; nil for a day begun before this was counted.
+        var turns: Int?
     }
 
     struct Usage: Codable, Equatable {
@@ -158,6 +160,8 @@ final class AgentActivityLog: ObservableObject {
                 folder: String, model: String?, inApp: Bool, transcript: URL?) {
         var today = self.today
         let key = "\(agent.rawValue):\(turn.sessionId)"
+        if today.sessions.isEmpty { today.turns = 0 }
+        today.turns = today.turns.map { $0 + 1 }
         if !today.sessions.contains(key) { today.sessions.append(key) }
         let seconds = max(0, turn.elapsed ?? 0)
         today.seconds += seconds
@@ -295,6 +299,7 @@ extension AgentActivityLog.Day {
         seconds = try values.decodeIfPresent(Double.self, forKey: .seconds) ?? 0
         folders = try values.decodeIfPresent([String: Double].self, forKey: .folders) ?? [:]
         usage = try values.decodeIfPresent(AgentActivityLog.Usage.self, forKey: .usage) ?? AgentActivityLog.Usage()
+        turns = try values.decodeIfPresent(Int.self, forKey: .turns)
     }
 }
 

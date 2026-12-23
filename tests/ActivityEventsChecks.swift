@@ -20,6 +20,7 @@ struct ActivityEventsChecks {
         await codex()
         await gemini()
         await pieces()
+        await history()
         print("ActivityEventsChecks passed")
     }
 
@@ -66,6 +67,9 @@ struct ActivityEventsChecks {
         tick += 1
         let format = ISO8601DateFormatter()
         return format.string(from: Date(timeIntervalSinceNow: Double(tick) - 3600))
+    }
+    static func at(_ date: Date, _ line: [String: Any]) -> [String: Any] {
+        line.merging(["timestamp": ISO8601DateFormatter().string(from: date)]) { $1 }
     }
     static func user(_ text: String, _ more: [String: Any] = [:]) -> [String: Any] {
         ["type": "user", "timestamp": stamp(), "message": ["role": "user", "content": text]].merging(more) { $1 }
@@ -290,5 +294,41 @@ struct ActivityEventsChecks {
         append(bytes(turn("추가") + (0..<5).map { _ in filler(1_500_000) } + turn("맨 끝")))
         end = await reading()
         precondition(end.events.reversed().map(\.text) == ["가까운", "가까운 끝", "추가", "추가 끝", "맨 끝", "맨 끝 끝"] && end.since == since)
+    }
+    /// 기록 by day: past the newest 200 and the 7 days of `/activity`, of one session or of all.
+    static func history() async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let one = folder.appendingPathComponent("one.jsonl"), two = folder.appendingPathComponent("two.jsonl")
+        let now = Date(), filler: [String: Any] = ["type": "progress", "x": String(repeating: "x", count: 1_500_000)]
+        func turn(_ name: String, daysAgo: Double, second: Double = 0) -> [[String: Any]] {
+            let date = now.addingTimeInterval(-daysAgo * 86_400 + second)
+            return [at(date, user(name)), at(date, says([text(name + " 끝")], stop: "end_turn"))]
+        }
+        // The old ones lie before the last 20 MB, which is all that `/activity` reads.
+        write(turn("너무 오래됨", daysAgo: 31) + turn("20일 전", daysAgo: 20) + (0..<15).map { _ in filler }
+              + (0..<150).flatMap { turn("오늘 \($0)", daysAgo: 0.01, second: Double($0)) }, to: one)
+        write(turn("다른 세션", daysAgo: 10), to: two)
+        let sessions: [ActivityEvents.Session] = [.init(id: "claude:one", agent: .claude, title: "one", source: .claude(one)),
+                                                  .init(id: "claude:two", agent: .claude, title: "two", source: .claude(two))]
+        let events = ActivityEvents()
+        let recent = await events.read(sessions, now: now)
+        precondition(recent.events.count == 300 && recent.since["claude:one"]! > .distantPast, "\(recent.events.count)")
+        let all = await events.read(sessions, history: true, now: now)
+        precondition(all.events.count == 304 && all.since["claude:one"] == .distantPast, "read anew from its start: \(all.events.count)")
+        precondition(Set(all.events.map(\.id)).count == 304 && all.events.suffix(2).allSatisfy { $0.text?.hasPrefix("20일 전") == true })
+        let again = await events.read(sessions, now: now)
+        precondition(again.events.count == 300, "`/activity` keeps to its 7 days")
+        let single = await events.read(sessions, only: "claude:two", history: true, now: now)
+        precondition(single.events.count == 2 && Set(single.events.map(\.session)) == ["claude:two"])
+
+        // One endless conversation: what it had to let go is told.
+        var turns = ActivityTurns()
+        for number in 0..<6_000 {
+            turns.prompt("a", at: now.addingTimeInterval(Double(number)))
+            turns.ended(.finished, "b", at: now.addingTimeInterval(Double(number) + 0.5))
+        }
+        precondition(turns.events.count < 12_000 && turns.since == turns.events[0].at)
     }
 }

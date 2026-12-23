@@ -39,6 +39,19 @@ final class MobileLiveActivity {
         /// The agent (`MobileAgent.rawValue`) whose session just finished its work normally, for
         /// `doneFor`: the island shows its icon and the notch's Done check. Which agent only.
         var done: String?
+        /// Today's finishes, the minutes at work they add up to, and the latest finish in seconds since 1970.
+        var todayDone: Int?
+        var todayMinutes: Int?
+        var lastDone: Int?
+
+        /// For a `PushRelay` from before today's numbers, which refuses a state with a key it doesn't know.
+        var withoutToday: State {
+            var state = self
+            state.todayDone = nil
+            state.todayMinutes = nil
+            state.lastDone = nil
+            return state
+        }
 
         var isQuiet: Bool { claude + codex + gemini == 0 && asking == 0 }
         /// What decides a push: the battery and usage only in steps of 5 (20% and 100% stay a
@@ -106,6 +119,8 @@ final class MobileLiveActivity {
         case delivered, refused, failed, limited
         /// No answer came: it may have arrived, so nothing that alerts goes again.
         case unknown
+        /// An older relay refused today's numbers before it sent anything: goes again at once without them.
+        case relayOutdated
     }
 
     private static let teamID = "TMWDQG6WXQ"
@@ -128,6 +143,8 @@ final class MobileLiveActivity {
     private static let retryAfter: [TimeInterval] = [5, 15]
     /// APNs' and the relay's limits are per minute.
     private static let limitedWait: TimeInterval = 60
+    /// An older relay may have been replaced: it is offered today's numbers again after this.
+    private static let relayOutdatedFor: TimeInterval = 24 * 3600
 
     private var sent: [UUID: Sent] = [:]
     private static let logger = Logger(subsystem: "com.clangerror.ClangNotch", category: "MobileLiveActivity")
@@ -139,6 +156,7 @@ final class MobileLiveActivity {
     private var doneEnd: Timer?
     private var tick: Timer?
     private var signer: Signer?
+    private var relayRefusedToday: Date?
     private var resets = MobileResetAlerts()
 
     func start() {
@@ -234,8 +252,8 @@ final class MobileLiveActivity {
             L("앱이 꺼져 있을 때 잠금화면, 다이내믹 아일랜드, 알림을 바꾸는 건 Apple 푸시 서버만 할 수 있고, 앱 개발자의 서명이 필요합니다. 그래서 이 Mac이 보내는 알림은 중계 서버에서 서명된 뒤 Apple로 갑니다.",
               "With the app closed, only Apple's push service can change the Lock Screen, the Dynamic Island and alerts, and it needs the app developer's signature. So this Mac's pushes are signed by a relay on their way to Apple."),
             L("중계 서버: \(host) (Cloudflare)", "Relay: \(host) (Cloudflare)"),
-            L("지나가는 것: 작업 중, 답 대기 세션 수, 한도 %, Mac 배터리, Mac 이름. 폴더와 세션 이름, 질문, 코드는 지나가지 않습니다.",
-              "What passes through: counts of sessions at work and waiting, limit percentages, the Mac's battery and its name. No folder or session names, questions or code."),
+            L("지나가는 것: 작업 중, 답 대기 세션 수, 오늘 완료 건수, 오늘 총 작업 시간, 마지막 완료 시각, 한도 %, Mac 배터리, Mac 이름. 폴더와 세션 이름, 질문, 코드는 지나가지 않습니다.",
+              "What passes through: counts of sessions at work and waiting, how many tasks finished today, today's total working time, when the last task finished, limit percentages, the Mac's battery and its name. No folder or session names, questions or code."),
             L("받은 내용은 Apple로 넘기는 즉시 지우고, 요청 종류와 결과만 3일 동안 기록에 남습니다. 모든 전달은 암호화된 연결로 이루어지며, 데이터는 안전하게 처리됩니다.",
               "What it gets is deleted as soon as it goes to Apple; only each request's kind and result stay in its log, for 3 days. Everything travels over encrypted connections, and your data is handled safely."),
             L("허용하지 않으면 모바일 앱을 쓸 수 없습니다.", "Without it, the mobile app can't be used."),
@@ -347,7 +365,7 @@ final class MobileLiveActivity {
         if let wait = Self.wait(after: outcome, failures: record.failures) {
             // A newer update already carries the state, but not this one's alert.
             guard latest || lostAlert != nil else { return }
-            record.failures += 1
+            if outcome != .relayOutdated { record.failures += 1 }
             record.owed = Owed(at: Date().addingTimeInterval(wait), urgent: urgent || record.owed?.urgent == true,
                                askingBefore: [lostAlert, record.owed?.askingBefore].compactMap { $0 }.min())
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { MobileLiveActivity.shared.check() }
@@ -359,9 +377,10 @@ final class MobileLiveActivity {
 
     /// nil when it isn't to be sent again.
     private static func wait(after outcome: Outcome, failures: Int) -> TimeInterval? {
+        if outcome == .relayOutdated { return 0 }
         guard failures < retryAfter.count else { return nil }
         switch outcome {
-        case .delivered, .refused: return nil
+        case .delivered, .refused, .relayOutdated: return nil
         case .limited: return limitedWait
         case .failed, .unknown: return retryAfter[failures]
         }
@@ -391,7 +410,9 @@ final class MobileLiveActivity {
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
-                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn)
+                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn,
+                     todayDone: status.today?.finished, todayMinutes: status.today.map { Int($0.seconds / 60) },
+                     lastDone: status.today?.last.map { Int($0.timeIntervalSince1970) })
     }
 
     /// `content-available` wakes the app to take off its own alert for the same window.
@@ -438,8 +459,17 @@ final class MobileLiveActivity {
         // So the new activity gets a token of its own for its updates (iOS 18+).
         aps["input-push-token"] = 1
         aps["stale-date"] = staleDate
-        send(aps, relay: ["kind": "start", "state": aps["content-state"] ?? [:], "macName": macName, "staleDate": staleDate],
-             to: token, priority: 10, device: device, kind: .start)
+        send(aps, relay: ["kind": "start", "state": relayContent(state), "macName": macName, "staleDate": staleDate],
+             to: token, priority: 10, device: device, kind: .start) { [self] outcome in
+            guard outcome == .relayOutdated, watch != nil, let now = MobileLink.shared.devices.first(where: { $0.id == device.id }),
+                  now.activityToken == nil, now.pushToStartToken == token else { return }
+            push(start: state, to: token, device: now)
+        }
+    }
+
+    private func relayContent(_ state: State) -> Any {
+        let outdated = relayRefusedToday.map { Date().timeIntervalSince($0) < Self.relayOutdatedFor } ?? false
+        return Self.content(outdated ? state.withoutToday : state)
     }
 
     private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device,
@@ -452,7 +482,7 @@ final class MobileLiveActivity {
                             "body": L("답을 기다리는 세션 \(state.asking)개", "\(state.asking) waiting for you"),
                             "sound": "default"]
         }
-        send(aps, relay: ["kind": "update", "state": aps["content-state"] ?? [:], "staleDate": aps["stale-date"] ?? 0, "alerting": alerting],
+        send(aps, relay: ["kind": "update", "state": relayContent(state), "staleDate": aps["stale-date"] ?? 0, "alerting": alerting],
              to: token, priority: alerting || urgent ? 10 : 5, device: device, kind: .update, then: then)
     }
 
@@ -476,8 +506,11 @@ final class MobileLiveActivity {
     }
 
     private static func aps(_ state: State, event: String) -> [String: Any] {
-        let content = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(state))) ?? [:]
-        return ["timestamp": Int(Date().timeIntervalSince1970), "event": event, "content-state": content]
+        ["timestamp": Int(Date().timeIntervalSince1970), "event": event, "content-state": content(state)]
+    }
+
+    private static func content(_ state: State) -> Any {
+        (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(state))) ?? [:]
     }
 
     // MARK: APNs
@@ -517,6 +550,7 @@ final class MobileLiveActivity {
         let deviceID = device.id
         let deviceName = device.name
         let sandbox = device.sandbox != false
+        let offersToday = (relay["state"] as? [String: Any]).map { !$0.keys.filter(["todayDone", "todayMinutes", "lastDone"].contains).isEmpty } ?? false
         let counts = "\(aps["content-state"].map { "\($0)" } ?? "")".replacingOccurrences(of: "\n", with: " ")
         URLSession.shared.dataTask(with: request) { data, response, error in
             let http = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -529,8 +563,13 @@ final class MobileLiveActivity {
                 (\(sandbox ? "sandbox" : "production", privacy: .public)) -> \(status) \(reason ?? error?.localizedDescription ?? "", privacy: .public) \
                 \(counts, privacy: .public)
                 """)
-            let outcome = Self.outcome(status, error)
-            Task { @MainActor in then(outcome) }
+            // The relay checks the state before it asks Apple, so this answer means nothing was sent.
+            let outdated = status == -422 && reply?["status"] as? Int == 422 && reason == "BadStateKey" && offersToday
+            let outcome = outdated ? .relayOutdated : Self.outcome(status, error)
+            Task { @MainActor in
+                if outdated { self.relayRefusedToday = Date() }
+                then(outcome)
+            }
             guard status == 400 || status == 410, let reason, Self.forgetReasons.contains(reason) else { return }
             // The token is no good any more (the activity was dismissed, the app reinstalled):
             // forget it, so a start comes next rather than updates nobody gets. Not one the phone

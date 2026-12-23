@@ -81,7 +81,6 @@ struct UsageReading {
     let agent: AgentGlyph.Agent
     let window: Window
     let percent: Int
-    let tier: Int?
     let landing: Int?
     /// The week's percent beside a 5-hour reading, when the settings show both.
     let week: Int?
@@ -92,13 +91,11 @@ struct UsageReading {
         if let five = usage.five, choice != .week || usage.week == nil {
             window = .five
             percent = five
-            tier = usage.fiveTier
             landing = usage.fiveAt
             week = choice == .both ? usage.week : nil
         } else if let weekly = usage.week {
             window = .week
             percent = weekly
-            tier = usage.weekTier
             landing = usage.weekAt
             week = nil
         } else {
@@ -120,12 +117,7 @@ struct UsageReading {
     var used: CGFloat { CGFloat(min(max(percent, 0), 100)) / 100 }
 
     var color: Color {
-        if percent >= 100 { return StatePalette.danger }
-        switch tier {
-        case 1: return StatePalette.waiting
-        case 2: return StatePalette.danger
-        default: return IconPalette.lamp
-        }
+        LimitTone.color(percent: Double(percent), green: agent == .codex)
     }
 
     var weekText: String? { week.map { L("주간 \($0)%", "wk \($0)%") } }
@@ -177,7 +169,7 @@ func sessionsText(_ count: Int) -> String {
     L("세션 \(count)개", count == 1 ? "1 session" : "\(count) sessions")
 }
 
-private let widgetLanguage: String = {
+let widgetLanguage: String = {
     let tag = (Locale.preferredLanguages.first ?? "en") + "-"
     if tag.hasPrefix("ko-") { return "ko" }
     if ["zh-Hans-", "zh-CN-", "zh-SG-"].contains(where: tag.hasPrefix) { return "zh-Hans" }
@@ -187,6 +179,7 @@ private let widgetLanguage: String = {
 private let widgetSimplifiedChinese: [String: String] = [
     "5-hour limit": "5 小时限额",
     "Idle": "空闲",
+    "Last finished ": "上次完成 · ",
     "Limits": "限额",
     "Mac not answering": "Mac 无响应",
     "Weekly limit": "每周限额",
