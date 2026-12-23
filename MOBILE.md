@@ -47,7 +47,7 @@ When a session waits on a question that the notch could answer, pick an option o
 
 Type in a session's message box to send it to Claude Code or Codex on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code started in a new zsh tab after that takes messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. Needs ClangNotch 2.3.0 or later on the Mac.
 
-On the iPad, split view shows up to 4 conversations side by side.
+On the iPad, you can split the screen into up to 4 conversations.
 
 ## Approvals
 
