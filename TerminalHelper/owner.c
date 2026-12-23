@@ -52,23 +52,47 @@ static int sides, sideEnd;
 static char self[PROC_PIDPATHINFO_MAXSIZE], nonce[17], **program;
 static int programCount;
 
-/// Only what a terminal reports by itself: its focus, and the pointer moving with no button down.
+/// Only what a terminal sends by itself, which no key does: its focus, the pointer moving with no button
+/// down, and its answers to the program's questions. A cursor position is left out: F3 looks the same.
 static bool isReport(const uint8_t *b, size_t n) {
     for (size_t i = 0; i < n;) {
-        if (n - i < 3 || b[i] != 0x1B || b[i + 1] != '[') return false;
-        if (b[i + 2] == 'I' || b[i + 2] == 'O') {
-            i += 3;
+        if (n - i < 3 || b[i] != 0x1B) return false;
+        uint8_t kind = b[i + 1];
+        i += 2;
+        if (kind == 'P' || kind == '_' || kind == ']') { // up to ESC \, or for `]` a bell
+            while (i < n && b[i] >= 0x20) i++;
+            if (i < n && b[i] == 7 && kind == ']')
+                i++;
+            else if (n - i >= 2 && b[i] == 0x1B && b[i + 1] == '\\')
+                i += 2;
+            else
+                return false;
             continue;
         }
-        if (b[i + 2] != '<') return false;
-        int button = 0, parts = 1;
-        for (i += 3; i < n && ((b[i] >= '0' && b[i] <= '9') || b[i] == ';'); i++)
-            if (b[i] == ';')
-                parts++;
-            else if (parts == 1 && button < 1000)
-                button = button * 10 + b[i] - '0';
-        // 4, 8 and 16 are the modifier keys.
-        if (i == n || b[i++] != 'M' || parts != 3 || (button & ~28) != 35) return false;
+        if (kind != '[') return false;
+        const uint8_t *p = b + i;
+        size_t len = 0;
+        while (i + len < n && p[len] >= 0x20 && p[len] <= 0x3F) len++;
+        if (i + len == n) return false;
+        uint8_t end = p[len];
+        i += len + 1;
+        if (!len) {
+            if (end != 'I' && end != 'O') return false;
+        } else if (p[0] == '<') {
+            int button = 0, parts = 1;
+            for (size_t k = 1; k < len; k++)
+                if (p[k] == ';')
+                    parts++;
+                else if (p[k] < '0' || p[k] > '9')
+                    return false;
+                else if (parts == 1 && button < 1000)
+                    button = button * 10 + p[k] - '0';
+            // 4, 8 and 16 are the modifier keys.
+            if (end != 'M' || parts != 3 || (button & ~28) != 35) return false;
+        } else if (p[0] == '?') {
+            if (end != 'c' && end != 'n' && end != 'u' && !(end == 'y' && p[len - 1] == '$')) return false;
+        } else if (!(p[0] == '>' && end == 'c') && end != 't')
+            return false;
     }
     return true;
 }
@@ -136,11 +160,12 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
         uint16_t z[2] = {ws.ws_row, ws.ws_col};                                                                                  \
         if (side >= 0) frame(&toSide, 'Z', z, 4);                                                                                \
     } while (0)
-// A size change and back makes the program draw everything again.
+// A size change and back makes the program draw everything again. The width: Claude Code draws nothing
+// when the window only grows taller.
 #define REDRAW()                                                                                                                 \
     do {                                                                                                                         \
         struct winsize w = ws;                                                                                                   \
-        if (w.ws_row > 1) w.ws_row--;                                                                                            \
+        if (w.ws_col > 1) w.ws_col--;                                                                                            \
         ioctl(m, TIOCSWINSZ, &w);                                                                                                \
         wiggled = now();                                                                                                         \
     } while (0)
@@ -170,7 +195,9 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                 REDRAW();
             }
         }
-        if (wiggled && t - wiggled > 0.06) {
+        // A program too busy to look in between would see no change at all.
+        double unwiggle = wiggled ? wiggled + (lastOutput > wiggled ? 0.06 : 1) : 0;
+        if (wiggled && t > unwiggle) {
             wiggled = 0;
             ioctl(m, TIOCSWINSZ, &ws);
         }
@@ -220,7 +247,7 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
         if (wait < 0 || d < wait) wait = d;                                                                                      \
     } while (0)
         if (exited || deadline || resumed) BY(t + 0.05);
-        if (wiggled) BY(wiggled + 0.061);
+        if (wiggled) BY(unwiggle + 0.001);
         if (holdUntil) BY(holdUntil);
         if (sideAgain) BY(sideAgain);
         if (!child) BY(t + 1);

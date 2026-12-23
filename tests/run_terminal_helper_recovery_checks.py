@@ -37,7 +37,8 @@ if any(base.iterdir()):
 helper, claude, terminal, home = base / "ClangNotchTerminalHelper", base / "claude", base / "t", base / "h"
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 
-# Clears and draws its whole screen after a change of size, and writes down every byte it reads.
+# Clears and draws its rows after a change of size, but nothing when the window only grew taller, as Claude
+# Code does. Writes down every byte it reads.
 CLAUDE = f"""#!{sys.executable}
 import fcntl, json, os, select, signal, struct, sys, termios, time, tty
 home, me = os.environ["HOME"], os.getpid()
@@ -46,9 +47,13 @@ json.dump(dict(pid=me, sessionId=session), open(home + "/.claude/sessions/%d.jso
 old = termios.tcgetattr(0); tty.setraw(0)
 log = open(os.environ["CHECK_LOG"], "ab", 0)
 r, w = os.pipe(); os.set_blocking(w, False); signal.set_wakeup_fd(w); signal.signal(signal.SIGWINCH, lambda *_: None)
+drawn = (999, 0)
 def draw():
+    global drawn
     rows, cols = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\\0" * 8))[:2]
-    os.write(1, b"\\x1b[?2026h\\x1b[2J\\x1b[H" + b"\\r\\n".join("줄 {{}}".format(i).encode() for i in range(rows)) + b"\\x1b[?2026l")
+    grew, drawn = cols == drawn[1] and rows >= drawn[0], (rows, cols)
+    if grew: return
+    os.write(1, b"\\x1b[?2026h\\x1b[H" + b"\\r\\n".join("\\x1b[2K줄 {{}}".format(i).encode() for i in range(rows)) + b"\\x1b[?2026l")
 os.write(1, b"\\x1b[>1u\\x1b[?2004h\\x1b[?1004h"); draw(); os.write(1, b"READY")
 while True:
     ready = select.select([0, r], [], [])[0]
@@ -484,6 +489,10 @@ def reports():
         return
     cases = {"focus out": (b"\x1b[O", True), "focus in": (b"\x1b[I", True), "pointer moved": (b"\x1b[<35;10;5M\x1b[<35;11;5M", True),
              "click": (b"\x1b[<0;10;5M", False), "drag": (b"\x1b[<32;10;5M", False), "wheel": (b"\x1b[<64;10;5M", False),
+             "size and kind": (b"\x1b[6;16;8t\x1b[?62;22c", True), "name, keys and mode": (b"\x1bP>|rex 1.0.1\x1b\\\x1b[?0u\x1b[?2026;2$y", True),
+             "colour": (b"\x1b]11;rgb:0000/0000/0000\x07", True), "size and key": (b"\x1b[6;16;8tx", False),
+             "option-P": (b"\x1bP", False), "cut short": (b"\x1b]11;rgb:00", False), "ctrl-U as a sequence": (b"\x1b[117;5u", False),
+             "F3": (b"\x1b[1;2R", False), "paste": (b"\x1b[200~\x1b[6;16;8t\x1b[201~", False),
              "arrow": (b"\x1b[A", False), "key": (b"x", False), "focus and key": (b"\x1b[Ix", False), "escape": (b"\x1b", False)}
     for name, (data, goes) in cases.items():
         time.sleep(2.2)

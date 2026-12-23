@@ -81,7 +81,16 @@ final class TerminalLink: @unchecked Sendable {
 
     deinit { close(descriptor) }
 
-    private var isGone: Bool { lock.withLock { isDead } }
+    /// Also when the other end closed since it was last asked: a new one has its place soon.
+    private var isGone: Bool {
+        lock.withLock {
+            guard !isDead else { return true }
+            var byte: UInt8 = 0
+            let count = recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+            if count == 0 || count < 0 && errno != EAGAIN && errno != EINTR { let _: Int? = lost() }
+            return isDead
+        }
+    }
 
     private static func isHelper(_ descriptor: Int32) -> Bool {
         var user = uid_t(), group = gid_t(), token = audit_token_t()

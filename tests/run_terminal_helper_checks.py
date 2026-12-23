@@ -252,6 +252,8 @@ def losses():
         check(shell.shows("still" + name), "and typing works")
     time.sleep(0.4)
     check(drive("write", pid, "again").startswith("wrote"), "so do messages")
+    answer = drive("replaced", pid, record(pid)[1]["side"], "first")
+    check(answer == "wrote", "the first message after the socket's half is replaced goes in", answer)
     file, facts = record(pid)
     until(lambda: re.search(r"session=0a", file.read_text()), 8)
     conversation = record(pid)[1]["session"]
