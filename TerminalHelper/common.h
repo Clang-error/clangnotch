@@ -137,6 +137,17 @@ int trusted(int fd);
 /// Where the sockets, the records and the diagnostics are.
 bool folder(char *to, size_t size);
 void note(const char *event, const char *more, ...) __attribute__((format(printf, 2, 3)));
+/// A record, as `save` in side.c writes it.
+typedef struct {
+    char path[1100], session[64], cwd[PATH_MAX], end[128], opt[16][256];
+    int opts;
+    int wire;
+    pid_t kid, owner, side, shell;
+    double born, shellBorn;
+    long active;
+    bool left;
+} Rec;
+bool load(const char *from, Rec *r);
 /// Its program and the shell that started it are both gone.
 bool abandoned(const char *record);
 int sideMain(int ac, char **av);

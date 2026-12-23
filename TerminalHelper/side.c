@@ -70,6 +70,7 @@ static struct {
     double born, shellBorn;
     char **program;
     int count;
+    bool left;
     time_t active;
     const char *end;
 } rec;
@@ -100,6 +101,7 @@ static void save(void) {
     line(f, "cwd", rec.cwd);
     line(f, "session", rec.session);
     line(f, "end", rec.end ? rec.end : "");
+    if (rec.left) fprintf(f, "left=1\n");
     // Only what is safe to give again. A prompt given on the command line is never written down.
     for (int i = 1; i < rec.count; i++) {
         const char *a = rec.program[i], *v = i + 1 < rec.count ? rec.program[i + 1] : NULL;
@@ -175,16 +177,37 @@ static void sweep(const char *dir) {
         } else if (snprintf(a.sun_path, sizeof a.sun_path, "%s/%s", dir, names[i]) < (int)sizeof a.sun_path &&
                    !lstat(a.sun_path, &st) && S_ISSOCK(st.st_mode) && st.st_uid == getuid() && time(NULL) - st.st_mtime > 2 &&
                    (s = socket(AF_UNIX, SOCK_STREAM, 0)) >= 0) {
-            if (connect(s, (void *)&a, sizeof a) && errno == ECONNREFUSED) unlink(a.sun_path);
+            // A side with too many waiting to connect refuses as well.
+            char path[PATH_MAX];
+            snprintf(path, sizeof path, "%s/%.*s.rec", dir, (int)strlen(names[i]) - 5, names[i]);
+            Rec r;
+            if (connect(s, (void *)&a, sizeof a) && errno == ECONNREFUSED && !(load(path, &r) && startOf(r.kid) == r.born))
+                unlink(a.sun_path);
             close(s);
         }
         free(names[i]);
     }
 }
 
+/// What the side before this one wrote down. An owner that took over doesn't know the program's options.
+static void goOn(void) {
+    static Rec was;
+    static char *program[17] = {""};
+    char path[620];
+    snprintf(path, sizeof path, "%s.rec", rec.base);
+    if (!load(path, &was) || was.kid != rec.kid || was.born != rec.born) return;
+    strcpy(rec.session, was.session);
+    strcpy(rec.cwd, was.cwd);
+    if (rec.count) return;
+    rec.program = program;
+    rec.count = was.opts + 1;
+    rec.left = was.left;
+    for (int i = 0; i < was.opts; i++) program[i + 1] = was.opt[i];
+}
+
 int sideMain(int ac, char **av) {
     int link = 3, m = 4, ls = -1;
-    if (ac < 9 || strlen(av[6]) != 16) return 64;
+    if (ac < 8 || strlen(av[6]) != 16) return 64;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
     rec.kid = atoi(av[2]);
@@ -233,13 +256,15 @@ int sideMain(int ac, char **av) {
         int i;
         unsigned tag;
     } asked[64];
-    double lastOut = 0, check = now() + 1.5, orphan = 0, redrawn = 0;
+    int before = 0, how = 0;
+    sscanf(av[7], "%d:%d", &before, &how);
+    // One that replaces another answers once the program has drawn its screen again, or after a second.
+    double lastOut = 0, check = now() + 1.5, orphan = 0, redrawn = 0, settle = before ? now() + 1 : 0;
     bool missed = false;
     int holder = -1;
     unsigned holderTag = 0;
+    if (before) goOn();
     save();
-    int before = 0, how = 0;
-    sscanf(av[7], "%d:%d", &before, &how);
     if (before)
         note("screen helper replaced", "\"id\":\"%s\",\"times\":%d,\"signal\":%d,\"code\":%d", rec.nonce, before,
             WIFSIGNALED(how) ? WTERMSIG(how) : 0, WIFEXITED(how) ? WEXITSTATUS(how) : 0);
@@ -250,10 +275,12 @@ int sideMain(int ac, char **av) {
         int nf = 3;
         double t = now();
         f[0] = (struct pollfd){link, POLLIN | (has(&out) ? POLLOUT : 0), 0};
-        f[1] = (struct pollfd){ls, POLLIN, 0};
+        if (settle && (orphan || t >= settle || (missed && !isStale(&scr) && !scr.sync))) settle = 0;
+        f[1] = (struct pollfd){settle ? -1 : ls, POLLIN, 0};
         f[2] = (struct pollfd){orphan ? m : -1, POLLIN, 0};
         for (int i = 0; i < PEERS; i++) f[nf++] = (struct pollfd){peer[i].fd, POLLIN | (has(&peer[i].out) ? POLLOUT : 0), 0};
         double wait = orphan ? 1 : -1;
+        if (settle && (wait < 0 || settle - t < wait)) wait = settle - t;
         if (check) {
             double w = check - t;
             if (w < 0) w = 0;
@@ -498,7 +525,7 @@ int sideMain(int ac, char **av) {
                 } else if (!strcmp(l, "ATTACH") && p->who == HELPER && link < 0) {
                     char *b = NULL;
                     size_t bn = 0;
-                    if (!isStale(&scr)) b = paint(&scr, &bn);
+                    if (!isStale(&scr)) b = paint(&scr, !missed, &bn);
                     Handover h = {rec.kid, rec.born, seq, (uint32_t)bn};
                     struct iovec io = {&h, sizeof h};
                     union {

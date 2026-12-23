@@ -52,6 +52,27 @@ static int sides, sideEnd;
 static char self[PROC_PIDPATHINFO_MAXSIZE], nonce[17], **program;
 static int programCount;
 
+/// Only what a terminal reports by itself: its focus, and the pointer moving with no button down.
+static bool isReport(const uint8_t *b, size_t n) {
+    for (size_t i = 0; i < n;) {
+        if (n - i < 3 || b[i] != 0x1B || b[i + 1] != '[') return false;
+        if (b[i + 2] == 'I' || b[i + 2] == 'O') {
+            i += 3;
+            continue;
+        }
+        if (b[i + 2] != '<') return false;
+        int button = 0, parts = 1;
+        for (i += 3; i < n && ((b[i] >= '0' && b[i] <= '9') || b[i] == ';'); i++)
+            if (b[i] == ';')
+                parts++;
+            else if (parts == 1 && button < 1000)
+                button = button * 10 + b[i] - '0';
+        // 4, 8 and 16 are the modifier keys.
+        if (i == n || b[i++] != 'M' || parts != 3 || (button & ~28) != 35) return false;
+    }
+    return true;
+}
+
 /// Its own session: closing the terminal or stopping this process doesn't reach it.
 static void startSide(void) {
     int s[2];
@@ -61,7 +82,7 @@ static void startSide(void) {
     snprintf(a[1], 32, "%.6f", born);
     snprintf(a[2], 32, "%d", getpid());
     snprintf(a[3], 32, "%d", getppid());
-    snprintf(a[4], 32, "%d:%d", sides++, sideEnd);
+    snprintf(a[4], 32, "%d:%d", sides, sideEnd);
     sidePid = fork();
     if (!sidePid) {
         setsid();
@@ -83,6 +104,7 @@ static void startSide(void) {
         return;
     }
     side = s[0];
+    sides++;
     sideSince = now();
     nonblocking(side);
     int size = 1 << 18;
@@ -122,8 +144,14 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
         ioctl(m, TIOCSWINSZ, &w);                                                                                                \
         wiggled = now();                                                                                                         \
     } while (0)
+#define SIDE_LATER()                                                                                                             \
+    do {                                                                                                                         \
+        sideAgain = now() + sidePause;                                                                                           \
+        sidePause = sidePause < 60 ? sidePause * 2 : 60;                                                                         \
+    } while (0)
     if (child) {
         startSide();
+        if (side < 0) SIDE_LATER();
         RESIZE();
     } else {
         uint16_t z[2] = {ws.ws_row, ws.ws_col};
@@ -149,11 +177,14 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
         if (holdUntil && t >= holdUntil) {
             holdUntil = 0;
             if (left(&held)) {
+                bool isKey = !isReport(head(&held), left(&held));
                 add(&toKid, head(&held), left(&held));
                 clear(&held);
-                seq++;
-                lastKey = t;
-                if (side >= 0) frame(&toSide, 'K', &seq, 8);
+                if (isKey) {
+                    seq++;
+                    lastKey = t;
+                    if (side >= 0) frame(&toSide, 'K', &seq, 8);
+                }
             }
         }
         if (side < 0 && sideAgain && t >= sideAgain && !exited) {
@@ -163,7 +194,9 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                 frame(&toSide, 'G', NULL, 0);
                 frame(&toSide, 'K', &seq, 8);
                 RESIZE();
-            }
+                REDRAW();
+            } else
+                SIDE_LATER();
         }
         if (!child && !exited) {
             if (startOf(kid) != born) {
@@ -243,9 +276,11 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                     add(&held, buf, k);
                 else {
                     add(&toKid, buf, k);
-                    seq++;
-                    lastKey = now();
-                    if (side >= 0) frame(&toSide, 'K', &seq, 8);
+                    if (!isReport(buf, k)) {
+                        seq++;
+                        lastKey = now();
+                        if (side >= 0) frame(&toSide, 'K', &seq, 8);
+                    }
                 }
             } else if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) {
                 termOpen = false;
@@ -298,7 +333,7 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                         : left(&toKid)                             ? TYPING
                         : w.seq != seq                             ? CHANGED
                         : !holdUntil && now() - lastKey < (lastOutput < lastKey ? 2 : 0.25) ? RECENT // not yet on the screen
-                        : room(&toKid) < n                         ? FULL
+                        : room(&toKid) < n + left(&held)           ? FULL
                                                                    : WROTE,
                         0};
                     // The keyboard waits, briefly, until what was written is looked at and submitted.
@@ -324,8 +359,7 @@ static int own(bool child, uint64_t seq, struct winsize ws) {
                 side = -1;
                 if (holdUntil) holdUntil = now();
                 if (now() - sideSince >= 30) sidePause = 1;
-                sideAgain = now() + sidePause;
-                sidePause = sidePause < 60 ? sidePause * 2 : 60;
+                SIDE_LATER();
             }
         }
         if (left(&toKid) && !gone && drain(m, &toKid)) clear(&toKid);
@@ -402,6 +436,7 @@ static int attach(const char *path) {
     memcpy(&m, CMSG_DATA(CMSG_FIRSTHDR(&g)), sizeof m);
     kid = h.kid;
     born = h.born;
+    sides = 1;
     nonblocking(m);
     struct termios quiet = outer;
     cfmakeraw(&quiet);

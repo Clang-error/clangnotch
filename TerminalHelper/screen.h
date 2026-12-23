@@ -511,8 +511,9 @@ static void feed(Screen *s, const uint8_t *b, size_t n) {
     }
 }
 // The modes, every row and the cursor, for a terminal that has to show this from now on. Colours
-// come back as the program draws. Caller frees.
-static char *paint(Screen *s, size_t *len) {
+// come back as the program draws. Not `whole`: output was missed, so a mode not seen here stays as the
+// terminal has it. Caller frees.
+static char *paint(Screen *s, bool whole, size_t *len) {
     size_t cap = (size_t)s->rows * (s->cols * 40 + 32) + 2048, n = 0;
     char *o = malloc(cap);
     if (!o) return NULL;
@@ -539,14 +540,16 @@ static char *paint(Screen *s, size_t *len) {
             }
         }
     }
-    n += sprintf(o + n, "\x1b[0m\x1b[%d;%dr\x1b[<9u", s->top + 1, s->bottom + 1);
-    if (s->kitty) n += sprintf(o + n, "\x1b[>%du", s->flags);
+    n += sprintf(o + n, "\x1b[0m\x1b[%d;%dr", s->top + 1, s->bottom + 1);
+    if (whole) n += sprintf(o + n, "\x1b[<9u");
+    if (whole && s->kitty) n += sprintf(o + n, "\x1b[>%du", s->flags);
     for (int i = 0; i < s->nmodes; i++) {
         int m = s->modes[i];
         if (m == 25) cursor = true;
+        if (m == 25 && !whole) continue;
         if (m != 2026 && m != 1049 && m != 1047 && m != 47) n += sprintf(o + n, "\x1b[?%dh", m);
     }
-    if (!cursor) n += sprintf(o + n, "\x1b[?25l");
+    if (!cursor && whole) n += sprintf(o + n, "\x1b[?25l");
     n += sprintf(o + n, "\x1b[%d;%dH", s->r + 1, s->c + 1);
     *len = n;
     return o;

@@ -4,15 +4,6 @@
 #include "common.h"
 #include <dirent.h>
 
-typedef struct {
-    char path[1100], session[64], cwd[PATH_MAX], end[128], opt[16][256];
-    int opts;
-    int wire;
-    pid_t kid, owner, side, shell;
-    double born, shellBorn;
-    long active;
-    bool left;
-} Rec;
 static void value(char *to, size_t n, const char *v) {
     size_t k = 0;
     for (; *v && *v != '\n' && k + 1 < n; v++)
@@ -23,7 +14,7 @@ static void value(char *to, size_t n, const char *v) {
             to[k++] = *v;
     to[k] = 0;
 }
-static bool load(const char *from, Rec *r) {
+bool load(const char *from, Rec *r) {
     char path[1100];
     snprintf(path, sizeof path, "%s", from); // may be r's own
     memset(r, 0, sizeof *r);
