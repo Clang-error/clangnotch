@@ -170,7 +170,7 @@ struct ApprovalSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(gate.phase == .sending)
+        .interactiveDismissDisabled(gate.isOut)
         .task { await watch() }
         .onChange(of: EndCue(atEnd: atEnd, digest: gate.detail?.digest), initial: true) { _, cue in
             guard cue.atEnd, cue.digest != nil else { return }
@@ -199,10 +199,13 @@ struct ApprovalSheet: View {
     /// Asked again every second: it can be settled on the Mac or another phone, or be replaced.
     private func watch() async {
         while !Task.isCancelled, overInfo == nil {
+            let asked = Date()
             switch await link.look(approval.id) {
             case .some(let reply):
                 if let settled = reply.settled { gate.settled(settled) }
-                if let detail = reply.detail { gate.took(detail) }
+                if let detail = reply.detail, gate.took(detail, asked: asked) {
+                    note = L("맥에 반영되지 않음. 다시 눌러야 함.", "It didn't go through. Press again.")
+                }
             case nil: gate.missed()
             }
             guard shown.kind != .warning || gate.detail == nil else { return }
@@ -234,7 +237,8 @@ struct ApprovalSheet: View {
         if gate.send(decision) { send(decision, confirmed: false) }
     }
 
-    /// Once. A lost answer is not sent again: `watch` hears from the Mac what became of it.
+    /// Once. After a lost answer nothing is sent again by itself: `watch` hears from the Mac what became
+    /// of it, and the person may press again only when the same text still waits there.
     private func send(_ decision: MobileApprovalRequest.Decision, confirmed: Bool) {
         guard let detail = gate.detail else { return }
         let asked = MobileApprovalRequest(id: approval.id, digest: detail.digest, decision: decision, read: gate.read, confirmed: confirmed)
@@ -252,6 +256,7 @@ struct ApprovalSheet: View {
                 }
                 await link.refresh()
             case .unknown:
+                gate.lostAnswer(to: asked.digest)
                 note = L("맥의 답을 받지 못함. 결과를 확인하는 중.", "No answer from the Mac. Checking what became of it.")
             case .notSent:
                 gate.returned()
@@ -398,7 +403,7 @@ struct ApprovalSheet: View {
                 let can = gate.canAllow(at: now)
                 Button(action: allow) {
                     Group {
-                        if gate.phase == .sending {
+                        if gate.isOut {
                             ProgressView()
                         } else if !gate.read {
                             Label(L("끝까지 확인 후 허용", "Read It All First"), systemImage: "lock.fill")

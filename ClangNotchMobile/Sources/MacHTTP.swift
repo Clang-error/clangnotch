@@ -89,7 +89,9 @@ enum MacHTTP {
             let value = pair[1].trimmingCharacters(in: .whitespaces)
             switch pair[0].lowercased() {
             case "content-length":
-                if let length = Int(value), length <= body.count { body = body.prefix(length) }
+                // Short of it, the connection was cut on the way.
+                guard let length = Int(value), (0...body.count).contains(length) else { return nil }
+                body = body.prefix(length)
             case "etag":
                 tag = value
             default:

@@ -17,7 +17,7 @@ struct VolumeView: View {
                     if let error = link.volumeError {
                         Text(error)
                             .font(.footnote)
-                            .foregroundStyle(StatePalette.danger)
+                            .foregroundStyle(StateInk.danger)
                             .frame(maxWidth: .infinity)
                     }
                     FetchedLine(link: link, fetchedAt: \.volumeFetchedAt)
@@ -43,7 +43,7 @@ private struct OutputSection: View {
 
     var body: some View {
         DesignSection(title: [output.name, output.port].compactMap { $0 }.joined(separator: " · ")) {
-            LevelBar(level: output.level, height: 64, dim: output.muted,
+            LevelBar(name: output.name, level: output.level, height: 64, dim: output.muted,
                      moved: { link.changeVolume(MobileVolumeChange(level: $0)) }) {
                 Button { link.changeVolume(MobileVolumeChange(muted: !output.muted)) } label: {
                     Image(systemName: symbol)
@@ -52,11 +52,12 @@ private struct OutputSection: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(output.muted ? L("음소거 해제", "Unmute") : L("음소거", "Mute"))
             } trailing: {
                 if output.muted {
                     Text(L("음소거", "Muted"))
                         .font(TextStep.title)
-                        .foregroundStyle(Color.primary.opacity(0.5))
+                        .foregroundStyle(Color.support)
                 } else {
                     Percent(level: output.level, font: TextStep.figure)
                 }
@@ -99,9 +100,9 @@ private struct MediaSection: View {
                     }
                 }
                 HStack(spacing: 44) {
-                    control("backward.fill", size: 22) { link.sendMedia(.prev) }
-                    control(media.playing ? "pause.fill" : "play.fill", size: 32) { link.sendMedia(.toggle) }
-                    control("forward.fill", size: 22) { link.sendMedia(.next) }
+                    control("backward.fill", L("이전", "Previous"), size: 22) { link.sendMedia(.prev) }
+                    control(media.playing ? "pause.fill" : "play.fill", media.playing ? L("일시 정지", "Pause") : L("재생", "Play"), size: 32) { link.sendMedia(.toggle) }
+                    control("forward.fill", L("다음", "Next"), size: 22) { link.sendMedia(.next) }
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -147,7 +148,7 @@ private struct MediaSection: View {
         }
     }
 
-    private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, _ name: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
@@ -156,6 +157,7 @@ private struct MediaSection: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 
     private static func clock(_ seconds: Double) -> String {
@@ -186,15 +188,20 @@ private struct AppsSection: View {
                 VStack(spacing: 8) {
                     ForEach(apps) { app in
                         if call {
-                            LevelBar(level: app.muted ? 0 : 1, height: 54, dim: false, moved: nil) {
+                            LevelBar(name: app.name, level: app.muted ? 0 : 1, height: 54, dim: false, moved: nil) {
                                 label(app)
                             } trailing: {
                                 Image(systemName: app.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                     .font(TextStep.title)
                             }
                             .onTapGesture { link.changeVolume(MobileVolumeChange(app: app.id, muted: !app.muted)) }
+                            .accessibilityRepresentation {
+                                Toggle(app.name, isOn: Binding { !app.muted } set: {
+                                    link.changeVolume(MobileVolumeChange(app: app.id, muted: !$0))
+                                })
+                            }
                         } else {
-                            LevelBar(level: app.level, height: 54, dim: false,
+                            LevelBar(name: app.name, level: app.level, height: 54, dim: false,
                                      moved: { link.changeVolume(MobileVolumeChange(app: app.id, level: $0)) }) {
                                 label(app)
                             } trailing: {
@@ -222,6 +229,7 @@ private struct AppsSection: View {
                 .font(TextStep.title)
                 .lineLimit(1)
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -230,7 +238,7 @@ private struct Percent: View {
     let font: Font
 
     var body: some View {
-        (Text("\(Int((level * 100).rounded()))") + Text("%").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.5)))
+        (Text("\(Int((level * 100).rounded()))") + Text("%").font(.subheadline.weight(.semibold)).foregroundStyle(Color.support))
             .font(font)
             .monospacedDigit()
             .contentTransition(.numericText())
@@ -238,7 +246,9 @@ private struct Percent: View {
 }
 
 /// A tile (`Tile`'s fill and rim) filled to `level`. `moved` gets each new level of a drag; without it the bar doesn't move.
+/// VoiceOver has the bar as a slider called `name`, and the buttons in `leading` on their own.
 private struct LevelBar<Leading: View, Trailing: View>: View {
+    let name: String
     let level: Double
     let height: CGFloat
     let dim: Bool
@@ -261,13 +271,23 @@ private struct LevelBar<Leading: View, Trailing: View>: View {
             let dark = scheme == .dark
             ZStack(alignment: .leading) {
                 shape.fill(dark ? Color(red: 0.06, green: 0.09, blue: 0.25).opacity(0.62) : Color.white.opacity(0.66))
+                    .accessibilityElement()
+                    .accessibilityLabel(name)
+                    .accessibilityValue(dim ? L("음소거", "Muted") : "\(Int((level * 100).rounded()))%")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: move(to: level + 0.05)
+                        case .decrement: move(to: level - 0.05)
+                        @unknown default: break
+                        }
+                    }
                 Rectangle()
                     .fill(Color.primary.opacity(dim ? 0.08 : dark ? 0.26 : 0.14))
                     .frame(width: width * min(max(level, 0), 1))
                 HStack {
                     leading
                     Spacer(minLength: 8)
-                    trailing
+                    trailing.accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
             }
@@ -276,17 +296,21 @@ private struct LevelBar<Leading: View, Trailing: View>: View {
             .contentShape(shape)
             .gesture(DragGesture(minimumDistance: 10)
                 .onChanged { value in
-                    guard let moved, width > 0 else { return }
+                    guard width > 0 else { return }
                     if drag == nil {
                         drag = abs(value.translation.width) > abs(value.translation.height) ? .sideways(from: level) : .upDown
                     }
                     guard case .sideways(let start) = drag else { return }
-                    let new = (min(max(start + value.translation.width / width, 0), 1) * 100).rounded() / 100
-                    if new != level { moved(new) }
+                    move(to: start + value.translation.width / width)
                 }
                 .onEnded { _ in drag = nil },
                 including: moved == nil ? .subviews : .all)
         }
         .frame(height: height)
+    }
+
+    private func move(to wanted: Double) {
+        let new = (min(max(wanted, 0), 1) * 100).rounded() / 100
+        if new != level { moved?(new) }
     }
 }

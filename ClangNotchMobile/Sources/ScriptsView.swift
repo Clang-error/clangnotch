@@ -161,9 +161,12 @@ private struct SearchField: View {
                 .autocorrectionDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.primary.opacity(0.5))
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Color.primary.opacity(0.5))
+                        .touchArea()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L("지우기", "Clear"))
             }
         }
         .padding(.horizontal, 14)
@@ -219,8 +222,10 @@ private struct ScriptRow: View {
                         .foregroundStyle(StatePalette.danger)
                         .frame(width: 34, height: 34)
                         .glassCapsule()
+                        .touchArea()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L("중지", "Stop"))
                 .padding(.trailing, 14)
             }
         }
@@ -240,7 +245,7 @@ private struct RunState: View {
                     ProgressView().controlSize(.mini)
                     Text(L("실행 중", "Running")) + Text(" " + Self.elapsed(context.date.timeIntervalSince(run.started))).monospacedDigit()
                     if !run.lastLine.isEmpty {
-                        Text(run.lastLine).foregroundStyle(Color.primary.opacity(0.5))
+                        Text(run.lastLine).foregroundStyle(Color.support)
                     }
                 }
                 .foregroundStyle(Color.primary.opacity(0.8))
@@ -248,20 +253,20 @@ private struct RunState: View {
         } else if let run, let ended = run.ended {
             HStack(spacing: 5) {
                 if run.stopped {
-                    Text(L("중지됨", "Stopped")).foregroundStyle(Color.primary.opacity(0.5))
+                    Text(L("중지됨", "Stopped")).foregroundStyle(Color.support)
                 } else if let code = run.exitCode, code != 0 {
-                    Text(L("실패, 코드 \(code)", "Failed, code \(code)")).foregroundStyle(StatePalette.danger)
+                    Text(L("실패, 코드 \(code)", "Failed, code \(code)")).foregroundStyle(StateInk.danger)
                 } else if run.exitCode == nil {
-                    Text(L("실패", "Failed")).foregroundStyle(StatePalette.danger)
+                    Text(L("실패", "Failed")).foregroundStyle(StateInk.danger)
                 } else {
-                    Text(L("완료", "Done")).foregroundStyle(StatePalette.done)
+                    Text(L("완료", "Done")).foregroundStyle(StateInk.done)
                 }
-                Text(ended.formatted(.relative(presentation: .named))).foregroundStyle(Color.primary.opacity(0.5))
+                Text(ended.formatted(.relative(presentation: .named))).foregroundStyle(Color.support)
             }
         } else if let lastRun {
-            Text(lastRun.formatted(.relative(presentation: .named))).foregroundStyle(Color.primary.opacity(0.5))
+            Text(lastRun.formatted(.relative(presentation: .named))).foregroundStyle(Color.support)
         } else {
-            Text(L("처음", "Never run")).foregroundStyle(Color.primary.opacity(0.5))
+            Text(L("처음", "Never run")).foregroundStyle(Color.support)
         }
     }
 
@@ -300,8 +305,10 @@ struct ScriptView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 34, height: 34)
                     .glassCapsule()
+                    .touchArea()
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(L("닫기", "Close"))
         }
         .frame(height: 42)
         .padding(.horizontal, 20)
@@ -398,7 +405,7 @@ struct ScriptView: View {
                 Text(running ? L("중지", "Stop") : L("실행", "Run"))
             }
             .font(.body.weight(.semibold))
-            .foregroundStyle(running ? StatePalette.danger : Color(.systemBackground))
+            .foregroundStyle(running ? StateInk.danger : Color(.systemBackground))
             .frame(maxWidth: .infinity)
             .frame(height: 50)
             .background { if !running { Capsule().fill(Color.primary.opacity(0.92)) } }
@@ -479,7 +486,7 @@ private struct OutputTile: View {
             if !run.arguments.isEmpty {
                 Text(run.arguments)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Color.primary.opacity(0.5))
+                    .foregroundStyle(Color.support)
                     .lineLimit(2)
             }
             ScrollViewReader { proxy in

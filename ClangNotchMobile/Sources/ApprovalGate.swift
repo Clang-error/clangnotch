@@ -7,8 +7,11 @@ struct ApprovalGate: Equatable {
         case deciding
         /// The device asks who it is.
         case confirming
-        /// The Mac has it; nothing is said before it answers.
+        /// On its way; nothing is said before the Mac answers.
         case sending
+        /// The answer was lost, so the Mac may have the decision on `digest` or not: only a look
+        /// asked after `since` tells.
+        case unknown(digest: String, since: Date)
         case over(MobileApprovalSettled)
     }
 
@@ -21,9 +24,12 @@ struct ApprovalGate: Equatable {
     /// The Mac didn't answer the last time.
     private(set) var away = false
 
-    mutating func took(_ new: MobileApprovalDetail, at now: Date = Date()) {
+    /// `asked` is when the look that brought it began. True when it shows that a decision whose
+    /// answer was lost didn't count: the Mac still waits for the same text, so it may be decided again.
+    @discardableResult
+    mutating func took(_ new: MobileApprovalDetail, asked: Date = .distantPast, at now: Date = Date()) -> Bool {
         away = false
-        if case .over = phase { return }
+        if case .over = phase { return false }
         if let detail, detail.digest != new.digest {
             read = false
             replaced = true
@@ -31,6 +37,9 @@ struct ApprovalGate: Equatable {
         }
         detail = new
         deadline = new.left.map { now.addingTimeInterval($0) }
+        guard case .unknown(new.digest, let since) = phase, asked > since else { return false }
+        phase = .deciding
+        return true
     }
 
     mutating func missed() { away = true }
@@ -41,6 +50,12 @@ struct ApprovalGate: Equatable {
     }
 
     mutating func reachedEnd() { if detail?.cut == false { read = true } }
+
+    /// A decision left, and what became of it isn't known yet.
+    var isOut: Bool {
+        if case .unknown = phase { return true }
+        return phase == .sending
+    }
 
     func open(at now: Date = Date()) -> Bool {
         guard detail != nil, !away, let deadline else { return false }
@@ -78,4 +93,9 @@ struct ApprovalGate: Equatable {
 
     /// It never left, or the Mac refused it.
     mutating func returned() { if phase == .sending { phase = .deciding } }
+
+    /// The decision on `digest` left, and no answer came.
+    mutating func lostAnswer(to digest: String, at now: Date = Date()) {
+        if phase == .sending { phase = .unknown(digest: digest, since: now) }
+    }
 }

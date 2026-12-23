@@ -5,6 +5,7 @@ import SwiftUI
 struct DashboardView: View {
     let link: MacLink
     @AppStorage("agentsLimitWindow") private var limitWindow = "five"
+    @State private var limits: MobileAgent?
 
     private static let side: CGFloat = 330
     private static let gap: CGFloat = 16
@@ -22,7 +23,9 @@ struct DashboardView: View {
                         cards(status)
                         below {
                             if !status.usage.isEmpty {
-                                OverviewLimits(usage: status.usage, window: $limitWindow)
+                                OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                                    if status.usage.contains(where: { $0.agent == agent && !$0.windows.isEmpty }) { limits = agent }
+                                }
                             }
                             let entries = HistoryEntry.all(link)
                             if !entries.isEmpty { RecentActivity(entries: Array(entries.prefix(8))) }
@@ -64,6 +67,9 @@ struct DashboardView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .refreshable { await link.refresh() }
+        .sheet(isPresented: Binding { limits != nil } set: { if !$0 { limits = nil } }) {
+            if let usage = link.status?.usage.first(where: { $0.agent == limits }) { LimitsSheet(usage: usage) }
+        }
         .task {
             while !Task.isCancelled {
                 await link.refreshActivity()
@@ -101,6 +107,27 @@ struct DashboardView: View {
             }
             .animation(.smooth, value: sessions.map(\.id))
         }
+    }
+}
+
+/// An agent's 한도 as its page has it, over the dashboard.
+private struct LimitsSheet: View {
+    let usage: MobileUsage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView { AgentLimits(usage: usage, title: usage.agent.name).tabPage() }
+                .background { ScreenWash() }
+                .navigationTitle(L("한도", "Limits"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(L("닫기", "Close"))
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

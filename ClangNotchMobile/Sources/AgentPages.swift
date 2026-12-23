@@ -52,6 +52,8 @@ private struct LimitLine: View {
     /// The agent is blocked: the line says 한도 도달 and the reset is when work resumes.
     let blocked: Bool
     let reset: Date?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let percent = window?.usedPercent ?? 0
@@ -61,35 +63,32 @@ private struct LimitLine: View {
         let forecast = full ? nil : window?.pace.flatMap(Pace.forecast)
         let alarm = full || tier == .fast
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                if let agent {
-                    AgentMark(agent: agent, size: 17)
-                    Text(agent.name).font(TextStep.title).padding(.trailing, 2).layoutPriority(1)
-                    Text(title).supportText()
-                } else {
-                    Text(title).font(TextStep.title)
+            // Larger text: the window and the time left go under the name, then a line each.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    name.padding(.trailing, agent == nil ? 0 : 2)
+                    windowName
+                    timeLeft
+                    Spacer(minLength: 4)
+                    used(percent, alarm: alarm)
                 }
-                if let reset {
-                    HStack(spacing: 3) {
-                        Image(systemName: "clock").foregroundStyle(Color.primary.opacity(0.5))
-                        ResetTime(date: reset, strong: blocked)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        name
+                        Spacer(minLength: 4)
+                        used(percent, alarm: alarm)
                     }
-                    .font(TextStep.support)
-                }
-                Spacer(minLength: 4)
-                Group {
-                    if window == nil {
-                        Text("–")
-                    } else {
-                        Text("\(Int(percent.rounded()))")
-                            + Text("%").font(.subheadline.weight(.semibold))
-                                .foregroundStyle((alarm ? StatePalette.danger : Color.primary).opacity(0.5))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 7) {
+                            windowName
+                            timeLeft
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            windowName
+                            timeLeft.lineLimit(nil)
+                        }
                     }
                 }
-                .font(TextStep.hero)
-                .monospacedDigit()
-                .foregroundStyle(alarm ? StatePalette.danger : Color.primary)
-                .fixedSize()
             }
             .lineLimit(1)
             LimitBar(fraction: percent / 100, color: color, projected: full ? nil : window?.pace?.projected, height: 6)
@@ -97,20 +96,59 @@ private struct LimitLine: View {
                 .padding(.bottom, 6)
             Group {
                 if blocked {
-                    Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(StatePalette.danger)
+                    Text(L("한도 도달", "Limit reached")).fontWeight(.semibold).foregroundStyle(StateInk.danger)
                 } else if let tier {
-                    Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.color(tier))
+                    Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.ink(tier))
                         + Text(forecast.map { ", \($0.text)" } ?? "")
-                            .foregroundStyle(forecast?.warns == true ? StatePalette.danger : Color.primary.opacity(0.8))
+                            .foregroundStyle(forecast?.warns == true ? StateInk.danger : Color.primary.opacity(0.8))
                 } else {
                     Text(" ")
                 }
             }
             .font(TextStep.body)
-            .lineLimit(1)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
             .minimumScaleFactor(0.85)
         }
         .tilePadding()
+    }
+
+    private var name: some View {
+        HStack(spacing: 7) {
+            if let agent { AgentMark(agent: agent, size: 17) }
+            Text(agent?.name ?? title).font(TextStep.title).minimumScaleFactor(0.6)
+        }
+    }
+
+    @ViewBuilder
+    private var windowName: some View {
+        if agent != nil { Text(title).supportText() }
+    }
+
+    @ViewBuilder
+    private var timeLeft: some View {
+        if let reset {
+            HStack(spacing: 3) {
+                Image(systemName: "clock").foregroundStyle(Color.support)
+                ResetTime(date: reset, strong: blocked)
+            }
+            .font(TextStep.support)
+        }
+    }
+
+    private func used(_ percent: Double, alarm: Bool) -> some View {
+        Group {
+            if window == nil {
+                Text("–")
+            } else {
+                Text("\(Int(percent.rounded()))")
+                    + Text("%").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(alarm ? StateInk.danger.opacity(scheme == .dark ? 0.5 : 1) : Color.support)
+            }
+        }
+        .font(TextStep.hero)
+        .monospacedDigit()
+        .foregroundStyle(alarm ? StateInk.danger : Color.primary)
+        .fixedSize()
     }
 }
 
@@ -149,6 +187,9 @@ struct OverviewLimits: View {
                          window: shown, blocked: line.limitReached, reset: reset)
             .contentShape(Rectangle())
             .onTapGesture { open?(line.agent) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(open == nil ? [] : .isButton)
+            .accessibilityAction { open?(line.agent) }
     }
 }
 

@@ -27,6 +27,9 @@ struct HistoryEntry: Identifiable {
     /// What the symbol says.
     let meaning: String
     let at: Date
+    let type: HistoryType
+    /// Of one that still waits for a decision.
+    let approval: MobileApproval?
 
     /// Newest first: what waits for a decision, what was decided, and the Mac's events or, from
     /// an older Mac, its finishes.
@@ -35,7 +38,7 @@ struct HistoryEntry: Identifiable {
         let activity = link.activity
         let events = activity?.events?.compactMap(Self.init) ?? (activity?.finished ?? []).map {
             HistoryEntry(id: $0.id, session: $0.session, agent: $0.agent, title: $0.title, line: $0.headline ?? L("작업 완료", "Finished"),
-                         symbol: "checkmark.circle.fill", tone: .done, meaning: L("완료", "Done"), at: $0.finished)
+                         symbol: "checkmark.circle.fill", tone: .done, meaning: L("완료", "Done"), at: $0.finished, type: .finished)
         }
         let decided = (activity?.approvals ?? []).map { record in
             let info = MobileApprovalSettled(result: record.result, device: record.device, at: record.at)
@@ -46,17 +49,18 @@ struct HistoryEntry: Identifiable {
             default: .plain
             }
             return HistoryEntry(id: record.id, session: record.session ?? record.id, agent: record.agent, title: record.title,
-                                line: "\(kind): \(info.line(record.kind))", symbol: info.symbol, tone: tone, meaning: kind, at: record.at)
+                                line: "\(kind): \(info.line(record.kind))", symbol: info.symbol, tone: tone, meaning: kind, at: record.at, type: .asked)
         }
         let known = Set(decided.map(\.id))
         let waiting = link.approvals.filter { $0.kind != .warning && link.overApprovals[$0.id] == nil && !known.contains($0.id) }.map {
             HistoryEntry(id: $0.id, session: $0.session ?? $0.id, agent: $0.agent, title: $0.title, line: $0.heading,
-                         symbol: "bubble.left.fill", tone: .waiting, meaning: L("응답 대기", "Waiting"), at: $0.at)
+                         symbol: "bubble.left.fill", tone: .waiting, meaning: L("응답 대기", "Waiting"), at: $0.at, type: .asked, approval: $0)
         }
         return (events + decided + waiting).sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }
     }
 
-    private init(id: String, session: String, agent: MobileAgent, title: String, line: String, symbol: String, tone: Tone, meaning: String, at: Date) {
+    private init(id: String, session: String, agent: MobileAgent, title: String, line: String, symbol: String, tone: Tone, meaning: String, at: Date,
+                 type: HistoryType, approval: MobileApproval? = nil) {
         self.id = id
         self.session = session
         self.agent = agent
@@ -66,6 +70,8 @@ struct HistoryEntry: Identifiable {
         self.tone = tone
         self.meaning = meaning
         self.at = at
+        self.type = type
+        self.approval = approval
     }
 
     /// nil for a kind only a newer Mac knows.
@@ -84,8 +90,17 @@ struct HistoryEntry: Identifiable {
         case .passed: (event.text.map { L("\($0)의 답변을 전달받음", "Got an answer from \($0)") } ?? L("답변을 전달받음", "Got an answer"),
                        "arrow.turn.down.right", .plain, L("답변 전달", "Passed answer"))
         }
+        let type: HistoryType = switch kind {
+        case .started: .started
+        case .finished: .finished
+        case .stopped: .stopped
+        case .failed: .failed
+        case .asked: .asked
+        case .build, .test: ok ? .finished : .failed
+        case .passed: .passed
+        }
         self.init(id: event.id, session: event.session, agent: event.agent, title: event.title, line: line, symbol: symbol, tone: tone,
-                  meaning: meaning, at: event.at)
+                  meaning: meaning, at: event.at, type: type)
     }
 
     private static func tests(_ event: MobileEvent) -> String {
@@ -104,53 +119,10 @@ enum HistoryOrder: String {
     var title: String { self == .time ? L("시간순", "By Time") : L("세션별", "By Session") }
 }
 
-/// Which of the two shows; a tap changes it.
-struct HistoryOrderButton: View {
-    @Binding var order: HistoryOrder
-
-    var body: some View {
-        Button { withAnimation(.smooth(duration: 0.25)) { order = order == .time ? .session : .time } } label: {
-            HStack(spacing: 5) {
-                Image(systemName: order == .time ? "clock.arrow.circlepath" : "square.stack.3d.up.fill")
-                Text(order.title)
-                Image(systemName: "arrow.up.arrow.down").font(.caption2.weight(.semibold))
-            }
-            .font(TextStep.title)
-            .foregroundStyle(Color.primary.opacity(0.8))
-            .fixedSize()
-            .frame(minHeight: 34)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct HistoryList: View {
-    let link: MacLink
-    let agent: MobileAgent?
-    let order: HistoryOrder
-
-    var body: some View {
-        let entries = HistoryEntry.all(link).filter { agent == nil || $0.agent == agent }
-        if entries.isEmpty {
-            Text(link.activity == nil ? L("받는 중", "Loading") : L("기록 없음", "No history"))
-                .bodyText()
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 30)
-        } else if order == .time {
-            Timeline(link: link, entries: entries)
-        } else {
-            SessionTiles(link: link, entries: entries)
-        }
-    }
-}
-
-/// One after another, day by day.
-struct Timeline: View {
+/// One session's, one after another, day by day.
+private struct Timeline: View {
     let link: MacLink
     let entries: [HistoryEntry]
-    /// In one session's own history its name says nothing.
-    var named = true
 
     private struct Day: Identifiable {
         let id: Date
@@ -211,7 +183,6 @@ struct Timeline: View {
                         .font(TextStep.title)
                         .foregroundStyle(entry.tone == .waiting ? StatePalette.waiting : Color.primary)
                         .lineLimit(2)
-                    if named { Text(place(entry)).supportText().lineLimit(1) }
                 }
                 Spacer(minLength: 4)
                 EntrySymbol(entry: entry)
@@ -223,10 +194,6 @@ struct Timeline: View {
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-
-    private func place(_ entry: HistoryEntry) -> String {
-        [entry.title, link.status?.sessions.first { $0.id == entry.session }?.environment].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -248,122 +215,317 @@ private struct EntrySymbol: View {
     }
 }
 
-/// A tile a session, the one something happened in last first; a tap unfolds it.
-private struct SessionTiles: View {
-    let link: MacLink
-    let entries: [HistoryEntry]
-    /// nil until the person folds or unfolds one: the first is open.
-    @State private var open: Set<String>?
-    @State private var whole: Set<String> = []
+private struct SessionEntries: Identifiable {
+    /// `HistoryEntry.session`
+    let id: String
+    var entries: [HistoryEntry]
 
-    private static let folded = 6
-
-    private struct Group: Identifiable {
-        let id: String
-        var entries: [HistoryEntry]
-    }
-
-    private var groups: [Group] {
-        var groups: [Group] = [], places: [String: Int] = [:]
+    /// The session something happened in last first.
+    static func of(_ entries: [HistoryEntry]) -> [SessionEntries] {
+        var groups: [SessionEntries] = [], places: [String: Int] = [:]
         for entry in entries {
             if let index = places[entry.session] {
                 groups[index].entries.append(entry)
             } else {
                 places[entry.session] = groups.count
-                groups.append(Group(id: entry.session, entries: [entry]))
+                groups.append(SessionEntries(id: entry.session, entries: [entry]))
             }
         }
         return groups
     }
+}
+
+/// What 기록 shows, kept as the screen turns.
+struct HistoryFilter {
+    /// nil: today, and the next one once the date changes.
+    var picked: Date?
+    /// A month paged to, until a day is picked.
+    var browsed: Date?
+    var type: HistoryType?
+}
+
+/// 기록: the day and the type to show, and what happened then: beside them where it is wide, else
+/// below them, in the scroll view around it.
+struct HistoryPage: View {
+    let link: MacLink
+    /// nil: every agent's.
+    let agent: MobileAgent?
+    let wide: Bool
+    @Binding var order: HistoryOrder
+    @Binding var filter: HistoryFilter
+    /// Where it is narrow: the whole month, not the picked day's week alone.
+    @State private var unfolded = false
+    @State private var now = Date()
+    @Environment(\.tabBarHeight) private var tabBarHeight
+
+    private static let gap: CGFloat = 26
+    private static let radius: CGFloat = 21
+
+    /// Another list starts at its top.
+    private struct Shown: Hashable {
+        let day: Date
+        let type: HistoryType?
+        let agent: MobileAgent?
+        let order: HistoryOrder
+    }
 
     var body: some View {
-        let groups = groups, opened = open ?? Set(groups.prefix(1).map(\.id))
-        DesignSection(title: L("최근 세션", "Recent Sessions")) {
-            Text("\(groups.count)").labelText().monospacedDigit()
-        } content: {
-            ForEach(groups) { tile($0, opened: opened) }
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now), day = calendar.startOfDay(for: filter.picked ?? now)
+        let days = Dictionary(grouping: HistoryEntry.all(link).filter { agent == nil || $0.agent == agent }) {
+            // One that still waits is today's, even asked before midnight.
+            $0.approval == nil ? calendar.startOfDay(for: $0.at) : today
+        }
+        let counts = Dictionary(grouping: days[day] ?? [], by: \.type).mapValues(\.count)
+        let shown = (days[day] ?? []).filter { filter.type == nil || $0.type == filter.type }
+        Group {
+            if wide {
+                GeometryReader { geometry in
+                    HStack(alignment: .top, spacing: Self.gap) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                dates(days, day, today: today)
+                                HistoryHeading(title: L("활동 유형", "Activity Type")) {
+                                    Text(L("최근 기록만 받음", "Recent history only")).supportText()
+                                }
+                                .padding(.top, 8)
+                                HistoryTypes(counts: counts, picked: $filter.type)
+                            }
+                            .padding(.bottom, 16 + tabBarHeight)
+                        }
+                        .frame(width: max(0, geometry.size.width - Self.gap) * 0.3)
+                        timeline(shown, day, today: today)
+                    }
+                }
+                .padding(.horizontal, 28)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    dates(days, day, today: today)
+                    HistoryTypeChips(counts: counts, picked: $filter.type).padding(.vertical, 12)
+                    HistoryHeading(title: Self.name(day, today: today), count: shown.isEmpty ? nil : shown.count) { orders }
+                    list(shown)
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = Date() }
+    }
+
+    // MARK: Filters
+
+    private func dates(_ days: [Date: [HistoryEntry]], _ day: Date, today: Date) -> some View {
+        let first = Self.month(of: min(days.keys.min() ?? day, day)), last = Self.month(of: today)
+        let folded = !wide && !unfolded
+        let month = min(max(Self.month(of: folded ? day : filter.browsed ?? day), first), last)
+        return VStack(alignment: .leading, spacing: 0) {
+            HistoryHeading(title: month.formatted(.dateTime.year().month(.wide))) {
+                HStack(spacing: 0) {
+                    if first < last, !folded {
+                        step(-1, from: month, enabled: month > first)
+                        step(1, from: month, enabled: month < last)
+                    }
+                    if wide || day != today || month != last {
+                        Button { show(nil) } label: {
+                            Text(L("오늘", "Today"))
+                                .font(TextStep.body.weight(.medium))
+                                .foregroundStyle(IconPalette.lamp)
+                                .frame(minWidth: 40, minHeight: 38, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if !wide { fold }
+                }
+            }
+            HistoryCalendar(month: month, counts: days.mapValues(\.count), picked: day, folded: folded) { show($0 == today ? nil : $0) }
         }
     }
 
-    private func tile(_ group: Group, opened: Set<String>) -> some View {
-        let latest = group.entries[0], isOpen = opened.contains(group.id)
-        return VStack(spacing: 0) {
-            Button {
-                withAnimation(.smooth(duration: 0.3)) { open = opened.symmetricDifference([group.id]) }
-            } label: {
-                HStack(spacing: 12) {
-                    AgentMark(agent: latest.agent, size: 20)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(latest.title).font(TextStep.title).lineLimit(1)
-                        Text([latest.at.formatted(.relative(presentation: .named)), link.status?.sessions.first { $0.id == group.id }?.environment]
-                            .compactMap { $0 }.joined(separator: " · ")).supportText().lineLimit(1)
-                    }
-                    Spacer(minLength: 6)
-                    Text(L("\(group.entries.count)건", "\(group.entries.count)"))
-                        .font(TextStep.toggle)
-                        .foregroundStyle(Color.primary.opacity(0.6))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                    Chevron(symbol: "chevron.down").rotationEffect(.degrees(isOpen ? 180 : 0))
-                }
-                .tilePadding()
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(isOpen ? L("펼침", "Expanded") : L("접힘", "Collapsed"))
-            if isOpen { events(group) }
+    private static func month(of day: Date) -> Date { Calendar.current.dateInterval(of: .month, for: day)?.start ?? day }
+
+    private func show(_ day: Date?) {
+        withAnimation(.smooth(duration: 0.25)) {
+            filter.picked = day
+            filter.browsed = nil
+            unfolded = false
         }
-        .tile()
+    }
+
+    private var fold: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.25)) {
+                unfolded.toggle()
+                filter.browsed = nil
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(TextStep.label)
+                .foregroundStyle(IconPalette.lamp)
+                .rotationEffect(.degrees(unfolded ? 180 : 0))
+                .frame(minWidth: 38, minHeight: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("월 전체", "Whole Month"))
+        .accessibilityValue(unfolded ? L("펼침", "Expanded") : L("접힘", "Collapsed"))
+    }
+
+    private func step(_ months: Int, from month: Date, enabled: Bool) -> some View {
+        Button {
+            withAnimation(.smooth(duration: 0.25)) { filter.browsed = Calendar.current.date(byAdding: .month, value: months, to: month) }
+        } label: {
+            Image(systemName: months < 0 ? "chevron.left" : "chevron.right")
+                .font(TextStep.label)
+                .foregroundStyle(IconPalette.lamp.opacity(enabled ? 1 : 0.3))
+                .frame(minWidth: 34, minHeight: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(months < 0 ? L("이전 달", "Previous Month") : L("다음 달", "Next Month"))
+    }
+
+    // MARK: Timeline
+
+    private func timeline(_ entries: [HistoryEntry], _ day: Date, today: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HistoryHeading(title: Self.name(day, today: today), count: entries.isEmpty ? nil : entries.count) { orders }
+            ZStack(alignment: .top) {
+                ScrollView { list(entries) }
+                    .id(Shown(day: day, type: filter.type, agent: agent, order: order))
+            }
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Self.radius, bottomTrailingRadius: Self.radius, style: .continuous))
+            .padding(.bottom, 6 + tabBarHeight)
+        }
+    }
+
+    private static func name(_ day: Date, today: Date) -> String {
+        let calendar = Calendar.current
+        if day == today { return L("오늘", "Today") }
+        if day == calendar.date(byAdding: .day, value: -1, to: today) { return L("어제", "Yesterday") }
+        return calendar.isDate(day, equalTo: today, toGranularity: .year)
+            ? day.formatted(.dateTime.month().day()) : day.formatted(.dateTime.year().month().day())
+    }
+
+    private var orders: some View {
+        ChoiceChips(options: [HistoryOrder.time, .session].map { (id: $0.rawValue, title: $0.title) },
+                    selection: Binding { order.rawValue } set: { order = HistoryOrder(rawValue: $0) ?? order })
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityRepresentation {
+                Picker(L("정렬", "Order"), selection: $order) {
+                    ForEach([HistoryOrder.time, .session], id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
     }
 
     @ViewBuilder
-    private func events(_ group: Group) -> some View {
-        let isWhole = whole.contains(group.id), hidden = group.entries.count - Self.folded
-        Hairline().padding(.leading, 46)
-        VStack(alignment: .leading, spacing: 13) {
-            ForEach(group.entries.prefix(isWhole ? group.entries.count : Self.folded)) { entry in
-                HStack(spacing: 8) {
-                    EntrySymbol(entry: entry)
-                    Text(entry.line).bodyText().lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(entry.at, format: Calendar.current.isDateInToday(entry.at) ? .dateTime.hour().minute() : .dateTime.month().day())
-                        .supportText()
-                        .monospacedDigit()
-                        .layoutPriority(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(.leading, 44)
-        .padding(.trailing, 14)
-        .padding(.vertical, 13)
-        let opens = link.opens(group.id)
-        if hidden > 0 || opens {
-            Hairline().padding(.leading, 46)
-            HStack {
-                if hidden > 0 {
-                    Button(isWhole ? L("접기", "Less") : L("\(hidden)건 더", "\(hidden) more")) {
-                        withAnimation(.smooth(duration: 0.3)) { whole.formSymmetricDifference([group.id]) }
-                    }
-                }
-                Spacer()
-                if opens {
-                    NavigationLink(value: AgentsRoute.conversation(group.id)) {
-                        HStack(spacing: 5) {
-                            Text(L("대화 보기", "Open Conversation"))
-                            Chevron()
-                        }
-                    }
+    private func list(_ entries: [HistoryEntry]) -> some View {
+        if entries.isEmpty {
+            Text(link.activity == nil ? L("받는 중", "Loading") : L("받은 기록 없음", "No history received"))
+                .bodyText()
+                .frame(maxWidth: .infinity)
+                .padding(40)
+                .tile(cornerRadius: Self.radius)
+        } else if order == .time {
+            LazyVStack(spacing: 0) { rows(entries, named: true) }
+                .padding(.horizontal, wide ? 19 : 14)
+                .tile(cornerRadius: Self.radius)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(SessionEntries.of(entries)) { session in
+                    HistoryHeading(title: place(session.entries[0]), count: session.entries.count).padding(.top, 8)
+                    VStack(spacing: 0) { rows(session.entries, named: false) }
+                        .padding(.horizontal, wide ? 19 : 14)
+                        .tile(cornerRadius: Self.radius)
                 }
             }
-            .buttonStyle(.plain)
-            .font(TextStep.toggle)
-            .foregroundStyle(Color.primary.opacity(0.8))
-            .padding(.leading, 46)
-            .padding(.trailing, 14)
-            .frame(minHeight: 42)
         }
+    }
+
+    private func rows(_ entries: [HistoryEntry], named: Bool) -> some View {
+        ForEach(entries) { entry in
+            HistoryRow(link: link, entry: entry, place: named ? place(entry) : nil, wide: wide,
+                       first: entry.id == entries.first?.id, last: entry.id == entries.last?.id)
+        }
+    }
+
+    /// The project too while the session is listed: 기록 itself has only its title.
+    private func place(_ entry: HistoryEntry) -> String {
+        let project = link.status?.sessions.first { $0.id == entry.session }?.project
+        return [project == entry.title ? nil : project, entry.title].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Opens the approval while it waits, else the session's conversation.
+private struct HistoryRow: View {
+    let link: MacLink
+    let entry: HistoryEntry
+    /// nil under the session's own title.
+    let place: String?
+    let wide: Bool
+    let first: Bool
+    let last: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if let approval = entry.approval {
+            Button { link.openApproval = approval } label: { row(opens: true) }.buttonStyle(.plain)
+        } else {
+            OpensSession(link: link, entry: entry) { row(opens: link.opens(entry.session)) }
+        }
+    }
+
+    private func row(opens: Bool) -> some View {
+        // Narrow and in the largest text the time stands over the line, which needs the width.
+        let stacked = textSize.isAccessibilitySize, over = stacked && !wide
+        return HStack(spacing: wide ? 15 : 10) {
+            if !over { time }
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.primary.opacity(first ? 0 : 0.2)).frame(width: 1)
+                AgentMark(agent: entry.agent, size: 18)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.primary.opacity(0.1)))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(entry.agent.name)
+                Rectangle().fill(Color.primary.opacity(last ? 0 : 0.2)).frame(width: 1)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                if over { time }
+                Text(entry.line)
+                    .font(TextStep.title)
+                    .foregroundStyle(entry.tone == .waiting ? StatePalette.waiting : Color.primary)
+                    .lineLimit(over ? 4 : 2)
+                if let place { Text(place).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.6)).lineLimit(1) }
+                if stacked { mark }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: place == nil ? 56 : 69, alignment: .leading)
+            if !stacked {
+                // The type's chip above says what the symbol stands for.
+                if wide { mark.fixedSize() } else { mark.labelStyle(.iconOnly).frame(width: 20) }
+            }
+            Chevron().opacity(opens ? 1 : 0).accessibilityHidden(true)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .top) { if !first { Hairline() } }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var time: some View {
+        Text(entry.at, format: ClockText.format)
+            .font(TextStep.body)
+            .monospacedDigit()
+            .foregroundStyle(Color.primary.opacity(0.6))
+            .fixedSize()
+    }
+
+    private var mark: some View {
+        let mark = entry.mark
+        return Label(mark.title, systemImage: mark.symbol)
+            .font(TextStep.label)
+            .foregroundStyle(mark.color)
+            .lineLimit(1)
     }
 }
 
@@ -376,7 +538,7 @@ struct SessionHistory: View {
         let entries = HistoryEntry.all(link).filter { $0.session == session }
         let listed = link.status?.sessions.first { $0.id == session }
         ScrollView {
-            Timeline(link: link, entries: entries, named: false).tabPage()
+            Timeline(link: link, entries: entries).tabPage()
         }
         .overlay {
             if entries.isEmpty { Text(L("기록 없음", "No history")).foregroundStyle(.secondary) }

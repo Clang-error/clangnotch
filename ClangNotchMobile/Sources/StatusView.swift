@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// The 에이전트 tab: 세션 (the limits, then the sessions by what they need), 기록 (what happened in
-/// them) and 통계, of every agent or one. Where it is wide 기록 stands beside the sessions.
+/// them) and 통계, of every agent or one. Where it is wide each has its own layout under one heading.
 struct StatusView: View {
     let link: MacLink
+    /// Between a wide page and the screen's sides.
+    static let margin: CGFloat = 28
     enum Page: String, CaseIterable {
         case sessions, history, stats
 
@@ -22,6 +24,7 @@ struct StatusView: View {
     @Environment(\.hidesTabBar) private var hidesTabBar
     @Environment(\.tabBarHeight) private var tabBarHeight
     @State private var page = Self.firstPage
+    @State private var historyFilter = HistoryFilter()
     @State private var picked: MobileAgent? = Self.firstAgent
     @State private var path: [AgentsRoute] = Self.firstRoute
     @State private var wide = false
@@ -31,7 +34,7 @@ struct StatusView: View {
             Group {
                 if let status = link.status {
                     let agents = Self.agents(status), agent = picked.flatMap { agents.contains($0) ? $0 : nil }
-                    if wide { columns(status, agents, agent) } else { column(status, agents, agent) }
+                    if wide { widePage(status, agent) } else { column(status, agents, agent) }
                 } else {
                     ScrollView { UpdatedLine(link: link).frame(maxWidth: .infinity).tabPage() }
                 }
@@ -114,63 +117,33 @@ struct StatusView: View {
                 case .sessions:
                     limits(status, agent)
                     SessionGroups(link: link, status: status, agent: agent)
-                case .history: HistoryList(link: link, agent: agent, order: order)
-                case .stats:
-                    TodayStats(link: link, agent: agent)
-                    AllLimits(usage: status.usage, agent: agent)
-                    TokenStats(link: link, agent: agent)
+                case .history: HistoryPage(link: link, agent: agent, wide: false, order: $order, filter: $historyFilter)
+                case .stats: ActivityStatistics(link: link, agent: agent)
                 }
             }
             .tabPage()
         }
     }
 
-    private func columns(_ status: MobileStatus, _ agents: [MobileAgent], _ agent: MobileAgent?) -> some View {
+    private func widePage(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
         VStack(spacing: 6) {
-            heading.padding(.horizontal, 28)
-            HStack(spacing: 0) {
-                side {
-                    switch page {
-                    case .sessions:
-                        limits(status, agent)
-                        SessionGroups(link: link, status: status, agent: agent)
-                    case .history: HistoryList(link: link, agent: agent, order: .session)
-                    case .stats:
-                        TodayStats(link: link, agent: agent)
-                        AllLimits(usage: status.usage, agent: agent)
-                    }
-                }
-                Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
-                side {
-                    switch page {
-                    case .sessions:
-                        HStack {
-                            Text(L("활동 기록", "Activity")).font(TextStep.figure)
-                            Spacer()
-                            HistoryOrderButton(order: $order)
-                        }
-                        .padding(.horizontal, 4)
-                        HistoryList(link: link, agent: agent, order: order)
-                    case .history: HistoryList(link: link, agent: agent, order: .time)
-                    case .stats: TokenStats(link: link, agent: agent)
-                    }
+            heading
+            switch page {
+            case .sessions: WideSessions(link: link, status: status, agent: agent) { limits(status, agent) }
+            case .history: HistoryPage(link: link, agent: agent, wide: true, order: $order, filter: $historyFilter)
+            case .stats:
+                ScrollView {
+                    ActivityStatistics(link: link, agent: agent)
+                        .padding(.horizontal, Self.margin)
+                        .padding(.bottom, 16 + tabBarHeight)
                 }
             }
         }
     }
 
-    private func side(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12, content: content)
-                .padding(.horizontal, 28)
-                .padding(.bottom, 16 + tabBarHeight)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
+            HStack(alignment: .firstTextBaseline, spacing: wide ? 24 : 18) {
                 ForEach(Page.allCases, id: \.self) { choice in
                     Button { withAnimation(.smooth(duration: 0.25)) { page = choice } } label: {
                         Text(choice.title)
@@ -179,29 +152,41 @@ struct StatusView: View {
                             .lineLimit(1)
                             .fixedSize()
                             .frame(minHeight: 40)
+                            .padding(.vertical, wide ? 6 : 0)
+                            .overlay(alignment: .bottom) {
+                                if wide, choice == page { Capsule().fill(Color.accentColor).frame(height: 3) }
+                            }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(choice == page ? .isSelected : [])
                 }
                 Spacer(minLength: 0)
-                if page == .history, !wide {
-                    HistoryOrderButton(order: $order)
-                } else if link.fetchError == nil {
-                    UpdatedLine(link: link)
+                if link.fetchError == nil {
+                    // The largest text leaves it no room.
+                    ViewThatFits(in: .horizontal) {
+                        UpdatedLine(link: link)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
             }
             if let error = link.fetchError {
                 Text(error).font(TextStep.body).foregroundStyle(StatePalette.danger)
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, wide ? Self.margin : 4)
     }
 
     @ViewBuilder
     private func limits(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
         if let agent {
-            if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty { AgentLimits(usage: usage) }
+            if let usage = status.usage.first(where: { $0.agent == agent }), !usage.windows.isEmpty {
+                if wide {
+                    DesignSection(title: L("한도", "Limits")) { AgentLimits(usage: usage, title: agent.name) }
+                } else {
+                    AgentLimits(usage: usage)
+                }
+            }
         } else if !status.usage.isEmpty {
             OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
                 withAnimation(.smooth) { picked = agent }
@@ -468,95 +453,6 @@ extension MobileAgent {
         case .claude: Color(red: 0.9, green: 0.4, blue: 0.1)
         case .codex: Color(red: 0.2, green: 0.5, blue: 1.0)
         case .gemini: Color(red: 0.61, green: 0.45, blue: 0.8)
-        }
-    }
-}
-
-
-/// Today's sessions, time and tokens; of one agent the tokens alone are told.
-private struct TodayStats: View {
-    let link: MacLink
-    let agent: MobileAgent?
-
-    var body: some View {
-        if let activity = link.activity {
-            DesignSection(title: L("오늘", "Today")) {
-                Spacer(minLength: 0)
-                Text(Date(), format: .dateTime.month().day()).supportText()
-            } content: {
-                if let agent {
-                    AgentTokens(days: activity.days[agent.rawValue] ?? [:], reading: activity.reading)
-                } else {
-                    let key = DayKey.of(Date())
-                    HStack(spacing: 0) {
-                        if let today = activity.today {
-                            stat(L("세션", "Sessions"), "\(today.sessions)")
-                            divider
-                            stat(L("작업 시간", "Time at Work"), Self.duration(today.seconds))
-                            divider
-                        }
-                        stat(L("토큰", "Tokens"), AgentTokens.short(activity.days.values.reduce(Int64(0)) { $0 + ($1[key] ?? 0) }))
-                    }
-                    .padding(.vertical, 13)
-                    .tile()
-                }
-            }
-        }
-    }
-
-    private var divider: some View { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 36) }
-
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 4) {
-            Text(label).supportText()
-            Text(value).font(TextStep.figure).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    private static func duration(_ seconds: Double) -> String {
-        let minutes = Int(seconds / 60), hours = minutes / 60
-        return hours > 0 ? L("\(hours)시간 \(minutes % 60)분", "\(hours)h \(minutes % 60)m") : L("\(minutes)분", "\(minutes)m")
-    }
-}
-
-/// Every window and model of every agent.
-private struct AllLimits: View {
-    let usage: [MobileUsage]
-    let agent: MobileAgent?
-
-    var body: some View {
-        let shown = usage.filter { (agent == nil || $0.agent == agent) && !$0.windows.isEmpty }
-        if !shown.isEmpty {
-            DesignSection(title: L("한도 사용량", "Limits Used")) {
-                ForEach(shown, id: \.agent) { AgentLimits(usage: $0, title: $0.agent.name) }
-            }
-        }
-    }
-}
-
-private struct TokenStats: View {
-    let link: MacLink
-    let agent: MobileAgent?
-    @AppStorage("summaryTokenSpan") private var span = "week"
-    @AppStorage("agentsActivityUnit") private var unit = "day"
-
-    var body: some View {
-        if let activity = link.activity {
-            if let agent {
-                AgentActivity(days: activity.days[agent.rawValue] ?? [:], unit: $unit)
-            } else {
-                DesignSection(title: L("토큰 사용량", "Tokens Used")) {
-                    Spacer(minLength: 0)
-                    ChoiceChips(options: [("week", L("7일", "7 days")), ("all", L("전체", "All"))], selection: $span)
-                } content: {
-                    WeekTokens(days: activity.days, all: span == "all").tilePadding().tile()
-                }
-            }
-        } else {
-            Text(L("받는 중", "Loading")).bodyText().frame(maxWidth: .infinity).padding(.vertical, 30)
         }
     }
 }

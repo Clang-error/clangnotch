@@ -78,20 +78,49 @@ enum TextStep {
     static let title = Font.subheadline.weight(.semibold)
     /// What is said about it, at 80%.
     static let body = Font.footnote
-    /// The rest, at 50%: the model and where it runs, times, labels under numbers.
+    /// The rest, in `Color.support`: the model and where it runs, times, labels under numbers.
     static let support = Font.caption
-    /// A section's or a tile's name, at 50%.
+    /// A section's or a tile's name, in `Color.support`.
     static let label = Font.footnote.weight(.semibold)
     static let toggle = Font.caption.weight(.semibold)
 }
 
+extension Color {
+    /// The ink at 50%; at 60% on light, where 50% reads under 4.5:1.
+    static let support = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.6)
+    })
+}
+
+/// `StatePalette` for words: a darker shade on light, 4.5:1 or better on the wash, a tile and a card
+/// tinted with the palette's amber. Bars and tints stay the palette's: a darker tint takes the contrast back.
+enum StateInk {
+    static let waiting = shade(of: StatePalette.waiting, light: (0.49, 0.3, 0.0))
+    static let danger = shade(of: StatePalette.danger, light: (0.67, 0.12, 0.1))
+    static let done = shade(of: StatePalette.done, light: (0.08, 0.39, 0.2))
+
+    private static func shade(of color: Color, light: (CGFloat, CGFloat, CGFloat)) -> Color {
+        let palette = UIColor(color)
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? palette.resolvedColor(with: traits)
+                : UIColor(red: light.0, green: light.1, blue: light.2, alpha: 1)
+        })
+    }
+}
+
 extension View {
     func bodyText() -> some View { font(TextStep.body).foregroundStyle(Color.primary.opacity(0.8)) }
-    func supportText() -> some View { font(TextStep.support).foregroundStyle(Color.primary.opacity(0.5)) }
-    func labelText() -> some View { font(TextStep.label).foregroundStyle(Color.primary.opacity(0.5)) }
+    func supportText() -> some View { font(TextStep.support).foregroundStyle(Color.support) }
+    func labelText() -> some View { font(TextStep.label).foregroundStyle(Color.support) }
 
     /// A tile's inner padding, the notch's 12/11 a step up.
     func tilePadding() -> some View { padding(.horizontal, 14).padding(.vertical, 13) }
+
+    /// On a small button's label: 44 points to touch around what is drawn, which the layout doesn't see.
+    func touchArea() -> some View {
+        overlay { Color.clear.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+    }
 }
 
 struct Hairline: View {
@@ -159,7 +188,7 @@ extension View {
 
     /// The picked choice, as the notch's: an ink pill, the text in the background's colour.
     func inkPill(_ picked: Bool) -> some View {
-        foregroundStyle(picked ? Color(.systemBackground) : Color.primary.opacity(0.5))
+        foregroundStyle(picked ? Color(.systemBackground) : Color.support)
             .background { if picked { Capsule().fill(Color.primary.opacity(0.92)) } }
             .contentShape(Capsule())
     }
@@ -313,12 +342,21 @@ enum Pace {
         }
     }
 
-    /// The notch's: the ink while easy, amber a bit fast, red fast.
+    /// The bar's, as the notch's: the ink while easy, amber a bit fast, red fast.
     static func color(_ tier: MobileUsage.Pace.Tier?) -> Color {
         switch tier {
         case .easy, nil: Color.primary.opacity(0.7)
         case .brisk: StatePalette.waiting
         case .fast: StatePalette.danger
+        }
+    }
+
+    /// The word's.
+    static func ink(_ tier: MobileUsage.Pace.Tier) -> Color {
+        switch tier {
+        case .easy: color(tier)
+        case .brisk: StateInk.waiting
+        case .fast: StateInk.danger
         }
     }
 
@@ -362,7 +400,7 @@ struct ResetTime: View {
             let left = date.timeIntervalSince(context.date)
             if left > 0 {
                 Text(Pace.duration(left)).monospacedDigit()
-                    .foregroundStyle(strong ? Color.primary : Color.primary.opacity(0.5))
+                    .foregroundStyle(strong ? Color.primary : Color.support)
                     .fontWeight(strong ? .semibold : .regular)
             }
         }

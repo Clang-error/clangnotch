@@ -295,7 +295,7 @@ struct PassedCard: View {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(Color.primary.opacity(0.4))
                     .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+                    .touchArea()
             }
             .accessibilityLabel(L("참고 자료 빼기", "Remove Reference"))
         }

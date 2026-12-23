@@ -66,6 +66,7 @@ struct TranscriptView: View {
     /// The place in the session the shown conversation reaches; a message goes to no later one.
     @State private var shownTarget: String?
     @FocusState private var writing: Bool
+    @State private var width: CGFloat = 0
     @Environment(\.scenePhase) private var phase
 
     private struct Passing: Identifiable {
@@ -138,9 +139,10 @@ struct TranscriptView: View {
             }
         }
         .modifier(PaneFrame(on: pane != nil, asking: session?.state == .asking, targeted: pane?.targeted == true))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .toolbar {
             if pane == nil {
-                ToolbarItem(placement: .principal) { title }
+                ToolbarItem(placement: .principal) { title.frame(width: titleWidth) }
                 ToolbarItem(placement: .topBarTrailing) {
                     RefreshButton(title: L("새로고침", "Refresh"), running: refreshing) { refresh() }
                 }
@@ -390,7 +392,7 @@ struct TranscriptView: View {
                 }
                 .disabled(prompt?.target == nil && prompt?.queue == nil || link.draft(sessionID).sending || link.draft(sessionID).editing != nil)
                 // The box holds one answer: with two, one would be lost.
-                if link.draft(sessionID).passed == nil || PassedAnswer.parse(message.text) == nil {
+                if !link.draft(sessionID).holdsAnswer || PassedAnswer.parse(message.text) == nil {
                     Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                         link.removeOutgoing(message.id, in: sessionID)
                         link.takeBack(message, in: sessionID)
@@ -454,16 +456,18 @@ struct TranscriptView: View {
         acting.formUnion(ids)
         ids.forEach { refusals[$0] = nil }
         let seen = items.map { shown($0.text) }
+        let known = Set(self.items.map(\.id)), newest = self.items.last { $0.at != nil }?.at ?? .distantPast
         Task {
             let state = await link.act(action, on: ids, in: sessionID)
             await loadNewest(showingEnd: following)
             acting.subtract(ids)
             guard state != .taken else { return }
+            let came = self.items.filter { $0.kind == .prompt && !known.contains($0.id) && $0.at ?? .distantPast >= newest }
             for (item, seen) in zip(items, seen) {
                 if queue?.items.contains(where: { $0.id == item.id }) == true {
                     refusals[item.id] = MessageBubble<EmptyView>.note(state)
-                } else if action == .now, shown(item.text) < seen {
-                    link.addOutgoing(item.text, state, in: sessionID, seen: seen - 1)
+                } else if action == .now, shown(item.text) + came.count(where: { PromptDraft.same($0.text, item.text) }) < seen {
+                    link.addOutgoing(item.text, state, in: sessionID, seen: shown(item.text))
                 }
             }
         }
@@ -483,9 +487,9 @@ struct TranscriptView: View {
         link.settle(sessionID, prompts: items.filter { $0.kind == .prompt }.map { .init(text: $0.text, at: $0.at) }, shown: shown)
     }
 
-    /// How often the conversation and its queue show a text.
+    /// How often the queue shows a text. The conversation's own say when they came.
     private func shown(_ text: String) -> Int {
-        items.count { $0.kind == .prompt && PromptDraft.same($0.text, text) } + (queue?.items ?? []).count { PromptDraft.same($0.text, text) }
+        (queue?.items ?? []).count { PromptDraft.same($0.text, text) }
     }
 
     /// While a message is being written, or the page came without a word on it.
@@ -738,6 +742,15 @@ struct TranscriptView: View {
             .onEnded { _ in pane.drop() })
     }
 
+    /// What the two buttons take at the bar's trailing edge, with a gap.
+    private static let barButtons: CGFloat = 136
+
+    /// As much room kept on both sides: the bar moves a wider title off the center. nil: its own width.
+    private var titleWidth: CGFloat? {
+        guard UIDevice.current.userInterfaceIdiom == .phone, width > 0 else { return nil }
+        return max(0, width - 2 * Self.barButtons)
+    }
+
     private var title: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
@@ -868,6 +881,13 @@ private struct MessageBox: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
             }
+            if !draft.returning.isEmpty {
+                Text(L("보내지 못한 메시지는 수정이 끝나면 입력칸으로 돌아옴.", "The unsent message returns to the box after this edit."))
+                    .font(TextStep.support)
+                    .foregroundStyle(StatePalette.waiting)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     Button(L("텍스트 파일 열기", "Open Text File"), systemImage: "doc.text") { opening = true }
@@ -981,13 +1001,17 @@ private struct MessageBox: View {
 
     private var ready: Bool {
         !blank && fits && !draft.sending && !offline
-            && (draft.editing != nil || prompt.queue != nil || prompt.target != nil && prompt.target != draft.spent)
+            && (draft.editing != nil || draft.photosOver == 0 && (prompt.queue != nil || prompt.target != nil && prompt.target != draft.spent))
     }
 
     private var line: (text: String, waits: Bool)? {
         if !fits {
             let over = draft.message.count - MobilePromptRequest.maxCharacters
             return (over > 0 ? L("\(over)자가 넘쳐 보낼 수 없음.", "\(over) characters too long to send.") : L("너무 길어서 보낼 수 없음.", "Too long to send."), true)
+        }
+        if draft.editing == nil, draft.photosOver > 0 {
+            return (L("사진은 \(MobilePhoto.most)장까지 보낼 수 있음. \(draft.photosOver)장을 빼야 함.",
+                      "Up to \(MobilePhoto.most) photos can be sent. Remove \(draft.photosOver)."), true)
         }
         if let refusal = draft.refusal ?? trouble { return (refusal, true) }
         if offline { return (L("맥과 연결이 끊김.", "The Mac can't be reached."), false) }

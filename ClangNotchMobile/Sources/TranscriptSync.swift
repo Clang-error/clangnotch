@@ -9,7 +9,9 @@ struct TranscriptSync: Equatable {
     private(set) var tag: String?
     private var asked = 0
     private var taken = 0
-    /// Reads in a row that brought nothing.
+    /// The last read that was out at the last miss or page: a failure up to it is no news.
+    private var known = 0
+    /// Times in a row that reading brought nothing: reads that were out together are one.
     private(set) var misses = 0
     private var last = Trouble.unreachable
 
@@ -25,13 +27,15 @@ struct TranscriptSync: Equatable {
     mutating func took(_ turn: Int, tag: String?) -> Bool {
         guard turn > taken else { return false }
         taken = turn
+        known = turn
         self.tag = tag
         misses = 0
         return true
     }
 
     mutating func missed(_ turn: Int, _ trouble: Trouble) {
-        guard turn > taken else { return }
+        guard turn > known else { return }
+        known = asked
         misses += 1
         last = trouble
     }

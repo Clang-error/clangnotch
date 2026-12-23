@@ -18,7 +18,7 @@ struct NeedsYouCard: View {
                 AgentMark(agent: session.agent, size: 15)
                 Text("NEEDS YOU")
                     .font(.caption.weight(.heavy))
-                    .foregroundStyle(color)
+                    .foregroundStyle(StateInk.waiting)
                 Spacer(minLength: 0)
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
@@ -26,8 +26,10 @@ struct NeedsYouCard: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(Color.primary.opacity(0.1)))
+                        .touchArea()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L("닫기", "Close"))
             }
             HStack(spacing: 6) {
                 Text(session.title ?? session.project)
@@ -37,7 +39,7 @@ struct NeedsYouCard: View {
                     Text(session.project).supportText().lineLimit(1)
                 }
             }
-            QuestionPicker(question: question, accent: color, sent: $sent) { picks in
+            QuestionPicker(question: question, accent: StateInk.waiting, sent: $sent) { picks in
                 guard await link.answer(session.id, question: question.id, picks: picks) else { return false }
                 await link.refresh()
                 return true

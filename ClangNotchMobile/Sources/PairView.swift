@@ -47,7 +47,7 @@ struct PairView: View {
                     .disabled(link.isPairing)
                 } footer: {
                     if let error = link.pairError {
-                        Text(error).foregroundStyle(StatePalette.danger)
+                        Text(error).foregroundStyle(StateInk.danger)
                     } else {
                         Text(L("QR 위치: 맥의 ClangNotch 설정 → 모바일 → 모바일 앱 연결 → 기기 추가.",
                                "The QR is in ClangNotch on the Mac: Settings → Mobile → Mobile app → Add device."))
@@ -88,7 +88,7 @@ struct PairView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { scanning = false } label: { Image(systemName: "xmark") }
+                    Button { scanning = false } label: { Image(systemName: "xmark") }.accessibilityLabel(L("닫기", "Close"))
                 }
             }
         }

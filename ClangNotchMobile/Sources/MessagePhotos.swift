@@ -20,6 +20,7 @@ struct PhotoStrip: View {
                                         .foregroundStyle(.white, .black.opacity(0.6))
                                         .font(.title3)
                                         .frame(width: 32, height: 32)
+                                        .frame(width: 44, height: 44, alignment: .topTrailing)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)

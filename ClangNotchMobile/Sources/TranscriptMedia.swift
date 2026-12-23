@@ -203,8 +203,9 @@ private struct VideoScreen: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 12)
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36)
+                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36).touchArea()
                 }
+                .accessibilityLabel(L("닫기", "Close"))
                 .glassCapsule()
             }
             .foregroundStyle(.white)
@@ -240,8 +241,9 @@ private struct ImageViewer: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 12)
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36)
+                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 36, height: 36).touchArea()
                 }
+                .accessibilityLabel(L("닫기", "Close"))
                 .glassCapsule()
             }
             .foregroundStyle(.white)

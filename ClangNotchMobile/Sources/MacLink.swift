@@ -4,8 +4,21 @@ import Observation
 import Security
 import UIKit
 
+private let mobileLanguage: String = {
+    let tag = (Locale.preferredLanguages.first ?? "en") + "-"
+    if tag.hasPrefix("ko-") { return "ko" }
+    if ["zh-Hans-", "zh-CN-", "zh-SG-"].contains(where: tag.hasPrefix) { return "zh-Hans" }
+    return "en"
+}()
+
 func L(_ korean: String, _ english: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
+    switch mobileLanguage {
+    case "ko": return korean
+    case "zh-Hans":
+        guard let chinese = MobileSimplifiedChinese.strings[english], !chinese.isEmpty else { return english }
+        return chinese
+    default: return english
+    }
 }
 
 /// The paired Mac (`MobileWire`). The token stays in this app's Keychain; the Mac's address and
@@ -48,7 +61,8 @@ final class MacLink {
     private(set) var finishing: Set<String> = []
     /// The pill at the top for the latest finishes.
     private(set) var finishNotice: FinishNotice?
-    /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed.
+    /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed. nil once the phone
+    /// turned a feature off in `status` itself, which a 304 would leave off.
     private var statusTag: String?
     private(set) var network: MobileNetwork?
     private(set) var battery: MobileBattery?
@@ -58,6 +72,9 @@ final class MacLink {
     private var batteryTag: String?
     /// 토큰 and 작업량, asked for only while an agent page shows.
     private(set) var activity: MobileActivity?
+    /// When the phone asked for what `activity` holds, so an answer that crosses midnight stays the
+    /// day before's; nil when not known.
+    private(set) var activityFetchedAt: Date?
     private(set) var scripts: MobileScripts?
     private(set) var scriptsFetchedAt: Date?
     private var scriptsTag: String?
@@ -76,6 +93,13 @@ final class MacLink {
     /// The last change the Mac didn't make; cleared by the next one it makes.
     private(set) var volumeError: String?
     private var activityTag: String?
+    @ObservationIgnored private var activityAsked = Date.distantPast
+    /// Goes up when the Mac is forgotten: what was asked before then is not for the next one.
+    @ObservationIgnored private var pairings = 0
+    /// Counts the requests of `fetch`; by path, the latest answered and the latest that brought something new.
+    @ObservationIgnored private var asks = 0
+    @ObservationIgnored private var answered: [String: Int] = [:]
+    @ObservationIgnored private var changed: [String: Int] = [:]
     var pairError: String?
     /// 데모 보기, or `-demo` in a DEBUG build.
     private(set) var demo = false
@@ -275,9 +299,17 @@ final class MacLink {
         guard let fetchedAt, Date().timeIntervalSince(fetchedAt) < 15 else { return }
         let gone = (status?.approvals ?? []).filter { old in old.kind != .warning && new.approvals?.contains { $0.id == old.id } != true }
         leavingApprovals += gone
+        let noticed = Date(), pairing = pairings
         for approval in gone {
             Task {
-                if let settled = await look(approval.id)?.settled { overApprovals[approval.id] = settled }
+                let settled = await look(approval.id)?.settled
+                guard pairing == pairings else { return }
+                if let settled { overApprovals[approval.id] = settled }
+                // 기록 has it from `activity`; one asked for since then, by a view or for another approval, will too.
+                if activityAsked < noticed {
+                    activityAsked = Date()
+                    Task { await refreshActivity() }
+                }
                 try? await Task.sleep(for: .seconds(6))
                 leavingApprovals.removeAll { $0.id == approval.id }
                 overApprovals[approval.id] = nil
@@ -547,6 +579,7 @@ final class MacLink {
         case .off:
             scripts = nil
             status?.features?.scripts = false
+            statusTag = nil
         case .failed:
             break
         }
@@ -606,6 +639,7 @@ final class MacLink {
         case .off:
             volume = nil
             status?.features?.volume = false
+            statusTag = nil
         case .failed:
             break
         }
@@ -873,6 +907,30 @@ final class MacLink {
             days[agent] = byDay
         }
         let now = Date()
+        // Percent of each day; the last project takes the rest, so a day's projects add up to it.
+        let projects: [String: [(name: String, percent: Int64)]] = [
+            "claude": [("lumen-web", 46), ("orbit-api", 33), ("pulse-ios", 21)],
+            "codex": [("atlas-cli", 72), ("orbit-api", 28)],
+            "gemini": [("nova-docs", 100)],
+        ]
+        var projectTokens: [String: [String: [String: Int64]]] = [:]
+        for back in 0..<30 {
+            let day = DayKey.of(now.addingTimeInterval(-Double(back) * 86_400))
+            for (agent, parts) in projects {
+                guard let total = days[agent]?[day], let last = parts.last else { continue }
+                var byProject: [String: Int64] = [:]
+                for part in parts.dropLast() { byProject[part.name] = total * part.percent / 100 }
+                byProject[last.name] = total - byProject.values.reduce(0, +)
+                projectTokens[agent, default: [:]][day] = byProject
+            }
+        }
+        var recentWork: [String: MobileToday] = [:]
+        let work = [(9, 312), (7, 280), (8, 335), (5, 190), (4, 160), (6, 210), (3, 120)]
+        for (back, entry) in work.enumerated() {
+            guard let date = Calendar.current.date(byAdding: .day, value: -back, to: now) else { continue }
+            let (sessions, minutes) = entry
+            recentWork[DayKey.of(date)] = MobileToday(sessions: sessions, seconds: Double(minutes * 60))
+        }
         return MobileActivity(days: days, reading: false, finished: [
             MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
                          headline: L("라우터 테스트 14개 모두 통과했어요", "All 14 router tests pass"),
@@ -889,12 +947,12 @@ final class MacLink {
             MobileFinish(session: "claude:9", agent: .claude, title: "orbit-api",
                          headline: L("쓰지 않는 라우트 3개를 지웠어요", "Removed three unused routes"),
                          finished: now.addingTimeInterval(-15000), opens: true),
-        ], today: MobileToday(sessions: 9, seconds: 18_720), approvals: [
+        ], today: recentWork[DayKey.of(now)], approvals: [
             MobileApprovalRecord(id: "h1", kind: .request, session: "2", agent: .claude, title: L("인보이스에 지역 세금", "Regional tax on invoices"),
                                  result: .allowed, device: "iPhone", at: now.addingTimeInterval(-1_000)),
             MobileApprovalRecord(id: "h2", kind: .hold, session: "codex:8", agent: .codex, title: "atlas-cli",
                                  result: .denied, device: nil, at: now.addingTimeInterval(-1_700)),
-        ], events: demoEvents(now))
+        ], events: demoEvents(now), recentWork: recentWork, projectTokens: projectTokens)
     }
 
     private static func demoEvents(_ now: Date) -> [MobileEvent] {
@@ -1122,7 +1180,7 @@ final class MacLink {
 
     func pair(with url: URL) async {
         // Paired already: a link doesn't replace the Mac. 연결 끊기 first, then pair anew.
-        guard mac == nil else { return }
+        guard mac == nil, !isPairing else { return }
         guard let link = MobileWire.parsePairLink(url) else {
             pairError = L("ClangNotch 연결 링크가 아님.", "Not a ClangNotch pairing link.")
             return
@@ -1133,6 +1191,8 @@ final class MacLink {
         let body = try? MobileWire.encoder.encode(MobilePairRequest(code: link.code, device: UIDevice.current.name))
         do {
             let response = try await MacHTTP.send(host: link.host, port: link.port, method: "POST", path: "/pair", body: body)
+            // 데모 보기 was opened in the meantime.
+            guard mac == nil else { return }
             switch response.status {
             case 200:
                 let reply = try MobileWire.decoder.decode(MobilePairReply.self, from: response.body)
@@ -1218,6 +1278,7 @@ final class MacLink {
         var fetchedAt: Date?
         var activity: MobileActivity?
         var activityTag: String?
+        var activityFetchedAt: Date?
     }
 
     private static var snapshotURL: URL? {
@@ -1233,7 +1294,7 @@ final class MacLink {
             statusTag = nil
         }
         let snapshot = Snapshot(status: status, statusTag: statusTag, fetchedAt: fetchedAt,
-                                activity: activity, activityTag: activityTag)
+                                activity: activity, activityTag: activityTag, activityFetchedAt: activityFetchedAt)
         try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)
     }
 
@@ -1244,7 +1305,9 @@ final class MacLink {
         statusTag = snapshot.statusTag
         fetchedAt = snapshot.fetchedAt
         activity = snapshot.activity
-        activityTag = snapshot.activityTag
+        // Kept by a version that didn't know `projectTokens`: a 304 would leave them out for good.
+        activityTag = snapshot.activity?.projectTokens == nil ? nil : snapshot.activityTag
+        activityFetchedAt = snapshot.activityFetchedAt
     }
 
     private func forgetSnapshot() {
@@ -1263,19 +1326,29 @@ final class MacLink {
         case .off:
             network = nil
             status?.features?.network = false
+            statusTag = nil
         case .failed:
             break
         }
     }
 
     func refreshActivity() async {
-        if demo { activity = Self.demoActivity(); return }
+        let asked = Date()
+        if demo {
+            activity = Self.demoActivity()
+            activityFetchedAt = asked
+            return
+        }
+        activityAsked = asked
         switch await fetch("/activity", MobileActivity.self, tag: activity == nil ? nil : activityTag) {
         case .changed(let new, let tag):
             activity = new
             activityTag = tag
+            activityFetchedAt = asked
             saveSnapshot()
-        case .same, .off, .failed:
+        case .same:
+            activityFetchedAt = asked
+        case .off, .failed:
             break
         }
     }
@@ -1292,6 +1365,7 @@ final class MacLink {
         case .off:
             battery = nil
             status?.features?.battery = false
+            statusTag = nil
         case .failed:
             break
         }
@@ -1306,9 +1380,13 @@ final class MacLink {
         case failed
     }
 
-    /// Forgets the Mac on 401 (removed there, or the Mac paired anew).
+    /// Forgets the Mac on 401 (removed there, or the Mac paired anew). An answer that comes after a
+    /// later request's, or after the Mac was forgotten, counts as `failed` and changes nothing.
     private func fetch<Value: Decodable>(_ path: String, _ type: Value.Type, tag: String?) async -> Fetched<Value> {
         guard let mac, let token = Keychain.token() else { return .failed }
+        let pairing = pairings, held = changed[path]
+        asks += 1
+        var number = asks
         do {
             let ask = { try await MacHTTP.send(host: mac.host, port: mac.port, method: "GET", path: path, token: token, ifNoneMatch: tag) }
             let response: MacHTTP.Reply
@@ -1317,17 +1395,26 @@ final class MacLink {
             } catch where fetchError == nil && status != nil {
                 // One miss is a busy Mac or its app starting again, not a lost connection.
                 try? await Task.sleep(for: .seconds(2))
+                guard pairing == pairings else { return .failed }
+                asks += 1
+                number = asks
                 response = try await ask()
             }
+            guard pairing == pairings, number > answered[path, default: 0] else { return .failed }
             switch response.status {
             case 200:
-                let value = try MobileWire.decoder.decode(Value.self, from: response.body)
+                let value = try Self.read(type, from: response.body)
+                answered[path] = number
+                changed[path] = number
                 fetchError = nil
                 return .changed(value, tag: response.tag)
             case 304:
+                answered[path] = number
                 fetchError = nil
-                return .same
+                // Something new came after `tag` was sent: this is about what the phone held before it.
+                return changed[path] == held ? .same : .failed
             case 404:
+                answered[path] = number
                 fetchError = nil
                 return .off
             case 401:
@@ -1338,25 +1425,48 @@ final class MacLink {
                 return .failed
             }
         } catch {
+            // The Mac answered a later request: it is there.
+            guard pairing == pairings, !answered.values.contains(where: { $0 > number }) else { return .failed }
             fetchError = L("맥에 닿지 않음.", "Can't reach the Mac.")
             return .failed
+        }
+    }
+
+    /// An approval of a kind this app doesn't know, from a newer Mac, is passed over: with it in,
+    /// nothing of the answer could be read.
+    private static func read<Value: Decodable>(_ type: Value.Type, from body: Data) throws -> Value {
+        do {
+            return try MobileWire.decoder.decode(type, from: body)
+        } catch {
+            guard var answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let approvals = answer["approvals"] as? [[String: Any]] else { throw error }
+            answer["approvals"] = approvals.filter { ($0["kind"] as? String).flatMap(MobileApproval.Kind.init(rawValue:)) != nil }
+            return try MobileWire.decoder.decode(type, from: JSONSerialization.data(withJSONObject: answer))
         }
     }
 
     /// Unreachable, the Mac keeps the phone in its list until it is removed there; it can read
     /// nothing without the token.
     func unpair() async {
+        let pairing = pairings
         if let mac, let token = Keychain.token() {
             _ = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/unpair", token: token)
         }
+        // A 401 forgot it already, and another may be paired by now.
+        guard pairing == pairings else { return }
         forget()
     }
 
     func forget() {
+        pairings += 1
         demo = false
+        openApproval = nil
+        overApprovals = [:]
+        leavingApprovals = []
         forgetSnapshot()
         activity = nil
         activityTag = nil
+        activityFetchedAt = nil
         liveActivity.endAll()
         Task { await ResetAlerts.schedule([]) }
         Keychain.setToken(nil)

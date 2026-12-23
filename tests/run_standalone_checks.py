@@ -3,8 +3,8 @@
 
 The checks need one or two names the rest of the app normally provides (`L`, `DemoMode`,
 `debugLog`); those are stood in for here. No network, Keychain or iPad is touched: the T world
-check answers its own requests, the speed test check talks to a server of its own on the loopback
-interface and the Sidecar check runs without `--live`.
+and phone push checks answer their own requests, the speed test and phone transport checks talk to
+servers of their own on the loopback interface and the Sidecar check runs without `--live`.
 
   run_standalone_checks.py                        compile and run every check
   run_standalone_checks.py --typecheck FILE...    only type-check the checks that use one of the
@@ -37,8 +37,33 @@ LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 # `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
 _motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
 # Files a check takes a piece of, besides its sources.
-PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"]}
+PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"],
+          "CodexShellChecks": ["ClangNotch/Core/Codex/CodexManager.swift"],
+          "ActivityMetricsChecks": ["ClangNotchMobile/Sources/Design.swift"]}
 GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index("\n}\n", _motion.index("struct GlowTone: Equatable {")) + 3]
+
+# `DayKey` lives in Design.swift with the phone's views.
+_design = (root / "ClangNotchMobile/Sources/Design.swift").read_text()
+DAY_KEY = _design[_design.index("enum DayKey {"):_design.index("\n}\n", _design.index("enum DayKey {")) + 3]
+
+# CodexManager's own shell and held-Done methods, on a class with only the state they touch.
+_codex = (root / "ClangNotch/Core/Codex/CodexManager.swift").read_text()
+
+
+def _codex_method(name):
+    start = _codex.index(f"    private func {name}(")
+    return _codex[start:_codex.index("\n    }\n", start) + 7].replace("private ", "", 1)
+
+
+CODEX_SHELL_MANAGER = """enum ShellWaitTime { static let limits = ClaudeBackgroundShells.standardLimits }
+final class CodexShellManager {
+    var turnReaders: [String: CodexTurnReader] = [:]
+    var sessionStates: [String: CodexState] = [:]
+    var heldDone: [String: CompletedTurn] = [:]
+    var lastCompletedTurn: CompletedTurn?
+    var selectedSession: (id: String, Void)?
+    var state = CodexState()
+""" + _codex_method("applyBackgroundShells") + _codex_method("releaseHeldDone") + "}\n"
 
 checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift", "ClangNotch/Core/Network/TWorldSilentLogin.swift"],
@@ -110,6 +135,7 @@ checks = [
      "import AppKit\nfinal class NotchPanel: NSWindow {}\n"),
     ("MonthNameChecks", ["ClangNotch/Views/Notch/MonthName.swift"],
      "func L(_ korean: String, _ english: String) -> String { appSpeaksEnglish ? english : korean }\n"),
+    ("LocalizeChecks", ["ClangNotch/Shared/Localize.swift", "ClangNotch/Shared/SimplifiedChinese.swift"], ""),
     ("BackgroundShellChecks", ["ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("HookHTTPServerChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift"], ""),
@@ -174,7 +200,11 @@ checks = [
     ("NotchDropdownModelChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift"], ""),
     ("ChatQuestionChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
     ("CodexActivityScanChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
-    ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift"], ""),
+    ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift", "ClangNotch/Shared/Codex/CodexRollout.swift",
+                          "ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift",
+                          "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
+                          "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift"],
+     L + CODEX_SHELL_MANAGER),
     ("CodexAnswerChecks", ["ClangNotch/Core/Codex/CodexAnswerHook.swift", "ClangNotch/Core/Hooks/HookHTTPServer.swift",
                            "ClangNotch/Shared/Hooks/HookRequest.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
                            "ClangNotch/Shared/Hooks/NextStepHooks.swift"], LOG),
@@ -186,7 +216,15 @@ checks = [
                             "ClangNotch/Core/Mobile/ClaudeQueue.swift", "ClangNotchMobile/Sources/PromptDraft.swift",
                             "ClangNotchMobile/Sources/PassedAnswer.swift"], L),
     ("ApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
+    ("MobileApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
+    ("MobileDraftChecks", ["ClangNotchMobile/Sources/PromptDraft.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
+                           "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobileSyncChecks", ["ClangNotchMobile/Sources/TranscriptSync.swift"], ""),
+    ("ActivityMetricsChecks", ["ClangNotchMobile/Sources/ActivityMetrics.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L + DAY_KEY),
+    ("MobileTransportChecks", ["ClangNotch/Core/Mobile/MobileServer.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                               "ClangNotchMobile/Sources/MacHTTP.swift"], L),
+    ("MobileActivityDeliveryChecks", ["ClangNotch/Core/Mobile/MobileLiveActivity.swift", "ClangNotch/Core/Mobile/MobileResetAlerts.swift",
+                                      "ClangNotch/Core/Mobile/MobileWire.swift"], L + DEMO),
     ("CodexPromptChecks", ["ClangNotch/Core/Codex/CodexDaemonIPC.swift", "ClangNotch/Core/Codex/CodexAppIPC.swift"], ""),
     ("TrayChecks", ["ClangNotch/Core/Tray/TrayOptionScanner.swift", "ClangNotch/Core/Tray/TrayProcess.swift",
                     "ClangNotch/Core/Helpers/DisclaimedLaunch.swift"], ""),
