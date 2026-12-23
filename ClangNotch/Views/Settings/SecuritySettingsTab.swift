@@ -286,61 +286,17 @@ private struct AuditLogEntryRow: View {
 }
 
 private struct SecuritySupportMatrixView: View {
-    private struct Row: Identifiable {
-        let name: String
-        let audit: Bool
-        let subagent: Bool
-        let preRun: Bool
-        let stop: Bool
-        var id: String { name }
-    }
-
-    private var rows: [Row] {
-        [
-            Row(name: "Claude Code CLI", audit: true, subagent: true, preRun: true, stop: true),
-            Row(name: L("Claude Code 앱", "Claude Code app"), audit: true, subagent: true, preRun: true, stop: true),
-            Row(name: "Codex CLI", audit: true, subagent: false, preRun: true, stop: false),
-            Row(name: L("Codex 앱", "Codex app"), audit: true, subagent: false, preRun: true, stop: false),
-            Row(name: "Gemini CLI (agy)", audit: true, subagent: true, preRun: false, stop: true),
-            Row(name: L("Antigravity 앱", "Antigravity app"), audit: true, subagent: true, preRun: false, stop: false),
-            Row(name: L("SSH 원격 세션", "SSH remote"), audit: true, subagent: false, preRun: false, stop: false),
-        ]
-    }
-
     var body: some View {
-        Grid(alignment: .center, horizontalSpacing: 12, verticalSpacing: 6) {
-            GridRow {
-                Text(L("클라이언트", "Client"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(L("사후 감시", "Audit"))
-                Text(L("서브에이전트", "Subagent"))
-                Text(L("실행 전 확인", "Pre-run"))
-                Text(L("세션 중단", "Stop"))
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-
-            Divider()
-
-            ForEach(rows) { row in
-                GridRow {
-                    Text(row.name)
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(1)
-                    mark(row.audit)
-                    mark(row.subagent)
-                    mark(row.preRun)
-                    mark(row.stop)
-                }
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func mark(_ supported: Bool) -> some View {
-        Text(supported ? "✓" : "–")
-            .font(.callout.weight(supported ? .semibold : .regular))
-            .foregroundStyle(supported ? Color.primary : Color.secondary.opacity(0.45))
+        SupportMatrixView(
+            columns: [L("사후 감시", "Audit"), L("서브에이전트", "Subagent"), L("실행 전 확인", "Pre-run"), L("세션 중단", "Stop")],
+            rows: [
+                .init(name: "Claude Code CLI", marks: [true, true, true, true]),
+                .init(name: L("Claude Code 앱", "Claude Code app"), marks: [true, true, true, true]),
+                .init(name: "Codex CLI", marks: [true, false, true, false]),
+                .init(name: L("Codex 앱", "Codex app"), marks: [true, false, true, false]),
+                .init(name: "Gemini CLI (agy)", marks: [true, true, false, true]),
+                .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, true, false, false]),
+                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [true, false, false, false]),
+            ])
     }
 }

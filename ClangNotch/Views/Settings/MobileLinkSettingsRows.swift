@@ -45,6 +45,19 @@ struct MobileSettingsTab: View {
                     MobileLinkSettingsRows()
                 }
             }
+            if settings.experimentalMobileLink {
+                Section {
+                    MobileSupportMatrixView()
+                        .settingsRow("mobileSupportMatrix")
+                } header: {
+                    Text(L("에이전트별 지원 범위", "Support by agent"))
+                } footer: {
+                    Text(L("메시지는 새로 연 zsh 탭에서 시작한 터미널 세션부터 받으며, tmux 안의 세션은 받지 않음.",
+                           "Terminal sessions take messages once started in a new zsh tab, except inside tmux."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .formStyle(.grouped)
     }
@@ -122,5 +135,21 @@ struct MobileLinkSettingsRows: View {
         let qr = NSImage(cgImage: image, size: NSSize(width: output.extent.width, height: output.extent.height))
         drawnQR = (text, qr)
         return qr
+    }
+}
+
+private struct MobileSupportMatrixView: View {
+    var body: some View {
+        SupportMatrixView(
+            columns: [L("대화 보기", "Conversation"), L("질문 답", "Questions"), L("메시지", "Messages"), L("명령 승인", "Approvals")],
+            rows: [
+                .init(name: "Claude Code CLI", marks: [true, true, true, true]),
+                .init(name: L("Claude Code 앱", "Claude Code app"), marks: [true, true, false, true]),
+                .init(name: "Codex CLI", marks: [true, true, true, true]),
+                .init(name: L("Codex 앱", "Codex app"), marks: [true, true, true, true]),
+                .init(name: "Gemini CLI (agy)", marks: [true, false, false, false]),
+                .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, false, false, false]),
+                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [false, false, false, false]),
+            ])
     }
 }
