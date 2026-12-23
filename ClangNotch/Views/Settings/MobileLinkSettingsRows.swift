@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MobileSettingsTab: View {
     @ObservedObject var settings: AppSettings
+    @State private var askingPrompts = false
 
     var body: some View {
         Form {
@@ -16,24 +17,25 @@ struct MobileSettingsTab: View {
                     .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
                     SettingToggle(L("모바일 앱에서 메시지 보내기", "Messages from the mobile app"),
-                                  L("연결된 기기에서 쓴 메시지를 세션으로 전송. Claude Code는 아래 설정도 켜야 함.",
-                                    "Sends messages written on a paired device to sessions. Claude Code also needs the setting below."),
-                                  isOn: $settings.mobilePrompts)
+                                  L("연결된 기기에서 쓴 메시지를 Claude Code, Codex 세션으로 전송.",
+                                    "Sends messages written on a paired device to Claude Code and Codex sessions."),
+                                  isOn: Binding(get: { settings.mobilePrompts },
+                                                set: { on in if on { askingPrompts = true } else { settings.mobilePrompts = false } }))
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
                         .settingsRow("mobilePrompts")
+                        .alert(L("모바일 앱에서 메시지 보내기를 켤까요?", "Turn on messages from the mobile app?"),
+                               isPresented: $askingPrompts) {
+                            Button(L("켜기", "Turn On")) { settings.mobilePrompts = true }
+                            Button(L("취소", "Cancel"), role: .cancel) {}
+                        } message: {
+                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 넣음. 새로 연 zsh 탭에서 시작한 Claude Code부터 메시지를 받음. 끄면 추가한 줄을 지움.",
+                                   "Adds a line to ~/.zshrc that puts a ClangNotch folder on the PATH environment variable. Claude Code started in a new zsh tab takes messages. Turning it off removes the line."))
+                        }
                     if settings.mobilePrompts {
-                        SettingToggle(L("Claude Code에 메시지 보내기", "Messages to Claude Code"),
-                                      L("어느 터미널에서 실행한 Claude Code에도 전송. ~/.zshrc에 한 줄을 추가하고, 새로 연 zsh 탭부터 적용. 끄면 추가한 줄을 지움.",
-                                        "Sends to Claude Code in any terminal. Adds a line to ~/.zshrc and applies to new zsh tabs. Turning it off removes the line."),
-                                      isOn: $settings.terminalHelper)
-                            .onChange(of: settings.terminalHelper) { _, _ in MobilePrompts.shared.syncWithSettings() }
-                            .settingsRow("terminalHelper")
-                        if settings.terminalHelper {
-                            LabeledContent(L("진단 기록", "Diagnostics")) {
-                                Button(L("Finder에서 보기", "Show in Finder")) {
-                                    let file = TerminalDiagnostics.file
-                                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.fileExists(atPath: file.path) ? file : TerminalHelper.folder])
-                                }
+                        LabeledContent(L("진단 기록", "Diagnostics")) {
+                            Button(L("Finder에서 보기", "Show in Finder")) {
+                                let file = TerminalDiagnostics.file
+                                NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.fileExists(atPath: file.path) ? file : TerminalHelper.folder])
                             }
                         }
                     }

@@ -162,7 +162,6 @@ public final class AppSettings: ObservableObject {
     @AppStorage("mobileRelayAllowed") public var mobileRelayAllowed: Bool = false
     @AppStorage("mobilePrompts") public var mobilePrompts: Bool = false
     @AppStorage("mobileApprovals") public var mobileApprovals: Bool = false
-    @AppStorage(TerminalHelper.settingKey) var terminalHelper: Bool = false
     @AppStorage("experimentalTypingSounds") public var experimentalTypingSounds: Bool = false
     // An output that doesn't tell what it is (USB) plays when its UID is among the allowed
     // ones, newline-separated.

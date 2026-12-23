@@ -2,13 +2,12 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// "Claude Code에 메시지 보내기": `claude` typed in zsh starts through ClangNotchTerminalHelper (its source is
+/// "모바일 앱에서 메시지 보내기": `claude` typed in zsh starts through ClangNotchTerminalHelper (its source is
 /// in TerminalHelper/), which holds its terminal so that a phone's message can be typed in any
 /// terminal app. Off by default. Without the app, or once this is off, `claude` runs as always.
 enum TerminalHelper {
     enum Failure: Error { case noHelper, longPath, shellFile }
 
-    static let settingKey = "terminalHelper"
     static let identifier = "com.clangerror.ClangNotch.TerminalHelper"
 
     /// Sockets, records, diagnostics and what the shell runs.

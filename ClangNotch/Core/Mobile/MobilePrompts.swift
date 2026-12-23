@@ -57,13 +57,13 @@ final class MobilePrompts {
         guard !DemoMode.isActive else { return }
         let settings = AppSettings.shared
         do {
-            try TerminalHelper.sync(on: isOn && settings.terminalHelper, bundled: Bundle.main.url(forAuxiliaryExecutable: "ClangNotchTerminalHelper"),
+            try TerminalHelper.sync(on: isOn, bundled: Bundle.main.url(forAuxiliaryExecutable: "ClangNotchTerminalHelper"),
                                     app: Bundle.main.bundleURL,
                                     shellFile: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zshrc"),
                                     korean: L("ko", "en") == "ko")
         } catch {
             TerminalDiagnostics.note("setup failed", ["why": String(describing: error as? TerminalHelper.Failure)])
-            settings.terminalHelper = false
+            settings.mobilePrompts = false
         }
     }
 
