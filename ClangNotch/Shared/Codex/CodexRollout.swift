@@ -45,6 +45,9 @@ struct CodexRecord: Sendable {
         case model(String?)
         case event(Event, turn: String?)
         case item(Item)
+        /// Commands still running after their call returned, by id: whether each runs now.
+        /// `full` replaces what was known.
+        case shells([String: Bool], full: Bool)
         case other
     }
 
@@ -62,6 +65,12 @@ struct CodexRecord: Sendable {
         switch json["type"] as? String {
         case "turn_context":
             kind = .model(payload?["model"] as? String)
+        case "world_state":
+            kind = payload.flatMap(Self.shells) ?? .other
+        case "event_msg" where payload?["type"] as? String == "item_completed":
+            let item = payload?["item"] as? [String: Any]
+            let id = item?["type"] as? String == "CommandExecution" ? item?["process_id"] as? String : nil
+            kind = id.map { .shells([$0: false], full: false) } ?? .other
         case "event_msg":
             kind = payload.map { .event(Self.event($0), turn: $0["turn_id"] as? String) } ?? .other
         case "response_item":
@@ -70,6 +79,28 @@ struct CodexRecord: Sendable {
             kind = .other
         }
     }
+
+    /// A `world_state` is a merge patch unless it is `full`: null removes.
+    private static func shells(_ payload: [String: Any]) -> Kind? {
+        let full = payload["full"] as? Bool == true
+        let commands = (payload["state"] as? [String: Any])?["command_sessions"]
+        let sessions = (commands as? [String: Any])?["sessions"]
+        guard full || commands is NSNull || sessions != nil else { return nil }
+        let running = (sessions as? [String: Any] ?? [:]).mapValues { ($0 as? [String: Any])?["status"] as? String == "Running" }
+        return .shells(running, full: full || commands is NSNull || sessions is NSNull)
+    }
+
+    /// A line about running shells; nil for any other. They are looked for far back, so only a line
+    /// with one of these names in it is decoded.
+    static func shells(line: String) -> CodexRecord? {
+        let bytes = Data(line.utf8)
+        guard shellMarks.contains(where: { bytes.range(of: $0) != nil }),
+              let record = CodexActivityScan.record(line: line).map(CodexRecord.init),
+              case .shells = record.kind else { return nil }
+        return record
+    }
+
+    private static let shellMarks = [Data(#""world_state""#.utf8), Data(#""item_completed""#.utf8)]
 
     private static func event(_ payload: [String: Any]) -> Event {
         switch payload["type"] as? String {
@@ -185,10 +216,23 @@ struct CodexTurnReader {
 
     /// Lines written for a conversation imported from Claude: fresh timestamps on old work.
     private(set) var importing = false
+    /// What `task_started` or a turn's end last said, and when: only `task_started` opens a turn
+    /// from then on. nil in an older rollout, which has none: there any work opens one.
+    private var turnMark: (isOpen: Bool, at: Date)?
     private var countedTotal: Int?
+    /// Shells the rollout calls running, by when it first said so. One whose Codex died is never
+    /// said to have ended, so the process table has the last word (`forgetShells`).
+    private(set) var runningShells: [String: Date] = [:]
 
-    /// The session stopped being watched: an import it was in the middle of is forgotten.
-    mutating func forgetImport() { importing = false }
+    mutating func forgetShells(_ ids: Set<String>) {
+        runningShells = runningShells.filter { !ids.contains($0.key) }
+    }
+
+    /// The session stopped being watched: the turn or import it was in the middle of is forgotten.
+    mutating func forgetTurn() {
+        importing = false
+        turnMark = nil
+    }
 
     /// Lines older than this, appended to a file already open, are a resume or a sync.
     static let staleAfter: TimeInterval = 120
@@ -205,9 +249,11 @@ struct CodexTurnReader {
         case .model(let model):
             if let model { state.model = model }
         case .event(let event, let turn):
+            let imported = turn?.hasPrefix(Self.importedTurn) == true
+            if !imported { mark(event, turn: turn, at: at) }
             if stale, Self.marksActivity(event) { return nil }
             if case .usage(let usage) = event { count(usage, model: state.model, live: !context.replaying && !stale, into: &effects) }
-            if let turn, turn.hasPrefix(Self.importedTurn) {
+            if imported {
                 follow(imported: event, state: &state, replaying: context.replaying)
             } else {
                 apply(event, at: at, to: &state, context, &effects)
@@ -215,10 +261,16 @@ struct CodexTurnReader {
         case .item(let item):
             if stale { return nil }
             apply(item, at: at, to: &state, context, &effects)
+        case .shells(let shells, let full):
+            guard !context.remote else { break }
+            if full { runningShells = runningShells.filter { shells[$0.key] == true } }
+            for (id, running) in shells { runningShells[id] = running ? runningShells[id] ?? at : nil }
         case .other:
             break
         }
 
+        // An output that came late, or a message left by a stop, belongs to no turn.
+        if turnMark?.isOpen == false { state.settle(keepingAsyncQuestion: true) }
         if !state.isActive {
             state.turnStartTime = nil
         } else if state.turnStartTime == nil, at != .distantPast {
@@ -231,6 +283,17 @@ struct CodexTurnReader {
         switch event {
         case .started, .ended, .thinking: true
         case .usage, .other: false
+        }
+    }
+
+    /// An end that names its turn is from a Codex that writes `task_started`, whether or not that
+    /// line was read. One older than the last mark is history written again.
+    private mutating func mark(_ event: CodexRecord.Event, turn: String?, at: Date) {
+        guard at >= turnMark?.at ?? .distantPast else { return }
+        switch event {
+        case .started: turnMark = (true, at)
+        case .ended where turn != nil || turnMark != nil: turnMark = (false, at)
+        default: break
         }
     }
 
@@ -273,7 +336,7 @@ struct CodexTurnReader {
                 return
             }
             let done = CompletedTurn(sessionId: context.session, answer: ending.answer, elapsed: ending.elapsed)
-            if state.backgroundShells.isEmpty {
+            if state.backgroundShells.isEmpty, runningShells.isEmpty {
                 effects.append(.finished(done))
             } else {
                 state.shellWaitSince = context.now

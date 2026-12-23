@@ -850,19 +850,29 @@ final class ClaudeCodeManager: ObservableObject {
         sessionsNeedingPermission.removeAll { $0.id == sessionId }
     }
 
-    private static let historyTailBytes: UInt64 = 50 * 1024
+    /// Each is read only while no message is in the one before: one long output or a run of side
+    /// records can fill it.
+    private static let historyTailBytes: [UInt64] = [50 * 1024, 256 * 1024, 1024 * 1024]
 
     /// The transcript's last lines read back as history; returns the unfinished line it ended on,
     /// which the watcher carries on from.
     @discardableResult
     private func loadRecentHistoryForSession(from file: URL, sessionId: String, upTo end: UInt64? = nil) -> JSONLLineBuffer {
-        guard let history = SessionFileTail.lastLines(of: file, before: end, bytes: Self.historyTailBytes, keep: 50) else {
+        let windows = Self.historyTailBytes
+        guard var history = SessionFileTail.lastLines(of: file, before: end, bytes: windows[0], keep: 50) else {
             return JSONLLineBuffer()
         }
+        func isMessage(_ text: String) -> Bool {
+            guard let line = ClaudeLine(text), case .entry = line.kind, line.at != nil, let message = line.message else { return false }
+            return ["user", "assistant"].contains(message["role"] as? String) && !ClaudeTranscriptLine.isLocalCommand(message)
+        }
+        for (read, bytes) in zip(windows, windows.dropFirst()) where end ?? .max > read && !history.lines.contains(where: isMessage) {
+            history = SessionFileTail.lastLines(of: file, before: end, bytes: bytes, keep: .max) ?? history
+        }
         let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let record = liveSessionRecords()?[file.deletingPathExtension().lastPathComponent]
         // Shells started before the lines read here, which still run while their process does.
-        if AppSettings.shared.showClaudeBackgroundShells, let modified,
-           liveSessionRecords()?[file.deletingPathExtension().lastPathComponent] != nil {
+        if AppSettings.shared.showClaudeBackgroundShells, let modified, record != nil {
             sessionStates[sessionId]?.backgroundShells = runningShells(in: file, modified: modified)
         }
         isLoadingHistoryBySession[sessionId] = true
@@ -872,8 +882,9 @@ final class ClaudeCodeManager: ObservableObject {
         isLoadingHistoryBySession[sessionId] = false
 
         let lastActivity = sessionStates[sessionId]?.lastUpdateTime
-        let isLive = modified.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
-            && lastActivity.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
+        let isLive = record?.isBusy == true
+            || (modified.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true
+                && lastActivity.map { Date().timeIntervalSince($0) < questionWaitStaleAfter } == true)
         if var sessionState = sessionStates[sessionId] {
             EventLog.note("claude", "\(EventLog.session(sessionId)) watched, \(isLive ? "live" : "old") history")
             if !isLive {
@@ -883,13 +894,13 @@ final class ClaudeCodeManager: ObservableObject {
                 sessionState.showStagedWrapUp()
                 sessionState.isThinking = false
                 sessionState.turnStartTime = nil
-            } else if sessionState.turnStartTime != nil {
-                sessionState.turnStartTime = lastActivity
+            } else if sessionState.turnStartTime != nil || lastActivity == nil {
+                // With no message even in the last window, only a busy process says a turn runs.
+                sessionState.turnStartTime = lastActivity ?? modified
             }
             // A wait read back holds only while the process runs: a transcript of one that has
             // exited (or an unreadable registry) would keep it working with nothing to end it.
-            if sessionState.shellWaitSince != nil,
-               liveSessionRecords()?[file.deletingPathExtension().lastPathComponent] == nil {
+            if sessionState.shellWaitSince != nil, record == nil {
                 sessionState.shellWaitSince = nil
             }
             sessionStates[sessionId] = sessionState
@@ -975,7 +986,9 @@ final class ClaudeCodeManager: ObservableObject {
             guard isRemote || (!sessionState.needsPermission && sessionState.activeTools.isEmpty),
                   sessionState.isActive || sessionState.needsPermission else { continue }
             let lastActivity = sessionState.lastUpdateTime ?? sessionState.turnStartTime ?? .distantPast
-            let remaining = turnSafetyTimeout - now.timeIntervalSince(lastActivity)
+            var remaining = turnSafetyTimeout - now.timeIntervalSince(lastActivity)
+            // A turn can think for longer than that; its process on this Mac says it still does.
+            if remaining <= 0, registryRecord(of: sessionId)?.isBusy == true { remaining = turnSafetyTimeout }
             if remaining > 0 {
                 nextCheck = min(nextCheck ?? remaining, remaining)
                 continue
@@ -1443,6 +1456,9 @@ final class ClaudeCodeManager: ObservableObject {
         var processPid: Int = 0
         /// A prompt or question is open.
         var isWaiting = false
+        /// A turn runs. Not for a session sent to the background: the process it came from stays
+        /// `busy` for good.
+        var isBusy = false
     }
 
     /// From Claude Code's registry (`~/.claude/sessions/<pid>.json`). nil when the registry doesn't
@@ -1480,7 +1496,8 @@ final class ClaudeCodeManager: ObservableObject {
                 entrypoint: entrypoint == .unknown ? nil : entrypoint,
                 hostSessionId: record["hostSessionId"] as? String,
                 processPid: pid,
-                isWaiting: status == "waiting"
+                isWaiting: status == "waiting",
+                isBusy: status == "busy" && record["parkedJobId"] == nil
             )
         }
         for (conversationId, job) in jobs {

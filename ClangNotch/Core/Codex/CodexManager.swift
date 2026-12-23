@@ -606,15 +606,16 @@ final class CodexManager: ObservableObject {
         let rollouts = availableSessions.filter { $0.remoteHost == nil }.map { (session: $0.id, file: $0.jsonlFile) }
         guard showsBackgroundShells, !rollouts.isEmpty else {
             shellOwners = [:]
-            applyBackgroundShells([:])
+            applyBackgroundShells([:], checked: turnReaders.mapValues(\.runningShells))
             return
         }
         guard !readingShells else { return }
         readingShells = true
         let known = shellOwners
+        let running = turnReaders.mapValues(\.runningShells).filter { !$0.value.isEmpty }
         let generation = scanGeneration
         Task {
-            let (shells, owners) = await Task.detached(priority: .utility) { Self.readShells(known: known, rollouts) }.value
+            let (shells, owners) = await Task.detached(priority: .utility) { Self.readShells(known: known, running: running, rollouts) }.value
             readingShells = false
             guard generation == scanGeneration, showsBackgroundShells else { return }
             shellOwners = owners
@@ -627,27 +628,51 @@ final class CodexManager: ObservableObject {
                     id: shell.key, isMonitor: false, title: String(title.prefix(120)), startTime: shell.start,
                     outputFile: nil, command: String(shell.command.prefix(4000)), holdsDone: false))
             }
-            applyBackgroundShells(lists)
+            let unplaced = shells.filter { $0.leadsSession && $0.thread == nil && (owners[$0.key] ?? "").isEmpty }.map(\.start)
+            applyBackgroundShells(lists, checked: running, unplaced: unplaced)
         }
     }
 
-    nonisolated private static func readShells(known: [String: String], _ rollouts: [(session: String, file: URL)])
+    /// A shell younger than `backgroundAfter` counts once its session's rollout calls it running.
+    nonisolated private static func readShells(known: [String: String], running: [String: [String: Date]],
+                                               _ rollouts: [(session: String, file: URL)])
         -> (shells: [CodexShells.Shell], owners: [String: String]) {
         let now = Date()
-        let shells = CodexShells.running().filter { now.timeIntervalSince($0.start) >= CodexShells.backgroundAfter }
+        let listed = Set(rollouts.map(\.session)), running = running.filter { listed.contains($0.key) }
+        func isBackground(_ shell: CodexShells.Shell, _ running: some Sequence<[String: Date]>) -> Bool {
+            now.timeIntervalSince(shell.start) >= CodexShells.backgroundAfter
+                || running.contains { $0.values.contains { $0 >= shell.start } }
+        }
+        let shells = CodexShells.running().filter { isBackground($0, running.values) }
         var owners = known.filter { key, _ in shells.contains { $0.key == key } }
         var tails: [URL: Data] = [:]
-        for shell in shells where owners[shell.key] == nil {
+        for shell in shells where owners[shell.key] == nil || shell.thread != nil {
             if let owner = CodexShells.owner(of: shell, among: rollouts, tails: &tails) {
                 owners[shell.key] = owner
             } else if now.timeIntervalSince(shell.start) > shellMatchGiveUp {
                 owners[shell.key] = ""
             }
         }
-        return (shells, owners)
+        for shell in shells where (owners[shell.key] ?? "").isEmpty {
+            let owned = Dictionary(grouping: shells) { owners[$0.key] ?? "" }
+            if let owner = CodexShells.claimant(of: shell, running: running, owned: owned) { owners[shell.key] = owner }
+        }
+        return (shells.filter { shell in
+            let owner = owners[shell.key] ?? ""
+            return isBackground(shell, running.filter { owner.isEmpty || $0.key == owner }.values)
+        }, owners)
     }
 
-    private func applyBackgroundShells(_ lists: [String: [ClaudeBackgroundShell]]) {
+    /// `checked`: what the rollouts called running when the process table was read. One with no
+    /// process behind it is over, whatever its rollout still says. `unplaced`: when each shell began
+    /// that could be more than one session's; it is listed under none, but may be the one running.
+    private func applyBackgroundShells(_ lists: [String: [ClaudeBackgroundShell]], checked: [String: [String: Date]],
+                                       unplaced: [Date] = []) {
+        for (id, shells) in checked {
+            let starts = (lists[id] ?? []).map(\.startTime) + unplaced
+            let over = shells.filter { _, since in !starts.contains { $0 <= since } }
+            if !over.isEmpty { turnReaders[id]?.forgetShells(Set(over.keys)) }
+        }
         var states = sessionStates
         for id in Set(states.keys).union(lists.keys) {
             let shells = (lists[id] ?? []).sorted { $0.startTime < $1.startTime }
@@ -672,6 +697,9 @@ final class CodexManager: ObservableObject {
                 continue
             }
             let holding = state.backgroundShells.filter { $0.startTime <= since }
+            // Called running with no process known as its own: each check looks again, up to the limits.
+            if holding.isEmpty, turnReaders[id]?.runningShells.isEmpty == false,
+               now.timeIntervalSince(since) < ShellWaitTime.limits.quiet ?? ShellWaitTime.limits.total ?? .infinity { continue }
             guard ClaudeBackgroundShells.releasesWait(since: since, holding: holding, now: now,
                                                       limits: ShellWaitTime.limits) else { continue }
             heldDone[id] = nil
@@ -928,17 +956,41 @@ final class CodexManager: ObservableObject {
         sessionTerminals.removeValue(forKey: sessionId)
         endedCheckTimes.removeValue(forKey: sessionId)
         isLoadingHistoryBySession.removeValue(forKey: sessionId)
-        turnReaders[sessionId]?.forgetImport()
+        turnReaders[sessionId]?.forgetTurn()
     }
 
     /// Returns the unfinished line it ended on, which the watcher carries on from.
     @discardableResult
     private func loadRecentHistoryForSession(from file: URL, sessionId: String, upTo end: UInt64? = nil) -> JSONLLineBuffer {
-        guard let history = SessionFileTail.lastLines(of: file, before: end, bytes: 50 * 1024, keep: 100) else {
+        let windows: [UInt64] = [50 * 1024, 256 * 1024, 1024 * 1024]
+        guard var history = SessionFileTail.lastLines(of: file, before: end, bytes: windows[0], keep: 100) else {
             return JSONLLineBuffer()
         }
+        func showsWork(_ line: String) -> Bool {
+            CodexActivityScan.record(line: line).flatMap(CodexActivityScan.activityDate(json:)) != nil
+        }
+        func listsShells(_ line: String) -> Bool {
+            if case .shells(_, full: true)? = CodexRecord.shells(line: line)?.kind { true } else { false }
+        }
+        // One long output or a run of side records can fill the first window, and the list of
+        // running shells is often further back.
+        var recent = history.lines
+        var sawWork = recent.contains(where: showsWork)
+        var sawShells = isRemote(sessionId) || recent.contains(where: listsShells)
+        for (read, bytes) in zip(windows, windows.dropFirst()) where end ?? .max > read && !(sawWork && sawShells) {
+            guard let wider = SessionFileTail.lastLines(of: file, before: end, bytes: bytes, keep: .max) else { break }
+            history = wider
+            sawShells = sawShells || wider.lines.contains(where: listsShells)
+            if !sawWork {
+                recent = wider.lines
+                sawWork = recent.contains(where: showsWork)
+            }
+        }
         isLoadingHistoryBySession[sessionId] = true
-        for line in history.lines where !line.isEmpty {
+        for record in history.lines.dropLast(recent.count).compactMap(CodexRecord.shells(line:)) {
+            apply(record, sessionId: sessionId)
+        }
+        for line in recent where !line.isEmpty {
             parseJSONLLine(line, sessionId: sessionId)
         }
         isLoadingHistoryBySession[sessionId] = false

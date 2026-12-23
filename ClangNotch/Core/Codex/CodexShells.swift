@@ -5,12 +5,20 @@ import Foundation
 /// once it has ended, macOS hides a sandboxed process's `CODEX_THREAD_ID`, and the app-server's
 /// `thread/backgroundTerminals/list` can't reach the Codex app's own threads.
 /// A Codex process can serve several threads, so a shell goes to the session whose rollout
-/// holds its command.
+/// holds its command. A shell that ended in `exec` (zsh does so with a last simple command) is
+/// known by the environment Codex gives a command, or by its arguments where macOS hides that.
 enum CodexShells {
     struct Shell: Equatable {
         let pid: pid_t
         let start: Date
+        /// Only the program's name for one the shell became: its arguments may hold secrets.
         let command: String
+        var thread: String? = nil
+        /// What the call would end with, for a program whose environment is hidden: empty when its
+        /// arguments say too little to look for, and only `claimant` can place it.
+        var callEndings: [String]? = nil
+        /// Codex gives each command a terminal session of its own, a hook or MCP server none.
+        var leadsSession = false
 
         /// Stable for the process's life; a reused pid starts later.
         var key: String { "codex:\(pid):\(Int(start.timeIntervalSince1970))" }
@@ -27,12 +35,40 @@ enum CodexShells {
         let table = processTable()
         let codex = Set(table.filter { $0.comm.hasPrefix("codex") }.map(\.pid))
         guard !codex.isEmpty else { return [] }
+        var inherited: [pid_t: String?] = [:]
         return table.compactMap { process in
             guard codex.contains(process.ppid), !codex.contains(process.pid),
-                  let arguments = arguments(of: process.pid),
-                  let command = command(fromArguments: arguments) else { return nil }
-            return Shell(pid: process.pid, start: process.start, command: command)
+                  let launch = launch(of: process.pid) else { return nil }
+            let leadsSession = getsid(process.pid) == process.pid
+            if let command = command(fromArguments: launch.arguments) {
+                return Shell(pid: process.pid, start: process.start, command: command, leadsSession: leadsSession)
+            }
+            guard leadsSession else { return nil }
+            if inherited[process.ppid] == nil {
+                inherited[process.ppid] = .some(Self.launch(of: process.ppid)?.marks?.thread)
+            }
+            return replaced(pid: process.pid, start: process.start, program: process.comm, arguments: launch.arguments,
+                            marks: launch.marks, inheritedThread: inherited[process.ppid] ?? nil)
         }
+    }
+
+    /// What Codex sets for a command it runs. MCP servers and hooks may inherit a thread, not both
+    /// marks and a terminal session of their own.
+    struct Marks: Equatable {
+        var thread: String?
+        var isCommand = false
+    }
+
+    /// The program a command's shell became. The caller has checked that it leads its session, as
+    /// each command Codex runs does. `marks` is nil where the environment is hidden;
+    /// `inheritedThread` is the Codex process's own, from a Codex started inside another's command.
+    static func replaced(pid: pid_t, start: Date, program: String, arguments: [String], marks: Marks?,
+                         inheritedThread: String?) -> Shell? {
+        guard let marks else {
+            return Shell(pid: pid, start: start, command: program, callEndings: callEndings(arguments), leadsSession: true)
+        }
+        guard marks.isCommand, let thread = marks.thread, thread != inheritedThread else { return nil }
+        return Shell(pid: pid, start: start, command: program, thread: thread, leadsSession: true)
     }
 
     /// nil for anything else Codex starts (MCP servers, its own helpers).
@@ -55,16 +91,63 @@ enum CodexShells {
     /// written since a minute before the shell started can. `tails` keeps each rollout's end for
     /// the next shell.
     static func owner(of shell: Shell, among rollouts: [(session: String, file: URL)], tails: inout [URL: Data]) -> String? {
+        if let thread = shell.thread { return rollouts.first { $0.session == thread }?.session }
+        if shell.callEndings?.isEmpty == true { return nil }
         let candidates = rollouts.compactMap { rollout -> (session: String, file: URL, modified: Date)? in
             guard let modified = (try? rollout.file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
                   modified >= shell.start.addingTimeInterval(-60) else { return nil }
             return (rollout.session, rollout.file, modified)
         }.sorted { $0.modified > $1.modified }
-        return candidates.first { candidate in
-            let tail = tails[candidate.file] ?? tail(of: candidate.file)
-            tails[candidate.file] = tail
-            return mentions(tail, command: shell.command)
-        }?.session
+        func text(_ file: URL) -> Data {
+            let tail = tails[file] ?? tail(of: file)
+            tails[file] = tail
+            return tail
+        }
+        if let endings = shell.callEndings {
+            let named = candidates.filter { ends(aCallIn: text($0.file), with: endings) }
+            return named.count == 1 ? named[0].session : nil
+        }
+        return candidates.first { mentions(text($0.file), command: shell.command) }?.session
+    }
+
+    /// The arguments as they may have been typed: bare, or quoted where they need it.
+    static func callEndings(_ arguments: [String]) -> [String] {
+        guard arguments.count >= 2, !arguments.contains(where: { $0.contains { $0.isNewline } }) else { return [] }
+        let plain = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_./:=,@%+"))
+        return Array(Set(["'", "\""].map { quote in
+            arguments.map { !$0.isEmpty && $0.unicodeScalars.allSatisfy(plain.contains) ? $0 : quote + $0 + quote }
+                .joined(separator: " ")
+        }))
+    }
+
+    /// Whether a call's text ends with one of `endings`, or goes on only to a redirection.
+    static func ends(aCallIn rollout: Data, with endings: [String]) -> Bool {
+        let before = [" ", "\"", "'", "`", ";", "&", "|", "(", "\\n"].map { Data($0.utf8) }, closing = Set("\\'`".utf8)
+        let redirections = [" <", " >", " 2>", " &>"].map { Data($0.utf8) }
+        return endings.flatMap(needles(for:)).contains { needle in
+            let needle = Data(needle.utf8)
+            var from = rollout.startIndex
+            while let found = rollout.range(of: needle, in: from..<rollout.endIndex) {
+                from = found.lowerBound + 1
+                let lead = rollout[max(rollout.startIndex, found.lowerBound - 2)..<found.lowerBound]
+                guard before.contains(where: { lead.suffix($0.count) == $0 }),
+                      found.upperBound < rollout.endIndex else { continue }
+                let rest = rollout[found.upperBound...]
+                if closing.contains(rest[rest.startIndex]) || redirections.contains(where: rest.starts(with:)) { return true }
+            }
+            return false
+        }
+    }
+
+    /// The one session whose rollout says a shell runs that none of its known ones can be, for a
+    /// shell no rollout names. `running` is `CodexTurnReader.runningShells` by session.
+    static func claimant(of shell: Shell, running: [String: [String: Date]], owned: [String: [Shell]]) -> String? {
+        guard shell.leadsSession, shell.thread == nil else { return nil }
+        let short = running.filter { session, shells in
+            let since = shells.values.filter { $0 >= shell.start }
+            return since.count > (owned[session] ?? []).count { mine in since.contains { $0 >= mine.start } }
+        }
+        return short.count == 1 ? short.first?.key : nil
     }
 
     private static func tail(of file: URL, bytes: UInt64 = 1 << 20) -> Data {
@@ -139,8 +222,9 @@ enum CodexShells {
         }
     }
 
-    /// A process's arguments (`KERN_PROCARGS2`: argc, the executable path, then the arguments).
-    private static func arguments(of pid: pid_t) -> [String]? {
+    /// A process's arguments and Codex's marks (`KERN_PROCARGS2`: argc, the executable path, the
+    /// arguments, then the environment, which macOS leaves out for its own programs).
+    private static func launch(of pid: pid_t) -> (arguments: [String], marks: Marks?)? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
@@ -157,6 +241,22 @@ enum CodexShells {
             arguments.append(String(decoding: buffer[start..<index], as: UTF8.self))
             index += 1
         }
-        return arguments.count == count ? arguments : nil
+        guard arguments.count == count else { return nil }
+        var marks: Marks?
+        let thread = Array("CODEX_THREAD_ID=".utf8), command = Array("CODEX_CI=".utf8)
+        while index < size {
+            let start = index
+            while index < size, buffer[index] != 0 { index += 1 }
+            let entry = buffer[start..<index]
+            index += 1
+            guard !entry.isEmpty else { continue }
+            if marks == nil { marks = Marks() }
+            if entry.starts(with: thread) {
+                marks?.thread = String(decoding: entry.dropFirst(thread.count), as: UTF8.self)
+            } else if entry.starts(with: command) {
+                marks?.isCommand = true
+            }
+        }
+        return (arguments, marks)
     }
 }
