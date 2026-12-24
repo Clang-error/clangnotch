@@ -3740,12 +3740,12 @@ struct ClangNotchContentView: View {
             if acknowledgesOnly(.codex, session.id) {
                 codexManager.dismissInputRequest(id: request.id)
             } else {
-                codexManager.focusApp(for: session)
+                focusSession(.codex, session.id)
             }
             foldQuestion()
         } else if let sessionId = geminiInputRequest.flatMap(geminiSessionId(asking:)) {
             geminiManager.releaseQuestion(sessionId)
-            geminiManager.focusApp(for: sessionId)
+            focusSession(.gemini, sessionId)
             foldQuestion()
         } else if let request = claudeInputRequest,
                   let session = claudeAwaitingSessions.first(where: {
@@ -3754,7 +3754,7 @@ struct ClangNotchContentView: View {
             if acknowledgesOnly(.claude, session.id) {
                 acknowledgeClaude(request.id, sessionId: session.id)
             } else {
-                claudeCodeManager.focusIDE(for: session)
+                focusSession(.claude, session.id)
             }
             foldQuestion()
         } else {
@@ -4359,9 +4359,11 @@ struct ClangNotchContentView: View {
                 openIcon: openIcon(done.source, done.turn.sessionId), failure: done.failure,
                 onDismiss: acknowledgesOnly(done.source, done.turn.sessionId) ? nil : { dismissDoneNotice() }
             ) {
+                let opens = !acknowledgesOnly(done.source, done.turn.sessionId)
+                if opens { dropFinishes(done.source, done.turn.sessionId) }
                 // Fold first, then switch apps: doing both at once cut the fold off mid-way.
                 dismissDoneNotice()
-                guard !acknowledgesOnly(done.source, done.turn.sessionId) else { return }
+                guard opens else { return }
                 Task {
                     try? await Task.sleep(for: .seconds(dropdownFoldDuration))
                     await MainActor.run { focusSession(done.source, done.turn.sessionId) }
@@ -4770,8 +4772,13 @@ struct ClangNotchContentView: View {
         focusSession(session.agent == "codex" ? .codex : session.agent == "gemini" ? .gemini : .claude, session.id)
     }
 
-    private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
+    /// Before the dropdown showing goes, or the session's next finish comes down after it.
+    private func dropFinishes(_ source: DoneFlash.Source, _ sessionId: String) {
         doneQueue.drop { $0.source == DoneNotice.source(source, sessionId) }
+    }
+
+    private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
+        dropFinishes(source, sessionId)
         switch source {
         case .claude:
             if let session = claudeSessions.first(where: { $0.id == sessionId }) {
@@ -4790,7 +4797,7 @@ struct ClangNotchContentView: View {
         // The resize moves the edges under a cursor that may sit near one; don't let that
         // read as leaving the notch.
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
-        if let target { doneQueue.drop { $0.source == DoneNotice.source(.init(target.agent), target.sessionId) } }
+        if let target { dropFinishes(.init(target.agent), target.sessionId) }
         withAnimation(modeSwitchAnimation) { sessionDetail = target }
         notchVM.resizeOpen(to: target == nil ? openSize : sessionDetailNotchSize)
     }
