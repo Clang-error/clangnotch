@@ -176,6 +176,17 @@ struct ActivityEventsChecks {
         func reading() async -> ActivityEvents.Reading { await events.read([.init(id: "gemini:a", agent: .gemini, title: "comet", source: .gemini(file))]) }
         func read() async -> [MobileEvent] { await reading().events.reversed() }
 
+        let cache = file.appendingPathExtension("cache"), kept = ActivityEvents(cacheURL: cache)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        await kept.keepFile(true)
+        rewrite([asks(0, "하나")])
+        _ = await kept.read([.init(id: "gemini:a", agent: .gemini, title: "comet", source: .gemini(file))])
+        let written = try? Data(contentsOf: cache)
+        rewrite([asks(0, "하나"), answers(1, "둘")])
+        _ = await kept.read([.init(id: "gemini:a", agent: .gemini, title: "comet", source: .gemini(file))])
+        let rewritten = try? Data(contentsOf: cache)
+        precondition(written != nil && rewritten == written, "agy's next step, a new file each time, isn't written at every look")
+
         rewrite([])
         var first = await reading()
         precondition(first.events.isEmpty && first.since.isEmpty, "an empty file says nothing: the finishes kept elsewhere stay")

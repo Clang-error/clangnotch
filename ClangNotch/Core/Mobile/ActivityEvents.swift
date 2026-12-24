@@ -219,12 +219,12 @@ actor ActivityEvents {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         var log: Log
-        var cut = false
+        var cut = false, isAnew = false
         if let known, !known.frozen, Self.bytes(handle, before: known.offset) == known.end {
             log = known
         } else {
-            isCostly = true
             log = Log(reader: fresh, inode: inode, limit: limit, since: .distantPast)
+            isAnew = true
             cut = size > limit
             log.offset = cut ? size - limit : 0
         }
@@ -245,6 +245,7 @@ actor ActivityEvents {
             log.end = Self.bytes(handle, before: log.offset)
             logs[file] = log
             dirty = true
+            if isAnew { isCostly = true }
         }
         return log
     }
@@ -285,7 +286,8 @@ actor ActivityEvents {
         if let known, known.inode == inode, known.offset == size, known.changed == changed, known.reaches(limit) { return known }
         // Met half-written: what was read before stands until the next look.
         guard let steps = Self.steps(file, size: size, limit: limit), let first = steps.first else { return known }
-        if known?.inode != inode || known?.reaches(limit) != true { isCostly = true }
+        // Its every step is a new file, so another inode says nothing.
+        if known?.reaches(limit) != true { isCostly = true }
         var reader = GeminiActivityReader()
         for (step, at) in steps { reader.read(step, at: at) }
         // Without its first steps the file can't say what came before.
