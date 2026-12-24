@@ -366,6 +366,12 @@ struct GeminiChecks {
         precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity/brain/\(tail)")) == .app)
         precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity-ide/brain/\(tail)")) == nil, "Not the IDE")
         precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity/brainy/\(tail)")) == nil)
+
+        func agy(_ installed: String...) -> String? { GeminiHost.agyExecutable(home: "/Users/me") { installed.contains($0) }?.path }
+        let old = "/Users/me/.gemini/bin/agy"
+        precondition(agy("/opt/homebrew/bin/agy") == "/opt/homebrew/bin/agy" && agy("/usr/local/bin/agy") == "/usr/local/bin/agy", "Homebrew's alone is found")
+        precondition(agy(old, "/opt/homebrew/bin/agy", "/Users/me/.local/bin/agy") == "/Users/me/.local/bin/agy")
+        precondition(agy(old, "/opt/homebrew/bin/agy") == "/opt/homebrew/bin/agy" && agy(old) == old && agy() == nil, "An older installer's comes last")
     }
 
     static func statusLine() throws {

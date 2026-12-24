@@ -29,6 +29,13 @@ enum GeminiHost: Equatable, Sendable, CaseIterable {
 
     static let appBundleIdentifier = "com.google.antigravity"
 
+    /// The agy a shell finds first; `~/.gemini/bin` can hold one an older installer left behind.
+    static func agyExecutable(home: String = NSHomeDirectory(),
+                              isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> URL? {
+        [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy", home + "/.gemini/bin/agy"]
+            .first(where: isExecutable).map { URL(fileURLWithPath: $0) }
+    }
+
     /// The host whose `brain/` holds this transcript; nil for anywhere else (the IDE).
     static func of(transcript: URL) -> GeminiHost? {
         allCases.first { transcript.path.hasPrefix($0.brain.path + "/") }

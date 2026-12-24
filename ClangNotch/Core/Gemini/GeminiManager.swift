@@ -145,12 +145,7 @@ final class GeminiManager: ObservableObject {
         guard let file = GeminiHooks.configFile else { return }
         let apps = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: GeminiHost.appBundleIdentifier)
             .map { $0.appendingPathComponent("Contents/Info.plist") }
-        let home = NSHomeDirectory()
-        // Check the active agy on PATH order, not abandoned leftovers from an older installer (e.g. ~/.gemini/bin/agy).
-        let clis = [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy", home + "/.gemini/bin/agy"]
-            .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
-            .map { [$0] } ?? []
+        let clis = Self.agyExecutable.map { [$0.resolvingSymlinksInPath()] } ?? []
         let found = Dictionary((apps + clis).map { ($0.path, Self.modified($0) ?? .distantPast) }) { first, _ in first }
         guard found != programs else { return }
         programs = found
@@ -246,11 +241,7 @@ final class GeminiManager: ObservableObject {
         refreshUsage()
     }
 
-    static var agyExecutable: URL? {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        return [".local/bin/agy", ".gemini/bin/agy"].map { home.appendingPathComponent($0) }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
-    }
+    static var agyExecutable: URL? { GeminiHost.agyExecutable() }
 
     private static let usageFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("com.clangerror.ClangNotch/Gemini", isDirectory: true)
