@@ -93,7 +93,7 @@ final class AgentActivityLog: ObservableObject {
     @Published private(set) var finishes: [Finish]
     /// The terminal app a session last finished a turn in: 터미널 앱's 자동.
     private(set) var lastTerminalApp: String? {
-        didSet { UserDefaults.standard.set(lastTerminalApp, forKey: Self.terminalKey) }
+        didSet { defaults.set(lastTerminalApp, forKey: Self.terminalKey) }
     }
 
     private static let daysKey = "agentActivityDays"
@@ -105,13 +105,22 @@ final class AgentActivityLog: ObservableObject {
     private static let keptSessions = 60
     private static let keptDays = 7
 
-    private init() {
+    private let defaults: UserDefaults
+    /// Tokens and changed lines come with every message: they are written together, this long
+    /// after the first of them. What finishes is written at once.
+    private let saveDelay: TimeInterval
+    private var pendingSave: Task<Void, Never>?
+    private let now: () -> Date
+
+    init(defaults: UserDefaults = .standard, saveDelay: TimeInterval = 30, now: @escaping () -> Date = Date.init) {
+        self.defaults = defaults
+        self.saveDelay = saveDelay
+        self.now = now
         // A demo never reads or writes the real numbers: they would put this Mac's session titles on camera.
         if DemoMode.isActive {
             (days, earlier, finishes) = Self.demoHistory()
             return
         }
-        let defaults = UserDefaults.standard
         let decoder = JSONDecoder()
         var days = defaults.data(forKey: Self.daysKey).flatMap { try? decoder.decode([Day].self, from: $0) } ?? []
         // Migration: the single day stored before days were kept.
@@ -134,7 +143,7 @@ final class AgentActivityLog: ObservableObject {
 
     /// Today's numbers: empty once the date has moved on.
     var today: Day {
-        let date = Self.dateString(Date())
+        let date = Self.dateString(now())
         return days.last(where: { $0.date == date }) ?? Day(date: date)
     }
 
@@ -142,8 +151,8 @@ final class AgentActivityLog: ObservableObject {
     func totals(_ span: Span) -> Totals {
         let first: String
         switch span {
-        case .today: first = Self.dateString(Date())
-        case .week: first = Self.firstKeptDate()
+        case .today: first = Self.dateString(now())
+        case .week: first = firstKeptDate()
         case .all: first = ""
         }
         var totals = span == .all ? earlier : Totals()
@@ -208,8 +217,7 @@ final class AgentActivityLog: ObservableObject {
         var today = self.today
         today.usage.add(usage)
         if let index = days.lastIndex(where: { $0.date == today.date }) { days[index] = today } else { days.append(today) }
-        foldOldDays()
-        save()
+        if foldOldDays() { saveDays() } else { saveSoon() }
     }
 
     var isEmpty: Bool { days.isEmpty && earlier == Totals() && finishes.isEmpty }
@@ -225,7 +233,7 @@ final class AgentActivityLog: ObservableObject {
     /// isn't counted yet: it is counted with the last of its days. Returns whether anything moved.
     @discardableResult
     private func foldOldDays() -> Bool {
-        let first = Self.firstKeptDate()
+        let first = firstKeptDate()
         let old = days.filter { $0.date < first }.sorted { $0.date < $1.date }
         guard !old.isEmpty else { return false }
         let kept = days.filter { $0.date >= first }.sorted { $0.date < $1.date }
@@ -240,11 +248,30 @@ final class AgentActivityLog: ObservableObject {
 
     private func save() {
         guard !DemoMode.isActive else { return }
-        let defaults = UserDefaults.standard
+        saveDays()
+        defaults.set(try? JSONEncoder().encode(finishes), forKey: Self.finishesKey)
+    }
+
+    /// `days` and `earlier` go together: a day is in one or the other.
+    private func saveDays() {
+        pendingSave?.cancel()
+        pendingSave = nil
         let encoder = JSONEncoder()
         defaults.set(try? encoder.encode(days), forKey: Self.daysKey)
         defaults.set(try? encoder.encode(earlier), forKey: Self.earlierKey)
-        defaults.set(try? encoder.encode(finishes), forKey: Self.finishesKey)
+    }
+
+    private func saveSoon() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: .seconds(saveDelay))
+            guard !Task.isCancelled else { return }
+            self?.saveDays()
+        }
+    }
+
+    func saveForQuit() {
+        if pendingSave != nil { saveDays() }
     }
 
     private static func demoHistory() -> ([Day], Totals, [Finish]) {
@@ -278,17 +305,14 @@ final class AgentActivityLog: ObservableObject {
         return (days, earlier, finishes)
     }
 
-    private static func firstKeptDate() -> String {
-        let date = Calendar.current.date(byAdding: .day, value: -(keptDays - 1), to: Date()) ?? Date()
-        return dateString(date)
+    private func firstKeptDate() -> String {
+        let now = now()
+        return Self.dateString(Calendar.current.date(byAdding: .day, value: -(Self.keptDays - 1), to: now) ?? now)
     }
 
     private static func dateString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
     }
 }
 

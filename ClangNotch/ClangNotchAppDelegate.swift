@@ -111,6 +111,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             GeminiManager.shared.stopUsageFetch()
             MobileMacControl.shared.stopCaffeinate()
             TetherAppUsage.shared.saveForQuit()
+            AgentActivityLog.shared.saveForQuit()
             // The history's images are kept on disk only while the app runs.
             ClipboardManager.shared.stop()
             // Last: it can wait a second for the scripts to end.

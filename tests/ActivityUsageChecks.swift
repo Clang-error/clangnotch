@@ -1,8 +1,67 @@
 import Foundation
 
+final class CountedDefaults: UserDefaults {
+    var writes: [String] = []
+    override func set(_ value: Any?, forKey key: String) {
+        writes.append(key)
+        super.set(value, forKey: key)
+    }
+}
+
 @main
 struct ActivityUsageChecks {
-    @MainActor static func main() throws {
+    /// Tokens are written together a moment later, on quitting at the latest; what finishes at once.
+    @MainActor static func checkSaving() async throws {
+        let suite = "clangnotch-activity-log-\(UUID().uuidString)"
+        let defaults = CountedDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func tokens() -> Int { AgentActivityLog(defaults: defaults).totals(.all).usage.tokens }
+
+        let log = AgentActivityLog(defaults: defaults, saveDelay: 0.2)
+        defaults.writes = []
+        for _ in 0..<200 { log.addTokens(10, model: nil) }
+        precondition(log.today.usage.tokens == 2_000 && defaults.writes.isEmpty, "Counted at once, not written each time")
+        try await Task.sleep(for: .seconds(0.6))
+        precondition(defaults.writes == ["agentActivityDays", "agentActivityEarlier"], "\(defaults.writes)")
+        precondition(tokens() == 2_000)
+
+        let quitting = AgentActivityLog(defaults: defaults, saveDelay: 60)
+        quitting.addTokens(5, model: nil)
+        precondition(tokens() == 2_000)
+        quitting.saveForQuit()
+        precondition(tokens() == 2_005)
+        defaults.writes = []
+        quitting.saveForQuit()
+        precondition(defaults.writes.isEmpty, "Nothing waits")
+
+        quitting.addTokens(5, model: nil)
+        quitting.record(CompletedTurn(sessionId: "a", answer: "done", elapsed: 60), agent: .claude, conversationId: nil, title: "t",
+                        folder: "f", model: nil, inApp: false, transcript: nil)
+        let relaunched = AgentActivityLog(defaults: defaults)
+        precondition(relaunched.finishes.count == 1 && relaunched.totals(.all).usage.tokens == 2_010, "A finish takes the waiting tokens along")
+
+        // The day turned with tokens waiting: they stay yesterday's, and are written with today's.
+        var clock = Date()
+        let turning = AgentActivityLog(defaults: defaults, saveDelay: 60, now: { clock })
+        turning.reset()
+        turning.addTokens(300, model: nil)
+        clock += 86_400
+        turning.addTokens(2, model: nil)
+        precondition(turning.today.usage.tokens == 2)
+        turning.saveForQuit()
+        let next = AgentActivityLog(defaults: defaults, now: { clock })
+        precondition(next.days.map(\.usage.tokens) == [300, 2])
+
+        // A day folded away is written at once, with the days still waiting.
+        turning.addTokens(4, model: nil)
+        clock += 6 * 86_400
+        turning.addTokens(1, model: nil)
+        let folded = AgentActivityLog(defaults: defaults, now: { clock })
+        precondition(folded.earlier.usage.tokens == 300 && folded.days.map(\.usage.tokens) == [6, 1])
+    }
+
+    @MainActor static func main() async throws {
+        try await checkSaving()
         // A day saved before tokens were counted keeps its numbers.
         let old = Data(#"{"date":"2026-11-20","sessions":["claude:a"],"seconds":120,"folders":{"app":120}}"#.utf8)
         let day = try JSONDecoder().decode(AgentActivityLog.Day.self, from: old)
@@ -11,7 +70,10 @@ struct ActivityUsageChecks {
         let totals = try JSONDecoder().decode(AgentActivityLog.Totals.self, from: Data(#"{"sessions":3,"seconds":60,"folders":{}}"#.utf8))
         precondition(totals.sessions == 3 && totals.usage.tokens == 0, "old earlier totals decode too")
 
-        let log = AgentActivityLog.shared
+        let suite = "clangnotch-activity-usage-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = AgentActivityLog(defaults: defaults)
         log.reset()
         log.addTokens(1_000, model: "claude-opus-5-5[1m]")
         log.addTokens(500, model: "claude-opus-5-5")
@@ -60,7 +122,7 @@ struct ActivityUsageChecks {
         // One there before the app started is history.
         let before = folder.appendingPathComponent("agent-old.jsonl")
         try Data((use + "\n" + done + "\n").utf8).write(to: before)
-        Thread.sleep(forTimeInterval: 0.01)
+        try await Task.sleep(for: .milliseconds(10))
         var subagents = ClaudeSubagentChanges()
         try Data((use + "\n").utf8).write(to: transcript)
         precondition(subagents.read(folder).isEmpty, "a call without its result yet counts nothing")
