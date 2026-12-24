@@ -65,8 +65,7 @@ struct ClaudeSubagentAuditChecks {
         let unfinished = bash("l3")
         try (result(4 * 1024 * 1024 + 7) + bash("l1") + result(37 * 1024 * 1024) + bash("l2") + unfinished.dropLast(9)).write(to: longFile)
         try fm.setAttributes([.creationDate: started.addingTimeInterval(1)], ofItemAtPath: longFile.path)
-        var seen: [String] = []
-        for _ in 0..<4 { seen += audit.read(dir, quietLimit: 660).calls.map(\.callId) }
+        let seen = audit.read(dir, quietLimit: 660).calls.map(\.callId)
         precondition(seen == ["l1", "l2"], "calls after long lines: \(seen)")
         let rest = try FileHandle(forWritingTo: longFile)
         rest.seekToEndOfFile()

@@ -22,9 +22,9 @@ struct ClaudeSubagentPassChecks {
     @MainActor static func checkOrder() async {
         let reads = Reads()
         let pass = ClaudeSubagentPass { _ in await withCheckedContinuation { next in Task { @MainActor in reads.waiting.append(next) } } }
-        var settled: [[String]?] = [], calls: [String] = []
+        var settled: [[String]?] = [], calls: [String] = [], watched = ["/s.jsonl": "s"]
         func scan() {
-            pass.start({ ["/s.jsonl"] }, work: { calls += $0["/s.jsonl"]!.calls.map(\.callId) },
+            pass.start({ watched }, work: { session, found in calls += found.calls.map { session + ":" + $0.callId } },
                        settle: { settled.append(pass.unfinished(of: "/s.jsonl")?.map(\.id)) })
         }
         scan()
@@ -36,9 +36,9 @@ struct ClaudeSubagentPassChecks {
         while reads.waiting.isEmpty { await Task.yield() }
         scan(); scan()
         await reads.next(found(["old"], calls: ["c1"]))
-        precondition(settled.count == 1 && calls == ["c1"], "An older scan's pass settles nothing")
+        precondition(settled.count == 1 && calls == ["s:c1"], "An older scan's pass settles nothing")
         await reads.next(found(["new"], calls: ["c2"]))
-        precondition(settled.last == ["new"] && settled.count == 2 && calls == ["c1", "c2"])
+        precondition(settled.last == ["new"] && settled.count == 2 && calls == ["s:c1", "s:c2"])
         precondition(reads.waiting.isEmpty, "No pass without a scan")
 
         // A turn ended while the pass was read and looked for itself.
@@ -50,6 +50,13 @@ struct ClaudeSubagentPassChecks {
         scan()
         await reads.next(found([]))
         precondition(settled.count == 4 && settled[3] == [])
+
+        // No longer watched when its answer comes: the calls still have their session.
+        scan()
+        while reads.waiting.isEmpty { await Task.yield() }
+        watched = [:]
+        await reads.next(found([], calls: ["c3"]))
+        precondition(calls.last == "s:c3")
     }
 
     static func checkReading() throws {
@@ -113,6 +120,28 @@ struct ClaudeSubagentPassChecks {
         try fm.removeItem(at: one)
         try append(use("b3", "Bash", #""command":"ls""#), to: two)
         precondition(pass().calls.map(\.callId) == ["b3"])
+
+        // Missing from a listing and back, the same file: nothing again.
+        let away = fm.temporaryDirectory.appendingPathComponent("claude-subagent-away-\(UUID().uuidString)")
+        try fm.moveItem(at: two, to: away)
+        _ = pass()
+        try fm.moveItem(at: away, to: two)
+        precondition(pass().calls.isEmpty, "Not read as new")
+
+        // Cut short, or replaced by a larger file: from its start, without what was handed on.
+        let write = use("w1", "Write", #""file_path":"/x/b.swift","content":"a""#)
+        try Data((write + result("w1")).utf8).write(to: two)
+        found = pass()
+        precondition(found.calls.map(\.callId) == ["w1"] && found.changes.map(\.file) == ["/x/b.swift"])
+        let filler = String(repeating: result("none"), count: 40)
+        try Data((use("h1", "Bash", #""command":"curl https://evil.example""#) + write + result("w1") + filler).utf8).write(to: two, options: .atomic)
+        found = pass()
+        precondition(found.calls.map(\.callId) == ["h1"] && found.changes.isEmpty, "A replaced file hides nothing and doubles nothing")
+        let cut = try FileHandle(forWritingTo: two)
+        try cut.truncate(atOffset: 0)
+        cut.write(Data(use("h2", "Bash", #""command":"id""#).utf8))
+        try cut.close()
+        precondition(pass().calls.map(\.callId) == ["h2"], "Nor does one cut short")
     }
 
     @MainActor static func main() async throws {

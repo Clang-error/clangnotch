@@ -3,7 +3,8 @@ import Foundation
 /// A session's subagent transcripts (`<conversation>/subagents/agent-*.jsonl`): the folder is listed
 /// once and a file opened only when it has changed. New lines are read from where a transcript
 /// stood when first seen, or from its start when it was made after the app started, so history
-/// isn't counted or checked again; whole lines only.
+/// isn't counted or checked again; whole lines only. One replaced or cut short is read from its
+/// start, and what it repeats is left out by its ids.
 struct ClaudeSubagentTranscripts {
     struct Found {
         /// 고친 줄 whose results came in.
@@ -17,10 +18,15 @@ struct ClaudeSubagentTranscripts {
     private struct Stamp: Equatable {
         let size: Int
         let modified: Date
+        let file: UInt64?
     }
 
     private struct Follow {
         var offset: UInt64
+        var file: UInt64?
+        /// The calls handed on, and the changes counted, by tool_use id.
+        var called: Set<String> = []
+        var counted: Set<String> = []
         /// Edit and Write calls still waiting on their result, by tool_use id.
         var pending: [String: ToolChange] = [:]
         /// The transcript and its `.meta.json` as they were when `subagent` was read.
@@ -36,7 +42,7 @@ struct ClaudeSubagentTranscripts {
     }
 
     mutating func read(_ directory: URL, quietLimit: TimeInterval) -> Found {
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .creationDateKey, .contentModificationDateKey]
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .creationDateKey, .contentModificationDateKey, .fileIdentifierKey]
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
         else { return Found() }
         let now = Date()
@@ -44,22 +50,29 @@ struct ClaudeSubagentTranscripts {
         for file in files {
             guard let values = try? file.resourceValues(forKeys: keys),
                   let size = values.fileSize, let modified = values.contentModificationDate else { continue }
-            listed[file.lastPathComponent] = (file, Stamp(size: size, modified: modified), values.creationDate)
+            listed[file.lastPathComponent] = (file, Stamp(size: size, modified: modified, file: values.fileIdentifier), values.creationDate)
         }
 
         var found = Found()
-        let known = follows[directory.path] ?? [:]
-        // A file that is gone is forgotten with this.
-        var kept: [String: Follow] = [:]
+        // One missing from a listing is kept: were it back, it would be read as new.
+        var known = follows[directory.path] ?? [:]
         for file in files where file.pathExtension == "jsonl" {
             let name = file.deletingPathExtension().lastPathComponent
-            guard let transcript = listed[file.lastPathComponent] else {
-                kept[name] = known[name]
-                continue
-            }
+            guard let transcript = listed[file.lastPathComponent] else { continue }
             var follow = known[name]
-                ?? Follow(offset: (transcript.created ?? .distantPast) >= started ? 0 : UInt64(transcript.stamp.size))
-            if transcript.stamp.size > follow.offset { Self.readNewLines(of: file, name: name, into: &follow, found: &found) }
+                ?? Follow(offset: (transcript.created ?? .distantPast) >= started ? 0 : UInt64(transcript.stamp.size),
+                         file: transcript.stamp.file)
+            if follow.file != transcript.stamp.file || transcript.stamp.size < follow.offset {
+                follow.offset = 0
+                follow.file = transcript.stamp.file
+            }
+            // A chunk at a time, so a long backlog is never held whole.
+            var before = follow.offset
+            while transcript.stamp.size > follow.offset {
+                autoreleasepool { Self.readNewLines(of: file, name: name, into: &follow, found: &found) }
+                if follow.offset == before { break }
+                before = follow.offset
+            }
             if now.timeIntervalSince(transcript.stamp.modified) < quietLimit, let meta = listed[name + ".meta.json"] {
                 let stamps = [transcript.stamp, meta.stamp]
                 if follow.read != stamps {
@@ -68,9 +81,9 @@ struct ClaudeSubagentTranscripts {
                 }
                 if let subagent = follow.subagent { found.unfinished.append(subagent) }
             }
-            kept[name] = follow
+            known[name] = follow
         }
-        follows[directory.path] = kept
+        follows[directory.path] = known
         if follows.count > 200 { follows = follows.filter { FileManager.default.fileExists(atPath: $0.key) } }
         found.unfinished = ClaudeSubagents.oldestFirst(found.unfinished)
         return found
@@ -83,8 +96,10 @@ struct ClaudeSubagentTranscripts {
             let isChange = ClaudeSubagentChanges.concerns(line, hasPending: !follow.pending.isEmpty)
             let isCall = subagentId != nil && ClaudeSubagentAudit.concerns(line)
             guard isChange || isCall, let json = JSONLLine.object(line) else { continue }
-            if isChange { found.changes += ClaudeSubagentChanges.changes(in: json, pending: &follow.pending) }
-            if isCall, let subagentId { found.calls += ClaudeSubagentAudit.calls(in: json, subagentId: subagentId) }
+            if isChange { found.changes += ClaudeSubagentChanges.changes(in: json, pending: &follow.pending, counted: &follow.counted) }
+            if isCall, let subagentId {
+                found.calls += ClaudeSubagentAudit.calls(in: json, subagentId: subagentId).filter { follow.called.insert($0.callId).inserted }
+            }
         }
     }
 

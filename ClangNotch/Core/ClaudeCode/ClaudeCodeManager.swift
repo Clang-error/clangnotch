@@ -317,14 +317,15 @@ final class ClaudeCodeManager: ObservableObject {
         }
 
         if selectedSession == nil { followActiveSession() }
-        subagentPass.start({ [weak self] in self.map { Array($0.sessionJSONLPaths.values) } ?? [] },
-                           work: { [weak self] in self?.logSubagentWork($0) },
-                           settle: { [weak self] in
-            guard let self else { return }
-            self.refreshBackgroundShells()
-            self.refreshSubagents(found: self.subagentPass.unfinished)
-            self.followActiveSession()
-        })
+        subagentPass.start({ [weak self] in
+            Dictionary((self?.sessionJSONLPaths ?? [:]).map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        }, work: { [weak self] in self?.logSubagentWork($1, sessionId: $0) }, settle: { [weak self] in self?.settleSubagents() })
+    }
+
+    private func settleSubagents() {
+        refreshBackgroundShells()
+        refreshSubagents(found: subagentPass.unfinished)
+        followActiveSession()
     }
 
     // MARK: - Subagents
@@ -491,28 +492,23 @@ final class ClaudeCodeManager: ObservableObject {
         if changed { objectWillChange.send() }
     }
 
-    /// 고친 줄 made by the sessions' subagents, and their calls for the security check.
-    private func logSubagentWork(_ found: ClaudeSubagentPass.Found) {
-        for (path, work) in found {
-            for change in work.changes { AgentActivityLog.shared.addChange(change) }
-            guard !work.calls.isEmpty else { continue }
-            let sessionId = sessionJSONLPaths.first(where: { $0.value == path })?.key
-                ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-            let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
-            for call in work.calls {
-                SecurityAuditCenter.shared.inspectToolCall(
-                    agent: .claude,
-                    sessionId: sessionId,
-                    callId: "sub:\(call.subagentId):\(call.callId)",
-                    toolName: call.toolName,
-                    command: call.command,
-                    filePaths: call.filePaths,
-                    content: call.content,
-                    urls: call.urls,
-                    isSubagent: true,
-                    projectName: projectName
-                )
-            }
+    /// 고친 줄 made by the session's subagents, and their calls for the security check.
+    private func logSubagentWork(_ found: ClaudeSubagentTranscripts.Found, sessionId: String) {
+        for change in found.changes { AgentActivityLog.shared.addChange(change) }
+        let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
+        for call in found.calls {
+            SecurityAuditCenter.shared.inspectToolCall(
+                agent: .claude,
+                sessionId: sessionId,
+                callId: "sub:\(call.subagentId):\(call.callId)",
+                toolName: call.toolName,
+                command: call.command,
+                filePaths: call.filePaths,
+                content: call.content,
+                urls: call.urls,
+                isSubagent: true,
+                projectName: projectName
+            )
         }
     }
 

@@ -18,7 +18,10 @@ final class ClaudeSubagentPass {
         self.read = read
     }
 
-    func start(_ transcripts: @escaping () -> [String], work: @escaping (Found) -> Void, settle: @escaping () -> Void) {
+    /// `sessions`: their ids by transcript path, taken as a pass begins, so its work goes to the
+    /// session it was read for even if that is no longer watched.
+    func start(_ sessions: @escaping () -> [String: String],
+               work: @escaping (_ session: String, ClaudeSubagentTranscripts.Found) -> Void, settle: @escaping () -> Void) {
         scan += 1
         guard !isReading else { return }
         isReading = true
@@ -27,8 +30,9 @@ final class ClaudeSubagentPass {
             while settled != scan {
                 let reading = scan
                 readSince = []
-                last = await read(transcripts())
-                work(last)
+                let sessions = sessions()
+                last = await read(Array(sessions.keys))
+                for (path, session) in sessions { if let found = last[path] { work(session, found) } }
                 if reading == scan { settle() }
                 settled = reading
             }
