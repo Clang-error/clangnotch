@@ -49,7 +49,7 @@ Open the Markdown and HTML files a conversation names, as a preview or as source
 
 ## Messages
 
-Type in a session's message box to send it to Claude Code, Codex or Gemini on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code and Gemini CLI started in a new zsh tab after that take messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. With messages on, you can also stop what a Claude Code or Gemini CLI session is doing. Needs ClangNotch 2.3.0 or later on the Mac.
+Type in a session's message box to send it to Claude Code, Codex or Gemini on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. If a Gemini session closes or moves on to other work meanwhile, the message stays **On Hold** until you tap Send Now. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code and Gemini CLI started in a new zsh tab after that take messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. With messages on, you can also stop what a Claude Code or Gemini CLI session is doing. Needs ClangNotch 2.3.0 or later on the Mac.
 
 On the iPad, you can split the screen into up to 4 conversations.
 
@@ -95,7 +95,7 @@ Claude Code and Gemini CLI (1.6.4 or later) take messages once started in a new 
 
 ## System
 
-**System** shows the Mac's processor, memory, disk, heat and power, battery levels, and the processes using the most. With **Mac controls from the mobile app** on in the Mac's Settings → Mobile (off by default), you can keep the Mac awake, change its energy mode and display brightness, and end a process after Face ID or your passcode. Unpairing ends the keep-awake and the dimming. Needs ClangNotch 2.3.0 or later on the Mac.
+**System** shows the Mac's processor, memory, disk, heat and power, battery levels, and the processes using the most. With **Mac controls from the mobile app** on in the Mac's Settings → Mobile (off by default), you can keep the Mac awake, change its energy mode and display brightness, and end a process after Face ID or your passcode. Unpairing the last device ends the keep-awake and the dimming. Needs ClangNotch 2.3.0 or later on the Mac.
 
 ## Network, Battery, Volume and Scripts
 
