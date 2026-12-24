@@ -434,10 +434,11 @@ final class AudioMixerManager: ObservableObject {
     }
 
     private func updateFault() {
-        guard tabVisible else { return }
         let changed = apps.filter { callMode ? callMuted.contains($0.bundleID) : $0.gain < 0.99 }.map(\.pid)
+        failedTaps.formIntersection(changed)
+        guard tabVisible else { return }
         let now = changed.isEmpty ? nil : VolumeFault.of(denied: AudioCapturePermission.isDeniedLately,
-                                                         failed: !failedTaps.isDisjoint(with: changed))
+                                                         failed: !failedTaps.isEmpty)
         if fault != now { fault = now }
     }
 
@@ -562,7 +563,6 @@ final class AudioMixerManager: ObservableObject {
             Task.detached(priority: .userInitiated) { m.stop() }
             SoftwareVolume.shared.apply()
         }
-        failedTaps.formIntersection(livePids)
         let sorted = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if sorted != apps { apps = sorted }
         reconcile()
