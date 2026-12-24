@@ -7,6 +7,7 @@ struct GeminiWaiting {
         let id: String
         var text: String
         var photos: [String] = []
+        var device: UUID?
         /// Given to the agent, after this step of its transcript. It never goes again.
         fileprivate(set) var handed: Handed?
     }
@@ -58,6 +59,14 @@ struct GeminiWaiting {
     }
 
     mutating func forget(_ conversation: String) { messages[conversation] = nil }
+
+    /// What a phone no longer paired sent. One on its way stays until it settles.
+    mutating func forget(from device: UUID) {
+        for (conversation, all) in messages {
+            let left = all.filter { $0.device != device || $0.handed != nil }
+            messages[conversation] = left.isEmpty ? nil : left
+        }
+    }
 
     /// All that wait, for a hook of the app's own conversation: a subagent's names another root.
     mutating func handOver(hook json: [String: Any], after step: Int, at now: Date) -> [Message] {

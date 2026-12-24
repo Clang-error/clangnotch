@@ -140,8 +140,13 @@ final class MobileLink: ObservableObject {
 
     func remove(_ device: Device) {
         MobileLiveActivity.shared.forget(device)
+        MobilePrompts.shared.forget(from: device.id)
         devices.removeAll { $0.id == device.id }
         Self.saveDevices(devices)
+        guard devices.isEmpty else { return }
+        // Only a phone undoes these.
+        MobileMacControl.shared.stopCaffeinate()
+        DisplayBrightness.shared.undim()
     }
 
     // MARK: Requests
@@ -152,8 +157,7 @@ final class MobileLink: ObservableObject {
             return pair(request.body)
         case ("POST", "/unpair"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
-            devices.remove(at: index)
-            Self.saveDevices(devices)
+            remove(devices[index])
             return .status(200)
         case ("POST", "/tokens"):
             guard let token = request.bearer, let index = deviceIndex(token),

@@ -76,6 +76,8 @@ final class MobilePrompts: ObservableObject {
         }
     }
 
+    func forget(from device: UUID) { geminiWaiting.forget(from: device) }
+
     private enum Route: Sendable {
         case claude(conversation: String, transcript: URL)
         case codex(thread: String, screen: SessionAppResolver.CodexScreen, untied: [String])
@@ -140,9 +142,9 @@ final class MobilePrompts: ObservableObject {
                 guard GeminiWaiting.way(request.delivery, to: .app, isWorking: now.isWorking) == .waits else {
                     return .init(.refused, .unavailable)
                 }
-                return self.wait(request, photos: photos, for: conversation, itself: Self.target("gemini app", conversation, secret: secret), inlinePhotos: true)
+                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.target("gemini app", conversation, secret: secret), inlinePhotos: true)
             case .geminiCLI(let conversation, _, let terminal, let now) where GeminiWaiting.way(request.delivery, to: .cli, isWorking: now.isWorking) == .waits:
-                return self.wait(request, photos: photos, for: conversation, itself: Self.itself(conversation, terminal, secret: secret))
+                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.itself(conversation, terminal, secret: secret))
             default: break
             }
             return await Task.detached(priority: .userInitiated) { Self.send(request, photos: photos, to: route, secret: secret) }.value
@@ -242,7 +244,7 @@ final class MobilePrompts: ObservableObject {
 
     // MARK: - Waiting for Gemini
 
-    private func wait(_ request: MobilePromptRequest, photos: [String], for conversation: String, itself: String,
+    private func wait(_ request: MobilePromptRequest, from device: UUID, photos: [String], for conversation: String, itself: String,
                       inlinePhotos: Bool = false) -> MobilePromptReply {
         let raw = PromptText.prepared(request.text)
         if raw.isEmpty, photos.isEmpty { return .init(.refused, .empty) }
@@ -250,7 +252,7 @@ final class MobilePrompts: ObservableObject {
         guard Self.session(of: request.target) == itself else { return .init(.refused, .changed) }
         let text = inlinePhotos ? Self.withPhotos(raw, photos: photos) : raw
         let keptPhotos = inlinePhotos ? [] : photos
-        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: keptPhotos), to: conversation) else { return .init(.refused, .busy) }
+        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: keptPhotos, device: device), to: conversation) else { return .init(.refused, .busy) }
         typeWaiting()
         return .init(.queued)
     }

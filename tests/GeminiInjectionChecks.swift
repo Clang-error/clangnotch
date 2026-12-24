@@ -20,10 +20,24 @@ struct GeminiInjectionChecks {
         looks()
         outcomes()
         hooks()
+        unpairing()
         try answers()
         prompts()
         terminals()
         print("GeminiInjectionChecks: all passed")
+    }
+
+    static func unpairing() {
+        let gone = UUID(), kept = UUID()
+        var waiting = GeminiWaiting()
+        _ = waiting.add(.init(id: "1", text: "on its way", device: gone), to: "A")
+        _ = waiting.hand("1", of: "A", after: 1, at: now)
+        _ = waiting.add(.init(id: "2", text: "waits", device: gone), to: "A")
+        _ = waiting.add(.init(id: "3", text: "another phone's", device: kept), to: "A")
+        _ = waiting.add(.init(id: "4", text: "waits", device: gone), to: "B")
+        waiting.forget(from: gone)
+        expect(waiting.messages(of: "A").map(\.id) == ["1", "3"], "a removed phone's waiting messages go nowhere")
+        expect(waiting.conversations == ["A"], "and hold no conversation")
     }
 
     static func handing() {
