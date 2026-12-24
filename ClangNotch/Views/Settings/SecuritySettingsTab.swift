@@ -296,7 +296,8 @@ private struct SecuritySupportMatrixView: View {
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, false, true, false]),
                 .init(name: "Gemini CLI (agy)", marks: [true, true, false, true]),
                 .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, true, false, false]),
-                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [true, false, false, false]),
+                .init(name: "Claude Code (SSH)", marks: [false, false, false, false]),
+                .init(name: "Codex (SSH)", marks: [true, false, false, false]),
             ])
     }
 }

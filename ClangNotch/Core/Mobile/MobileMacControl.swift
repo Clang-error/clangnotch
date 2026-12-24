@@ -18,7 +18,7 @@ final class MobileMacControl: ObservableObject {
 
     func apply(_ request: MobileMacControlRequest, controlEnabled: Bool) async -> MobileMacControlReply {
         guard controlEnabled else {
-            return MobileMacControlReply(ok: false, error: L("맥에서 원격 제어가 꺼져 있음", "Remote control is off on the Mac"), system: nil)
+            return MobileMacControlReply(ok: false, error: L("맥에서 원격 제어가 비활성화됨", "Remote control is off on the Mac"), system: nil)
         }
         let error = await perform(request)
         return MobileMacControlReply(ok: error == nil, error: error,

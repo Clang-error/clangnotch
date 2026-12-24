@@ -18,8 +18,8 @@ struct AgentsSettingsTab: View {
             } header: {
                 Text(L("에이전트별 지원 범위", "Support by agent"))
             } footer: {
-                Text(L("Codex 질문 답은 설정 → Codex → 고급에서 켜야 함. Gemini CLI(1.5.30 이상), Antigravity 앱(2.41.1 이상)은 질문 답을 지원하며, SSH 원격 세션의 질문 답은 리눅스, macOS Claude Code에서, 컨텍스트는 Codex에서만 동작함. 보안 감시와 모바일 지원 범위는 각 설정 탭에서 확인.",
-                       "Codex questions require turning on answering in Settings → Codex → Advanced. Gemini CLI (1.5.30+) and the Antigravity app (2.41.1+) support answering questions; over SSH, questions work for Linux and macOS Claude Code and context only for Codex. See Privacy & Security and Mobile for their support tables."))
+                Text(L("Codex 질문 답은 설정 → Codex → 고급에서 활성화 필요. Gemini CLI(1.5.30 이상), Antigravity 앱(2.41.1 이상)은 질문 답을 지원함. SSH로 연결한 Claude Code의 질문 답은 리눅스, macOS에서만 지원함. 보안 감시와 모바일 지원 범위는 각 설정 탭에서 확인.",
+                       "Codex questions require turning on answering in Settings → Codex → Advanced. Gemini CLI (1.5.30+) and the Antigravity app (2.41.1+) support answering questions. Over SSH, Claude Code questions need Linux or macOS on that computer. See Privacy and Security and Mobile for their support tables."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -144,7 +144,8 @@ private struct AgentsSupportMatrixView: View {
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, true, true, true, true]),
                 .init(name: "Gemini CLI (agy)", marks: [true, true, false, true, false]),
                 .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, true, false, true, false]),
-                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [true, false, false, true, false]),
+                .init(name: "Claude Code (SSH)", marks: [true, false, false, true, false]),
+                .init(name: "Codex (SSH)", marks: [true, false, true, false, false]),
             ])
     }
 }

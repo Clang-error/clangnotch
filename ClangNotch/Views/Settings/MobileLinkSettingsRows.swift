@@ -6,6 +6,7 @@ struct MobileSettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var prompts = MobilePrompts.shared
     @State private var askingPrompts = false
+    @State private var bridgeInstalled = AntigravityBridge.isInstalled
 
     var body: some View {
         Form {
@@ -40,15 +41,13 @@ struct MobileSettingsTab: View {
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
-                        if settings.showSourceGemini, AntigravityBridge.isInstalled || AntigravityBridge.isAntigravityAppInstalled {
-                            AntigravityBridgeRow()
-                        }
                         LabeledContent(L("진단 기록", "Diagnostics")) {
                             Button(L("Finder에서 보기", "Show in Finder")) {
                                 let file = TerminalDiagnostics.file
                                 NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.fileExists(atPath: file.path) ? file : TerminalHelper.folder])
                             }
                         }
+                        .settingsRow("mobileDiagnostics")
                     }
                     SettingToggle(L("모바일 앱에서 새 세션 시작", "New sessions from the mobile app"),
                                   L("연결된 기기에서 프로젝트를 골라 맥 터미널에 Claude Code, Codex 세션 시작.",
@@ -68,6 +67,11 @@ struct MobileSettingsTab: View {
                         .settingsRow("mobileMacControl")
                     MobileLinkSettingsRows()
                 }
+                if AntigravityBridge.showsRow(installed: bridgeInstalled, sends: sendsToAntigravity,
+                                              hasApp: AntigravityBridge.isAntigravityAppInstalled) {
+                    AntigravityBridgeRow(installed: $bridgeInstalled, sends: sendsToAntigravity)
+                        .settingsRow("antigravityBridge")
+                }
             }
             if settings.experimentalMobileLink {
                 Section {
@@ -85,10 +89,15 @@ struct MobileSettingsTab: View {
         }
         .formStyle(.grouped)
     }
+
+    private var sendsToAntigravity: Bool {
+        settings.experimentalMobileLink && settings.mobilePrompts && settings.showSourceGemini
+    }
 }
 
 private struct AntigravityBridgeRow: View {
-    @State private var installed = AntigravityBridge.isInstalled
+    @Binding var installed: Bool
+    let sends: Bool
     /// nil until the bridge was asked.
     @State private var ready: Bool?
     @State private var error: String?
@@ -97,8 +106,8 @@ private struct AntigravityBridgeRow: View {
         LabeledContent {
             HStack(spacing: 8) {
                 if installed {
-                    if let ready {
-                        Text(ready ? L("연결됨", "Connected") : L("Automations에서 ClangNotch Bridge 켜기", "Turn on ClangNotch Bridge in Automations"))
+                    if sends, let ready {
+                        Text(ready ? L("연결됨", "Connected") : L("Automations에서 ClangNotch Bridge 활성화", "Turn on ClangNotch Bridge in Automations"))
                             .foregroundStyle(ready ? .green : .secondary)
                     }
                     Button(L("제거", "Remove"), role: .destructive) {
@@ -128,15 +137,15 @@ private struct AntigravityBridgeRow: View {
             if let error {
                 Text(error).foregroundStyle(.orange)
             } else if installed {
-                Text(L("대기 중 전송은 Antigravity의 사이드카 기록에도 남을 수 있습니다.",
+                Text(L("대기 중에 보낸 메시지는 Antigravity의 사이드카 기록에도 남을 수 있음.",
                        "Idle messages may also be recorded in Antigravity's sidecar logs."))
             } else {
-                Text(L("대기 중인 Antigravity 앱에 메시지를 보내려면 ClangNotch Bridge를 설치한 뒤 Antigravity의 Automations에서 켜야 함.",
+                Text(L("대기 중인 Antigravity 앱에 메시지를 보내려면 ClangNotch Bridge를 설치한 뒤 Antigravity의 Automations에서 활성화해야 함.",
                        "To message an idle Antigravity app conversation, install ClangNotch Bridge and turn it on in Antigravity's Automations."))
             }
         }
-        .task(id: installed) {
-            guard installed else { ready = nil; return }
+        .task(id: installed && sends) {
+            guard installed, sends else { ready = nil; return }
             while !Task.isCancelled {
                 ready = await Task.detached { AntigravityBridge.isReady() }.value
                 try? await Task.sleep(for: .seconds(3))
@@ -149,18 +158,29 @@ struct MobileLinkSettingsRows: View {
     @ObservedObject private var link = MobileLink.shared
 
     var body: some View {
-        if link.address == nil {
-            Text(L("Tailscale 연결 없음.", "No Tailscale connection."))
-                .foregroundStyle(.secondary)
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let pairing = link.pairing, pairing.expires > context.date {
-                    pairingRow(pairing, now: context.date)
-                } else {
-                    Button(L("기기 추가", "Add device")) { link.beginPairing() }
+        LabeledContent(L("모바일 앱 받기", "Get the mobile app")) {
+            Link("TestFlight", destination: URL(string: "https://testflight.apple.com/join/sAyxH86z")!)
+        }
+        .settingsRow("mobileApp")
+        Group {
+            if link.address == nil {
+                LabeledContent {
+                    Link("Tailscale", destination: URL(string: "https://tailscale.com")!)
+                } label: {
+                    Text(L("Tailscale 연결 없음.", "No Tailscale connection."))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let pairing = link.pairing, pairing.expires > context.date {
+                        pairingRow(pairing, now: context.date)
+                    } else {
+                        Button(L("기기 추가", "Add device")) { link.beginPairing() }
+                    }
                 }
             }
         }
+        .settingsRow("mobileAddDevice")
         ForEach(link.devices) { device in
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -231,7 +251,8 @@ private struct MobileSupportMatrixView: View {
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, true, true, true]),
                 .init(name: "Gemini CLI (agy)", marks: [true, true, true, false]),
                 .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, true, true, false]),
-                .init(name: L("SSH 원격 세션", "SSH remote"), marks: [false, true, false, false]),
+                .init(name: "Claude Code (SSH)", marks: [false, true, false, false]),
+                .init(name: "Codex (SSH)", marks: [true, false, false, false]),
             ])
     }
 }

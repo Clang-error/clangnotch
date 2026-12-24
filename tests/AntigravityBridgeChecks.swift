@@ -187,6 +187,11 @@ struct AntigravityBridgeChecks {
     }
 
     static func installAndRemove() throws {
+        expect(AntigravityBridge.showsRow(installed: true, sends: false, hasApp: false), "an installed bridge can be removed with messages off")
+        expect(AntigravityBridge.showsRow(installed: false, sends: true, hasApp: true), "offered where messages can use it")
+        expect(!AntigravityBridge.showsRow(installed: false, sends: false, hasApp: true), "not offered with messages off")
+        expect(!AntigravityBridge.showsRow(installed: false, sends: true, hasApp: false), "not offered without the app")
+
         let sidecar = folder.appendingPathComponent("sidecar-install-test")
         expect(!AntigravityBridge.isInstalled(in: sidecar), "not installed yet")
         try AntigravityBridge.install(in: sidecar)

@@ -146,8 +146,8 @@ struct TutorialView: View {
     private var questionsPage: some View {
         page(.questions,
              title: L("권한, 질문 드롭다운", "Permission and question dropdowns"),
-             caption: L("Claude가 권한을 요청하거나 질문하면 노치에서 바로 답할 수 있음.",
-                        "When Claude asks for permission or asks a question, answer it right in the notch.")) {
+             caption: L("Claude Code, Codex의 권한 요청과 Claude Code, Gemini의 질문에 노치에서 바로 답할 수 있음.",
+                        "Answer permission requests from Claude Code and Codex, and questions from Claude Code and Gemini, right in the notch.")) {
             switchRow(L("권한 대기 표시 (날개의 Needs OK)", "Show waiting approvals (Needs OK on the wing)"),
                       $settings.showPermissionIndicator)
             switchRow(L("효과음", "Sounds"), $settings.notchSoundsEnabled)

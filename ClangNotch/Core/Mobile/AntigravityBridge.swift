@@ -26,6 +26,9 @@ enum AntigravityBridge {
 
     static var isInstalled: Bool { isInstalled(in: folder) }
 
+    /// Installed, it can always be removed, whatever was turned off since.
+    static func showsRow(installed: Bool, sends: Bool, hasApp: Bool) -> Bool { installed || sends && hasApp }
+
     static func isInstalled(in directory: URL) -> Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("sidecar.json").path)
     }
