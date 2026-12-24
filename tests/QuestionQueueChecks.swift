@@ -27,9 +27,16 @@ struct QuestionQueueChecks {
         queue.update([gemini])
         precondition(queue.shown == gemini.id, "gone and asked again, it is a new question")
 
-        queue.foldAll([gemini, codex])
+        queue = QuestionQueue()
         queue.update([gemini, codex, claude])
-        precondition(queue.shown == claude.id, "after the panel closed only a new one comes down")
+        queue.see([gemini.id])
+        queue.foldSeen([gemini, codex, claude])
+        precondition(queue.shown == claude.id, "after the panel closes the next one that never was on screen comes down")
+        queue.see([claude.id, codex.id])
+        queue.foldSeen([gemini, codex, claude])
+        precondition(queue.shown == nil, "one seen, in the dropdown or on a card, stays folded")
+        queue.update([codex])
+        precondition(queue.shown == nil, "also when the others are answered")
 
         queue = QuestionQueue()
         queue.update([box])

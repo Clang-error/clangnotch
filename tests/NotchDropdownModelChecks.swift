@@ -14,7 +14,9 @@ struct S: Hashable {
     var questions: [WaitingQuestion] = []
     var turns = QuestionQueue()
     var asking: WaitingQuestion.ID?  // the request the 질문 드롭다운 holds
-    var foldedQ: Set<WaitingQuestion.ID> = []  // closed by you without an answer
+    var sawQ: Set<WaitingQuestion.ID> = []     // been on screen, in the dropdown or on a card
+    var foldedQ: Set<WaitingQuestion.ID> = []  // seen and closed by you without an answer
+    var cards = false          // the panel is on the Agents tab, with its NEEDS YOU cards
     var showQ = false
     var done = false           // doneNotice
     var pendingDone = false
@@ -55,6 +57,7 @@ enum E: String, CaseIterable {
     case questionFolded = "you fold the question"
     case otherQuestionArrives = "another agent's question arrives"
     case otherQuestionAnswered = "the other agent's question is answered"
+    case agentsTabShown = "you go to the panel's Agents tab"
     case turnEnds = "a turn ends"
     case doneTimesOut = "the Done dropdown's time runs out"
     case tetherStarts = "tethering starts"
@@ -100,7 +103,7 @@ extension E {
     var part: Part? {
         switch self {
         case .permissionArrives, .permissionAnswered: .permission
-        case .questionArrives, .questionAnswered, .questionFolded: .question
+        case .questionArrives, .questionAnswered, .questionFolded, .agentsTabShown: .question
         case .otherQuestionArrives, .otherQuestionAnswered: .otherQuestion
         case .turnEnds, .doneTimesOut: .done
         case .tetherStarts, .tetherTimesOut: .tether
@@ -151,8 +154,10 @@ func closeNotch(_ s: inout S) {
     s.chatTurns.foldSeen()
     s.openChats = []
     s.showQ = false
-    s.foldedQ = Set(s.questions.map(\.id))
-    s.turns.foldAll(s.questions)
+    s.foldedQ.formUnion(s.sawQ)
+    s.turns.foldSeen(s.questions)
+    showQueuedQuestion(&s)
+    s.cards = false
     s.tether = false
     collapse(&s)
 }
@@ -215,6 +220,7 @@ func showInputNotice(_ s: inout S) {
     s.showQ = true
     let notice: DropdownNotice = s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion
     guard notices(s).isInFront(notice) else { return }
+    if s.notch != .open, let shown = s.turns.shown { s.turns.see([shown]) }
     peek(&s, for: notice)
 }
 
@@ -231,6 +237,7 @@ func answer(_ id: WaitingQuestion.ID, _ s: inout S) {
 
 func questionsChanged(_ s: inout S) {
     s.foldedQ.formIntersection(s.questions.map(\.id))
+    s.sawQ.formIntersection(s.questions.map(\.id))
     s.turns.update(s.questions)
     showQueuedQuestion(&s)
 }
@@ -395,6 +402,9 @@ func step(_ s0: S, _ e: E) -> S? {
         s.foldedQ.insert(asking)
         s.turns.foldShown(s.questions)
         showQueuedQuestion(&s)
+    case .agentsTabShown:
+        guard s.notch == .open, !s.cards else { return nil }
+        s.cards = true
     case .turnEnds:
         guard s.notch != .open, !s.pendingDone else { return nil }
         if notices(s).holdsDoneBack { s.pendingDone = true } else { showDoneNotice(&s) }
@@ -561,6 +571,9 @@ func step(_ s0: S, _ e: E) -> S? {
     if !s.media { s.volumeRow = false }
     if !s.answer { s.answerIn = false }
     if !s.showQ { s.asking = nil }
+    if s.cards { s.turns.see(s.questions.map(\.id)) }
+    if s.cards { s.sawQ.formUnion(s.questions.map(\.id)) }
+    if s.notch == .peeking, let asking = s.asking, [.claudeQuestion, .codexQuestion].contains(drawn(s)) { s.sawQ.insert(asking) }
     return s
 }
 
@@ -607,8 +620,8 @@ let eventRules: [(String, (S, E, S) -> Bool)] = [
     ("A Done waits behind the one that shows", { s, e, t in e != .turnEnds || !s.done || t.pendingDone }),
     ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",
      { _, e, t in ![.youOpen, .youOpenByShortcut].contains(e) || !(t.done || t.media || t.song || t.showSpeed) }),
-    ("However the panel closes, only a held call stays set",
-     { s, e, t in s.notch != .open || ![.youLeave, .youCloseDirectly].contains(e) || !(t.showQ || t.tether || t.showSec && t.alert != .held) }),
+    ("However the panel closes, only a held call and a question you haven't seen stay set",
+     { s, e, t in s.notch != .open || ![.youLeave, .youCloseDirectly].contains(e) || !(t.showQ && s.sawQ.contains(t.asking!) || t.tether || t.showSec && t.alert != .held) }),
     ("A speed dropdown whose 90 s run out doesn't come straight back", { _, e, t in e != .speedSafety || !t.showSpeed }),
 ]
 

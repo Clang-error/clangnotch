@@ -1135,6 +1135,7 @@ struct ClangNotchContentView: View {
                     chimeForNew(requests, after: old) { geminiSessionId(asking: $0) }
                     questionsChanged()
                 }
+                .onChange(of: questionCards) { _, cards in questionQueue.see(cards) }
                 .onChange(of: chatQuestionSyncKey) { _, key in
                     chatQuestionCenter.sync(
                         claudeActive: key.claudeActive,
@@ -3432,15 +3433,16 @@ struct ClangNotchContentView: View {
     }
 
     /// Every way the open notch closes. Its notices go with it: one left set but not on screen
-    /// would hold back the Dones that come after. Only a held call stays, to come down once the
-    /// notch has closed: unanswered, it ends blocked.
+    /// would hold back the Dones that come after. Only a held call and a question that hasn't been
+    /// on screen stay, to come down once the notch has closed: their agent waits.
     private func closeNotch() {
         if securityAlertItem?.isPreExecution != true { showSecurityAlertNotice = false }
         securityAlertTurns.foldSeen(except: heldAlertIDs)
         showChatQuestionNotice = false
         chatQuestionTurns.foldSeen()
         showQuestionNotice = false
-        questionQueue.foldAll(waitingQuestions)
+        questionQueue.foldSeen(waitingQuestions)
+        showQueuedQuestion()
         questionExpanded = false
         tetherNoticeTask?.cancel()
         tetherNotice = nil
@@ -3642,6 +3644,18 @@ struct ClangNotchContentView: View {
         }
     }
 
+    private func questionDropped() {
+        if notchVM.notchState != .open, let shown = questionQueue.shown { questionQueue.see([shown]) }
+    }
+
+    /// The questions with a NEEDS YOU 카드 on screen: each agent's first.
+    private var questionCards: [WaitingQuestion.ID] {
+        guard notchVM.notchState == .open, activeMode == .ai, agentsTab == .sessions, sessionDetail == nil else { return [] }
+        return [WaitingQuestion.Agent.claude, .codex, .gemini].compactMap { agent in
+            waitingQuestions.first { $0.id.agent == agent }?.id
+        }
+    }
+
     /// Closed without an answer: it stays closed, and the next one waiting comes down.
     private func foldQuestion() {
         questionQueue.foldShown(waitingQuestions)
@@ -3658,6 +3672,7 @@ struct ClangNotchContentView: View {
         if request.isWrapUp {
             showQuestionNotice = true
             guard dropdownNotices.isInFront(.claudeQuestion) else { return }
+            questionDropped()
             resetClosedJellyReveal()
             notchVM.peek(duration: nil, additionalHeight: peekHeight(for: wrapUpDropdown(request), width: permissionNotchWidth),
                          width: permissionNotchWidth)
@@ -3681,6 +3696,7 @@ struct ClangNotchContentView: View {
         showQuestionNotice = true
         // The 권한 드롭다운 and a held call have a deadline; the question shows once they're gone.
         guard dropdownNotices.isInFront(claudeInputRequest != nil ? .claudeQuestion : codexInputRequest != nil ? .codexQuestion : .geminiQuestion) else { return }
+        questionDropped()
         resetClosedJellyReveal()
         // A re-fit (answer buttons arriving) keeps a dropdown the user made bigger.
         if questionExpanded, notchVM.notchState == .peeking {

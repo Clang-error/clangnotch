@@ -33,9 +33,12 @@ struct QuestionQueue: Hashable {
     private(set) var shown: WaitingQuestion.ID?
     /// Closed without an answer: they wait on, but don't come down by themselves.
     private var folded: Set<WaitingQuestion.ID> = []
+    /// Been on screen: closing the panel folds these, and only these.
+    private var seen: Set<WaitingQuestion.ID> = []
 
     mutating func update(_ waiting: [WaitingQuestion]) {
         folded.formIntersection(waiting.map(\.id))
+        seen.formIntersection(waiting.map(\.id))
         let coming = waiting.filter { !folded.contains($0.id) }
         if let current = coming.first(where: { $0.id == shown }),
            !current.isNextStep || coming.allSatisfy(\.isNextStep) { return }
@@ -47,8 +50,12 @@ struct QuestionQueue: Hashable {
         update(waiting)
     }
 
-    mutating func foldAll(_ waiting: [WaitingQuestion]) {
-        folded = Set(waiting.map(\.id))
-        shown = nil
+    mutating func see(_ ids: [WaitingQuestion.ID]) {
+        seen.formUnion(ids)
+    }
+
+    mutating func foldSeen(_ waiting: [WaitingQuestion]) {
+        folded.formUnion(seen)
+        update(waiting)
     }
 }
