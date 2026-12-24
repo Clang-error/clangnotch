@@ -195,9 +195,17 @@ struct SettingsItem: Identifiable {
             // 모바일
             SettingsItem("mobileLink", .mobile, W("모바일 앱 연결", "Mobile app"), ["아이폰", "아이패드", "tailscale", "iphone", "ipad"]),
             SettingsItem("mobilePrompts", .mobile, W("모바일 앱에서 메시지 보내기", "Messages from the mobile app"), ["아이폰", "아이패드", "claude", "codex", "gemini", "antigravity", "iphone", "ipad"], shown: { $0.experimentalMobileLink }),
+            SettingsItem("mobileDiagnostics", .mobile, W("진단 기록", "Diagnostics"), ["메시지", "로그", "messages", "log"], shown: { $0.experimentalMobileLink && $0.mobilePrompts }),
             SettingsItem("mobileSessionLaunch", .mobile, W("모바일 앱에서 새 세션 시작", "New sessions from the mobile app"), ["아이폰", "아이패드", "터미널", "프로젝트", "claude", "codex", "iphone", "ipad", "terminal", "project"], shown: { $0.experimentalMobileLink }),
             SettingsItem("mobileApprovals", .mobile, W("모바일 앱에서 명령 승인", "Command approval in the mobile app"), ["아이폰", "아이패드", "권한", "허용", "차단", "보안", "iphone", "ipad", "permission", "allow", "block", "security"], shown: { $0.experimentalMobileLink }),
             SettingsItem("mobileMacControl", .mobile, W("모바일 앱에서 맥 제어", "Mac controls from the mobile app"), ["아이폰", "아이패드", "잠자기", "에너지", "밝기", "프로세스", "종료", "iphone", "ipad", "sleep", "caffeinate", "energy", "brightness", "process"], shown: { $0.experimentalMobileLink }),
+            SettingsItem("mobileApp", .mobile, W("모바일 앱 받기", "Get the mobile app"), ["아이폰", "아이패드", "testflight", "iphone", "ipad"], shown: { $0.experimentalMobileLink }),
+            SettingsItem("mobileAddDevice", .mobile, W("기기 추가", "Add device"), ["아이폰", "아이패드", "페어링", "qr", "tailscale", "iphone", "ipad", "pair"], shown: { $0.experimentalMobileLink }),
+            SettingsItem("antigravityBridge", .mobile, W("Antigravity 앱", "Antigravity app"), ["clangnotch bridge", "브리지", "메시지", "gemini", "messages"], shown: {
+                AntigravityBridge.showsRow(installed: AntigravityBridge.isInstalled,
+                                           sends: $0.experimentalMobileLink && $0.mobilePrompts && $0.showSourceGemini,
+                                           hasApp: AntigravityBridge.isAntigravityAppInstalled)
+            }),
             SettingsItem("mobileSupportMatrix", .mobile, W("에이전트별 지원 범위", "Support by agent"), ["아이폰", "아이패드", "지원", "메시지", "승인", "claude", "codex", "gemini", "support"], shown: { $0.experimentalMobileLink }),
 
             // 개인정보와 보안
