@@ -1,27 +1,35 @@
 import Foundation
 
-/// The devices whose low-battery notice is already out. Kept across launches, so a relaunch
-/// doesn't send the same notice again.
+/// When each device's low-battery notice went out. Kept across launches, so a relaunch doesn't
+/// send the same notice again; after `lifetime` a device still low is told of once more.
 struct LowBatteryNotices {
-    private static let key = "lowBatteryNotified"
+    static let lifetime: TimeInterval = 18 * 60 * 60
+    private static let key = "lowBatteryNotifiedAt"
     private let defaults: UserDefaults
-    private var sent: Set<String>
+    private var sent: [String: Date]
+    private var sending: Set<String> = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        sent = Set(defaults.stringArray(forKey: Self.key) ?? [])
+        sent = defaults.dictionary(forKey: Self.key) as? [String: Date] ?? [:]
     }
 
-    /// False when it was already sent since the last `rearm`.
-    mutating func take(_ id: String) -> Bool {
-        guard sent.insert(id).inserted else { return false }
+    /// True when a notice should be tried now; `finish` says whether it went out.
+    mutating func begin(_ id: String, at now: Date = Date()) -> Bool {
+        if let at = sent[id], now.timeIntervalSince(at) < Self.lifetime { return false }
+        return sending.insert(id).inserted
+    }
+
+    mutating func finish(_ id: String, sent wentOut: Bool, at now: Date = Date()) {
+        sending.remove(id)
+        guard wentOut else { return }
+        sent[id] = now
         save()
-        return true
     }
 
     mutating func rearm(_ id: String) {
-        if sent.remove(id) != nil { save() }
+        if sent.removeValue(forKey: id) != nil { save() }
     }
 
-    private func save() { defaults.set(sent.sorted(), forKey: Self.key) }
+    private func save() { defaults.set(sent, forKey: Self.key) }
 }

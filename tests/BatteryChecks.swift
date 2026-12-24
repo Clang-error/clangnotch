@@ -15,15 +15,23 @@ struct BatteryChecks {
         try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let defaults = UserDefaults(suiteName: folder.appendingPathComponent("notices").path)!
+        let start = Date(timeIntervalSince1970: 1_000_000)
         var notices = LowBatteryNotices(defaults: defaults)
-        precondition(notices.take("buds") && !notices.take("buds"))
-        precondition(notices.take("keyboard"), "one device's notice holds back no other")
+        precondition(notices.begin("buds", at: start) && !notices.begin("buds", at: start), "one at a time")
+        notices.finish("buds", sent: false, at: start)
+        precondition(notices.begin("buds", at: start + 60), "not allowed at first: it is still owed")
+        notices.finish("buds", sent: true, at: start + 60)
+        precondition(!notices.begin("buds", at: start + 120))
+        precondition(notices.begin("keyboard", at: start), "one device's notice holds back no other")
+        notices.finish("keyboard", sent: true, at: start)
 
         var relaunched = LowBatteryNotices(defaults: defaults)
-        precondition(!relaunched.take("buds"), "a relaunch sent the same notice again")
+        precondition(!relaunched.begin("buds", at: start + 180), "a relaunch sent the same notice again")
         relaunched.rearm("buds")
         relaunched = LowBatteryNotices(defaults: defaults)
-        precondition(relaunched.take("buds") && !relaunched.take("keyboard"), "charging one brings back its notice alone")
+        precondition(relaunched.begin("buds", at: start + 240) && !relaunched.begin("keyboard", at: start + 240),
+                     "charging one brings back its notice alone")
+        precondition(relaunched.begin("keyboard", at: start + 24 * 3600), "still low a day later")
     }
 
     static func disconnectedLevels() {

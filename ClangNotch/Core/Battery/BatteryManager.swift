@@ -606,11 +606,10 @@ final class BatteryManager: ObservableObject {
             }
             guard let level = alertLevel(device) else { continue }
             dropLowBatteryCard(device, level: level)
-            guard level <= alertThreshold, !device.charging, lowNotices.take(device.id) else { continue }
-
-            let settings = AppSettings.shared
-            if device.isHeadphones, !settings.airPodsLowBatteryNotification { continue }
-            notify(device)
+            guard level <= alertThreshold, !device.charging,
+                  !device.isHeadphones || AppSettings.shared.airPodsLowBatteryNotification,
+                  lowNotices.begin(device.id) else { continue }
+            Task { lowNotices.finish(device.id, sent: await notify(device)) }
         }
     }
 
@@ -658,16 +657,19 @@ final class BatteryManager: ObservableObject {
     }
     private static let lowCardStageKey = "lowBatteryCardStage"
 
-    private func notify(_ device: BatteryDevice) {
+    /// False when it couldn't go out. Not allowed yet, it goes nowhere: the prompt comes only from
+    /// the 권한 list.
+    private func notify(_ device: BatteryDevice) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        guard [.authorized, .provisional].contains(await center.notificationSettings().authorizationStatus) else { return false }
         let content = UNMutableNotificationContent()
         content.title = L("\(device.name) 배터리 부족", "\(device.name) battery low")
         content.body = L("\(device.displayLevel)% 남았습니다.", "\(device.displayLevel)% left.")
         content.sound = .default
-        // Not allowed yet, it goes nowhere: the prompt comes only from the 권한 list.
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "battery-\(device.id)", content: content, trigger: nil)
-        )
+        let request = UNNotificationRequest(identifier: "battery-\(device.id)", content: content, trigger: nil)
+        guard (try? await center.add(request)) != nil else { return false }
         log("alert \(device.name) \(device.displayLevel)%")
+        return true
     }
 
     // MARK: - 진단
