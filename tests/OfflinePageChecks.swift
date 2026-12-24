@@ -11,7 +11,7 @@ struct OfflinePageChecks {
         NSApplication.shared.setActivationPolicy(.prohibited)
 
         let open = await Visit(offline: false).load { page($0) }
-        let paths: Set = ["css", "image", "script", "frame", "fetch", "beacon", "socket", "worker", "import", "hls"]
+        let paths: Set = ["preconnect", "css", "image", "script", "frame", "fetch", "beacon", "socket", "worker", "import", "hls"]
         precondition(paths.isSubset(of: open.requests), "each way out works without it, missing \(paths.subtracting(open.requests))")
         // The others' frames race the page: they are only looked for below.
         let sure: Set = ["main", "blank", "javascript", "inJavascript", "inSrcdoc", "inData"]
@@ -32,6 +32,26 @@ struct OfflinePageChecks {
             "<a id=a href='https://example.invalid/x'>x</a><script>a.click()</script>"
         }
         precondition(pressed.asked == ["https://example.invalid/x"], "a pressed link asks: \(pressed.asked)")
+        let form = await Visit(offline: true).load(seconds: 2) { _ in
+            """
+            <script>var log = []</script><img id=inline><form id=f onsubmit="log.push('counted'); return false"></form>
+            <script>f.requestSubmit()</script>
+            """
+        }
+        precondition(form.log == "counted 0", "a page's own form works: \(form.log)")
+
+        let link = "<a id=a href='https://example.invalid/x' style='position:fixed;inset:0'>x</a>"
+        let tapped = await Visit(offline: true).load(seconds: 3, tap: true) { _ in link }
+        precondition(tapped.byPerson == [true], "a tap is told from a script's click: \(tapped.byPerson)")
+        let swapped = await Visit(offline: true).load(seconds: 3, tap: true) { _ in
+            link + "<script>a.onclick = event => { event.preventDefault(); b.click() }</script><a id=b href='https://example.invalid/y'>y</a>"
+        }
+        precondition(swapped.byPerson == [false], "so is another link a script presses at a tap: \(swapped.byPerson)")
+        precondition(pressed.byPerson == [false], "\(pressed.byPerson)")
+
+        let ignored = await Visit(offline: true, policy: "").load { page($0) }
+        precondition(ignored.requests.isEmpty && ignored.peers.isEmpty && ignored.log.isEmpty,
+                     "where the policy isn't kept there is no page: \(ignored.requests) \(ignored.peers) \(ignored.log)")
         print("OfflinePageChecks passed")
     }
 
@@ -50,7 +70,7 @@ struct OfflinePageChecks {
         }
         let ports = Visit.peers.map { "\($0): \(visit.port($0))" }.joined(separator: ", ")
         return """
-        <!doctype html><link rel="stylesheet" href="\(visit.address)css">
+        <!doctype html><link rel="preconnect" href="http://127.0.0.1:\(visit.preconnect.port)"><link rel="stylesheet" href="\(visit.address)css">
         <img src="\(visit.address)image"><script src="\(visit.address)script"></script>
         <img id="inline" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
         <iframe srcdoc="<img src='\(visit.address)frame'>"></iframe>
@@ -101,13 +121,18 @@ final class Visit: NSObject, WKUIDelegate {
     private(set) var requests: Set<String> = []
     private(set) var peers: Set<String> = []
     private(set) var asked: [String] = []
+    private(set) var byPerson: [Bool] = []
+    let preconnect = bound(SOCK_STREAM)
+    private let policy: String
     private(set) var log = ""
     private let offline: Bool
     private let tcp = bound(SOCK_STREAM)
     private let udp = Dictionary(uniqueKeysWithValues: peers.map { ($0, bound(SOCK_DGRAM)) })
     private var windows: [WKWebView] = []
 
-    init(offline: Bool) {
+    init(offline: Bool, policy: String = OfflinePage.policy) {
+        self.policy = policy
+        listen(preconnect.socket, 8)
         self.offline = offline
         listen(tcp.socket, 64)
     }
@@ -119,7 +144,7 @@ final class Visit: NSObject, WKUIDelegate {
 
     func port(_ peer: String) -> UInt16 { udp[peer]!.port }
 
-    func load(seconds: Double = 8, _ html: (Visit) -> String) async -> Visit {
+    func load(seconds: Double = 8, tap: Bool = false, _ html: (Visit) -> String) async -> Visit {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -130,17 +155,31 @@ final class Visit: NSObject, WKUIDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.orderBack(nil)
-        let navigation = DocumentNavigation { [weak self] in self?.asked.append($0.absoluteString) }
+        let navigation = DocumentNavigation { [weak self] url, byPerson in
+            self?.asked.append(url.absoluteString)
+            self?.byPerson.append(byPerson)
+        }
+        navigation.watchTaps(in: configuration.userContentController)
         if offline {
             view.navigationDelegate = navigation
-            OfflinePage.load(html(self), in: view)
+            OfflinePage.load(html(self), in: view, policy: policy)
         } else {
             view.loadHTMLString(html(self), baseURL: nil)
         }
 
         var buffer = [UInt8](repeating: 0, count: 4096), waiting: [Int32] = []
-        for _ in 0..<Int(seconds * 10) {
+        for step in 0..<Int(seconds * 10) {
             try? await Task.sleep(for: .milliseconds(100))
+            if tap, step == 15 {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    window.sendEvent(NSEvent.mouseEvent(with: type, location: .init(x: 150, y: 150), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+                }
+            }
+            while case let connection = accept(preconnect.socket, nil, nil), connection >= 0 {
+                requests.insert("preconnect")
+                close(connection)
+            }
             while case let connection = accept(tcp.socket, nil, nil), connection >= 0 {
                 _ = fcntl(connection, F_SETFL, O_NONBLOCK)
                 waiting.append(connection)
@@ -162,7 +201,7 @@ final class Visit: NSObject, WKUIDelegate {
         // A connection that never said what it wants is a way out too.
         if !waiting.isEmpty, offline { requests.insert("connection") }
         log = (try? await view.evaluateJavaScript("log.concat(document.getElementById('inline').naturalWidth).join(' ')") as? String) ?? ""
-        for one in waiting + [tcp.socket] + udp.values.map(\.socket) { close(one) }
+        for one in waiting + [tcp.socket, preconnect.socket] + udp.values.map(\.socket) { close(one) }
         view.navigationDelegate = nil
         window.close()
         return self

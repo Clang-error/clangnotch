@@ -130,7 +130,7 @@ struct DocumentViewerSheet: View {
     @State private var online: UUID?
     @State private var askingNetwork = false
     @State private var askedLink: URL?
-    /// The page whose link was refused once: it opens no more of them.
+    /// The page whose link was refused once: its scripts ask no more, a tap does.
     @State private var refusedLinks: UUID?
 
     private struct Loaded {
@@ -317,9 +317,9 @@ struct DocumentViewerSheet: View {
             // Its links to the Mac's own files open nowhere here.
             .environment(\.openURL, OpenURLAction { DocumentLink.isLocal($0) ? .discarded : .systemAction })
         case .html:
-            HTMLPreview(html: shown.doc.content, isOnline: online == shown.id) { url in
+            HTMLPreview(html: shown.doc.content, isOnline: online == shown.id) { url, byPerson in
                 // Never another address under the finger.
-                if askedLink == nil, refusedLinks != shown.id { askedLink = url }
+                if askedLink == nil, byPerson || refusedLinks != shown.id { askedLink = url }
             }
                 .id(online == shown.id)
                 .ignoresSafeArea(edges: .bottom)
@@ -357,7 +357,16 @@ enum OfflinePage {
     """
     /// Every frame is a stranger to the others: a page can't reach the first empty page of a frame it made,
     /// which may show before any script of this app's has run in it.
-    private static let policy = "sandbox allow-scripts allow-popups"
+    static let policy = "sandbox allow-scripts allow-popups allow-forms"
+    /// Where the policy does nothing, no page: its own first frame shows it before any of its scripts.
+    private static let withoutPolicy = """
+    if (window === top) {
+        const frame = document.documentElement.appendChild(document.createElement("iframe"));
+        const isOpen = frame.contentDocument !== null;
+        frame.remove();
+        if (isOpen) { window.stop(); document.documentElement.remove(); }
+    }
+    """
     /// No content rule applies to WebRTC.
     private static let withoutPeers = """
     for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) {
@@ -367,9 +376,11 @@ enum OfflinePage {
 
     /// Nothing loads until all of it is in place.
     @MainActor
-    static func load(_ html: String, in view: WKWebView) {
+    static func load(_ html: String, in view: WKWebView, policy: String = policy) {
         let content = view.configuration.userContentController
-        content.addUserScript(WKUserScript(source: withoutPeers, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        for script in [withoutPeers, withoutPolicy] {
+            content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules) { [weak view] list, _ in
             guard let view, let list else { return }
             content.add(list)
@@ -383,11 +394,27 @@ enum OfflinePage {
 }
 
 /// Keeps a document's page in its view: no page, form or frame of it goes to another address.
-final class DocumentNavigation: NSObject, WKNavigationDelegate {
-    /// An https link was pressed. A script can press one too, with anything in its address.
-    private let onLink: (URL) -> Void
+final class DocumentNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    /// An https link was pressed: by the person, or else by a script, with anything in its address.
+    private let onLink: (URL, _ byPerson: Bool) -> Void
+    private var tapped: String?
 
-    init(onLink: @escaping (URL) -> Void) { self.onLink = onLink }
+    init(onLink: @escaping (URL, _ byPerson: Bool) -> Void) { self.onLink = onLink }
+
+    /// `isTrusted` is false for a script's click, and the page can't reach this script's world.
+    func watchTaps(in content: WKUserContentController) {
+        content.add(self, contentWorld: .defaultClient, name: "tap")
+        content.addUserScript(WKUserScript(source: """
+        window.addEventListener("click", event => {
+            const link = event.composedPath().find(one => one instanceof HTMLAnchorElement);
+            if (event.isTrusted && link) window.webkit.messageHandlers.tap.postMessage(link.href);
+        }, true);
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+    }
+
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+        tapped = message.body as? String
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -397,7 +424,10 @@ final class DocumentNavigation: NSObject, WKNavigationDelegate {
         let inFrame = action.targetFrame?.isMainFrame == false
         if scheme == "about" || inFrame && ["data", "blob"].contains(scheme) { return decisionHandler(.allow) }
         decisionHandler(.cancel)
-        if action.navigationType == .linkActivated, scheme == "https", let url { onLink(url) }
+        guard action.navigationType == .linkActivated, scheme == "https", let url else { return }
+        let byPerson = tapped == url.absoluteString
+        tapped = nil
+        onLink(url, byPerson)
     }
 }
 
@@ -407,13 +437,14 @@ final class DocumentNavigation: NSObject, WKNavigationDelegate {
 private struct HTMLPreview: UIViewRepresentable {
     let html: String
     let isOnline: Bool
-    let askToOpen: (URL) -> Void
+    let askToOpen: (URL, _ byPerson: Bool) -> Void
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
+        context.coordinator.watchTaps(in: configuration.userContentController)
         view.allowsLinkPreview = false
         if isOnline { view.loadHTMLString(html, baseURL: nil) } else { OfflinePage.load(html, in: view) }
         return view
@@ -422,6 +453,6 @@ private struct HTMLPreview: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 
     func makeCoordinator() -> DocumentNavigation {
-        DocumentNavigation(onLink: isOnline ? { UIApplication.shared.open($0) } : askToOpen)
+        DocumentNavigation(onLink: isOnline ? { url, _ in UIApplication.shared.open(url) } : askToOpen)
     }
 }
