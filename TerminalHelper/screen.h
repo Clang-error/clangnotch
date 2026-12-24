@@ -20,7 +20,7 @@ typedef struct {
     int state;
     char par[256];
     int npar;
-    uint32_t cp;
+    uint32_t cp, least; // least: the first of its length, below it the form is overlong
     int need;
     uint32_t last;
     int modes[64], nmodes, kitty;
@@ -404,6 +404,12 @@ static void csi(Screen *s, char f) {
         }
     }
 }
+// What a repaint may give a terminal: one that decodes loosely would run an escape hidden here.
+static void decoded(Screen *s) {
+    uint32_t c = s->cp;
+    if (c < s->least || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) c = 0xFFFD;
+    if (c >= 0xA0) print(s, c); // below: C1 controls, which show nothing
+}
 static void feed(Screen *s, const uint8_t *b, size_t n) {
     for (size_t i = 0; i < n; i++) {
         uint8_t c = b[i];
@@ -411,7 +417,7 @@ static void feed(Screen *s, const uint8_t *b, size_t n) {
         case 0:
             if (s->need && (c & 0xC0) == 0x80) {
                 s->cp = s->cp << 6 | (c & 63);
-                if (--s->need == 0) print(s, s->cp);
+                if (--s->need == 0) decoded(s);
                 break;
             }
             s->need = 0;
@@ -447,12 +453,15 @@ static void feed(Screen *s, const uint8_t *b, size_t n) {
                 print(s, c);
             } else if (c >= 0xF0) {
                 s->cp = c & 7;
+                s->least = 0x10000;
                 s->need = 3;
             } else if (c >= 0xE0) {
                 s->cp = c & 15;
+                s->least = 0x800;
                 s->need = 2;
             } else if (c >= 0xC0) {
                 s->cp = c & 31;
+                s->least = 0x80;
                 s->need = 1;
             }
             break;

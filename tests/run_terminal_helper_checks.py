@@ -393,6 +393,34 @@ def broken():
     check(not helper.exists(), "the old copy goes once nothing uses it")
 
 
+SCREEN = """#include "screen.h"
+int main(void) {
+    static Screen s;
+    static uint8_t in[4096];
+    size_t n = fread(in, 1, sizeof in, stdin), len;
+    s.autowrap = true;
+    screenSize(&s, 2, 40);
+    feed(&s, in, n);
+    char *o = dump(&s, &len);
+    fwrite(o, 1, len, stdout);
+}
+"""
+
+
+def screen():
+    """What a program prints goes on to a terminal again at a repaint."""
+    (home / "screen.c").write_text(SCREEN)
+    subprocess.run(["cc", "-w", "-I", root / "TerminalHelper", home / "screen.c", "-o", home / "screen"], check=True)
+    lost = "\ufffd".encode()
+    for name, given, shown in (
+            ("a C1 control", b"\xc2\x9b", b""), ("a C1 control, overlong", b"\xe0\x82\x9b", lost),
+            ("an escape in two bytes", b"\xc0\x9b", lost), ("in three", b"\xe0\x80\x9b", lost), ("in four", b"\xf0\x80\x80\x9b", lost),
+            ("a surrogate", b"\xed\xa0\x80", lost), ("past the last character", b"\xf4\x90\x80\x80", lost),
+            *((text, text.encode(), text.encode()) for text in ("\u00a0", "é", "한글", "\ud7a3", "\ue000", "👍🏽", "👨‍👩‍👧", "\U0010ffff"))):
+        out = subprocess.run([home / "screen"], input=b"a" + given + b"[2Jb", capture_output=True, check=True).stdout
+        check(out.split(b"\n")[0].rstrip(b" ") == b"a" + shown + b"[2Jb", "the screen keeps " + ascii(name), out[:40])
+
+
 def diagnostics():
     drive("note")
     file = terminal / "diagnostics.jsonl"
@@ -407,7 +435,7 @@ def diagnostics():
 
 try:
     setup()
-    for part in (shell_file, everyday, agy, losses, broken, diagnostics):
+    for part in (screen, shell_file, everyday, agy, losses, broken, diagnostics):
         part()
 finally:
     left = subprocess.run(["pgrep", "-f", str(home)], capture_output=True, text=True).stdout.split()
