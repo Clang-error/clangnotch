@@ -4,7 +4,7 @@
 
 # ClangNotch Privacy Policy
 
-Effective: December 24, 2026
+Effective: [date to be set]
 
 This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account [Clang-error](https://github.com/Clang-error) ("the developer"). It follows Korea's Personal Information Protection Act.
 
@@ -12,7 +12,7 @@ This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone ap
 
 - The developer receives no account, name, email, location or usage history.
 - The only thing that passes through the developer's server is the **push relay**, and what it gets is deleted as soon as it goes to Apple.
-- In the app, sessions, limits, tokens and the conversations you open go straight between your Mac and your iPhone over Tailscale, through no server.
+- Everything else the app shows and sends, such as sessions, conversations, documents and the Mac's status, goes straight between your Mac and your iPhone over Tailscale, through no server.
 
 ## 2. What is processed, and why
 
@@ -24,10 +24,15 @@ No folder or session names, questions or answers, code or file contents pass thr
 
 Between your Mac and your iPhone, with no server in between:
 
-- When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone. Tool output and full commands are not sent. There is no setting to turn this off; no conversation is sent for a session you don't open. Pictures and videos in the conversation go to the iPhone only when they show on its screen, and a video only when you tap it.
+- While the app is in use, the Mac sends the session list and history: folder and session names, state, model, the app, terminal or SSH host a session runs in, titles of background shells and subagents, open terminals, limits, and tokens by day and project. Each entry in the history can hold one line of a prompt, a question or a result (up to 120 characters).
+- When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone, with the tools used, the start of each command (up to 300 characters) and the start of what an edit changed in each file (up to 60 lines). Tool output is not part of it. There is no setting to turn this off; the conversation itself is not sent for a session you don't open. Pictures and videos in the conversation go to the iPhone only when they show on its screen, and a video only when you tap it.
+- When you open a background shell, the Mac sends its command (up to 4,000 characters) and the end of its output (up to 120 lines). When you open a Markdown or HTML document that a conversation names, the Mac sends that file (up to 2 MB). There is no setting to turn these off; neither is sent unless you open it.
 - When a question waits, the Mac sends its text and options with the session list, and the iPhone can send back one of them. With command approval on, the Mac also sends commands waiting for approval and held security alerts (the command, its folder and the reasons), and the iPhone sends back allow or deny.
-- With messages on, what you type in a session's message box and the photos you attach go to the Mac, which types the message into that session. Photos are kept on the Mac for a day so the agent can read them, then deleted.
-- In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, and a volume to set. The Mac sends back its Tray scripts with their text and output, its volume levels, and, in the Network and Battery tabs, its data usage (with the SKT data left, when that is on) and battery levels.
+- With messages on, what you type in a session's message box and the photos you attach go to the Mac, which passes the message to that session. The iPhone can also ask the Mac to stop a session's work or a background shell. Photos are kept on the Mac for at least a day so the agent can read them, and are deleted when another photo arrives after that. Messages still waiting on the Mac are deleted when the device is unpaired. If you installed ClangNotch Bridge, a message to a resting Antigravity app conversation goes through it, and Antigravity may keep that message in its own logs on the Mac.
+- With new sessions on, the Mac sends the names and paths of your recent projects and the models it can start, and the iPhone sends back the project, the options and the first message.
+- In the System tab, the Mac sends its processor, memory, disk, heat, power and network readings, the names of the processes using the most processor time and memory, and the names of the apps keeping it awake. There is no setting to turn this off. With Mac controls on, the iPhone sends what to change: keeping the Mac awake, its energy mode, its display brightness, a process to end, or a background shell to stop.
+- In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, a volume to set, and playback commands. The Mac sends back its Tray scripts with their text and output, its volume levels and the track that is playing, and, for the network and battery screens, its data usage (with the SKT data left, when that is on) and battery levels.
+- The Mac keeps the history lines above in a file only your account can read, and deletes it when the mobile app is turned off. The iPhone keeps the last session list and history it read, and deletes them when you unpair.
 - This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.
 
 The push token and the Mac's name (for example "Jane's MacBook Pro") can identify a person when combined with other information, so they are treated as personal information. The other items are numbers that identify no one.
@@ -60,10 +65,12 @@ These connections go from your Mac straight to each company; the developer recei
 
 - GitHub: checking for and downloading new versions
 - Anthropic: with Claude usage turned on, reading your usage with your Claude sign-in
+- OpenAI and Google: with Codex or Gemini usage turned on, reading your usage through the `codex` or `agy` program on your Mac, with its own sign-in
 - Cloudflare: when you open the Network tab or the network changes while it is open (one empty request, to show the test server), and when you run a speed test
 - Apple (Shazam): when you use the song finder, an audio signature made from the sound is sent to identify the song, and its cover image is downloaded
 - SK Telecom T world: with SKT data turned on, reading your data balance with your T world sign-in
 - Tailscale: the connection between your Mac and iPhone (under Tailscale's privacy policy)
+- Sites an HTML document loads from: only after you allow the network for that document in the iPhone app
 
 In the TestFlight beta, Apple may collect crash reports and usage information under its own policy.
 
