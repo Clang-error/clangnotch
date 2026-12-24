@@ -29,14 +29,21 @@ final class MobileServer {
     /// A connection still short of a whole request after this is dropped.
     static let idleLimit: TimeInterval = 10
     static let photoLimit: TimeInterval = 60
-    /// Bodies are read before the token is checked: anyone could fill the memory with photos.
+    /// The phone's longest wait, a video's: a reply no one reads would hold its connection for good.
+    static let sendLimit: TimeInterval = 180
     static let photosAtOnce = 4
+    static let connectionsAtOnce = 64
+    /// The one path without a token.
+    static let pairPath = "/pair"
+    static let maxPairBytes = 4 * 1024
     /// A listener that failed (its port in use) is tried again after this, then twice as long each time.
     private static let firstRetry: TimeInterval = 2
     private static let longestRetry: TimeInterval = 60
 
     /// Set before `start`.
     var onRequest: (@MainActor (Request) async -> Response)?
+    /// Whether a token is a paired phone's, asked before a body is read.
+    var allows: (@MainActor (String) -> Bool)?
     var onError: ((String) -> Void)?
 
     private var listener: NWListener?
@@ -74,10 +81,10 @@ final class MobileServer {
                 }
             }
         }
-        let answer = onRequest
+        let answer = onRequest, allows = allows
         listener.newConnectionHandler = { [weak self] connection in
-            guard let self, let answer else { connection.cancel(); return }
-            let handler = MobileConnection(connection: connection, queue: self.queue, answer: answer, photosComing: { [weak self] in
+            guard let self, let answer, self.connections.count < Self.connectionsAtOnce else { connection.cancel(); return }
+            let handler = MobileConnection(connection: connection, queue: self.queue, answer: answer, allows: allows, photosComing: { [weak self] in
                 self?.connections.values.count { $0.takesPhoto } ?? 0
             }, onComplete: { [weak self] handler in
                 self?.connections.removeValue(forKey: ObjectIdentifier(handler))
@@ -113,7 +120,11 @@ final class MobileServer {
         guard let requestLine = lines.first else { return nil }
         let parts = requestLine.split(separator: " ")
         guard parts.count == 3 else { return nil }
-        let most = parts[1] == photoPath ? MobilePhoto.maxBytes : maxBodyBytes
+        let most = switch String(parts[1]) {
+        case photoPath: MobilePhoto.maxBytes
+        case pairPath: maxPairBytes
+        default: maxBodyBytes
+        }
         var bearer: String?
         var ifNoneMatch: String?
         var length = 0
@@ -142,20 +153,25 @@ private final class MobileConnection: @unchecked Sendable {
     private let connection: NWConnection
     private let queue: DispatchQueue
     private let answer: @MainActor (MobileServer.Request) async -> MobileServer.Response
+    private let allows: (@MainActor (String) -> Bool)?
     private let photosComing: () -> Int
     private let onComplete: (MobileConnection) -> Void
     private var buffer = Data()
     private var header: (method: String, path: String, bearer: String?, ifNoneMatch: String?, length: Int)?
+    /// The token is being checked; nothing more is read meanwhile.
+    private var checking = false
     private var answered = false
     private var finished = false
 
     init(connection: NWConnection, queue: DispatchQueue,
          answer: @escaping @MainActor (MobileServer.Request) async -> MobileServer.Response,
+         allows: (@MainActor (String) -> Bool)?,
          photosComing: @escaping () -> Int,
          onComplete: @escaping (MobileConnection) -> Void) {
         self.connection = connection
         self.queue = queue
         self.answer = answer
+        self.allows = allows
         self.photosComing = photosComing
         self.onComplete = onComplete
     }
@@ -178,13 +194,15 @@ private final class MobileConnection: @unchecked Sendable {
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, isComplete, error in
             guard let self, !self.finished else { return }
-            if let data { self.buffer.append(data) }
-            if !self.answered { self.process() }
+            if !self.answered {
+                if let data { self.buffer.append(data) }
+                self.process()
+            }
             if error != nil || isComplete {
                 if !self.answered { self.finish() }
                 return
             }
-            self.receive()
+            if !self.checking { self.receive() }
         }
     }
 
@@ -204,6 +222,10 @@ private final class MobileConnection: @unchecked Sendable {
                 return
             }
             buffer.removeSubrange(..<end.upperBound)
+            if buffer.count < parsed.length, parsed.path != MobileServer.pairPath, let allows {
+                check(parsed.bearer, allows)
+                return
+            }
         }
         guard let header, buffer.count >= header.length else { return }
         answered = true
@@ -217,8 +239,22 @@ private final class MobileConnection: @unchecked Sendable {
         }
     }
 
+    private func check(_ bearer: String?, _ allows: @escaping @MainActor (String) -> Bool) {
+        checking = true
+        Task { @MainActor [weak self] in
+            let allowed = bearer.map(allows) ?? false
+            self?.queue.async {
+                guard let self, !self.finished, !self.answered else { return }
+                self.checking = false
+                if !allowed { self.reply(.status(401)) }
+                self.receive()
+            }
+        }
+    }
+
     private func reply(_ response: MobileServer.Response) {
         answered = true
+        buffer = Data()
         send(response)
     }
 
@@ -230,6 +266,7 @@ private final class MobileConnection: @unchecked Sendable {
         if let tag = response.tag { data += Data("ETag: \(tag)\r\n".utf8) }
         data += Data("Content-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
         data += body
+        queue.asyncAfter(deadline: .now() + MobileServer.sendLimit) { [weak self] in self?.finish() }
         connection.send(content: data, completion: .contentProcessed { [weak self] _ in
             self?.queue.async { self?.finish() }
         })

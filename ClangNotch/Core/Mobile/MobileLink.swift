@@ -69,6 +69,7 @@ final class MobileLink: ObservableObject {
 
     private init() {
         server.onRequest = { request in await MobileLink.shared.answer(request) }
+        server.allows = { token in MobileLink.shared.deviceIndex(token) != nil }
         server.onError = { message in debugLog("[Mobile] \(message)") }
     }
 
@@ -153,7 +154,7 @@ final class MobileLink: ObservableObject {
 
     private func answer(_ request: MobileServer.Request) async -> MobileServer.Response {
         switch (request.method, request.path) {
-        case ("POST", "/pair"):
+        case ("POST", MobileServer.pairPath):
             return pair(request.body)
         case ("POST", "/unpair"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }

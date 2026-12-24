@@ -12,6 +12,7 @@ struct MobileTransportChecks {
         async let mac: Void = takenPort()
         async let stopped: Void = stoppedWhileWaiting()
         _ = await (phone, mac, stopped)
+        await strangers()
         print("MobileTransportChecks passed")
     }
 
@@ -111,6 +112,72 @@ struct MobileTransportChecks {
         close(holder)
         try? await Task.sleep(for: .seconds(2.5))
         precondition(!server.isListening && failures == 1, "no try after stop")
+    }
+
+    /// What someone without a token can make the server hold.
+    static func strangers() async {
+        let (holder, port) = taken()
+        close(holder)
+        let server = MobileServer()
+        var bodies: [Int] = []
+        server.allows = { $0 == "paired" }
+        server.onRequest = { bodies.append($0.body.count); return .status(200) }
+        try! server.start(host: "127.0.0.1", port: port)
+        let up = await answers(port)
+        precondition(up)
+        bodies = []
+
+        func head(_ path: String, _ length: Int, token: String? = nil) -> String {
+            "POST \(path) HTTP/1.1\r\n" + (token.map { "Authorization: Bearer \($0)\r\n" } ?? "") + "Content-Length: \(length)\r\n\r\n"
+        }
+        for (path, token) in [("/prompt", nil), ("/prompt", "guess"), (MobileServer.photoPath, "guess")] {
+            let status = await firstLine(port, head(path, 200_000, token: token) + "x")
+            precondition(status.contains(" 401 "), "\(path) without a paired token ends at its header: \(status)")
+        }
+        let long = await firstLine(port, head(MobileServer.pairPath, 200_000))
+        precondition(long.contains(" 400 "), "pairing takes no long body: \(long)")
+        precondition(bodies.isEmpty, "none of them is a request")
+
+        let photo = Data(repeating: 1, count: 1 << 20)
+        let sent = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "POST", path: MobileServer.photoPath, token: "paired", body: photo)
+        precondition(sent?.status == 200 && bodies == [photo.count], "a paired phone's photo arrives whole: \(bodies)")
+        let pair = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "POST", path: MobileServer.pairPath, body: Data("{}".utf8))
+        precondition(pair?.status == 200, "pairing needs no token")
+
+        let idle = (0..<MobileServer.connectionsAtOnce).map { _ in connected(port) }
+        try? await Task.sleep(for: .seconds(0.5))
+        let over = await firstLine(port, "GET /status HTTP/1.1\r\n\r\n")
+        precondition(over.isEmpty, "no more connections than its most: \(over)")
+        idle.forEach { close($0) }
+        let after = await answers(port)
+        precondition(after, "it answers again once they are gone")
+        server.stop()
+    }
+
+    nonisolated static func connected(_ port: UInt16) -> Int32 {
+        let made = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in(), wait = timeval(tv_sec: 3, tv_usec: 0), on: Int32 = 1
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        setsockopt(made, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(made, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(made, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return made
+    }
+
+    /// The reply's first line, empty without one in 3 seconds.
+    static func firstLine(_ port: UInt16, _ request: String) async -> String {
+        await Task.detached {
+            let made = connected(port)
+            defer { close(made) }
+            _ = Array(request.utf8).withUnsafeBytes { write(made, $0.baseAddress, $0.count) }
+            var buffer = [UInt8](repeating: 0, count: 256)
+            let count = read(made, &buffer, buffer.count)
+            return count > 0 ? String(decoding: buffer[..<count], as: UTF8.self).components(separatedBy: "\r\n")[0] : ""
+        }.value
     }
 
     /// Whether the server answers within 8 seconds.
