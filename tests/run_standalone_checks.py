@@ -62,7 +62,9 @@ DAY_KEY = _design[_design.index("enum DayKey {"):_design.index("\n}\n", _design.
 # `DocumentLink` lives in DocumentViewer.swift with the phone's views.
 _viewer = (root / "ClangNotchMobile/Sources/DocumentViewer.swift").read_text()
 DOCUMENT_LINK = _viewer[_viewer.index("enum DocumentLink {"):_viewer.index("\n}\n", _viewer.index("enum DocumentLink {")) + 3]
-OFFLINE_PAGE = "import WebKit\n" + _viewer[_viewer.index("enum OfflinePage {"):_viewer.index("\n}\n", _viewer.index("enum OfflinePage {")) + 3]
+OFFLINE_PAGE = "import WebKit\n" + "".join(
+    _viewer[_viewer.index(start):_viewer.index("\n}\n", _viewer.index(start)) + 3]
+    for start in ("enum OfflinePage {", "final class DocumentNavigation:"))
 
 # CodexManager's own shell and held-Done methods, on a class with only the state they touch.
 _codex = (root / "ClangNotch/Core/Codex/CodexManager.swift").read_text()

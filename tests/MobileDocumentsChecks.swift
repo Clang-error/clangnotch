@@ -179,6 +179,9 @@ struct MobileDocumentsChecks {
         let paragraph = String(repeating: "word ", count: 30)
         let code = "```\n" + Array(repeating: paragraph + "\n", count: 60).joined(separator: "\n") + "\n```"
         let whole = Array(repeating: paragraph, count: 100).joined(separator: "\n\n") + "\n\n" + code + "\n\nend"
+        let short = URL(string: "https://example.com/a")!, long = URL(string: "https://example.com/" + String(repeating: "a", count: 480))!
+        precondition(DocumentLink.shown(short) == short.absoluteString && DocumentLink.shown(long).contains("500"), "a cut address says its length")
+
         let pieces = DocumentLink.pieces(whole)
         precondition(pieces.count > 3 && pieces.joined(separator: "\n\n") == whole, "cut at empty lines, nothing lost")
         precondition(pieces.contains { $0.contains(code) } && pieces.last == "end", "code stays in one piece")
