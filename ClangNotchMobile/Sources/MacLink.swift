@@ -655,7 +655,7 @@ final class MacLink {
         #endif
         return switch session {
         case "5", "codex:8": MobilePromptState(target: "demo")
-        case "2", "3": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
+        case "2", "codex:3": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
         default: nil
         }
     }
@@ -865,6 +865,100 @@ final class MacLink {
                 .init(id: "q1", kind: .question, text: L("토글은 어디에 둘까요?", "Where should the toggle go?"),
                       options: options, at: at(16.5)),
             ], before: nil, question: demoQuestion)
+        }
+        switch session {
+        case "codex:3", "codex:8":
+            let done: [MobileTranscriptItem] = [
+                .init(id: "p1", kind: .prompt, text: L("이 결과대로 재시도 규칙 바꿔 줘", "Change the retry rule to match this"), at: at(-10.7)),
+                tool("t1", "Read", "internal/client/retry.go", -10.4), tool("t2", "Edit", "internal/client/retry.go", -4, [
+                    "@@ -21,4 +21,5 @@", " func shouldRetry(status int) bool {", "-\treturn status >= 400", "+\treturn status == http.StatusTooManyRequests || status >= 500", " }",
+                ]),
+                tool("t3", "Bash", "go build ./...", 0.3),
+                .init(id: "a1", kind: .answer, text: L("""
+                    4xx 응답은 더 이상 재시도하지 않습니다. 429만 예외로 두고 `Retry-After`를 따릅니다.
+
+                    - 5xx와 연결 끊김: 최대 4번
+                    - 간격: 0.5초부터 두 배씩
+
+                    빌드도 통과했습니다.
+                    """, """
+                    4xx responses are no longer retried. 429 is the one exception and follows `Retry-After`.
+
+                    - 5xx and dropped connections: up to 4 tries
+                    - Delay: from 0.5 s, doubling each time
+
+                    The build passes too.
+                    """), at: at(2.3)),
+            ]
+            return MobileTranscript(items: session == "codex:8" ? done : done + [
+                .init(id: "p2", kind: .prompt, text: L("재시도 테스트도 추가해 줘.", "Add tests for the retries too."), at: at(22.6)),
+                tool("t4", "Read", "internal/client/retry_test.go", 22.8),
+                .init(id: "a2", kind: .answer, text: L("모의 서버로 429, 503, 연결 끊김을 차례로 확인하는 테스트를 작성하고 있습니다.", "Writing tests against a fake server: 429, 503 and a dropped connection."), at: at(23)),
+            ], before: nil)
+        case "gemini:4", "gemini:7":
+            let done: [MobileTranscriptItem] = [
+                .init(id: "p1", kind: .prompt, text: L("처음 쓰는 사람도 따라 할 수 있게 설치 문서를 고쳐 줘.", "Rework the install guide so a first-time user can follow it."), at: at(6)),
+                tool("t1", "Read", "docs/install.md", 6.2), tool("t2", "Edit", "docs/install.md", 9, [
+                    "@@ -1,3 +1,5 @@", " # Install", "-Run the installer and start the app.", "+## 1. Check what you need", "+## 2. Install", "+## 3. First run",
+                ]),
+                .init(id: "a1", kind: .answer, text: L("""
+                    설치 문서를 세 단계로 나눴습니다.
+
+                    1. 필요한 것 확인
+                    2. 설치
+                    3. 첫 실행
+
+                    단계마다 실행할 명령과 정상일 때 나오는 결과를 함께 적었습니다.
+                    """, """
+                    The install guide has three steps now.
+
+                    1. Check what you need
+                    2. Install
+                    3. First run
+
+                    Each step gives the command to run and what you should see when it works.
+                    """), at: at(11)),
+            ]
+            return MobileTranscript(items: session == "gemini:7" ? done : done + [
+                .init(id: "p2", kind: .prompt, text: L("깨진 링크도 찾아 줘.", "Find any broken links too."), at: at(22.1)),
+                tool("t3", "Bash", "npx linkinator docs --recurse", 22.4),
+                .init(id: "a2", kind: .answer, text: L("문서 38개의 링크를 확인하고 있습니다.", "Checking the links in 38 pages."), at: at(22.6)),
+            ], before: nil)
+        case "5":
+            return MobileTranscript(items: [
+                .init(id: "p1", kind: .prompt, text: L("온보딩 문구 줄여 줘", "Shorten the onboarding copy"), at: at(-51.7)),
+                tool("t1", "Read", "Onboarding/OnboardingView.swift", -51.4), tool("t2", "Edit", "Onboarding/OnboardingView.swift", -40, [
+                    "@@ -14,3 +14,3 @@", " VStack(spacing: 16) {", "-    Text(\"Welcome to Pulse, the app that helps you keep track of your heart rate.\")", "+    Text(\"See your heart rate at a glance.\")", " }",
+                ]),
+                tool("t3", "Bash", "xcodebuild test -scheme Pulse", -34.7),
+                .init(id: "a1", kind: .answer, text: L("""
+                    온보딩 화면 세 개의 문구를 각각 한 문장으로 줄였습니다.
+
+                    테스트 23개 중 2개가 실패했습니다. 둘 다 예전 문구와 비교하는 스냅샷 테스트입니다. 새 문구로 스냅샷을 갱신하시겠습니까?
+                    """, """
+                    Each of the three onboarding screens is down to one sentence.
+
+                    2 of 23 tests fail. Both are snapshot tests that compare the old copy. Should I update the snapshots?
+                    """), at: at(-26.7)),
+            ], before: nil)
+        case "claude:9":
+            return MobileTranscript(items: [
+                .init(id: "p1", kind: .prompt, text: L("라우터 테스트 고쳐 줘", "Fix the router tests"), at: at(11.3)),
+                tool("t1", "Bash", "pnpm test router", 11.6), tool("t2", "Edit", "src/router/match.ts", 16, [
+                    "@@ -5,3 +5,4 @@", " export function match(path: string) {", "-  return routes.get(path)", "+  const clean = path.replace(/\\/+$/, '') || '/'", "+  return routes.get(clean)", " }",
+                ]),
+                tool("t3", "Bash", "pnpm test router", 19.3),
+                .init(id: "a1", kind: .answer, text: L("""
+                    끝에 `/`가 붙은 주소를 다른 경로로 처리하던 것이 원인이었습니다. 비교하기 전에 주소를 정리하도록 고쳤습니다.
+
+                    라우터 테스트 14개가 모두 통과했습니다.
+                    """, """
+                    Paths ending in `/` were treated as different routes. The router now normalizes the path before matching.
+
+                    All 14 router tests pass.
+                    """), at: at(20.3)),
+            ], before: nil)
+        default: break
         }
         if before == nil {
             return MobileTranscript(items: [
@@ -1117,10 +1211,10 @@ final class MacLink {
                             MobileSubagent(id: "a2", title: L("반올림 검토", "Check the rounding"), type: "general-purpose", tool: nil,
                                            since: now.addingTimeInterval(-23)),
                           ], model: "Opus 5.5", environment: "Claude app"),
-            MobileSession(id: "3", agent: .codex, project: "atlas-cli", title: nil, state: .working,
+            MobileSession(id: "codex:3", agent: .codex, project: "atlas-cli", title: nil, state: .working,
                           since: now.addingTimeInterval(-41), lastActivity: now, host: "build-box",
                           model: "GPT-5.5", environment: "SSH"),
-            MobileSession(id: "4", agent: .gemini, project: "nova-docs", title: nil, state: .working,
+            MobileSession(id: "gemini:4", agent: .gemini, project: "nova-docs", title: nil, state: .working,
                           since: now.addingTimeInterval(-75), lastActivity: nil, host: nil,
                           model: "Gemini 4 Neon", environment: "Antigravity"),
             MobileSession(id: "5", agent: .claude, project: "pulse-ios", title: L("온보딩 화면", "Onboarding screens"), state: .idle,

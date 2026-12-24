@@ -21,7 +21,7 @@ extension MacLink {
             return (asking + [extra, rest("codex:8", .codex, "atlas-cli", L("재시도 규칙 정리", "Tidy the retry rules"), 7, "Terminal"),
                               rest("5", .claude, "pulse-ios", L("온보딩 화면", "Onboarding screens"), 23, "Terminal"),
                               rest("gemini:7", .gemini, "nova-docs", nil, 64, "Antigravity")],
-                    [MobileApproval(id: "ordinary", kind: .request, session: "3", agent: .codex, title: "atlas-cli", project: "atlas-cli", tool: "Bash",
+                    [MobileApproval(id: "ordinary", kind: .request, session: "codex:3", agent: .codex, title: "atlas-cli", project: "atlas-cli", tool: "Bash",
                                     reasons: [], at: now, expires: now.addingTimeInterval(600))])
         default: return nil
         }

@@ -42,7 +42,7 @@ extension MacLink {
             MobileApproval(id: "hold", kind: .hold, session: "2", agent: .claude, title: tax, project: "orbit-api", tool: "Bash",
                            reasons: [L("인터넷에서 받은 스크립트를 바로 실행", "Runs a script straight from the internet")],
                            at: now, expires: now.addingTimeInterval(60)),
-            MobileApproval(id: "ordinary", kind: .request, session: "3", agent: .codex, title: "atlas-cli", project: "atlas-cli", tool: "Bash",
+            MobileApproval(id: "ordinary", kind: .request, session: "codex:3", agent: .codex, title: "atlas-cli", project: "atlas-cli", tool: "Bash",
                            reasons: [], at: now, expires: now.addingTimeInterval(30)),
             MobileApproval(id: "locked", kind: .request, session: "2", agent: .claude, title: tax, project: "orbit-api", tool: "Bash",
                            reasons: [L("관리자 권한으로 실행", "Runs with administrator rights")], at: now, expires: now.addingTimeInterval(30)),
