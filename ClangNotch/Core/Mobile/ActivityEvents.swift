@@ -100,16 +100,29 @@ actor ActivityEvents {
         }
     }
 
-    private func saveCache() {
+    /// With no phone to read it, nothing of it stays.
+    func forget() {
+        loadedCache = true
+        logs = [:]
+        if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
+    }
+
+    private func saveCache(now: Date) {
         guard let cacheURL else { return }
         let entries = logs.map { url, log in
             DiskEntry(path: url.path, offset: log.offset, inode: log.inode, limit: log.limit,
-                      since: log.since, changed: log.changed, events: log.reader.events, readerSince: log.reader.since)
+                      since: log.since, changed: log.changed,
+                      events: log.reader.events.filter { now.timeIntervalSince($0.at) < Self.historyKept }, readerSince: log.reader.since)
         }
         let cache = DiskCache(version: DiskCache.currentVersion, entries: entries)
         guard let data = try? JSONEncoder().encode(cache) else { return }
-        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: cacheURL, options: .atomic)
+        let folder = cacheURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Written 0600 from the start: it quotes the conversations.
+        let temp = folder.appendingPathComponent("." + cacheURL.lastPathComponent + ".tmp")
+        unlink(temp.path)
+        guard FileManager.default.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+        _ = rename(temp.path, cacheURL.path)
     }
 
     /// Newest first. `history`: as far back as 기록 by day goes. `only`: one of `sessions`, the others' logs kept.
@@ -130,7 +143,7 @@ actor ActivityEvents {
         let beforeCount = logs.count
         logs = logs.filter { files.contains($0.key) }
         if logs.count != beforeCount { dirty = true }
-        if dirty { saveCache() }
+        if dirty { saveCache(now: now) }
         reading.events.sort(by: Self.newer)
         return reading
     }

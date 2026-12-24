@@ -21,6 +21,7 @@ struct ActivityEventsChecks {
         await gemini()
         await pieces()
         await history()
+        await cache()
         print("ActivityEventsChecks passed")
     }
 
@@ -296,6 +297,33 @@ struct ActivityEventsChecks {
         precondition(end.events.reversed().map(\.text) == ["가까운", "가까운 끝", "추가", "추가 끝", "맨 끝", "맨 끝 끝"] && end.since == since)
     }
     /// 기록 by day: past the newest 200 and the 7 days of `/activity`, of one session or of all.
+    static func cache() async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("a.jsonl"), cache = folder.appendingPathComponent("cache.json")
+        try! Data("{}".utf8).write(to: cache)
+        write([user("지난 말")], to: file)
+        let events = ActivityEvents(cacheURL: cache)
+        let sessions: [ActivityEvents.Session] = [.init(id: "claude:a", agent: .claude, title: "a", source: .claude(file))]
+        func saved() -> String { (try? String(contentsOf: cache, encoding: .utf8)) ?? "" }
+        _ = await events.read(sessions, history: true)
+        precondition(saved().contains("지난 말"))
+        let mode = try? FileManager.default.attributesOfItem(atPath: cache.path)[.posixPermissions] as? Int
+        precondition(mode == 0o600, "only its owner reads what the conversations say: \(mode ?? 0)")
+
+        let later = Date().addingTimeInterval(ActivityEvents.historyKept + 60)
+        write([user("다음 말")], to: file)
+        try! FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
+        _ = await events.read(sessions, history: true, now: later)
+        precondition(!saved().contains("지난 말"), "older than 기록 goes back: not kept on disk")
+
+        await events.forget()
+        precondition(!FileManager.default.fileExists(atPath: cache.path), "no phone left: no cache")
+        let after = await events.read(sessions, history: true)
+        precondition(after.events.map(\.text) == ["지난 말"], "read anew from the conversation: \(after.events.map(\.text))")
+    }
+
     static func history() async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

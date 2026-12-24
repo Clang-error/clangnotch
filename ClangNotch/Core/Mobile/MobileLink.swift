@@ -90,6 +90,7 @@ final class MobileLink: ObservableObject {
     private func start() {
         guard pathMonitor == nil else { return }
         devices = Self.loadDevices()
+        if devices.isEmpty { forgetEvents() }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { MobileLink.shared.listen() } }
@@ -101,7 +102,10 @@ final class MobileLink: ObservableObject {
         MobilePrompts.shared.syncWithSettings()
     }
 
+    private func forgetEvents() { Task { await ActivityEvents.shared.forget() } }
+
     private func stop() {
+        forgetEvents()
         MobileLiveActivity.shared.stop()
         MobilePrompts.shared.syncWithSettings()
         pathMonitor?.cancel()
@@ -145,6 +149,7 @@ final class MobileLink: ObservableObject {
         devices.removeAll { $0.id == device.id }
         Self.saveDevices(devices)
         guard devices.isEmpty else { return }
+        forgetEvents()
         // Only a phone undoes these.
         MobileMacControl.shared.stopCaffeinate()
         DisplayBrightness.shared.undim()
