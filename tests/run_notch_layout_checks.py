@@ -58,6 +58,7 @@ struct DismissPill: View {
     func resetClosedJellyReveal() {}
     // Nothing else holds the dropdown here, so restoring it means closing it.
     func restorePeek() { notchVM.close() }
+    func questionDropped() {}
 '''
 dropdowns = (root / "ClangNotch/Views/Notch/AgentDropdownViews.swift").read_text()
 # The question's go button: the real one, for its height.
