@@ -1,7 +1,9 @@
 import AppKit
+import Network
 import UserNotifications
 
-/// Asks GitHub for the latest release at launch and once a day; a newer one is downloaded and
+/// Asks GitHub for the latest release at launch and once a day, and again after a failure when the
+/// network returns or the Mac wakes (`UpdateSchedule`); a newer one is downloaded and
 /// checked in the background (`UpdateInstaller`). A beta copy looks at the newest release of
 /// either kind; a release copy is only ever told about releases.
 @MainActor
@@ -34,6 +36,13 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     nonisolated private static let readyCategory = "clangnotch-update-ready"
     nonisolated private static let installAction = "install"
     private var timer: Timer?
+    private var schedule = UpdateSchedule()
+    private var online = true
+    private var pathMonitor: NWPathMonitor?
+    private var wakeObserver: NSObjectProtocol?
+    private var retryTimer: Timer?
+    /// The network is seldom up yet at the wake itself.
+    private static let wakeDelay: TimeInterval = 10
     private var autoInstallTimer: Timer?
     private var wasQuiet = false
 
@@ -89,6 +98,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     func syncWithSettings() {
         timer?.invalidate()
         timer = nil
+        watchForRetry(AppSettings.shared.checkForUpdates)
         guard AppSettings.shared.checkForUpdates else {
             availableVersion = nil
             readyVersion = nil
@@ -101,10 +111,52 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             actions: [UNNotificationAction(identifier: Self.installAction,
                                            title: L("재시작해서 업데이트", "Restart to Update"))],
             intentIdentifiers: [])])
-        timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in
+        timer = Timer.scheduledTimer(withTimeInterval: UpdateSchedule.day, repeats: true) { _ in
             Task { @MainActor in await UpdateChecker.shared.check() }
         }
         Task { await check() }
+    }
+
+    private func watchForRetry(_ on: Bool) {
+        guard on else {
+            pathMonitor?.cancel()
+            pathMonitor = nil
+            online = true
+            if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+            wakeObserver = nil
+            retryTimer?.invalidate()
+            retryTimer = nil
+            return
+        }
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            MainActor.assumeIsolated {
+                let checker = UpdateChecker.shared
+                checker.online = path.status == .satisfied
+                checker.checkIfDue()
+            }
+        }
+        monitor.start(queue: .main)
+        pathMonitor = monitor
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.wakeDelay) { UpdateChecker.shared.checkIfDue() }
+            }
+    }
+
+    private func checkIfDue() {
+        guard AppSettings.shared.checkForUpdates, online, retryTimer == nil, let wait = schedule.wait() else { return }
+        guard wait > 0 || isChecking else {
+            Task { await check() }
+            return
+        }
+        retryTimer = Timer.scheduledTimer(withTimeInterval: max(wait, 60), repeats: false) { _ in
+            MainActor.assumeIsolated {
+                UpdateChecker.shared.retryTimer = nil
+                UpdateChecker.shared.checkIfDue()
+            }
+        }
     }
 
     /// Asks GitHub now, with 자동으로 받기 off too; off, a newer version is shown, not fetched.
@@ -125,9 +177,11 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         guard let json = found, let tag = json["tag_name"] as? String else {
             checkFailed = true
             upToDate = false
+            schedule.finished(answered: false, online: online)
             return
         }
         checkFailed = false
+        schedule.finished(answered: true, online: online)
         let automatic = AppSettings.shared.checkForUpdates
         guard automatic || manual else { return }
 

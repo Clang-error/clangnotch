@@ -269,6 +269,7 @@ checks = [
                     "ClangNotch/Core/Helpers/DisclaimedLaunch.swift"], ""),
     ("TrayManagerChecks", ["ClangNotch/Core/Tray/TrayManager.swift", "ClangNotch/Core/Tray/TrayOptionScanner.swift",
                            "ClangNotch/Core/Tray/TrayProcess.swift", "ClangNotch/Core/Helpers/DisclaimedLaunch.swift"], L),
+    ("UpdateScheduleChecks", ["ClangNotch/Core/Update/UpdateSchedule.swift"], ""),
     ("UpdateInstallerChecks", ["ClangNotch/Core/Update/UpdateInstaller.swift", "ClangNotch/Core/Update/AppVersion.swift"],
      "enum UpdateChecker { static func isNewer(_ a: String, than b: String) -> Bool { AppVersion(a) > AppVersion(b) } }\n"),
     ("ClipboardImagesChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
