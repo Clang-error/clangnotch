@@ -144,11 +144,22 @@ struct MobileTransportChecks {
         let pair = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "POST", path: MobileServer.pairPath, body: Data("{}".utf8))
         precondition(pair?.status == 200, "pairing needs no token")
 
+        let refused = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "POST", path: MobileServer.photoPath, token: "removed",
+                                              body: Data(repeating: 1, count: MobilePhoto.maxBytes))
+        precondition(refused?.status == 401, "a removed phone hears so, its photo half sent: \(refused?.status ?? 0)")
+
         let idle = (0..<MobileServer.connectionsAtOnce).map { _ in connected(port) }
         try? await Task.sleep(for: .seconds(0.5))
-        let over = await firstLine(port, "GET /status HTTP/1.1\r\n\r\n")
+        let status = "GET /status HTTP/1.1\r\nAuthorization: Bearer paired\r\n\r\n"
+        let among = await firstLine(port, status)
+        precondition(among.contains(" 200 "), "strangers' connections keep no phone out: \(among)")
+        let half = Array(head("/prompt", 10, token: "paired").utf8)
+        let phones = (0..<MobileServer.connectionsAtOnce).map { _ in connected(port) }
+        for one in phones { _ = half.withUnsafeBytes { write(one, $0.baseAddress, $0.count) } }
+        try? await Task.sleep(for: .seconds(1))
+        let over = await firstLine(port, status)
         precondition(over.isEmpty, "no more connections than its most: \(over)")
-        idle.forEach { close($0) }
+        (idle + phones).forEach { close($0) }
         let after = await answers(port)
         precondition(after, "it answers again once they are gone")
         server.stop()
@@ -183,24 +194,27 @@ struct MobileTransportChecks {
     /// Whether the server answers within 8 seconds.
     static func answers(_ port: UInt16) async -> Bool {
         for _ in 0..<40 {
-            if let reply = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "GET", path: "/status") { return reply.status == 200 }
+            if let reply = try? await MacHTTP.send(host: "127.0.0.1", port: port, method: "GET", path: "/status", token: "paired") { return reply.status == 200 }
             try? await Task.sleep(for: .seconds(0.2))
         }
         return false
     }
 
-    /// A socket listening on a free port.
+    /// A socket listening on a free port, below those the system hands out: another program could be
+    /// given one of them while it is free here.
     static func taken() -> (socket: Int32, port: UInt16) {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                precondition(bind(listener, $0, length) == 0 && listen(listener, 4) == 0 && getsockname(listener, $0, &length) == 0)
+        let length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let isBound = (0..<100).contains { _ in
+            address.sin_port = UInt16.random(in: 20_000..<49_000).bigEndian
+            return withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, length) == 0 }
             }
         }
+        precondition(isBound && listen(listener, 4) == 0)
         return (listener, UInt16(bigEndian: address.sin_port))
     }
 }

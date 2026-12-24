@@ -32,6 +32,7 @@ final class MobileServer {
     /// The phone's longest wait, a video's: a reply no one reads would hold its connection for good.
     static let sendLimit: TimeInterval = 180
     static let photosAtOnce = 4
+    /// When full, one that hasn't shown a paired phone's token makes room.
     static let connectionsAtOnce = 64
     /// The one path without a token.
     static let pairPath = "/pair"
@@ -83,9 +84,16 @@ final class MobileServer {
         }
         let answer = onRequest, allows = allows
         listener.newConnectionHandler = { [weak self] connection in
-            guard let self, let answer, self.connections.count < Self.connectionsAtOnce else { connection.cancel(); return }
+            guard let self, let answer else { connection.cancel(); return }
+            if self.connections.count >= Self.connectionsAtOnce {
+                guard let stranger = self.connections.values.filter({ !$0.isPhone }).min(by: { $0.began < $1.began }) else {
+                    connection.cancel()
+                    return
+                }
+                stranger.finish()
+            }
             let handler = MobileConnection(connection: connection, queue: self.queue, answer: answer, allows: allows, photosComing: { [weak self] in
-                self?.connections.values.count { $0.takesPhoto } ?? 0
+                self?.connections.values.count { $0.isPhone && $0.takesPhoto } ?? 0
             }, onComplete: { [weak self] handler in
                 self?.connections.removeValue(forKey: ObjectIdentifier(handler))
             })
@@ -158,8 +166,16 @@ private final class MobileConnection: @unchecked Sendable {
     private let onComplete: (MobileConnection) -> Void
     private var buffer = Data()
     private var header: (method: String, path: String, bearer: String?, ifNoneMatch: String?, length: Int)?
+    let began = DispatchTime.now()
+    /// It showed a paired phone's token.
+    private(set) var isPhone = false
     /// The token is being checked; nothing more is read meanwhile.
     private var checking = false
+    /// Turned away with its body still coming: closed on unread bytes, the phone would see a reset
+    /// and not the answer.
+    private var refused = false
+    private var said = false
+    private var peerDone = false
     private var answered = false
     private var finished = false
 
@@ -199,7 +215,8 @@ private final class MobileConnection: @unchecked Sendable {
                 self.process()
             }
             if error != nil || isComplete {
-                if !self.answered { self.finish() }
+                self.peerDone = true
+                if self.checking || self.answered { self.finishRefusal() } else { self.finish() }
                 return
             }
             if !self.checking { self.receive() }
@@ -217,12 +234,8 @@ private final class MobileConnection: @unchecked Sendable {
                 return
             }
             header = parsed
-            guard !takesPhoto || photosComing() <= MobileServer.photosAtOnce else {
-                reply(.status(503))
-                return
-            }
             buffer.removeSubrange(..<end.upperBound)
-            if buffer.count < parsed.length, parsed.path != MobileServer.pairPath, let allows {
+            if parsed.path != MobileServer.pairPath, let allows {
                 check(parsed.bearer, allows)
                 return
             }
@@ -246,14 +259,23 @@ private final class MobileConnection: @unchecked Sendable {
             self?.queue.async {
                 guard let self, !self.finished, !self.answered else { return }
                 self.checking = false
-                if !allowed { self.reply(.status(401)) }
-                self.receive()
+                self.isPhone = allowed
+                if !allowed {
+                    self.reply(.status(401))
+                } else if self.takesPhoto, self.photosComing() > MobileServer.photosAtOnce {
+                    self.reply(.status(503))
+                } else {
+                    self.process()
+                }
+                if self.peerDone, !self.answered { return self.finish() }
+                if !self.peerDone { self.receive() }
             }
         }
     }
 
     private func reply(_ response: MobileServer.Response) {
         answered = true
+        refused = true
         buffer = Data()
         send(response)
     }
@@ -267,12 +289,26 @@ private final class MobileConnection: @unchecked Sendable {
         data += Data("Content-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
         data += body
         queue.asyncAfter(deadline: .now() + MobileServer.sendLimit) { [weak self] in self?.finish() }
-        connection.send(content: data, completion: .contentProcessed { [weak self] _ in
-            self?.queue.async { self?.finish() }
+        guard refused else {
+            connection.send(content: data, completion: .contentProcessed { [weak self] _ in
+                self?.queue.async { self?.finish() }
+            })
+            return
+        }
+        queue.asyncAfter(deadline: .now() + MobileServer.idleLimit) { [weak self] in self?.finish() }
+        connection.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+            self?.queue.async {
+                self?.said = true
+                self?.finishRefusal()
+            }
         })
     }
 
-    private func finish() {
+    private func finishRefusal() {
+        if refused, said, peerDone { finish() }
+    }
+
+    fileprivate func finish() {
         guard !finished else { return }
         finished = true
         connection.cancel()
