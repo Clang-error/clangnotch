@@ -123,7 +123,7 @@ struct ClaudeTurnReader {
         if name == Self.wrapUpTool {
             state.pendingInputRequests.removeAll { $0.isWrapUp && $0.id != id }
             let shown = state.pendingInputRequests.contains { $0.id == id }
-            state.stagedWrapUp = context.dismissed.contains(id) || shown ? nil : ClaudeInputRequest.wrapUp(id: id, input: input)
+            state.stagedWrapUp = context.dismissed.contains(id) || shown ? nil : ClaudeInputRequest.wrapUp(id: id, input: input, askedAt: context.at ?? context.now)
         }
 
         guard !state.activeTools.contains(where: { $0.id == id }) else { return }
@@ -135,7 +135,7 @@ struct ClaudeTurnReader {
         tool.call = ClaudeToolCall(name: name, input: input)
         state.activeTools.append(tool)
         if name == Self.questionTool, !context.dismissed.contains(id) {
-            state.pendingInputRequests.append(ClaudeInputRequest(id: id, input: input))
+            state.pendingInputRequests.append(ClaudeInputRequest(id: id, input: input, askedAt: context.at ?? context.now))
         }
     }
 

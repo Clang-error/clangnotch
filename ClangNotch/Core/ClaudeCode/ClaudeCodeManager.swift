@@ -38,8 +38,10 @@ final class ClaudeCodeManager: ObservableObject {
         availableSessions.filter { sessionStates[$0.id]?.isAwaitingInput == true }
     }
 
+    /// Oldest first, as Codex's and Gemini's; next-step boxes after the questions.
     var pendingInputRequests: [ClaudeInputRequest] {
         availableSessions.flatMap { sessionStates[$0.id]?.pendingInputRequests ?? [] }
+            .sorted { ($0.isWrapUp ? 1 : 0, $0.askedAt, $0.id) < ($1.isWrapUp ? 1 : 0, $1.askedAt, $1.id) }
     }
 
     private var lastActivityTime: Date = Date.distantPast
@@ -1335,7 +1337,7 @@ final class ClaudeCodeManager: ObservableObject {
 
         if notificationType != "permission_prompt" {
             let id = sessionState.activeTools.first?.id ?? "notification"
-            sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil))
+            sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil, askedAt: Date()))
             sessionStates[sessionId] = sessionState
             syncStateIfSelected(sessionId)
             objectWillChange.send()
@@ -1630,7 +1632,7 @@ final class ClaudeCodeManager: ObservableObject {
             sessionState.isThinking = false
             if sessionState.turnStartTime == nil { sessionState.turnStartTime = now }
             if toolName == questionToolName, !dismissedInputRequestIDs.contains(tool.id) {
-                sessionState.pendingInputRequests.append(ClaudeInputRequest(id: tool.id, input: json["tool_input"]))
+                sessionState.pendingInputRequests.append(ClaudeInputRequest(id: tool.id, input: json["tool_input"], askedAt: now))
             }
         case "PostToolUse", "PostToolUseFailure":
             let toolId = json["tool_use_id"] as? String
@@ -1685,7 +1687,7 @@ final class ClaudeCodeManager: ObservableObject {
             if sessionState.isAwaitingInput { break }
             if type != "permission_prompt" {
                 let id = sessionState.activeTools.first?.id ?? "notification"
-                sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil))
+                sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil, askedAt: Date()))
                 break
             }
             sessionState.needsPermission = true

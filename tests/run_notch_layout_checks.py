@@ -31,6 +31,7 @@ struct DismissPill: View {
     var questionExpanded = false
     var questionDismissOpen = false
     var questionStep = 0
+    let questionDrafts = QuestionDrafts()
     var askingSessionOrigin: (label: SessionLabel, host: String?)? { nil }
     func clearQuestionNotice() {}
     var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
@@ -143,6 +144,8 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         "xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
         str(root / "ClangNotch/Models/NotchSizing.swift"),
         str(root / "ClangNotch/Models/NotchViewModel.swift"),
+        str(root / "ClangNotch/Models/QuestionQueue.swift"),
+        str(root / "ClangNotch/Models/QuestionDraft.swift"),
         str(root / "ClangNotch/Shared/Models/CodexModels.swift"),
         str(root / "ClangNotch/Shared/Models/GeminiModels.swift"),
         str(root / "ClangNotch/Shared/Models/AgentInputModels.swift"),

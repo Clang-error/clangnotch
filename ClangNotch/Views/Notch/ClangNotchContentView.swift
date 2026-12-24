@@ -86,6 +86,8 @@ struct ClangNotchContentView: View {
     @State private var codexInputRequest: CodexInputRequest?
     @State private var claudeInputRequest: ClaudeInputRequest?
     @State private var geminiInputRequest: GeminiInputRequest?
+    @State private var questionQueue = QuestionQueue()
+    @State private var questionDrafts = QuestionDrafts()
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @State private var showChatQuestionNotice = false
     @State private var chatQuestionItem: ChatQuestionCenter.Item?
@@ -305,8 +307,9 @@ struct ClangNotchContentView: View {
     private var claudeAwaitingSessions: [ClaudeSession] { shown(claudeCodeManager.sessionsAwaitingInput) }
 
     private var claudeQuestions: [ClaudeInputRequest] {
-        hiddenSessions.isEmpty ? claudeCodeManager.pendingInputRequests
-            : claudeSessions.flatMap { claudeCodeManager.sessionStates[$0.id]?.pendingInputRequests ?? [] }
+        let hiding = Set(claudeCodeManager.sessionStates.filter { hiddenSessions.contains($0.key) }
+            .flatMap { $0.value.pendingInputRequests.map(\.id) })
+        return hiding.isEmpty ? claudeCodeManager.pendingInputRequests : claudeCodeManager.pendingInputRequests.filter { !hiding.contains($0.id) }
     }
 
     private var codexStates: [String: CodexState] { shown(codexManager.sessionStates) }
@@ -1092,19 +1095,10 @@ struct ClangNotchContentView: View {
                     }
                 }
                 .onChange(of: claudeQuestions, initial: true) { old, requests in
-                    if let request = requests.first, request != claudeInputRequest {
-                        // `old == requests` is the launch pass: a question already waiting stays quiet.
-                        // A next-step box comes seconds before its turn's end, which plays the
-                        // done sound; chiming for the box too made every such turn ring twice.
-                        if old != requests, request.id != claudeInputRequest?.id, !request.isWrapUp {
-                            let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
-                            NotchSounds.playAttention(for: sessionId)
-                        }
-                        triggerClaudeInputNotice(request)
-                    } else if requests.isEmpty, claudeInputRequest != nil {
-                        claudeInputRequest = nil
-                        triggerNextInputNotice()
-                    }
+                    // A next-step box comes seconds before its turn's end, which plays the
+                    // done sound; chiming for the box too made every such turn ring twice.
+                    chimeForNew(requests.filter { !$0.isWrapUp }, after: old) { claudeSessionId(asking: $0) }
+                    questionsChanged()
                 }
                 .onChange(of: codexManager.answerDelivery) { _, delivery in
                     answerDeliveryChanged(delivery)
@@ -1112,27 +1106,14 @@ struct ClangNotchContentView: View {
                 .onChange(of: codexQuestions, initial: true) { old, requests in
                     // First, so the question's dropdown turns into the answer's instead of folding.
                     answerDeliveryChanged(codexManager.answerDelivery)
-                    if let request = requests.first, request != codexInputRequest {
-                        if old != requests, request.id != codexInputRequest?.id {
-                            let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
-                            NotchSounds.playAttention(for: sessionId)
-                        }
-                        triggerCodexInputNotice(request)
-                    } else if requests.isEmpty, codexInputRequest != nil {
-                        codexInputRequest = nil
-                        triggerNextInputNotice()
+                    chimeForNew(requests, after: old) { request in
+                        codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
                     }
+                    questionsChanged()
                 }
                 .onChange(of: geminiQuestions, initial: true) { old, requests in
-                    if let request = requests.first, request != geminiInputRequest {
-                        if old != requests, request.id != geminiInputRequest?.id {
-                            NotchSounds.playAttention(for: geminiSessionId(asking: request))
-                        }
-                        triggerGeminiInputNotice(request)
-                    } else if requests.isEmpty, geminiInputRequest != nil {
-                        geminiInputRequest = nil
-                        triggerNextInputNotice()
-                    }
+                    chimeForNew(requests, after: old) { geminiSessionId(asking: $0) }
+                    questionsChanged()
                 }
                 .onChange(of: chatQuestionSyncKey) { _, key in
                     chatQuestionCenter.sync(
@@ -2433,7 +2414,8 @@ struct ClangNotchContentView: View {
         if settings.showSourceCodex, let request = codexQuestions.first {
             let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
             NotchSection(title: "NEEDS YOU", agent: .codex, rail: NotchPalette.waiting, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
+                                    questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
                                     onSubmit: codexQuestionAnswer(for: request),
                                     openTitle: sessionId.map { openTitle(.codex, $0) },
                                     onOpen: sessionId.map { id in {
@@ -2450,7 +2432,8 @@ struct ClangNotchContentView: View {
         if let request = geminiQuestions.first {
             let sessionId = geminiSessionId(asking: request)
             NotchSection(title: "NEEDS YOU", agent: .gemini, rail: NotchPalette.waiting, onDismiss: { geminiManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
+                                    questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
                                     onSubmit: geminiQuestionAnswer(for: request),
                                     openTitle: sessionId.map { geminiOpenTitle(request, $0) },
                                     onOpen: sessionId.map { id in {
@@ -2493,7 +2476,8 @@ struct ClangNotchContentView: View {
         if settings.showSourceClaudeCode, let request = claudeQuestions.first {
             let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
             NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
+                                    questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
                                     onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
                                         : claudeQuestionAnswer(for: request),
                                     openTitle: sessionId.map { openTitle(.claude, $0) },
@@ -2553,7 +2537,7 @@ struct ClangNotchContentView: View {
                                   : L("질문", "Question"),
                               accent: NotchPalette.waiting, side: wingSide, dismissOpen: $questionDismissOpen,
                               scale: wrapUp ? 1 : questionScale,
-                              onDismiss: { dismissQuestionNotice() }, onClear: { clearQuestionNotice() })
+                              onDismiss: { foldQuestion() }, onClear: { clearQuestionNotice() })
             } else if showChatQuestionNotice, let item = chatQuestionItem {
                 AskPeekHeader(agent: item.agent,
                               title: L("확인 필요", "Needs reply"),
@@ -2891,7 +2875,8 @@ struct ClangNotchContentView: View {
 
             if let request = codexInputRequest {
                 ScrollView(.vertical) {
-                    QuestionOptionsView(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
+                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
+                                        questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
                                         onSubmit: codexQuestionAnswer, goTitle: askingSessionOpenTitle,
                                         goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 })
@@ -2900,7 +2885,8 @@ struct ClangNotchContentView: View {
                 .scrollIndicators(.never)
             } else if let request = geminiInputRequest {
                 ScrollView(.vertical) {
-                    QuestionOptionsView(questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
+                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
+                                        questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
                                         onSubmit: geminiQuestionAnswer, goTitle: askingSessionOpenTitle,
                                         goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 }, allowsCustom: askingAllowsCustom)
@@ -2909,7 +2895,8 @@ struct ClangNotchContentView: View {
                 .scrollIndicators(.never)
             } else if let request = claudeInputRequest {
                 ScrollView(.vertical) {
-                    QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
+                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
+                                        questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
                                         onSubmit: claudeQuestionAnswer, goTitle: askingSessionOpenTitle,
                                         goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
                                         onStep: { questionStep = $0 }, allowsCustom: true)
@@ -2956,6 +2943,7 @@ struct ClangNotchContentView: View {
     }
 
     private struct QuestionOptionsView: View {
+        @ObservedObject var draft = QuestionDraft()
         let questions: [AgentInputQuestion]
         let sourceName: String
         let accentColor: Color
@@ -2972,17 +2960,12 @@ struct ClangNotchContentView: View {
         var allowsCustom = false
         @Environment(\.notchTyping) private var notchTyping
         @State private var typingID = UUID()
-        /// Picks per question; `Self.custom` stands for the typed answer.
-        @State private var picks: [Int: Set<Int>] = [:]
-        @State private var customText: [Int: String] = [:]
         @State private var editing: Int?
         @FocusState private var fieldFocused: Bool
-        private static let custom = -1
-        @State private var step = 0
         @State private var advancing = false
 
         private var canSend: Bool {
-            questions.indices.allSatisfy { picks[$0]?.isEmpty == false }
+            questions.indices.allSatisfy { draft.picks[$0]?.isEmpty == false }
         }
 
         var body: some View {
@@ -2993,9 +2976,9 @@ struct ClangNotchContentView: View {
                     ZStack(alignment: .topLeading) {
                         ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
                             questionBlock(question, index: index)
-                                .opacity(index == step ? 1 : 0)
-                                .allowsHitTesting(index == step)
-                                .accessibilityHidden(index != step)
+                                .opacity(index == draft.step ? 1 : 0)
+                                .allowsHitTesting(index == draft.step)
+                                .accessibilityHidden(index != draft.step)
                         }
                     }
                 } else {
@@ -3013,8 +2996,8 @@ struct ClangNotchContentView: View {
                 footer
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onAppear { onStep?(step) }
-            .onChange(of: step) { _, now in onStep?(now) }
+            .onAppear { onStep?(draft.step) }
+            .onChange(of: draft.step) { _, now in onStep?(now) }
             // The keyboard goes back with the question (answered, folded, replaced).
             .onDisappear { if editing != nil { notchTyping(false, typingID) } }
         }
@@ -3036,7 +3019,7 @@ struct ClangNotchContentView: View {
                 VStack(alignment: .leading, spacing: 5 * scale) {
                     ForEach(Array(question.options.enumerated()), id: \.offset) { optionIndex, option in
                         if onSubmit != nil {
-                            optionButton(option, picked: picks[index]?.contains(optionIndex) == true,
+                            optionButton(option, picked: draft.picks[index]?.contains(optionIndex) == true,
                                          multiSelect: question.multiSelect) {
                                 pick(optionIndex, in: index, multiSelect: question.multiSelect)
                             }
@@ -3060,15 +3043,15 @@ struct ClangNotchContentView: View {
         }
 
         private func customRow(_ index: Int, multiSelect: Bool) -> some View {
-            let picked = picks[index]?.contains(Self.custom) == true
-            let text = customText[index] ?? ""
+            let picked = draft.picks[index]?.contains(QuestionDraft.custom) == true
+            let text = draft.customText[index] ?? ""
             return HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
                 Image(systemName: picked ? (multiSelect ? "checkmark.square.fill" : "checkmark.circle.fill") : "pencil")
                     .font(.system(size: 12 * scale, weight: .medium))
                     .foregroundColor(picked ? accentColor : NotchPalette.ink.opacity(0.4))
                 if editing == index {
                     TextField(L("직접 입력", "Type an answer"),
-                              text: Binding(get: { customText[index] ?? "" }, set: { customText[index] = $0 }))
+                              text: Binding(get: { draft.customText[index] ?? "" }, set: { draft.customText[index] = $0 }))
                         .textFieldStyle(.plain)
                         .font(.system(size: 11.5 * scale, weight: .medium))
                         .foregroundColor(NotchPalette.ink)
@@ -3110,21 +3093,21 @@ struct ClangNotchContentView: View {
         }
 
         private func commitCustom(_ index: Int, multiSelect: Bool) {
-            let text = (customText[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = (draft.customText[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
-            customText[index] = text
+            draft.customText[index] = text
             stopTyping()
             if multiSelect {
-                picks[index, default: []].insert(Self.custom)
+                draft.picks[index, default: []].insert(QuestionDraft.custom)
             } else {
-                pick(Self.custom, in: index, multiSelect: false)
+                pick(QuestionDraft.custom, in: index, multiSelect: false)
             }
         }
 
         private var footer: some View {
             HStack(spacing: 8) {
-                if onSubmit != nil, step > 0 {
-                    Button { step -= 1 } label: {
+                if onSubmit != nil, draft.step > 0 {
+                    Button { draft.step -= 1 } label: {
                         Label(L("이전", "Back"), systemImage: "chevron.left")
                             .font(.system(size: 11.5 * scale, weight: .semibold))
                             .foregroundColor(NotchPalette.ink.opacity(0.75))
@@ -3165,10 +3148,10 @@ struct ClangNotchContentView: View {
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                 }
                 Spacer(minLength: 0)
-                if onSubmit != nil, questions.indices.contains(step), questions[step].multiSelect {
-                    let last = step == questions.count - 1
-                    let ready = picks[step]?.isEmpty == false && (!last || canSend)
-                    Button { if last { submit() } else { step += 1 } } label: {
+                if onSubmit != nil, questions.indices.contains(draft.step), questions[draft.step].multiSelect {
+                    let last = draft.step == questions.count - 1
+                    let ready = draft.picks[draft.step]?.isEmpty == false && (!last || canSend)
+                    Button { if last { submit() } else { draft.step += 1 } } label: {
                         Text(last ? L("보내기", "Send") : L("다음", "Next"))
                             .font(.system(size: 11.5 * scale, weight: .semibold))
                             .foregroundColor(ready ? .black : NotchPalette.ink.opacity(0.4))
@@ -3244,18 +3227,18 @@ struct ClangNotchContentView: View {
 
         private func pick(_ option: Int, in question: Int, multiSelect: Bool) {
             if multiSelect {
-                picks[question, default: []].formSymmetricDifference([option])
+                draft.picks[question, default: []].formSymmetricDifference([option])
                 return
             }
             // A second tap while the first pick is showing does nothing.
             guard !advancing else { return }
-            picks[question] = [option]
+            draft.picks[question] = [option]
             advancing = true
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(350))
                 advancing = false
                 if question < questions.count - 1 {
-                    step = question + 1
+                    draft.step = question + 1
                 } else {
                     submit()
                 }
@@ -3267,8 +3250,8 @@ struct ClangNotchContentView: View {
             var answers: [String: Any] = [:]
             for (index, question) in questions.enumerated() {
                 // The typed answer last, after the options picked with it.
-                let labels = (picks[index] ?? []).sorted { $0 == Self.custom ? false : $1 == Self.custom ? true : $0 < $1 }
-                    .map { $0 == Self.custom ? customText[index] ?? "" : question.options[$0].label }
+                let labels = (draft.picks[index] ?? []).sorted { $0 == QuestionDraft.custom ? false : $1 == QuestionDraft.custom ? true : $0 < $1 }
+                    .map { $0 == QuestionDraft.custom ? draft.customText[index] ?? "" : question.options[$0].label }
                 answers[question.question] = question.multiSelect ? labels : labels.first
             }
             onSubmit(answers)
@@ -3495,6 +3478,7 @@ struct ClangNotchContentView: View {
         if securityAlertItem?.isPreExecution != true { showSecurityAlertNotice = false }
         showChatQuestionNotice = false
         showQuestionNotice = false
+        questionQueue.foldAll(waitingQuestions)
         questionExpanded = false
         tetherNoticeTask?.cancel()
         tetherNotice = nil
@@ -3655,17 +3639,51 @@ struct ClangNotchContentView: View {
         showInputNotice(questions: request.questions)
     }
 
-    /// The one shown is over: another agent's that still waits, or none.
-    private func triggerNextInputNotice() {
-        if let request = claudeQuestions.first {
-            triggerClaudeInputNotice(request)
-        } else if settings.showSourceCodex, let request = codexQuestions.first {
-            triggerCodexInputNotice(request)
-        } else if let request = geminiQuestions.first {
-            triggerGeminiInputNotice(request)
-        } else {
-            dismissQuestionNotice()
+    private var waitingQuestions: [WaitingQuestion] {
+        claudeQuestions.map { WaitingQuestion(.claude, $0.id, askedAt: $0.askedAt, isNextStep: $0.isWrapUp) }
+            + (settings.showSourceCodex ? codexQuestions : []).map { WaitingQuestion(.codex, $0.id, askedAt: $0.askedAt) }
+            + geminiQuestions.map { WaitingQuestion(.gemini, $0.id, askedAt: $0.askedAt) }
+    }
+
+    /// Once as each comes, shown or waiting behind another. On launch `old` is the same list.
+    private func chimeForNew<Request: Identifiable>(_ requests: [Request], after old: [Request],
+                                                    session: (Request) -> String?) where Request.ID == String {
+        guard let new = requests.first(where: { request in !old.contains { $0.id == request.id } }) else { return }
+        NotchSounds.playAttention(for: session(new))
+    }
+
+    private func questionsChanged() {
+        let waiting = waitingQuestions
+        questionDrafts.keep(waiting.map(\.id))
+        questionQueue.update(waiting)
+        showQueuedQuestion()
+    }
+
+    private func showQueuedQuestion() {
+        guard let shown = questionQueue.shown else {
+            if showQuestionNotice { dismissQuestionNotice() }
+            return
         }
+        switch shown.agent {
+        case .claude:
+            guard let request = claudeQuestions.first(where: { $0.id == shown.request }),
+                  !showQuestionNotice || request != claudeInputRequest else { return }
+            triggerClaudeInputNotice(request)
+        case .codex:
+            guard let request = codexQuestions.first(where: { $0.id == shown.request }),
+                  !showQuestionNotice || request != codexInputRequest else { return }
+            triggerCodexInputNotice(request)
+        case .gemini:
+            guard let request = geminiQuestions.first(where: { $0.id == shown.request }),
+                  !showQuestionNotice || request != geminiInputRequest else { return }
+            triggerGeminiInputNotice(request)
+        }
+    }
+
+    /// Closed without an answer: it stays closed, and the next one waiting comes down.
+    private func foldQuestion() {
+        questionQueue.foldShown(waitingQuestions)
+        showQueuedQuestion()
     }
 
     private func triggerClaudeInputNotice(_ request: ClaudeInputRequest) {
@@ -3746,11 +3764,11 @@ struct ClangNotchContentView: View {
             } else {
                 codexManager.focusApp(for: session)
             }
-            dismissQuestionNotice()
+            foldQuestion()
         } else if let sessionId = geminiInputRequest.flatMap(geminiSessionId(asking:)) {
             geminiManager.releaseQuestion(sessionId)
             geminiManager.focusApp(for: sessionId)
-            dismissQuestionNotice()
+            foldQuestion()
         } else if let request = claudeInputRequest,
                   let session = claudeAwaitingSessions.first(where: {
                       claudeStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
@@ -3760,7 +3778,7 @@ struct ClangNotchContentView: View {
             } else {
                 claudeCodeManager.focusIDE(for: session)
             }
-            dismissQuestionNotice()
+            foldQuestion()
         } else {
             expandedMode = .ai
             resetClosedJellyReveal()
@@ -3786,7 +3804,7 @@ struct ClangNotchContentView: View {
         } else if let request = claudeInputRequest {
             claudeCodeManager.dismissInputRequest(id: request.id)
         }
-        dismissQuestionNotice()
+        foldQuestion()
     }
 
     private func chatQuestionDropdown(_ item: ChatQuestionCenter.Item) -> some View {

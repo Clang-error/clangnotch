@@ -11,7 +11,10 @@ struct S: Hashable {
     var notch = Notch.closed
     var queue = false          // permissionCenter.queue non-empty
     var showPerm = false
-    var question = false       // a pending question exists
+    var questions: [WaitingQuestion] = []
+    var turns = QuestionQueue()
+    var asking: WaitingQuestion.ID?  // the request the 질문 드롭다운 holds
+    var foldedQ: Set<WaitingQuestion.ID> = []  // closed by you without an answer
     var showQ = false
     var done = false           // doneNotice
     var pendingDone = false
@@ -44,6 +47,9 @@ enum E: String, CaseIterable {
     case permissionAnswered = "the permission is answered"
     case questionArrives = "a question arrives"
     case questionAnswered = "the question is answered"
+    case questionFolded = "you fold the question"
+    case otherQuestionArrives = "another agent's question arrives"
+    case otherQuestionAnswered = "the other agent's question is answered"
     case turnEnds = "a turn ends"
     case doneTimesOut = "the Done dropdown's time runs out"
     case tetherStarts = "tethering starts"
@@ -79,13 +85,14 @@ enum E: String, CaseIterable {
 }
 
 /// What an event belongs to; nil is the cursor, a key or the notch's own timing, in every run.
-enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing, answer }
+enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing, answer, otherQuestion }
 
 extension E {
     var part: Part? {
         switch self {
         case .permissionArrives, .permissionAnswered: .permission
-        case .questionArrives, .questionAnswered: .question
+        case .questionArrives, .questionAnswered, .questionFolded: .question
+        case .otherQuestionArrives, .otherQuestionAnswered: .otherQuestion
         case .turnEnds, .doneTimesOut: .done
         case .tetherStarts, .tetherTimesOut: .tether
         case .mediaStarts, .mediaTimesOut, .volumeRowComes, .volumeRowGoes, .mediaPinned, .pinnedCardCloses: .media
@@ -127,6 +134,8 @@ func collapse(_ s: inout S) {
 func closeNotch(_ s: inout S) {
     if s.alert != .held { s.showSec = false }
     s.showQ = false
+    s.foldedQ = Set(s.questions.map(\.id))
+    s.turns.foldAll(s.questions)
     s.tether = false
     collapse(&s)
 }
@@ -144,11 +153,10 @@ func open(_ s: inout S) {
     s.showSpeed = false
 }
 
-/// A question here is Claude's.
 func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm,
                     securityAlertShown: s.showSec && s.alert != .none, questionShown: s.showQ,
-                    claudeQuestion: s.question, codexQuestion: false, speed: s.showSpeed, tether: s.tether,
+                    claudeQuestion: s.asking?.agent == .claude, codexQuestion: s.asking?.agent == .codex, speed: s.showSpeed, tether: s.tether,
                     done: s.done, pendingDone: s.pendingDone, answer: s.answer, media: s.media, song: s.song)
 }
 
@@ -156,7 +164,7 @@ func notices(_ s: S) -> DropdownNotices {
 func drawn(_ s: S) -> DropdownNotice? {
     if s.showPerm { return .permission }
     if s.showSec, s.alert != .none { return .securityAlert }
-    if s.showQ { return .claudeQuestion }
+    if s.showQ { return s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion }
     if s.showSpeed { return .speed }
     if s.tether { return .tether }
     if s.done { return .done }
@@ -186,8 +194,36 @@ func handlePermissionQueue(_ s: inout S) {
 
 func showInputNotice(_ s: inout S) {
     s.showQ = true
-    guard notices(s).isInFront(.claudeQuestion) else { return }
-    peek(&s, for: .claudeQuestion)
+    let notice: DropdownNotice = s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion
+    guard notices(s).isInFront(notice) else { return }
+    peek(&s, for: notice)
+}
+
+func ask(_ agent: WaitingQuestion.Agent, _ s: inout S) {
+    s.questions.append(WaitingQuestion(agent, "", askedAt: Date(timeIntervalSince1970: Double(s.questions.count))))
+    questionsChanged(&s)
+}
+
+func answer(_ id: WaitingQuestion.ID, _ s: inout S) {
+    s.questions = s.questions.filter { $0.id != id }.enumerated()
+        .map { WaitingQuestion($1.id.agent, "", askedAt: Date(timeIntervalSince1970: Double($0))) }
+    questionsChanged(&s)
+}
+
+func questionsChanged(_ s: inout S) {
+    s.foldedQ.formIntersection(s.questions.map(\.id))
+    s.turns.update(s.questions)
+    showQueuedQuestion(&s)
+}
+
+func showQueuedQuestion(_ s: inout S) {
+    guard let shown = s.turns.shown else {
+        if s.showQ { dismissQuestionNotice(&s) }
+        return
+    }
+    guard !s.showQ || shown != s.asking else { return }
+    s.asking = shown
+    showInputNotice(&s)
 }
 
 func triggerSecurityAlertNotice(_ s: inout S) {
@@ -299,11 +335,22 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.queue else { return nil }
         s.queue = false; handlePermissionQueue(&s)
     case .questionArrives:
-        guard !s.question else { return nil }
-        s.question = true; showInputNotice(&s)
+        guard !s.questions.contains(where: { $0.id.agent == .claude }) else { return nil }
+        ask(.claude, &s)
+    case .otherQuestionArrives:
+        guard !s.questions.contains(where: { $0.id.agent == .codex }) else { return nil }
+        ask(.codex, &s)
     case .questionAnswered:
-        guard s.question else { return nil }
-        s.question = false; dismissQuestionNotice(&s)
+        guard let id = s.questions.first(where: { $0.id.agent == .claude })?.id else { return nil }
+        answer(id, &s)
+    case .otherQuestionAnswered:
+        guard let id = s.questions.first(where: { $0.id.agent == .codex })?.id else { return nil }
+        answer(id, &s)
+    case .questionFolded:
+        guard s.notch == .peeking, [.claudeQuestion, .codexQuestion].contains(drawn(s)), let asking = s.asking else { return nil }
+        s.foldedQ.insert(asking)
+        s.turns.foldShown(s.questions)
+        showQueuedQuestion(&s)
     case .turnEnds:
         guard s.notch != .open, !s.done, !s.pendingDone else { return nil }
         if notices(s).holdsDoneBack { s.pendingDone = true } else { showDoneNotice(&s) }
@@ -345,7 +392,7 @@ func step(_ s0: S, _ e: E) -> S? {
         guard !s.answer else { return nil }
         s.answer = true
         if s.fold == .none { peekAnswer(&s) }
-        if s.question { s.question = false; dismissQuestionNotice(&s) }
+        if let id = s.asking ?? s.questions.first?.id { answer(id, &s) }
     case .answerArrives:
         guard s.answer, !s.answerIn else { return nil }
         s.answerIn = true
@@ -450,6 +497,7 @@ func step(_ s0: S, _ e: E) -> S? {
     }
     if !s.media { s.volumeRow = false }
     if !s.answer { s.answerIn = false }
+    if !s.showQ { s.asking = nil }
     return s
 }
 
@@ -463,9 +511,12 @@ let rules: [(String, (S) -> Bool)] = [
      { s in s.alert != .held || s.alertFolded || (s.showSec && (s.notch != .closed || s.fold != .none || s.settle)) }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
-        let waiting = s.queue || (s.question && s.showQ) || s.pendingDone
+        let waiting = s.queue || s.showQ || s.pendingDone
         return !waiting || s.notch != .closed || s.fold != .none || s.settle
      }),
+    ("A question you didn't close is on screen or waits behind one that is",
+     { s in s.showQ || s.questions.allSatisfy { s.foldedQ.contains($0.id) } }),
+    ("A question you closed stays closed", { s in !s.showQ || !s.foldedQ.contains(s.asking!) }),
     ("A closed notch that has settled has no notice left set",
      { s in s.notch != .closed || s.fold != .none || s.settle || notices(s).next == nil }),
     ("A Done or player in front with the cursor away has its time running",
@@ -482,6 +533,11 @@ let rules: [(String, (S) -> Bool)] = [
 
 /// What a single event must do: the state before it, the event and the state after.
 let eventRules: [(String, (S, E, S) -> Bool)] = [
+    ("The question being answered isn't replaced by another",
+     { s, e, t in
+        guard s.showQ, let asking = s.asking, t.questions.contains(where: { $0.id == asking }) else { return true }
+        return [.questionFolded, .youLeave, .youCloseDirectly].contains(e) || t.showQ && t.asking == asking
+     }),
     ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",
      { _, e, t in ![.youOpen, .youOpenByShortcut].contains(e) || !(t.done || t.media || t.song || t.showSpeed) }),
     ("However the panel closes, only a held call stays set",

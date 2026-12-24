@@ -225,13 +225,14 @@ struct ClaudeMessage: Identifiable, Equatable {
 struct ClaudeInputRequest: Identifiable, Equatable {
     let id: String
     let questions: [AgentInputQuestion]
+    var askedAt = Date.distantPast
     /// The Claude desktop app's next-step box (`mcp__ccd_turn__wrap_up` with an `ask`). Its
     /// tool result comes back at once, so only the user's next message ends it.
     var isWrapUp = false
     var recap: String?
 
     /// nil for a plain recap.
-    static func wrapUp(id: String, input: Any?) -> ClaudeInputRequest? {
+    static func wrapUp(id: String, input: Any?, askedAt: Date = .distantPast) -> ClaudeInputRequest? {
         // Most boxes with a question carry no `blocked` at all; only `ask` marks one.
         guard let raw = input as? [String: Any], let ask = raw["ask"] as? String,
               !ask.isEmpty else { return nil }
@@ -243,6 +244,7 @@ struct ClaudeInputRequest: Identifiable, Equatable {
             AgentInputQuestion(header: "Next step", question: ask, options: options)
         ])
         request.isWrapUp = true
+        request.askedAt = askedAt
         request.recap = raw["recap"] as? String
         return request
     }
@@ -252,8 +254,9 @@ struct ClaudeInputRequest: Identifiable, Equatable {
         self.questions = questions
     }
 
-    init(id: String, input: Any?) {
+    init(id: String, input: Any?, askedAt: Date = .distantPast) {
         self.id = id
+        self.askedAt = askedAt
         let raw = input as? [String: Any]
         questions = (raw?["questions"] as? [[String: Any]] ?? []).compactMap { question in
             guard let text = question["question"] as? String else { return nil }
