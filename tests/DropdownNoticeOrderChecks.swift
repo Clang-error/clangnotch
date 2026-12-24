@@ -57,7 +57,7 @@ struct DropdownNoticeOrderChecks {
             (\.chatQuestionShown, true, true, true, true, .chatQuestion),
             (\.speed, false, true, true, false, .speed),
             (\.tether, false, true, false, false, .tether),
-            (\.done, false, false, true, true, .done),
+            (\.done, false, true, true, true, .done),
             (\.pendingDone, false, false, false, false, .pendingDone),
             (\.answer, false, false, false, true, .answer),
             (\.media, false, false, false, true, .media),

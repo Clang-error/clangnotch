@@ -67,8 +67,8 @@ struct DropdownNotices {
     /// Its dropdown stays down until answered or dismissed.
     var waitsOnAnswer: Bool { permissionShown || securityAlertShown || questionShown || chatQuestionShown }
 
-    /// A Done that comes now waits behind these (`pendingDone`) instead of dropping over them.
-    var holdsDoneBack: Bool { permissionWaiting || waitsOnAnswer || speed || tether }
+    /// A Done that comes now waits behind these (`pendingDone`), another Done too, instead of dropping over them.
+    var holdsDoneBack: Bool { permissionWaiting || waitsOnAnswer || speed || tether || done }
 
     /// Tethering doesn't drop over these, and when it goes while one is down that one owns the
     /// dropdown, so tethering leaves it alone.

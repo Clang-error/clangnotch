@@ -227,6 +227,7 @@ checks = [
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
                               "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("NotchDropdownModelChecks", ["ClangNotch/Shared/Notch/DropdownNotices.swift", "ClangNotch/Models/QuestionQueue.swift"], ""),
+    ("DoneQueueChecks", ["ClangNotch/Models/DoneQueue.swift"], ""),
     ("QuestionQueueChecks", ["ClangNotch/Models/QuestionQueue.swift"], ""),
     ("ChatQuestionChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
     ("CodexActivityScanChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),

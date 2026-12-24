@@ -249,8 +249,8 @@ func dismissQuestionNotice(_ s: inout S) {
 
 func showDoneNotice(_ s: inout S) {
     s.done = true
-    peek(&s, for: .done)
-    s.doneClock = true
+    if notices(s).isInFront(.done) { peek(&s, for: .done) }
+    s.doneClock = !s.hovered
 }
 
 func dismissDoneNotice(_ s: inout S) {
@@ -310,7 +310,7 @@ func restorePeek(_ s: inout S) {
     case .tether: peek(&s, for: .tether)
     case .done:
         peek(&s, for: .done)
-        if !s.hovered { s.doneClock = true }
+        s.doneClock = !s.hovered
     case .pendingDone:
         let stale = s.pendingStale
         s.pendingDone = false
@@ -352,7 +352,7 @@ func step(_ s0: S, _ e: E) -> S? {
         s.turns.foldShown(s.questions)
         showQueuedQuestion(&s)
     case .turnEnds:
-        guard s.notch != .open, !s.done, !s.pendingDone else { return nil }
+        guard s.notch != .open, !s.pendingDone else { return nil }
         if notices(s).holdsDoneBack { s.pendingDone = true } else { showDoneNotice(&s) }
     case .doneTimesOut:
         guard s.done, s.doneClock, s.fold != .done else { return nil }
@@ -519,6 +519,8 @@ let rules: [(String, (S) -> Bool)] = [
     ("A question you closed stays closed", { s in !s.showQ || !s.foldedQ.contains(s.asking!) }),
     ("A closed notch that has settled has no notice left set",
      { s in s.notch != .closed || s.fold != .none || s.settle || notices(s).next == nil }),
+    ("A Done under the cursor doesn't fold",
+     { s in s.notch != .peeking || !s.hovered || drawn(s) != .done || !s.doneClock }),
     ("A Done or player in front with the cursor away has its time running",
      { s in
         guard s.notch == .peeking, !s.hovered else { return true }
@@ -538,6 +540,7 @@ let eventRules: [(String, (S, E, S) -> Bool)] = [
         guard s.showQ, let asking = s.asking, t.questions.contains(where: { $0.id == asking }) else { return true }
         return [.questionFolded, .youLeave, .youCloseDirectly].contains(e) || t.showQ && t.asking == asking
      }),
+    ("A Done waits behind the one that shows", { s, e, t in e != .turnEnds || !s.done || t.pendingDone }),
     ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",
      { _, e, t in ![.youOpen, .youOpenByShortcut].contains(e) || !(t.done || t.media || t.song || t.showSpeed) }),
     ("However the panel closes, only a held call stays set",

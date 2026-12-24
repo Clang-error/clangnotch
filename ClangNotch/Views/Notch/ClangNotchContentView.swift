@@ -140,7 +140,7 @@ struct ClangNotchContentView: View {
     /// itself, which opens the notch.
     @State private var housingWatch: Task<Void, Never>?
     @State private var doneNoticeTask: Task<Void, Never>?
-    @State private var pendingDoneNotice: DoneNotice?
+    @State private var doneQueue = DoneQueue<DoneNotice>()
     /// 트레이 shows a script's output, check or options beside its list: the notch widens.
     @State private var trayPaneOpen = false
     /// Files carried near the closed notch: 트레이's drop dropdown is down.
@@ -221,7 +221,7 @@ struct ClangNotchContentView: View {
 
     /// An agent's finish (a failed shell rides it), or a 트레이 script's end: one dropdown and one
     /// place in `DropdownNotices` for both.
-    private struct DoneNotice: Equatable {
+    private struct DoneNotice: Equatable, QueuedFinish {
         struct AgentDone: Equatable {
             let source: DoneFlash.Source
             let turn: CompletedTurn
@@ -237,6 +237,21 @@ struct ClangNotchContentView: View {
 
         var agent: AgentDone? { if case .agent(let done) = content { done } else { nil } }
         var failure: ShellFailure? { agent?.failure }
+
+        var source: String {
+            switch content {
+            case .agent(let done): Self.source(done.source, done.turn.sessionId)
+            case .script(let end): end.scriptPath
+            }
+        }
+        var isFailure: Bool {
+            switch content {
+            case .agent(let done): done.failure != nil
+            case .script(let end): end.failed
+            }
+        }
+
+        static func source(_ agent: DoneFlash.Source, _ sessionId: String) -> String { "\(agent):\(sessionId)" }
     }
 
     private static let shellFailureRed = NotchPalette.danger
@@ -937,6 +952,9 @@ struct ClangNotchContentView: View {
                 fileDropRunStarted(path)
             }
             .onReceive(trayManager.$wingRuns) { scriptWingRuns = $0 }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
+                if !doneQueue.isEmpty { dropOpenedFinishes() }
+            }
             // Folded by another notice's end, or opened: nothing of it is left on screen.
             .onChange(of: notchVM.notchState) { _, state in
                 if state != .peeking, fileDropShown, !fileDropFolding { resetFileDrop() }
@@ -4361,6 +4379,7 @@ struct ClangNotchContentView: View {
     private func showScriptOutput(path: String) {
         doneNoticeTask?.cancel()
         doneNotice = nil
+        doneQueue.drop { $0.source == path }
         resetFileDrop()
         trayManager.selected = path
         trayManager.pane = .output(path)
@@ -4376,7 +4395,7 @@ struct ClangNotchContentView: View {
         if settings.doneHapticsEnabled { TrackpadHaptics.tap(strength: settings.notchHapticStrength) }
         let notice = DoneNotice(content: .script(end))
         if holdsDoneBack {
-            pendingDoneNotice = notice
+            doneQueue.add(notice)
         } else {
             showDoneNotice(notice)
         }
@@ -4427,7 +4446,7 @@ struct ClangNotchContentView: View {
                         chatQuestionShown: showChatQuestionNotice && chatQuestionItem != nil,
                         speed: showSpeedNotice,
                         tether: tetherNotice != nil, done: doneNotice != nil,
-                        pendingDone: pendingDoneNotice != nil, answer: answerNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
+                        pendingDone: !doneQueue.isEmpty, answer: answerNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
     }
 
     /// Clears the content once the dropdown is tucked away: clearing first left it empty for the
@@ -4473,16 +4492,11 @@ struct ClangNotchContentView: View {
                              width: permissionNotchWidth)
                 // The cursor may have stopped its time and left while another notice was on top. Time
                 // still running goes on: a notice ending behind this one comes through here too.
-                if doneNoticeTask == nil, !notchHovered { scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime) }
+                if doneNoticeTask == nil || notchHovered { startDoneClock() }
             }
         case .pendingDone:
-            guard let pending = pendingDoneNotice else { return }
-            pendingDoneNotice = nil
-            if Date().timeIntervalSince(pending.at) < 60 {
-                showDoneNotice(pending)
-            } else {
-                restorePeek()
-            }
+            dropOpenedFinishes()
+            if let next = doneQueue.next() { showDoneNotice(next) } else { restorePeek() }
         case .answer:
             peekAnswerNotice()
         case .media:
@@ -4568,7 +4582,7 @@ struct ClangNotchContentView: View {
         }
         let notice = DoneNotice(content: .agent(.init(source: source, turn: turn, projectName: sessionLabel(source, turn.sessionId))))
         if holdsDoneBack {
-            pendingDoneNotice = notice
+            doneQueue.add(notice)
         } else {
             showDoneNotice(notice)
         }
@@ -4577,18 +4591,16 @@ struct ClangNotchContentView: View {
     private func handleShellFailure(_ failure: ShellFailure, _ source: DoneFlash.Source) {
         guard notchVM.notchState != .open, !isSessionAppFrontmost(source, failure.sessionId),
               !HiddenSessions.contains(failure.sessionId) else { return }
-        let shown = [doneNotice, pendingDoneNotice].compactMap { $0 }.first { $0.failure?.id == failure.id }
+        let shown = ([doneNotice].compactMap { $0 } + doneQueue.waiting).first { $0.failure?.id == failure.id }
         // A merged one only updates the dropdown still down or waiting; once that has gone,
         // the loop it belongs to drops nothing more.
         guard failure.count == 1 || shown != nil else { return }
         let notice = DoneNotice(content: .agent(.init(source: source,
                                                       turn: shown?.agent?.turn ?? CompletedTurn(sessionId: failure.sessionId, answer: "", elapsed: nil),
                                                       projectName: sessionLabel(source, failure.sessionId), failure: failure)))
-        if pendingDoneNotice?.failure?.id == failure.id {
-            pendingDoneNotice = notice
-        } else if doneNotice?.failure?.id != failure.id, holdsDoneBack {
-            // A Done already waiting keeps its place; there is room for one.
-            if pendingDoneNotice == nil { pendingDoneNotice = notice }
+        if doneQueue.replace(with: notice, where: { $0.failure?.id == failure.id }) { return }
+        if doneNotice?.failure?.id != failure.id, holdsDoneBack {
+            doneQueue.add(notice)
         } else {
             showDoneNotice(notice)
         }
@@ -4600,10 +4612,27 @@ struct ClangNotchContentView: View {
         // It takes the 트레이 드롭다운's place (a run shown there ends in this one).
         if fileDropShown { resetFileDrop() }
         doneNotice = notice
-        resetClosedJellyReveal()
-        notchVM.peek(duration: nil, additionalHeight: peekHeight(for: doneDropdown(notice), width: permissionNotchWidth),
-                     width: permissionNotchWidth)
+        if dropdownNotices.isInFront(.done) {
+            resetClosedJellyReveal()
+            notchVM.peek(duration: nil, additionalHeight: peekHeight(for: doneDropdown(notice), width: permissionNotchWidth),
+                         width: permissionNotchWidth)
+        }
+        startDoneClock()
+    }
+
+    /// Under the cursor it is being read: its time to fold starts when the cursor leaves.
+    private func startDoneClock() {
+        guard !notchHovered else {
+            doneNoticeTask?.cancel()
+            doneNoticeTask = nil
+            return
+        }
         scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime)
+    }
+
+    /// The user went to these sessions meanwhile: their finishes are no news.
+    private func dropOpenedFinishes() {
+        doneQueue.drop { $0.agent.map { isSessionAppFrontmost($0.source, $0.turn.sessionId) } ?? false }
     }
 
     /// How long a dropdown takes to come all the way down (`notchOpenSpring`); its time to stay
@@ -4734,6 +4763,7 @@ struct ClangNotchContentView: View {
     }
 
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
+        doneQueue.drop { $0.source == DoneNotice.source(source, sessionId) }
         switch source {
         case .claude:
             if let session = claudeSessions.first(where: { $0.id == sessionId }) {
@@ -4752,6 +4782,7 @@ struct ClangNotchContentView: View {
         // The resize moves the edges under a cursor that may sit near one; don't let that
         // read as leaving the notch.
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
+        if let target { doneQueue.drop { $0.source == DoneNotice.source(.init(target.agent), target.sessionId) } }
         withAnimation(modeSwitchAnimation) { sessionDetail = target }
         notchVM.resizeOpen(to: target == nil ? openSize : sessionDetailNotchSize)
     }
