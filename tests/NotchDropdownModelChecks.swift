@@ -29,6 +29,11 @@ struct S: Hashable {
     var alert = Alert.none     // securityAlertItem
     var showSec = false
     var alertFolded = false    // you folded the alert, or went to its session
+    var chats: [String] = []   // chat questions waiting, newest first
+    var chatTurns = NoticeTurns()
+    var chatItem: String?
+    var showChat = false
+    var openChats: Set<String> = []  // came down, and neither answered nor closed by you
     var testRunning = false
     var showSpeed = false
     var pendingStale = false   // the waiting Done is over 60 s old
@@ -77,6 +82,10 @@ enum E: String, CaseIterable {
     case alertHeld = "a security alert holds a call"
     case alertEnds = "the alert is answered or times out"
     case alertFoldedByHand = "you fold the alert"
+    case chatArrives = "a reply ends in a question"
+    case otherChatArrives = "another session's reply ends in a question"
+    case chatCleared = "you clear the chat question"
+    case chatFolded = "you fold the chat question"
     case testStarts = "a speed test starts in the panel"
     case testEnds = "the speed test ends"
     case speedTimesOut = "the speed dropdown's time runs out"
@@ -85,7 +94,7 @@ enum E: String, CaseIterable {
 }
 
 /// What an event belongs to; nil is the cursor, a key or the notch's own timing, in every run.
-enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing, answer, otherQuestion }
+enum Part: CaseIterable { case permission, question, done, tether, media, song, alert, speed, ageing, answer, otherQuestion, chat }
 
 extension E {
     var part: Part? {
@@ -98,6 +107,7 @@ extension E {
         case .mediaStarts, .mediaTimesOut, .volumeRowComes, .volumeRowGoes, .mediaPinned, .pinnedCardCloses: .media
         case .songAnswers, .songTimesOut: .song
         case .alertObserved, .alertHeld, .alertEnds, .alertFoldedByHand: .alert
+        case .chatArrives, .otherChatArrives, .chatCleared, .chatFolded: .chat
         case .answerPicked, .answerArrives, .answerTimesOut, .answerClosed: .answer
         case .testStarts, .testEnds, .speedTimesOut, .speedSafety: .speed
         case .pendingDoneAges: .ageing
@@ -106,13 +116,17 @@ extension E {
     }
 }
 
-/// All the parts at once make millions of states: the first six together, and every four of all.
+/// All the parts at once make millions of states: the first six together, every four of the ones
+/// before `chat`, whose two questions and their turns multiply the most, and `chat` with every two.
 let runs: [[Part]] = {
-    let all = Part.allCases
+    let all = Part.allCases.filter { $0 != .chat }
     var sets: [[Part]] = [Array(all.prefix(6))]
-    for a in all.indices { for b in all.indices.dropFirst(a + 1) { for c in all.indices.dropFirst(b + 1) {
-        for d in all.indices.dropFirst(c + 1) { sets.append([all[a], all[b], all[c], all[d]]) }
-    } } }
+    for a in all.indices { for b in all.indices.dropFirst(a + 1) {
+        sets.append([.chat, all[a], all[b]])
+        for c in all.indices.dropFirst(b + 1) {
+            for d in all.indices.dropFirst(c + 1) { sets.append([all[a], all[b], all[c], all[d]]) }
+        }
+    } }
     return sets
 }()
 
@@ -133,6 +147,9 @@ func collapse(_ s: inout S) {
 /// closeNotch()
 func closeNotch(_ s: inout S) {
     if s.alert != .held { s.showSec = false }
+    s.showChat = false
+    s.chatTurns.foldSeen()
+    s.openChats = []
     s.showQ = false
     s.foldedQ = Set(s.questions.map(\.id))
     s.turns.foldAll(s.questions)
@@ -156,7 +173,8 @@ func open(_ s: inout S) {
 func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm,
                     securityAlertShown: s.showSec && s.alert != .none, questionShown: s.showQ,
-                    claudeQuestion: s.asking?.agent == .claude, codexQuestion: s.asking?.agent == .codex, speed: s.showSpeed, tether: s.tether,
+                    claudeQuestion: s.asking?.agent == .claude, codexQuestion: s.asking?.agent == .codex, chatQuestionShown: s.showChat && s.chatItem != nil,
+                    speed: s.showSpeed, tether: s.tether,
                     done: s.done, pendingDone: s.pendingDone, answer: s.answer, media: s.media, song: s.song)
 }
 
@@ -165,6 +183,7 @@ func drawn(_ s: S) -> DropdownNotice? {
     if s.showPerm { return .permission }
     if s.showSec, s.alert != .none { return .securityAlert }
     if s.showQ { return s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion }
+    if s.showChat, s.chatItem != nil { return .chatQuestion }
     if s.showSpeed { return .speed }
     if s.tether { return .tether }
     if s.done { return .done }
@@ -224,6 +243,30 @@ func showQueuedQuestion(_ s: inout S) {
     guard !s.showQ || shown != s.asking else { return }
     s.asking = shown
     showInputNotice(&s)
+}
+
+func triggerChatQuestionNotice(_ s: inout S) {
+    s.showChat = true
+    guard notices(s).isInFront(.chatQuestion) else { return }
+    peek(&s, for: .chatQuestion)
+}
+
+func dismissChatQuestionNotice(_ s: inout S) {
+    s.showChat = false
+    if s.notch != .open { restorePeek(&s) }
+}
+
+func showNextChatQuestion(_ s: inout S) {
+    s.chatTurns.keep(s.chats)
+    s.openChats.formIntersection(s.chats)
+    guard let id = s.chatTurns.front(of: s.chats)?.id else {
+        s.chatItem = nil
+        if s.showChat { dismissChatQuestionNotice(&s) }
+        return
+    }
+    guard !s.showChat || s.chatItem != id else { return }
+    s.chatItem = id
+    triggerChatQuestionNotice(&s)
 }
 
 func triggerSecurityAlertNotice(_ s: inout S) {
@@ -305,7 +348,8 @@ func restorePeek(_ s: inout S) {
     switch notices(s).next {
     case .permission: handlePermissionQueue(&s)
     case .securityAlert: triggerSecurityAlertNotice(&s)
-    case .claudeQuestion, .codexQuestion, .geminiQuestion, .chatQuestion: showInputNotice(&s)
+    case .claudeQuestion, .codexQuestion, .geminiQuestion: showInputNotice(&s)
+    case .chatQuestion: triggerChatQuestionNotice(&s)
     case .speed: peek(&s, for: .speed)
     case .tether: peek(&s, for: .tether)
     case .done:
@@ -479,6 +523,25 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.notch == .peeking, drawn(s) == .securityAlert else { return nil }
         s.alertFolded = true
         dismissSecurityAlertNotice(&s)
+    case .chatArrives, .otherChatArrives:
+        let id = e == .chatArrives ? "a" : "b"
+        guard !s.chats.contains(id) else { return nil }
+        s.chats.insert(id, at: 0)
+        if s.notch == .open {
+            s.chatTurns.fold(id)
+        } else {
+            s.openChats.insert(id)
+            showNextChatQuestion(&s)
+        }
+    case .chatCleared:
+        guard s.notch == .peeking, drawn(s) == .chatQuestion, let item = s.chatItem else { return nil }
+        s.chats.removeAll { $0 == item }
+        showNextChatQuestion(&s)
+    case .chatFolded:
+        guard s.notch == .peeking, drawn(s) == .chatQuestion else { return nil }
+        s.chatTurns.foldSeen()
+        s.openChats = []
+        dismissChatQuestionNotice(&s)
     case .testStarts:
         guard s.notch == .open, !s.testRunning else { return nil }
         s.testRunning = true
@@ -511,12 +574,13 @@ let rules: [(String, (S) -> Bool)] = [
      { s in s.alert != .held || s.alertFolded || (s.showSec && (s.notch != .closed || s.fold != .none || s.settle)) }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
-        let waiting = s.queue || s.showQ || s.pendingDone
+        let waiting = s.queue || s.showQ || s.showChat || s.pendingDone
         return !waiting || s.notch != .closed || s.fold != .none || s.settle
      }),
     ("A question you didn't close is on screen or waits behind one that is",
      { s in s.showQ || s.questions.allSatisfy { s.foldedQ.contains($0.id) } }),
     ("A question you closed stays closed", { s in !s.showQ || !s.foldedQ.contains(s.asking!) }),
+    ("A chat question that came down comes back until you close it", { s in s.openChats.isEmpty || s.showChat }),
     ("A closed notch that has settled has no notice left set",
      { s in s.notch != .closed || s.fold != .none || s.settle || notices(s).next == nil }),
     ("A Done under the cursor doesn't fold",

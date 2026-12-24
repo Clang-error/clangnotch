@@ -91,10 +91,12 @@ struct ClangNotchContentView: View {
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @State private var showChatQuestionNotice = false
     @State private var chatQuestionItem: ChatQuestionCenter.Item?
+    @State private var chatQuestionTurns = NoticeTurns()
     @State private var chatQuestionDismissOpen = false
     @ObservedObject private var securityAuditCenter = SecurityAuditCenter.shared
     @State private var showSecurityAlertNotice = false
     @State private var securityAlertItem: SecurityAuditCenter.Alert?
+    @State private var securityAlertTurns = NoticeTurns()
     @State private var securityAlertDismissOpen = false
     @State private var expandedSecurityAlert: String?
     /// Sending the answer lets the hook go, so the session leaves `answerableQuestionSessions`
@@ -1163,54 +1165,8 @@ struct ClangNotchContentView: View {
                     claudeCodeManager.syncExperimentalHooks()
                     codexManager.syncSecurityGuardHook()
                 }
-                .onChange(of: securityAlerts) { old, alerts in
-                    if alerts.isEmpty {
-                        if securityAlertItem != nil {
-                            securityAlertItem = nil
-                            dismissSecurityAlertNotice()
-                        }
-                    } else if let top = alerts.first {
-                        if top.id != old.first?.id {
-                            NotchSounds.playAttention(for: top.sessionId)
-                            if settings.doneHapticsEnabled, !NotchSounds.isMuted(top.sessionId) {
-                                let strength = settings.notchHapticStrength
-                                TrackpadHaptics.tap(strength: strength)
-                                Task {
-                                    try? await Task.sleep(for: .milliseconds(110))
-                                    await MainActor.run { TrackpadHaptics.tap(strength: strength) }
-                                }
-                            }
-                            triggerSecurityAlertNotice(top)
-                        } else if let current = securityAlertItem,
-                                  let updated = alerts.first(where: { $0.id == current.id }),
-                                  updated != current {
-                            securityAlertItem = updated
-                            if showSecurityAlertNotice && !showPermissionNotice && notchVM.notchState == .peeking {
-                                notchVM.peek(duration: nil,
-                                             additionalHeight: peekHeight(for: securityAlertDropdown(updated), width: permissionNotchWidth),
-                                             width: permissionNotchWidth)
-                            }
-                        } else if let current = securityAlertItem,
-                                  !alerts.contains(where: { $0.id == current.id }) {
-                            triggerSecurityAlertNotice(top)
-                        }
-                    }
-                }
-                .onChange(of: chatQuestions) { _, items in
-                    if items.isEmpty {
-                        if chatQuestionItem != nil {
-                            chatQuestionItem = nil
-                            dismissChatQuestionNotice()
-                        }
-                    } else if let current = chatQuestionItem, !items.contains(where: { $0.id == current.id }),
-                              let next = items.first {
-                        if showChatQuestionNotice {
-                            triggerChatQuestionNotice(next)
-                        } else {
-                            chatQuestionItem = next
-                        }
-                    }
-                }
+                .onChange(of: securityAlerts) { _, _ in showNextSecurityAlert() }
+                .onChange(of: chatQuestions) { _, _ in showNextChatQuestion() }
                 .onChange(of: notchVM.notchState) { _, newState in
                     handleSpeedNotchState(newState)
                     if newState != .peeking { dismissTetherNotice() }
@@ -2545,7 +2501,7 @@ struct ClangNotchContentView: View {
             } else if showSecurityAlertNotice, let alert = securityAlertItem {
                 SecurityAlertPeekHeader(alert: alert, position: 1, total: securityAlerts.count,
                                         accent: securityAccent(alert), side: wingSide, dismissOpen: $securityAlertDismissOpen,
-                                        onDismiss: { dismissSecurityAlertNotice() }, onClear: { clearSecurityAlertNotice() })
+                                        onDismiss: { foldSecurityAlert() }, onClear: { clearSecurityAlertNotice() })
             } else if showQuestionNotice {
                 let wrapUp = claudeInputRequest?.isWrapUp == true
                 let count = askedQuestions.count
@@ -2560,7 +2516,7 @@ struct ClangNotchContentView: View {
                 AskPeekHeader(agent: item.agent,
                               title: L("확인 필요", "Needs reply"),
                               accent: NotchPalette.waiting, side: wingSide, dismissOpen: $chatQuestionDismissOpen,
-                              onDismiss: { dismissChatQuestionNotice() }, onClear: { clearChatQuestionNotice() })
+                              onDismiss: { foldChatQuestion() }, onClear: { clearChatQuestionNotice() })
             } else if showPermissionNotice {
                 Color.clear
             } else if showSpeedNotice {
@@ -3494,7 +3450,9 @@ struct ClangNotchContentView: View {
     /// notch has closed: unanswered, it ends blocked.
     private func closeNotch() {
         if securityAlertItem?.isPreExecution != true { showSecurityAlertNotice = false }
+        securityAlertTurns.foldSeen(except: heldAlertIDs)
         showChatQuestionNotice = false
+        chatQuestionTurns.foldSeen()
         showQuestionNotice = false
         questionQueue.foldAll(waitingQuestions)
         questionExpanded = false
@@ -3834,7 +3792,7 @@ struct ClangNotchContentView: View {
             openTitle: openTitle(src, item.sessionId),
             openIcon: openIcon(src, item.sessionId),
             onOpen: { goToChatQuestionSession(item) },
-            onCollapse: { dismissChatQuestionNotice() },
+            onCollapse: { foldChatQuestion() },
             onClear: { clearChatQuestionNotice() }
         )
     }
@@ -3859,26 +3817,40 @@ struct ClangNotchContentView: View {
         }
     }
 
+    private func showNextChatQuestion() {
+        let items = chatQuestions
+        chatQuestionTurns.keep(chatQuestionCenter.items.map(\.id))
+        guard let front = chatQuestionTurns.front(of: items.map(\.id)), let item = items.first(where: { $0.id == front.id }) else {
+            chatQuestionItem = nil
+            if showChatQuestionNotice { dismissChatQuestionNotice() }
+            return
+        }
+        if !showChatQuestionNotice || item != chatQuestionItem { triggerChatQuestionNotice(item) }
+    }
+
+    private func foldChatQuestion() {
+        chatQuestionTurns.foldSeen()
+        dismissChatQuestionNotice()
+    }
+
     private func clearChatQuestionNotice() {
         if let item = chatQuestionItem {
             chatQuestionCenter.dismiss(id: item.id)
         }
-        chatQuestionItem = nil
-        dismissChatQuestionNotice()
+        showNextChatQuestion()
     }
 
     private func goToChatQuestionSession(_ item: ChatQuestionCenter.Item) {
         let src = DoneFlash.Source(item.agent)
         if acknowledgesOnly(src, item.sessionId) {
             chatQuestionCenter.dismiss(id: item.id)
-            chatQuestionItem = nil
-            dismissChatQuestionNotice()
+            showNextChatQuestion()
         } else {
             focusSession(src, item.sessionId)
             if notchVM.notchState == .open {
                 closeNotch()
             } else {
-                dismissChatQuestionNotice()
+                foldChatQuestion()
             }
         }
     }
@@ -3953,10 +3925,38 @@ struct ClangNotchContentView: View {
             TrackpadHaptics.tap(strength: settings.notchHapticStrength)
         }
         securityAuditCenter.dismiss(id: alert.id)
-        if securityAlertItem?.id == alert.id {
+        showNextSecurityAlert()
+    }
+
+    private var heldAlertIDs: Set<String> { Set(securityAlerts.filter(\.isPreExecution).map(\.id)) }
+
+    private func showNextSecurityAlert() {
+        let alerts = securityAlerts
+        securityAlertTurns.keep(securityAuditCenter.alerts.map(\.id))
+        guard let front = securityAlertTurns.front(of: alerts.map(\.id)), let alert = alerts.first(where: { $0.id == front.id }) else {
             securityAlertItem = nil
-            dismissSecurityAlertNotice()
+            if showSecurityAlertNotice { dismissSecurityAlertNotice() }
+            return
         }
+        if front.isNew {
+            NotchSounds.playAttention(for: alert.sessionId)
+            if settings.doneHapticsEnabled, !NotchSounds.isMuted(alert.sessionId) {
+                let strength = settings.notchHapticStrength
+                TrackpadHaptics.tap(strength: strength)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(110))
+                    await MainActor.run { TrackpadHaptics.tap(strength: strength) }
+                }
+            }
+        }
+        if !showSecurityAlertNotice || alert != securityAlertItem { triggerSecurityAlertNotice(alert) }
+    }
+
+    /// Another call still held comes down after it: unanswered, it ends blocked.
+    private func foldSecurityAlert() {
+        guard let item = securityAlertItem else { return }
+        securityAlertTurns.foldSeen(except: heldAlertIDs.subtracting([item.id]))
+        showNextSecurityAlert()
     }
 
     private func triggerSecurityAlertNotice(_ alert: SecurityAuditCenter.Alert) {
@@ -3985,20 +3985,17 @@ struct ClangNotchContentView: View {
         if let alert = securityAlertItem {
             securityAuditCenter.dismiss(id: alert.id)
         }
-        securityAlertItem = nil
-        expandedSecurityAlert = nil
-        dismissSecurityAlertNotice()
+        showNextSecurityAlert()
     }
 
     private func goToSecurityAlertSession(_ alert: SecurityAuditCenter.Alert) {
         let src = DoneFlash.Source(alert.agent)
         if acknowledgesOnly(src, alert.sessionId) {
             securityAuditCenter.dismiss(id: alert.id)
-            securityAlertItem = nil
-            dismissSecurityAlertNotice()
+            showNextSecurityAlert()
         } else {
             focusSession(src, alert.sessionId)
-            dismissSecurityAlertNotice()
+            foldSecurityAlert()
             if notchVM.notchState == .open { closeNotch() }
         }
     }
@@ -4564,9 +4561,12 @@ struct ClangNotchContentView: View {
                 if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {
                     TrackpadHaptics.tap(strength: settings.notchHapticStrength)
                 }
-                if notchVM.notchState != .open && !isSessionAppFrontmost(source, turn.sessionId) {
-                    triggerChatQuestionNotice(chatItem)
-                }
+            }
+            if notchVM.notchState != .open, !HiddenSessions.contains(turn.sessionId), !isSessionAppFrontmost(source, turn.sessionId) {
+                chatQuestionTurns.unfold(chatItem.id)
+                showNextChatQuestion()
+            } else {
+                chatQuestionTurns.fold(chatItem.id)
             }
             return
         }
