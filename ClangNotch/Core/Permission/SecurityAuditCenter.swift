@@ -79,19 +79,44 @@ final class SecurityAuditCenter: ObservableObject {
         let at: Date
     }
 
-    private struct HeldPreExecution {
-        let reply: HookReply
-        let timeout: Task<Void, Never>
-        let approvedText: String
-        let matchTexts: Set<String>
+    /// A call the pre-run check flagged.
+    private struct GuardedCall {
         let agent: PermissionRequestItem.Agent
         let sessionId: String
-        let sessionKey: String
         let transcript: String
-        let canHandOff: Bool
+        /// The call's id in the transcript, on Claude's calls. Nil for Codex, whose code mode
+        /// scripts reach the hook one command at a time: those are matched by `texts`.
+        let toolUseId: String?
+        let text: String
+        let texts: Set<String>
+        let isShell: Bool
+        let projectName: String?
         let touchedSecret: Bool
         let newlyStaged: [String]
         let finding: AuditFinding
+        /// Without a `toolUseId`: its transcript line came first and was reported.
+        var hadReport = false
+
+        var sessionKey: String { SecurityAuditCenter.sessionKey(agent: agent, sessionId: sessionId) }
+        /// Its transcript line's key; a subagent's line has the subagent in it as well.
+        var key: String? { toolUseId.map { "\(sessionKey)#\($0)" } }
+    }
+
+    private struct HeldPreExecution {
+        let call: GuardedCall
+        let reply: HookReply
+        let timeout: Task<Void, Never>
+        let canHandOff: Bool
+        /// The agent's own prompt can ask, whether or not the notch offers it.
+        let canAsk: Bool
+        let runsOnTimeout: Bool
+    }
+
+    /// What became of a flagged call whose transcript line is still to come.
+    private enum Settled {
+        case denied
+        /// Asked about or allowed: its line is tracked like any other, and not reported.
+        case answered
     }
 
     @Published private(set) var alerts: [Alert] = []
@@ -120,11 +145,11 @@ final class SecurityAuditCenter: ObservableObject {
     /// What the user typed in each session's last three messages: a "ㄱㄱ" goes on with what came before it.
     private var userWordsBySession: [String: [String]] = [:]
     private var approvedRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, text: String, at: Date)] = []
-    /// Calls denied or handed to Claude's prompt: their transcript line, still to come, isn't reported again.
-    private var settledRecently: [(agent: PermissionRequestItem.Agent, sessionId: String, texts: Set<String>, until: Date)] = []
-    private static let deniedLineWait: TimeInterval = 15
-    /// The line can wait for the prompt's answer.
-    private static let askedLineWait: TimeInterval = 3_600
+    private var settledCalls: [String: Settled] = [:]
+    private var settledOrder: [String] = []
+    private static let maxSettled = 500
+    /// The same for calls without an id.
+    private var settledTexts: [(agent: PermissionRequestItem.Agent, sessionId: String, texts: Set<String>, settled: Settled, until: Date)] = []
     /// Reports kept a moment: a Codex call comes both in the session file, usually first, and
     /// through its `PreToolUse` hook. It is reported once, and a hold replaces the file's report.
     private struct RecentReport {
@@ -159,6 +184,8 @@ final class SecurityAuditCenter: ObservableObject {
     private var guardHookAlertedAt: [String: Date] = [:]
     private var guardHookPlace: [String: Int] = [:]
 
+    var clock: () -> Date = { Date() }
+
     private var uiChangingAuditSetting = false
     private var lastSnapshot: SettingsSnapshot
     private var defaultsObserver: AnyCancellable?
@@ -180,7 +207,7 @@ final class SecurityAuditCenter: ObservableObject {
         syncFileWatch()
     }
 
-    static func sessionKey(agent: PermissionRequestItem.Agent, sessionId: String) -> String {
+    nonisolated static func sessionKey(agent: PermissionRequestItem.Agent, sessionId: String) -> String {
         "\(agent)#\(sessionId)"
     }
 
@@ -344,9 +371,9 @@ final class SecurityAuditCenter: ObservableObject {
         }
     }
 
-    private func sensitiveFilesChanged(_ changes: [SensitiveFileWatch.Change]) {
+    func sensitiveFilesChanged(_ changes: [SensitiveFileWatch.Change]) {
         guard AppSettings.shared.enableSecurityAudit else { return }
-        let now = Date()
+        let now = clock()
         recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window }
         for change in changes {
             checkGuardHook(change, now: now)
@@ -464,7 +491,7 @@ final class SecurityAuditCenter: ObservableObject {
 
     func recordUserApproval(agent: PermissionRequestItem.Agent, sessionId: String?, text: String) {
         guard let sessionId, !sessionId.isEmpty else { return }
-        let now = Date()
+        let now = clock()
         approvedRecently.removeAll { now.timeIntervalSince($0.at) > 30 }
         let normalized = PermissionText.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return }
@@ -501,22 +528,19 @@ final class SecurityAuditCenter: ObservableObject {
             seenCallOrder.removeFirst(trimCount)
         }
 
-        let now = Date()
+        let now = clock()
         let rawText = (command ?? (urls.isEmpty ? nil : urls.joined(separator: "\n")) ?? filePaths.joined(separator: "\n"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedText = Self.normalized(rawText)
         let comparableTexts = Self.comparableTexts(rawText)
 
-        // Do not double-report or taint if this exact call was already denied or asked about, or is actively held pre-execution.
-        settledRecently.removeAll { $0.until < now }
-        if let settledIdx = settledRecently.firstIndex(where: { entry in
-               entry.agent == agent && entry.sessionId == sessionId && !comparableTexts.isDisjoint(with: entry.texts)
-           }) {
-            settledRecently.remove(at: settledIdx)
-            return
-        }
+        // A call that was denied, or that waits for an answer, hasn't run.
+        let settled = takeSettled(agent: agent, sessionId: sessionId, callId: callId, texts: comparableTexts, now: now)
+        if settled == .denied { return }
         if preExecutionReplies.values.contains(where: { held in
-               held.agent == agent && held.sessionId == sessionId && comparableTexts.contains(Self.normalized(held.approvedText))
+               guard held.call.agent == agent, held.call.sessionId == sessionId else { return false }
+               if let id = held.call.toolUseId { return id == Self.toolUseId(callId) }
+               return comparableTexts.contains(Self.normalized(held.call.text))
            }) {
             return
         }
@@ -545,7 +569,8 @@ final class SecurityAuditCenter: ObservableObject {
         )
         countCall(sessionKey: sessionKey)
         track(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-        recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window }
+        let noted = "\(sessionKey)#\(Self.toolUseId(callId))"
+        recentCalls.removeAll { now.timeIntervalSince($0.call.at) > SensitiveFiles.window || $0.call.id == noted }
         recentCalls.append(RecentCall(
             call: SensitiveFiles.Call(id: dedupKey, text: rawText, at: now, signals: result.finding?.signals ?? [],
                                       isShell: command != nil && TranscriptAudit.shellTools.contains(toolName)),
@@ -564,7 +589,7 @@ final class SecurityAuditCenter: ObservableObject {
             return
         }
 
-        guard let finding = result.finding else { return }
+        guard settled == nil, let finding = result.finding else { return }
         report(id: dedupKey, agent: agent, sessionId: sessionId, finding: finding, texts: comparableTexts, byHook: false,
                isSubagent: isSubagent, projectName: projectName, at: now)
     }
@@ -718,7 +743,7 @@ final class SecurityAuditCenter: ObservableObject {
         // The hook comes before the call's shell starts, and the transcript's line can come after
         // it has ended: an agent that started since the last look is found in time only from here.
         if let command = payload.command {
-            let now = Date()
+            let now = clock()
             processWatch?.lookForAgents()
             watchProcesses(of: RecentCall(
                 call: SensitiveFiles.Call(id: "hook#\(UUID().uuidString)", text: command, at: now,
@@ -728,7 +753,7 @@ final class SecurityAuditCenter: ObservableObject {
                            command: command, touchedSecret: isTainted || result.touchedSecret, now: now)
         }
 
-        let now = Date()
+        let now = clock()
         let approvedText = payload.summaryText
         let inputDict = json["tool_input"] as? [String: Any] ?? [:]
         let detailText = PermissionText.detail(of: inputDict, toolName: payload.toolName)
@@ -761,29 +786,28 @@ final class SecurityAuditCenter: ObservableObject {
             return
         }
 
-        let withdrewReport = withdrawReports(agent: agent, sessionId: sessionId, texts: callTexts, now: now)
+        var call = GuardedCall(
+            agent: agent, sessionId: sessionId, transcript: transcript,
+            toolUseId: agent == .claude ? (json["tool_use_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil,
+            text: approvedText, texts: callTexts, isShell: TranscriptAudit.shellTools.contains(payload.toolName),
+            projectName: projectName, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged, finding: finding)
+        call.hadReport = withdrawLine(of: call, now: now)
 
         /// Settled without a hold: logged, with no alert.
-        func settle(_ answer: Data?, outcome: String, lineWait: TimeInterval) {
-            settledRecently.append((agent: agent, sessionId: sessionId, texts: callTexts, until: now.addingTimeInterval(lineWait)))
-            let id = "pre#\(agent)#\(sessionId)#\(UUID().uuidString)"
-            noteHookCall(id: id, agent: agent, sessionId: sessionId, finding: finding, isSubagent: false, projectName: projectName, at: now)
-            recordAuditLog(id: id, agent: agent, sessionId: sessionId, finding: finding, isSubagent: false,
-                           projectName: projectName, outcome: outcome, at: now)
-            reply.send(answer)
+        func log(_ outcome: String) {
+            recordAuditLog(id: "pre#\(sessionKey)#\(UUID().uuidString)", agent: agent, sessionId: sessionId, finding: finding,
+                           isSubagent: false, projectName: projectName, outcome: outcome, at: now)
         }
-        let signalNames = finding.signals.map(\.rawValue).joined(separator: ", ")
         switch decision {
         case .ask:
-            track(sessionKey: sessionKey, touchedSecret: result.touchedSecret, newlyStaged: newlyStaged)
-            recordFollowUp(&guardTerminalHandoffs, agent: agent, sessionId: sessionId, transcript: transcript, texts: callTexts)
-            settle(SecurityGuardHooks.ask(reason: "ClangNotch: flagged as risky (\(signalNames)), confirm it here."),
-                   outcome: "ask", lineWait: withdrewReport ? 0 : Self.askedLineWait)
+            handToPrompt(call)
+            log("ask")
+            reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: flagged as risky (\(Self.signalNames(finding))), confirm it here."))
             return
         case .deny(let obstacle):
-            settle(SecurityGuardHooks.deny(reason: "ClangNotch: blocked as risky (\(signalNames)). Nobody could confirm it because "
-                                           + "\(obstacle.rawValue). Tell the user, and don't try it another way."),
-                   outcome: "blocked", lineWait: Self.deniedLineWait)
+            remember(call, as: .denied)
+            log("blocked")
+            reply.send(SecurityGuardHooks.deny(reason: Self.denyReason(finding, obstacle)))
             return
         case .hold, .pass:
             break
@@ -791,39 +815,27 @@ final class SecurityAuditCenter: ObservableObject {
 
         let alertId = "pre#\(agent)#\(sessionId)#\(UUID().uuidString)"
         let waitLimit: TimeInterval = agent == .codex ? 30 : 60
+        // Held for a phone alone, nobody may have seen it: then no answer is never a yes.
+        let runsOnTimeout = AppSettings.shared.preToolGuardTimeoutAllows && UICoordinator.shared.isVisible
         let timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(waitLimit))
             guard !Task.isCancelled else { return }
-            let decision: PreExecutionDecision = AppSettings.shared.preToolGuardTimeoutAllows
-                ? .allow(hasReadToEnd: true)
-                : .block
-            self?.resolvePreExecution(
-                id: alertId,
-                decision: decision,
-                timedOut: true,
-                reason: "ClangNotch: blocked after security review timed out."
-            )
+            self?.timeOut(id: alertId)
         }
         let canHandOff = (agent == .claude && permissionMode == "bypassPermissions")
         preExecutionReplies[alertId] = HeldPreExecution(
+            call: call,
             reply: reply,
             timeout: timeout,
-            approvedText: approvedText,
-            matchTexts: callTexts,
-            agent: agent,
-            sessionId: sessionId,
-            sessionKey: sessionKey,
-            transcript: transcript,
             canHandOff: canHandOff,
-            touchedSecret: result.touchedSecret,
-            newlyStaged: newlyStaged,
-            finding: finding
+            canAsk: PreRunDecision.canAsk(isClaude: agent == .claude, mode: permissionMode),
+            runsOnTimeout: runsOnTimeout
         )
         MobileApprovals.shared.hold(.init(
             id: alertId, kind: .hold, agent: agent, sessionId: sessionId, project: projectName ?? "", tool: finding.toolName,
             reasons: finding.signals.sorted { $0.severity > $1.severity }.map(\.summary), text: PermissionText(finding.target),
             tooLong: finding.signals.contains(.tooLongToCheck), canHandOff: canHandOff, folder: cwd, at: now,
-            expires: now.addingTimeInterval(waitLimit), runsAfterwards: AppSettings.shared.preToolGuardTimeoutAllows))
+            expires: now.addingTimeInterval(waitLimit), runsAfterwards: runsOnTimeout))
         reply.setOnClose { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, let held = self.preExecutionReplies.removeValue(forKey: alertId) else { return }
@@ -847,18 +859,111 @@ final class SecurityAuditCenter: ObservableObject {
         )
     }
 
-    /// Takes back the transcript's reports of a call that is being settled here instead.
-    private func withdrawReports(agent: PermissionRequestItem.Agent, sessionId: String, texts: Set<String>, now: Date) -> Bool {
-        let before = recentReports.count
-        recentReports.removeAll { entry in
-            guard !entry.byHook, entry.agent == agent, entry.sessionId == sessionId,
-                  !entry.texts.isDisjoint(with: texts),
-                  now.timeIntervalSince(entry.at) <= 15 else { return false }
-            alerts.removeAll { $0.id == entry.id }
-            AuditLogStore.shared.remove(id: entry.id)
-            return true
+    func timeOut(id: String) {
+        guard let held = preExecutionReplies[id] else { return }
+        resolvePreExecution(id: id, decision: held.runsOnTimeout ? .allow(hasReadToEnd: true) : .block, timedOut: true,
+                            reason: "ClangNotch: blocked after security review timed out.")
+    }
+
+    /// The session was just hidden from the notch: nobody could answer its held calls there.
+    func letGo(of sessionId: String) {
+        for (id, held) in preExecutionReplies where held.call.sessionId == sessionId {
+            resolvePreExecution(id: id, decision: held.canAsk ? .terminal : .block,
+                                reason: Self.denyReason(held.call.finding, .sessionHidden))
         }
-        return recentReports.count < before
+    }
+
+    private static func signalNames(_ finding: AuditFinding) -> String {
+        finding.signals.map(\.rawValue).joined(separator: ", ")
+    }
+
+    private static func denyReason(_ finding: AuditFinding, _ obstacle: PreRunDecision.Unanswerable) -> String {
+        "ClangNotch: blocked as risky (\(signalNames(finding))). Nobody could confirm it because "
+            + "\(obstacle.rawValue). Tell the user, and don't try it another way."
+    }
+
+    // MARK: A flagged call and its transcript line
+
+    /// `callId` without the subagent `ClaudeCodeManager` puts before it.
+    private static func toolUseId(_ callId: String) -> String {
+        callId.hasPrefix("sub:") ? String(callId[callId.index(after: callId.lastIndex(of: ":")!)...]) : callId
+    }
+
+    /// The key the call's transcript line came under, once it has.
+    private func seenLine(of call: GuardedCall) -> String? {
+        guard let key = call.key, let id = call.toolUseId else { return nil }
+        if seenCallIDs.contains(key) { return key }
+        return seenCallOrder.last { $0.hasPrefix("\(call.sessionKey)#sub:") && $0.hasSuffix(":\(id)") }
+    }
+
+    /// Takes back what the call's transcript line, come first, left: its report, and its place
+    /// among the calls a file change is put down to. True when there was a report.
+    private func withdrawLine(of call: GuardedCall, now: Date) -> Bool {
+        var reported: String?
+        if call.toolUseId != nil {
+            reported = seenLine(of: call)
+            recentCalls.removeAll { $0.call.id == reported }
+        } else {
+            let sameSession = { (agent: PermissionRequestItem.Agent, session: String) in agent == call.agent && session == call.sessionId }
+            reported = recentReports.last {
+                !$0.byHook && sameSession($0.agent, $0.sessionId) && !$0.texts.isDisjoint(with: call.texts) && now.timeIntervalSince($0.at) <= 15
+            }?.id
+            if let line = recentCalls.lastIndex(where: {
+                sameSession($0.agent, $0.sessionId) && call.texts.contains(Self.normalized($0.call.text)) && now.timeIntervalSince($0.call.at) <= 15
+            }) {
+                recentCalls.remove(at: line)
+            }
+        }
+        guard let reported else { return false }
+        recentReports.removeAll { $0.id == reported }
+        alerts.removeAll { $0.id == reported }
+        AuditLogStore.shared.remove(id: reported)
+        return true
+    }
+
+    /// Keeps what became of the call for its transcript line, unless that has come.
+    private func remember(_ call: GuardedCall, as settled: Settled) {
+        guard let key = call.key else {
+            guard settled == .denied || !call.hadReport else { return }
+            settledTexts.append((agent: call.agent, sessionId: call.sessionId, texts: call.texts, settled: settled,
+                                 until: clock().addingTimeInterval(15)))
+            return
+        }
+        guard seenLine(of: call) == nil else { return }
+        settledCalls[key] = settled
+        settledOrder.append(key)
+        if settledOrder.count > Self.maxSettled { settledCalls[settledOrder.removeFirst()] = nil }
+    }
+
+    private func takeSettled(agent: PermissionRequestItem.Agent, sessionId: String, callId: String,
+                             texts: Set<String>, now: Date) -> Settled? {
+        let key = "\(Self.sessionKey(agent: agent, sessionId: sessionId))#\(Self.toolUseId(callId))"
+        if let settled = settledCalls.removeValue(forKey: key) {
+            settledOrder.removeAll { $0 == key }
+            return settled
+        }
+        settledTexts.removeAll { $0.until < now }
+        guard let index = settledTexts.firstIndex(where: {
+            $0.agent == agent && $0.sessionId == sessionId && !$0.texts.isDisjoint(with: texts)
+        }) else { return nil }
+        return settledTexts.remove(at: index).settled
+    }
+
+    /// The call may run now, so what it changes can be put down to it.
+    private func noteRunning(_ call: GuardedCall) {
+        track(sessionKey: call.sessionKey, touchedSecret: call.touchedSecret, newlyStaged: call.newlyStaged)
+        recentCalls.append(RecentCall(
+            call: SensitiveFiles.Call(id: call.key ?? "hook#\(call.sessionKey)#\(UUID().uuidString)", text: call.text, at: clock(),
+                                      signals: call.finding.signals, isShell: call.isShell),
+            agent: call.agent, sessionId: call.sessionId, toolName: call.finding.toolName, isSubagent: false,
+            projectName: call.projectName))
+    }
+
+    /// Claude's own prompt asks about the call.
+    private func handToPrompt(_ call: GuardedCall) {
+        noteRunning(call)
+        remember(call, as: .answered)
+        recordFollowUp(&guardTerminalHandoffs, call)
     }
 
     // MARK: - What ran while the app was off
@@ -897,8 +1002,8 @@ final class SecurityAuditCenter: ObservableObject {
             if case .allow(let hasReadToEnd) = decision, !timedOut {
                 let policy = NotchAllowPolicy.evaluate(
                     hasRisk: true,
-                    text: PermissionText(held.finding.target),
-                    tooLong: held.finding.signals.contains(.tooLongToCheck),
+                    text: PermissionText(held.call.finding.target),
+                    tooLong: held.call.finding.signals.contains(.tooLongToCheck),
                     hasReadToEnd: hasReadToEnd,
                     canHandOff: held.canHandOff,
                     allowFlagged: AppSettings.shared.permissionAllowFlagged,
@@ -912,13 +1017,16 @@ final class SecurityAuditCenter: ObservableObject {
 
             switch decision {
             case .allow:
-                track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
-                recordUserApproval(agent: held.agent, sessionId: held.sessionId, text: held.approvedText)
-                if !timedOut && held.agent == .claude {
+                noteRunning(held.call)
+                if held.call.toolUseId != nil {
+                    remember(held.call, as: .answered)
+                } else {
+                    recordUserApproval(agent: held.call.agent, sessionId: held.call.sessionId, text: held.call.text)
+                }
+                if !timedOut && held.call.agent == .claude {
                     taken = held.reply.send(SecurityGuardHooks.allow(reason: "Allowed once in ClangNotch."))
-                } else if !timedOut && held.agent == .codex {
-                    recordFollowUp(&guardApprovedFollowUps, agent: held.agent, sessionId: held.sessionId,
-                                   transcript: held.transcript, texts: held.matchTexts)
+                } else if !timedOut && held.call.agent == .codex {
+                    recordFollowUp(&guardApprovedFollowUps, held.call)
                     taken = held.reply.send(nil)
                 } else {
                     taken = held.reply.send(nil)
@@ -926,18 +1034,12 @@ final class SecurityAuditCenter: ObservableObject {
                 MobileApprovals.shared.settle(id, !taken ? .ended : timedOut ? .expiredRan : .allowed)
                 AuditLogStore.shared.updateOutcome(id: id, outcome: timedOut ? "timed_out_allowed" : "allowed")
             case .terminal:
-                track(sessionKey: held.sessionKey, touchedSecret: held.touchedSecret, newlyStaged: held.newlyStaged)
-                recordFollowUp(&guardTerminalHandoffs, agent: held.agent, sessionId: held.sessionId,
-                               transcript: held.transcript, texts: held.matchTexts)
+                handToPrompt(held.call)
                 taken = held.reply.send(SecurityGuardHooks.ask(reason: "ClangNotch: confirm in terminal."))
                 MobileApprovals.shared.settle(id, taken ? .mac : .ended)
                 AuditLogStore.shared.updateOutcome(id: id, outcome: "handed_off")
             case .block:
-                let norm = PermissionText.visible(held.approvedText).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !norm.isEmpty {
-                    settledRecently.append((agent: held.agent, sessionId: held.sessionId, texts: [norm],
-                                            until: Date().addingTimeInterval(Self.deniedLineWait)))
-                }
+                remember(held.call, as: .denied)
                 let denyReason = reason ?? "Blocked by ClangNotch Security Guard."
                 taken = held.reply.send(SecurityGuardHooks.deny(reason: denyReason))
                 MobileApprovals.shared.settle(id, !taken ? .ended : timedOut ? .expired : .denied)
@@ -951,8 +1053,8 @@ final class SecurityAuditCenter: ObservableObject {
         if let held = preExecutionReplies[id] {
             let policy = NotchAllowPolicy.evaluate(
                 hasRisk: true,
-                text: PermissionText(held.finding.target),
-                tooLong: held.finding.signals.contains(.tooLongToCheck),
+                text: PermissionText(held.call.finding.target),
+                tooLong: held.call.finding.signals.contains(.tooLongToCheck),
                 hasReadToEnd: hasReadToEnd,
                 canHandOff: held.canHandOff,
                 allowFlagged: AppSettings.shared.permissionAllowFlagged,
@@ -1030,6 +1132,7 @@ final class SecurityAuditCenter: ObservableObject {
     func clearAll() {
         for (id, held) in preExecutionReplies {
             held.timeout.cancel()
+            remember(held.call, as: .denied)
             let taken = held.reply.send(SecurityGuardHooks.deny(reason: "Cleared from ClangNotch Security Guard."))
             AuditLogStore.shared.updateOutcome(id: id, outcome: "blocked")
             preExecutionReplies.removeValue(forKey: id)
@@ -1168,22 +1271,21 @@ final class SecurityAuditCenter: ObservableObject {
         }
     }
 
-    private func recordFollowUp(_ list: inout [GuardFollowUp], agent: PermissionRequestItem.Agent, sessionId: String,
-                                transcript: String, texts: Set<String>) {
-        let now = Date()
+    private func recordFollowUp(_ list: inout [GuardFollowUp], _ call: GuardedCall) {
+        let now = clock()
         list.removeAll { now.timeIntervalSince($0.at) > 15 }
         list.append(GuardFollowUp(
-            agent: agent,
-            sessionId: sessionId,
-            transcript: transcript,
-            texts: texts,
+            agent: call.agent,
+            sessionId: call.sessionId,
+            transcript: call.transcript,
+            texts: call.texts,
             at: now
         ))
     }
 
     private func consumeFollowUp(_ list: inout [GuardFollowUp], agent: PermissionRequestItem.Agent,
                                  sessionId: String?, transcript: String, detail: String) -> Bool {
-        let now = Date()
+        let now = clock()
         list.removeAll { now.timeIntervalSince($0.at) > 15 }
         let norm = Self.normalized(detail)
         guard let index = list.firstIndex(where: { entry in
@@ -1221,10 +1323,6 @@ final class SecurityAuditCenter: ObservableObject {
             detectedAt: now
         )
         insert(alert)
-        if isPreExecution {
-            noteHookCall(id: id, agent: agent, sessionId: sessionId, finding: finding, isSubagent: isSubagent,
-                         projectName: projectName, at: now)
-        }
         let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)
         if !isPreExecution && !finding.signals.contains(.unreported) {
             turnAlertIDs[sessionKey, default: []].append(id)
@@ -1232,14 +1330,6 @@ final class SecurityAuditCenter: ObservableObject {
         recordAuditLog(id: id, agent: agent, sessionId: sessionId, finding: finding,
                        isSubagent: isSubagent, projectName: projectName,
                        outcome: isPreExecution ? "pending" : "observed", at: now)
-    }
-
-    /// Known to the watch on files, so what the call changes isn't raised again.
-    private func noteHookCall(id: String, agent: PermissionRequestItem.Agent, sessionId: String,
-                              finding: AuditFinding, isSubagent: Bool, projectName: String?, at now: Date) {
-        recentCalls.append(RecentCall(
-            call: SensitiveFiles.Call(id: id, text: finding.target, at: now, signals: finding.signals, isShell: false),
-            agent: agent, sessionId: sessionId, toolName: finding.toolName, isSubagent: isSubagent, projectName: projectName))
     }
 
     private func recordAuditLog(id: String, agent: PermissionRequestItem.Agent, sessionId: String,

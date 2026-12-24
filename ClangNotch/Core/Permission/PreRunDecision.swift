@@ -19,6 +19,9 @@ enum PreRunDecision: Equatable {
 
     static let maxHeld = 6
 
+    /// `dontAsk` turns a prompt into a denial, and Codex has no `ask`.
+    static func canAsk(isClaude: Bool, mode: String) -> Bool { isClaude && mode != "dontAsk" }
+
     /// `finding` is nil for a call with none, or with an ignored one.
     static func of(_ finding: AuditFinding?, isClaude: Bool, mode: String, guardsBypassMode: Bool,
                    notchVisible: Bool, sessionHidden: Bool, phoneCanAnswer: Bool, held: Int) -> PreRunDecision {
@@ -34,8 +37,7 @@ enum PreRunDecision: Equatable {
             return .pass
         }
 
-        // `dontAsk` turns a prompt into a denial, and Codex has no `ask`.
-        let canAsk = isClaude && mode != "dontAsk"
+        let canAsk = Self.canAsk(isClaude: isClaude, mode: mode)
         let obstacle: Unanswerable
         if sessionHidden {
             obstacle = .sessionHidden
