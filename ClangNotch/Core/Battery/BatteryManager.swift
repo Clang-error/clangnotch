@@ -27,6 +27,9 @@ struct BatteryDevice: Identifiable, Equatable, Codable {
     var onlyOverUSB: Bool? = nil
     /// ProductType ("iPhone18,2").
     var model: String? = nil
+    /// When a changed level was found, which after a gap is later than `seenAt`: the device shows
+    /// from then, however old the last read before it was.
+    var changeFoundAt: Date? = nil
 }
 
 @MainActor
@@ -198,7 +201,7 @@ final class BatteryManager: ObservableObject {
         guard isMonitoring, !isFastRefreshing, !DemoMode.isActive else { return }
         isFastRefreshing = true
         Task.detached(priority: .utility) {
-            let bluetooth = Collector.bluetooth(connectedOnly: true)
+            let bluetooth = Collector.bluetooth(connectedOnly: true).devices
             let found = bluetooth + Collector.accessories(skipping: bluetooth) + Collector.mac()
             await MainActor.run {
                 if self.isMonitoring { self.mergeFast(found) }
@@ -353,6 +356,18 @@ final class BatteryManager: ObservableObject {
         readDisconnectedIfDue()
     }
 
+    /// Frames come several a second: the next one is compared with what this reads.
+    func levelsCompared() {
+        guard isMonitoring else { return }
+        let wasCompared = disconnected.isCompared()
+        disconnected.compared()
+        if !wasCompared, disconnected.isDue(looking: true) { refresh() }
+    }
+
+    func isOverdue(_ device: BatteryDevice) -> Bool {
+        !device.live && disconnected.isOverdue(seenAt: device.seenAt)
+    }
+
     /// While another collection runs this does nothing; its end asks again.
     private func readDisconnectedIfDue() {
         if disconnected.isDue(looking: looking) { refresh() }
@@ -382,17 +397,18 @@ final class BatteryManager: ObservableObject {
     func refresh() {
         guard isMonitoring, !isRefreshing else { return }
         isRefreshing = true
-        let withProfiler = looking || AirPodsLidWatcher.shared.tellsByLevels
+        let withProfiler = looking || disconnected.isCompared()
 
         // ⚠️ 전부 메인 밖에서 돌려야 한다. IOBluetooth의 첫 호출이 코디네이터를 초기화하는데 그게
         // 메인 큐로 보낸 블록을 세마포어로 기다려서, 메인에서 부르면 그대로 데드락이 난다(실측).
         Task.detached(priority: .utility) {
-            let bluetooth = Collector.bluetooth(connectedOnly: !withProfiler)
+            let (bluetooth, answered) = Collector.bluetooth(connectedOnly: !withProfiler)
             let found = bluetooth + Collector.accessories(skipping: bluetooth) + Collector.macAndIOS()
             await MainActor.run {
                 guard self.isMonitoring else { self.isRefreshing = false; return }
-                self.disconnected.collected(withProfiler: withProfiler)
-                self.merge(found)
+                let lastRead = self.disconnected.readAt
+                if withProfiler { self.disconnected.tried(answered: answered) }
+                self.merge(found, lastRead: lastRead)
                 self.lastUpdated = Date()
                 self.isRefreshing = false
                 self.registerBluetoothEventsIfNeeded()
@@ -405,15 +421,20 @@ final class BatteryManager: ObservableObject {
         }
     }
 
-    private func merge(_ fresh: [BatteryDevice]) {
+    private func merge(_ fresh: [BatteryDevice], lastRead: Date? = nil) {
+        let now = Date()
         // 연결이 끊긴 기기는 값이 실제로 움직였을 때만 시각을 새로 찍는다: 며칠 묵은 값이
         // 방금 값처럼 보이지 않게.
         let stamped = keepingCaseLevel(onCable(fresh)).map { device -> BatteryDevice in
-            guard !device.live, let previous = lastSeen[device.id],
-                  previous.percent == device.percent, previous.parts == device.parts
-            else { return device }
+            guard !device.live, let previous = lastSeen[device.id] else { return device }
             var device = device
-            device.seenAt = previous.seenAt
+            if previous.percent == device.percent, previous.parts == device.parts {
+                device.seenAt = previous.seenAt
+                device.changeFoundAt = previous.changeFoundAt
+            } else {
+                device.seenAt = DisconnectedLevels.seenAt(previous: previous.seenAt, lastRead: lastRead, at: now)
+                device.changeFoundAt = now
+            }
             return device
         }
         for device in stamped { lastSeen[device.id] = device }
@@ -425,12 +446,13 @@ final class BatteryManager: ObservableObject {
             result.append(BatteryDevice(
                 id: cached.id, name: cached.name, symbol: cached.symbol,
                 percent: cached.percent, charging: cached.charging,
-                live: false, seenAt: cached.seenAt, parts: cached.parts, model: cached.model
+                live: false, seenAt: cached.seenAt, parts: cached.parts, model: cached.model,
+                changeFoundAt: cached.changeFoundAt
             ))
         }
 
-        let cutoff = Date().addingTimeInterval(-Self.hideAfter)
-        result.removeAll { !$0.live && $0.seenAt < cutoff }
+        let cutoff = now.addingTimeInterval(-Self.hideAfter)
+        result.removeAll { !$0.live && max($0.seenAt, $0.changeFoundAt ?? .distantPast) < cutoff }
 
         devices = Self.ordered(result)
 
@@ -791,20 +813,24 @@ private enum Collector {
     ///   시점에 박제된다(실측: 20시간 내내 36% 고정). 연결된 에어팟 맥스는 여기서만 나온다.
     /// - system_profiler: 호출마다 새 프로세스라 bluetoothd의 최신값을 준다.
     /// ⚠️ Info.plist에 `NSBluetoothAlwaysUsageDescription`이 없으면 TCC가 앱을 죽인다.
-    static func bluetooth(connectedOnly: Bool = false) -> [BatteryDevice] {
-        guard AppPermissions.bluetoothAnswered else { return [] }
-        guard var paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return [] }
+    /// `answered` is false when a needed system_profiler gave nothing.
+    static func bluetooth(connectedOnly: Bool) -> (devices: [BatteryDevice], answered: Bool) {
+        guard AppPermissions.bluetoothAnswered,
+              var paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return ([], false) }
         if connectedOnly { paired = paired.filter { $0.isConnected() } }
 
         let known = namesLock.withLock { names }
         let needsProfiler = paired.contains { device in
             !device.isConnected() || device.addressString.map { known[normalizedAddress($0)] == nil } ?? false
         }
-        let profiler = needsProfiler ? profilerInfo() : (names: [:], levels: [:])
+        let info = needsProfiler ? profilerInfo() : nil
+        let answered = !needsProfiler || info != nil
+        let profiler = info ?? (names: [:], levels: [:])
         let resolvedNames = known.merging(profiler.names) { $1 }
         if !profiler.names.isEmpty { namesLock.withLock { names = resolvedNames } }
 
-        return paired.compactMap { device -> BatteryDevice? in
+        let devices = paired.compactMap { device -> BatteryDevice? in
+            if !answered, !device.isConnected() { return nil }
             let b = unsafeBitCast(device, to: BTBatteryDevice.self)
             guard let address = device.addressString else { return nil }
 
@@ -837,6 +863,7 @@ private enum Collector {
                 parts: parts
             )
         }
+        return (devices, answered)
     }
 
     /// 이름은 시스템 언어에 따라 "AirPods Max"/"에어팟 맥스"로 갈리므로 productID를 먼저 본다.
@@ -856,12 +883,12 @@ private enum Collector {
     private static var names: [String: String] = [:]
     private static let namesLock = NSLock()
 
-    private static func profilerInfo() -> (names: [String: String], levels: [String: Levels]) {
+    private static func profilerInfo() -> (names: [String: String], levels: [String: Levels])? {
         let out = shell("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
         guard let data = out.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sections = root["SPBluetoothDataType"] as? [[String: Any]]
-        else { return ([:], [:]) }
+              let sections = root["SPBluetoothDataType"] as? [[String: Any]], !sections.isEmpty
+        else { return nil }
 
         var names: [String: String] = [:]
         var result: [String: Levels] = [:]

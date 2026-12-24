@@ -381,7 +381,8 @@ final class AirPodsDropdown: ObservableObject {
         _ = AirPodsArt.chargingCase
         frameSaid = nil
         func card(_ device: BatteryDevice?) -> Card {
-            var card = Self.card(address: address, productID: productID, device: device)
+            let overdue = device.map(BatteryManager.shared.isOverdue) ?? false
+            var card = Self.card(address: address, productID: productID, device: device, showsLevels: !overdue)
             card.awaitsFrame = true
             return card
         }
@@ -420,7 +421,7 @@ final class AirPodsDropdown: ObservableObject {
         func card(_ level: Int?) -> Card {
             Card(address: address, productID: 0, name: name, level: level, caseLevel: nil, symbol: "headphones")
         }
-        show(card(reading()?.percent))
+        show(card(reading().flatMap { BatteryManager.shared.isOverdue($0) ? nil : $0.percent }))
         waitTask?.cancel()
         waitTask = Task { @MainActor in
             for _ in 0..<12 {
@@ -480,13 +481,15 @@ final class AirPodsDropdown: ObservableObject {
             }
         }
         let known = Self.card(address: address, productID: productID, device: device)
-        let sideLevel = side.flatMap { s in device?.parts.first { $0.label == s }?.percent }
-        var new = Card(address: address, productID: productID, name: known.name,
-                       level: side != nil ? (sideLevel ?? level) : (device == nil ? level : known.level),
-                       caseLevel: device == nil ? caseLevel : known.caseLevel ?? caseLevel, side: side)
         // BatteryManager's levels are finer than the advertisement's tenths where it has them.
-        new.leftLevel = device?.parts.first { $0.label == "L" }?.percent ?? sides?.left
-        new.rightLevel = device?.parts.first { $0.label == "R" }?.percent ?? sides?.right
+        let overdue = device.map(BatteryManager.shared.isOverdue) ?? false
+        func shown(_ known: Int?, _ said: Int?) -> Int? { DisconnectedLevels.shown(known: known, said: said, overdue: overdue) }
+        func part(_ label: String) -> Int? { device?.parts.first { $0.label == label }?.percent }
+        var new = Card(address: address, productID: productID, name: known.name,
+                       level: shown(side.map(part) ?? known.level, level),
+                       caseLevel: shown(known.caseLevel, caseLevel), side: side)
+        new.leftLevel = shown(part("L"), sides?.left)
+        new.rightLevel = shown(part("R"), sides?.right)
         if let charging {
             new.leftCharging = charging.left
             new.rightCharging = charging.right
@@ -588,13 +591,13 @@ final class AirPodsDropdown: ObservableObject {
         dismiss()
     }
 
-    private static func card(address: String, productID: UInt16, device: BatteryDevice?) -> Card {
-        let parts: [BatteryPart] = device?.parts ?? []
+    private static func card(address: String, productID: UInt16, device: BatteryDevice?, showsLevels: Bool = true) -> Card {
+        let parts: [BatteryPart] = showsLevels ? device?.parts ?? [] : []
         let sides: [Int] = parts.filter { $0.label == "L" || $0.label == "R" }.map(\.percent)
         let fallbackName = AirPodsArt.kind(for: productID) == .headphones ? "AirPods Max" : "AirPods"
         return Card(address: address, productID: productID,
                     name: device?.name ?? fallbackName,
-                    level: sides.min() ?? device?.percent,
+                    level: showsLevels ? sides.min() ?? device?.percent : nil,
                     caseLevel: parts.first { $0.label == "케이스" }?.percent)
     }
 
