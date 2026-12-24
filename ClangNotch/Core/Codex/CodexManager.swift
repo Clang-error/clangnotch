@@ -262,6 +262,7 @@ final class CodexManager: ObservableObject {
     private var scanAgain = false
     /// Moves on when tracking stops, so a pass still reading can't list sessions afterwards.
     private var scanGeneration = 0
+    private var hasScanned = false
 
     private var endedCheckTimes: [String: Date] = [:]
 
@@ -371,9 +372,14 @@ final class CodexManager: ObservableObject {
             repeat {
                 scanAgain = false
                 let generation = scanGeneration
-                let input = scanInput()
-                let scan = await Task.detached(priority: .utility) { CodexScan.read(input) }.value
+                let input = scanInput(), isFirst = !hasScanned
+                let scan = await Task.detached(priority: .utility) {
+                    var input = input
+                    if isFirst { input.held = SessionAppResolver.heldCodexRollouts() }
+                    return CodexScan.read(input)
+                }.value
                 guard generation == scanGeneration else { break }
+                hasScanned = true
                 applyScan(scan)
             } while scanAgain
             scanning = false
@@ -567,6 +573,7 @@ final class CodexManager: ObservableObject {
             sessionActivityCache.removeAll()
             limitsRead.removeAll()
             scanGeneration &+= 1
+            hasScanned = false
             lastActivityTime = .distantPast
             rateLimits = CodexRateLimits()
             primaryRateLimitUpdatedAt = .distantPast

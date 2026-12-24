@@ -68,6 +68,14 @@ enum SessionAppResolver {
         codexOwners(of: file).compactMap(startDate(pid:))
     }
 
+    /// The names of all the rollouts Codex processes hold open.
+    static func heldCodexRollouts() -> Set<String> {
+        Set(output("/usr/sbin/lsof", ["-nP", "-a", "-c", "codex", "-F", "n"]).split(separator: "\n")
+            .filter { $0.hasPrefix("n/") && $0.hasSuffix(".jsonl") }
+            .map { ($0 as NSString).lastPathComponent }
+            .filter { $0.hasPrefix("rollout-") })
+    }
+
     // MARK: - Antigravity CLI and app
 
     /// What holds the presence locks: one agy per conversation, but one `language_server` for all of the

@@ -43,6 +43,9 @@ struct CodexScan: Sendable {
         var retained: Set<URL>
         /// Thread ids; a rollout's name ends with its thread id.
         var pinned: Set<String>
+        /// Names of the rollouts a Codex process on this Mac holds open: one with a turn still open is
+        /// listed however quiet. Told at launch only, when nothing is retained yet.
+        var held: Set<String> = []
         /// Only while no limits are known.
         var readsRateLimits: Bool
         var activity: [URL: Activity]
@@ -94,7 +97,8 @@ struct CodexScan: Sendable {
                         || input.pinned.contains(where: { name.hasSuffix($0) })
                         || (modified > input.recentAfter
                             && (scan.latestActivity(in: file, modifiedAt: modified, recentAfter: input.recentAfter) ?? .distantPast)
-                                > input.recentAfter),
+                                > input.recentAfter)
+                        || (!root.isRemote && input.held.contains(fileName) && hasOpenTurn(file)),
                       let session = CodexSession.fromRollout(file, now: input.now),
                       // The same thread here and on a host (a synced home folder): this Mac's wins.
                       !scan.sessions.contains(where: { $0.id == session.id }) else { continue }
@@ -117,6 +121,14 @@ struct CodexScan: Sendable {
         let date = CodexActivityScan.latestActivity(in: handle, fileSize: fileSize, recentAfter: recentAfter)
         activity[file] = Activity(modifiedAt: modifiedAt, fileSize: fileSize, date: date)
         return date
+    }
+
+    /// Whether the last mark in a rollout's last 1 MB, as far back as its history is read, starts a turn.
+    private static func hasOpenTurn(_ file: URL) -> Bool {
+        let last = SessionFileTail.lastLines(of: file, before: nil, bytes: 1024 * 1024, keep: .max)?.lines.last { line in
+            ["\"task_started\"", "\"task_complete\"", "\"turn_aborted\""].contains(where: line.contains) && !line.contains("\"external-import-turn-")
+        }
+        return last?.contains("\"task_started\"") == true
     }
 
     /// The limits and out-of-usage ends in a rollout's last 256 KB, in its order. Decoded a

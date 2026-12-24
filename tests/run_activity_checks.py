@@ -1060,6 +1060,27 @@ swift += '''}
         discovery.clearEnded("opened-old")
         discovery.scanForSessions()
         precondition(!discovery.availableSessions.contains { $0.id == "opened-old" }, "Unpinned, it goes")
+        // At launch, with nothing retained: what a Codex process holds open.
+        let oldStart = realStart.replacingOccurrences(of: importTimestamp, with: oldTimestamp)
+        _ = try sessionFile("resting-old", oldStart + "\\n" + oldStart.replacingOccurrences(of: "task_started", with: "task_complete"))
+        _ = try sessionFile("import-old", (importStart + "\\n" + importMessage).replacingOccurrences(of: importTimestamp, with: oldTimestamp))
+        _ = try sessionFile("long-old", oldStart + "\\n" + largeMetadata)
+        let launch = CodexFixture(); launch.sessionsDir = discoveryFolder
+        var first = launch.scanInput()
+        let olds = ["opened-old", "resting-old", "import-old", "long-old"]
+        func listed() -> Set<String> { Set(CodexScan.read(first).sessions.map(\\.id)).intersection(olds) }
+        precondition(listed().isEmpty, "Held by nothing, they stay out")
+        first.held = Set(olds.map { "rollout-" + $0 + ".jsonl" })
+        precondition(listed() == ["opened-old", "long-old"], "A turn silent past the keep time is listed while Codex holds it: \\(listed())")
+        launch.applyScan(CodexScan.read(first))
+        launch.scanForSessions()
+        precondition(launch.availableSessions.contains { $0.id == "opened-old" }, "And stays at the next scan")
+        launch.clearEnded("opened-old")
+        launch.scanForSessions()
+        precondition(!launch.availableSessions.contains { $0.id == "opened-old" }, "Until its writer is found gone")
+        first.roots = first.roots.map { .init(url: $0.url, isRemote: true) }
+        precondition(listed().isEmpty, "A host's mirror is held by no process here")
+        for id in olds.dropFirst() { try FileManager.default.removeItem(at: discoveryFolder.appendingPathComponent("rollout-" + id + ".jsonl")) }
         let retained = discovery.availableSessions.first { $0.id == "real" }!
         var running = CodexState()
         running.activeTools = [CodexToolExecution(id: "tool", toolName: "Bash", argument: nil, startTime: oldDate)]
