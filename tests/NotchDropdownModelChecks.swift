@@ -198,8 +198,9 @@ func drawn(_ s: S) -> DropdownNotice? {
     return nil
 }
 
-func exit(_ s: S, _ leaving: DropdownNotice) -> DropdownExit {
-    notices(s).exit(leaving, peeking: s.notch == .peeking, open: s.notch == .open)
+func exit(_ s: inout S, _ leaving: DropdownNotice) -> DropdownExit {
+    if s.pendingStale { s.pendingDone = false; s.pendingStale = false }
+    return notices(s).exit(leaving, peeking: s.notch == .peeking, open: s.notch == .open)
 }
 
 func handlePermissionQueue(_ s: inout S) {
@@ -208,7 +209,7 @@ func handlePermissionQueue(_ s: inout S) {
         s.showPerm = true
         peek(&s, for: .permission)
     } else if s.showPerm {
-        switch exit(s, .permission) {
+        switch exit(&s, .permission) {
         case .foldThenClear: fold(&s); s.fold = .permission
         case .clear: s.showPerm = false
         case .clearThenRestore: s.showPerm = false; restorePeek(&s)
@@ -306,7 +307,7 @@ func showDoneNotice(_ s: inout S) {
 func dismissDoneNotice(_ s: inout S) {
     s.doneClock = false
     guard s.done else { return }
-    switch exit(s, .done) {
+    switch exit(&s, .done) {
     case .foldThenClear: fold(&s); s.fold = .done
     case .clear: s.done = false
     case .clearThenRestore: s.done = false; restorePeek(&s)
@@ -322,7 +323,7 @@ func dismissTetherNotice(_ s: inout S) {
 func dismissMedia(_ s: inout S) {
     s.mediaClock = false
     guard s.media else { return }
-    switch exit(s, .media) {
+    switch exit(&s, .media) {
     case .foldThenClear: fold(&s); s.fold = .media
     case .clear: s.media = false
     case .clearThenRestore: s.media = false; restorePeek(&s)
@@ -335,7 +336,7 @@ func peekAnswer(_ s: inout S) {
 
 func dismissAnswer(_ s: inout S) {
     guard s.answer else { return }
-    switch exit(s, .answer) {
+    switch exit(&s, .answer) {
     case .foldThenClear: fold(&s); s.fold = .answer
     case .clear: s.answer = false
     case .clearThenRestore: s.answer = false; restorePeek(&s)
@@ -344,7 +345,7 @@ func dismissAnswer(_ s: inout S) {
 
 func dismissSong(_ s: inout S) {
     guard s.song else { return }
-    switch exit(s, .song) {
+    switch exit(&s, .song) {
     case .foldThenClear: fold(&s); s.fold = .song
     case .clear: s.song = false
     case .clearThenRestore: s.song = false; restorePeek(&s)
@@ -616,6 +617,11 @@ let eventRules: [(String, (S, E, S) -> Bool)] = [
      { s, e, t in
         guard s.showQ, let asking = s.asking, t.questions.contains(where: { $0.id == asking }) else { return true }
         return [.questionFolded, .youLeave, .youCloseDirectly].contains(e) || t.showQ && t.asking == asking
+     }),
+    ("A dropdown whose time runs out folds with its notice still in it",
+     { s, e, t in
+        ![.permissionAnswered, .doneTimesOut, .mediaTimesOut, .songTimesOut, .answerTimesOut].contains(e)
+            || s.notch != .peeking || t.notch != .closed || drawn(t) != nil
      }),
     ("A Done waits behind the one that shows", { s, e, t in e != .turnEnds || !s.done || t.pendingDone }),
     ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",

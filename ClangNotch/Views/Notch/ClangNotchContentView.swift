@@ -4435,8 +4435,11 @@ struct ClangNotchContentView: View {
         }
     }
 
+    /// A finish that won't come down any more mustn't count as the next: the dropdown would empty and
+    /// then fold.
     private func dropdownExit(_ leaving: DropdownNotice) -> DropdownExit {
-        dropdownNotices.exit(leaving, peeking: notchVM.notchState == .peeking, open: notchVM.notchState == .open)
+        dropPastFinishes()
+        return dropdownNotices.exit(leaving, peeking: notchVM.notchState == .peeking, open: notchVM.notchState == .open)
     }
 
     private var dropdownNotices: DropdownNotices {
@@ -4639,7 +4642,7 @@ struct ClangNotchContentView: View {
         scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime)
     }
 
-    /// Too old, or of a session the user went to, hid or turned the agent of off meanwhile.
+    /// Too old, or its session was opened or hidden meanwhile, or its agent turned off.
     private func dropPastFinishes() {
         doneQueue.dropExpired()
         doneQueue.drop {
