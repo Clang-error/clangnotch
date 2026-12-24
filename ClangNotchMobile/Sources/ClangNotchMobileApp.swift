@@ -5,6 +5,8 @@ struct ClangNotchMobileApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var link = MacLink()
     @AppStorage(Appearance.key) private var appearance = Appearance.auto
+    /// A pairing link from outside the app, which any web page or message can open.
+    @State private var openedLink: URL?
 
     var body: some Scene {
         WindowGroup {
@@ -18,7 +20,20 @@ struct ClangNotchMobileApp: App {
             .preferredColorScheme(appearance.scheme)
             .modifier(KeepsAwake())
             .onOpenURL { url in
-                Task { await link.pair(with: url) }
+                if link.mac == nil, MobileWire.parsePairLink(url) != nil {
+                    openedLink = url
+                } else {
+                    Task { await link.pair(with: url) }
+                }
+            }
+            .alert(L("이 맥과 연결할까요?", "Pair with this Mac?"),
+                   isPresented: Binding { openedLink != nil } set: { if !$0 { openedLink = nil } }, presenting: openedLink) { url in
+                Button(L("연결", "Pair")) { Task { await link.pair(with: url) } }
+                Button(L("취소", "Cancel"), role: .cancel) {}
+            } message: { url in
+                if let address = MobileWire.parsePairLink(url)?.host {
+                    Text(L("Tailscale 주소: \(address)", "Tailscale address: \(address)"))
+                }
             }
             #if DEBUG
             .task {
