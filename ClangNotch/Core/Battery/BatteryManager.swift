@@ -604,6 +604,8 @@ final class BatteryManager: ObservableObject {
                 lowCardStage[device.id] = nil
                 continue
             }
+            // Up to the rearm level, so one hovering just above the alert level isn't told of again.
+            lowNotices.seenLow(device.id)
             guard let level = alertLevel(device) else { continue }
             dropLowBatteryCard(device, level: level)
             guard level <= alertThreshold, !device.charging,

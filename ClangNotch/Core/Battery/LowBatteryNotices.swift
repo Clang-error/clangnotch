@@ -1,7 +1,8 @@
 import Foundation
 
 /// When each device's low-battery notice went out. Kept across launches, so a relaunch doesn't
-/// send the same notice again; after `lifetime` a device still low is told of once more.
+/// send the same notice again; a device not seen low for `lifetime` may have been charged
+/// elsewhere, and is told of once more.
 struct LowBatteryNotices {
     static let lifetime: TimeInterval = 18 * 60 * 60
     private static let key = "lowBatteryNotifiedAt"
@@ -23,6 +24,13 @@ struct LowBatteryNotices {
     mutating func finish(_ id: String, sent wentOut: Bool, at now: Date = Date()) {
         sending.remove(id)
         guard wentOut else { return }
+        sent[id] = now
+        save()
+    }
+
+    /// Moves the date in steps of an hour, so a device that stays low for weeks is saved that often.
+    mutating func seenLow(_ id: String, at now: Date = Date()) {
+        guard let at = sent[id], (3600..<Self.lifetime).contains(now.timeIntervalSince(at)) else { return }
         sent[id] = now
         save()
     }

@@ -31,7 +31,19 @@ struct BatteryChecks {
         relaunched = LowBatteryNotices(defaults: defaults)
         precondition(relaunched.begin("buds", at: start + 240) && !relaunched.begin("keyboard", at: start + 240),
                      "charging one brings back its notice alone")
-        precondition(relaunched.begin("keyboard", at: start + 24 * 3600), "still low a day later")
+        precondition(relaunched.begin("keyboard", at: start + 24 * 3600), "an iPhone not seen since may have been charged elsewhere")
+        relaunched.finish("keyboard", sent: true, at: start)
+
+        for hour in 1...(14 * 24) {
+            let now = start + Double(hour) * 3600
+            precondition(!relaunched.begin("keyboard", at: now), "low for weeks beside the Mac: told once per charge")
+            relaunched.seenLow("keyboard", at: now)
+        }
+        let last = start + 14 * 24 * 3600
+        relaunched = LowBatteryNotices(defaults: defaults)
+        precondition(!relaunched.begin("keyboard", at: last + 60), "the moved date is saved")
+        relaunched.seenLow("keyboard", at: last + 19 * 3600)
+        precondition(relaunched.begin("keyboard", at: last + 19 * 3600), "back after a day away: seeing it low must not hold the notice back")
     }
 
     static func disconnectedLevels() {
