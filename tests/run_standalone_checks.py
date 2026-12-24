@@ -33,6 +33,10 @@ USAGE_SETTINGS = """final class AppSettings {
     var claudeUsageRefreshInterval = 300
 }
 """
+TETHER = (L + "enum DemoMode { enum Scene { case tether }; static let isActive = false; static let scene: Scene? = nil }\n"
+          + "@MainActor final class AppSettings { static let shared = AppSettings(); let experimentalTetherAppUsage = false\n"
+          + "    let experimentalWifiAppUsage = false; func isTetherHotspot(_ ssid: String?) -> Bool { false } }\n"
+          + "@MainActor final class NetworkInfoManager { static let shared = NetworkInfoManager(); let hasLocationAccess = false; func requestAccess() {} }\n")
 LOG = "func debugLog(_ message: @autoclosure () -> String) {}\n"
 
 # `GlowTone` lives in NotchMotion.swift with views that need the app; the check takes the struct alone.
@@ -79,11 +83,10 @@ checks = [
     ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO),
-    ("TetherChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/TetherPlaceMonitor.swift"],
-     L + "enum DemoMode { enum Scene { case tether }; static let isActive = false; static let scene: Scene? = nil }\n"
-     + "@MainActor final class AppSettings { static let shared = AppSettings(); let experimentalTetherAppUsage = false\n"
-     + "    let experimentalWifiAppUsage = false; func isTetherHotspot(_ ssid: String?) -> Bool { false } }\n"
-     + "@MainActor final class NetworkInfoManager { static let shared = NetworkInfoManager(); let hasLocationAccess = false; func requestAccess() {} }\n"),
+    ("TetherChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/AppUsageStore.swift",
+                      "ClangNotch/Core/Network/TetherPlaceMonitor.swift"], TETHER),
+    ("AppUsageStoreChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/AppUsageStore.swift",
+                             "ClangNotch/Core/Network/TetherPlaceMonitor.swift"], TETHER),
     ("SidecarChecks", ["ClangNotch/Core/Sidecar/SidecarClient.swift",
                        "ClangNotch/Core/Sidecar/SidecarManager.swift"], L + DEMO),
     # Defines `debugLog` itself.

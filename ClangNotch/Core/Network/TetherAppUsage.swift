@@ -46,14 +46,15 @@ final class TetherAppUsage: ObservableObject {
         case tether
         case wifi
 
-        fileprivate var savedKey: String {
+        /// Where an earlier version kept the counts (`AppUsageStore` moves them out).
+        var savedKey: String {
             switch self {
             case .tether: return "tetherAppUsageDays"
             case .wifi: return "wifiAppUsageDays"
             }
         }
 
-        fileprivate var interfaceKey: String { savedKey + "Interface" }
+        var interfaceKey: String { savedKey + "Interface" }
     }
 
     /// Per network, per local day ("2026-12-03"), each app's bytes.
@@ -66,21 +67,27 @@ final class TetherAppUsage: ObservableObject {
     private(set) var counting: Network?
     private var pathMonitor: NWPathMonitor?
     private static let keptDays = Period.month.days
+    /// Counts come every 10 s; a crash loses at most this much of them.
+    static let saveEvery: TimeInterval = 5 * 60
+    private let store: AppUsageStore
+    private var unsaved: [Network: Set<String>] = [:]
+    private var savedAt = Date()
 
-    private init() {
+    init(store: AppUsageStore = AppUsageStore()) {
+        self.store = store
         // The saved counts are this Mac's real apps.
         if DemoMode.isActive {
             days = Self.demoDays()
             return
         }
-        for network in Network.allCases {
-            if let data = UserDefaults.standard.data(forKey: network.savedKey),
-               let saved = try? JSONDecoder().decode([String: [String: App]].self, from: data) {
-                days[network] = saved
-            }
-            if let saved = UserDefaults.standard.dictionary(forKey: network.interfaceKey) as? [String: Int64] {
-                interfaceDays[network] = saved
-            }
+        let loaded = store.load()
+        for (network, saved) in loaded.days {
+            days[network] = saved.mapValues(\.apps).filter { !$0.value.isEmpty }
+            interfaceDays[network] = saved.compactMapValues(\.interface)
+        }
+        unsaved = loaded.unsaved
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.save() }
         }
     }
 
@@ -145,7 +152,8 @@ final class TetherAppUsage: ObservableObject {
         guard let wanted else { return }
         let interface = CWWiFiClient.shared().interface()?.interfaceName
         guard let made = FlowCounter(interface: interface, onNew: { [weak self] new, interfaceBytes in
-            self?.add(new, interfaceBytes: interfaceBytes, to: wanted)
+            guard let self else { return }
+            self.add(new, interfaceBytes: interfaceBytes, to: wanted, isLast: wanted != self.counting)
         }) else {
             unavailable = true
             return
@@ -155,38 +163,66 @@ final class TetherAppUsage: ObservableObject {
         counting = wanted
     }
 
-    private func add(_ new: [FlowCounter.AppKey: Int64], interfaceBytes: Int64, to network: Network) {
-        guard let today = Self.dayKeys(back: 1).first else { return }
-        let kept = Set(Self.dayKeys(back: Self.keptDays))
+    /// `isLast`: the counter's closing reading, which comes after the Mac has left the network.
+    func add(_ new: [FlowCounter.AppKey: Int64], interfaceBytes: Int64, to network: Network, isLast: Bool, at now: Date = Date()) {
+        let keys = Self.dayKeys(back: Self.keptDays, from: now)
+        guard let today = keys.first, interfaceBytes > 0 || !new.isEmpty else { return }
+        let kept = Set(keys)
         if interfaceBytes > 0 {
             var record = interfaceDays[network] ?? [:]
             record[today, default: 0] += interfaceBytes
-            record = record.filter { kept.contains($0.key) }
-            interfaceDays[network] = record
-            UserDefaults.standard.set(record, forKey: network.interfaceKey)
+            interfaceDays[network] = record.filter { kept.contains($0.key) }
         }
-        guard !new.isEmpty else { return }
-        var record = days[network] ?? [:]
-        var day = record[today] ?? [:]
-        for (key, bytes) in new {
-            if day[key.id] == nil {
-                day[key.id] = App(id: key.id, name: key.name, bundlePath: key.bundlePath, bytes: bytes)
-            } else {
-                day[key.id]?.bytes += bytes
+        if !new.isEmpty {
+            var record = days[network] ?? [:]
+            var day = record[today] ?? [:]
+            for (key, bytes) in new {
+                if day[key.id] == nil {
+                    day[key.id] = App(id: key.id, name: key.name, bundlePath: key.bundlePath, bytes: bytes)
+                } else {
+                    day[key.id]?.bytes += bytes
+                }
             }
+            record[today] = day
+            days[network] = record.filter { kept.contains($0.key) }
         }
-        record[today] = day
-        record = record.filter { kept.contains($0.key) }
-        days[network] = record
-        if let data = try? JSONEncoder().encode(record) {
-            UserDefaults.standard.set(data, forKey: network.savedKey)
+        unsaved[network, default: []].insert(today)
+        if isLast || now.timeIntervalSince(savedAt) >= Self.saveEvery || now < savedAt { save(at: now) }
+    }
+
+    private func save(at now: Date = Date()) {
+        guard let (changed, oldest) = takeUnsaved(at: now) else { return }
+        store.queue.async { [store] in
+            let failed = store.save(changed, oldest: oldest)
+            guard !failed.isEmpty else { return }
+            Task { @MainActor in self.unsaved.merge(failed) { $0.union($1) } }
         }
     }
 
+    /// Before the app quits: waits for the files.
+    func saveForQuit(at now: Date = Date()) {
+        guard let (changed, oldest) = takeUnsaved(at: now) else { return store.queue.sync {} }
+        _ = store.queue.sync { store.save(changed, oldest: oldest) }
+    }
+
+    private func takeUnsaved(at now: Date) -> (changed: [Network: [String: AppUsageStore.Day]], oldest: String)? {
+        guard !DemoMode.isActive, let oldest = Self.dayKeys(back: Self.keptDays, from: now).last else { return nil }
+        savedAt = now
+        let changed = unsaved.reduce(into: [Network: [String: AppUsageStore.Day]]()) { changed, entry in
+            // One dropped from memory since is past keeping.
+            for day in entry.value where day >= oldest {
+                let record = AppUsageStore.Day(apps: days[entry.key]?[day] ?? [:], interface: interfaceDays[entry.key]?[day])
+                if record != AppUsageStore.Day() { changed[entry.key, default: [:]][day] = record }
+            }
+        }
+        unsaved = [:]
+        return changed.isEmpty ? nil : (changed, oldest)
+    }
+
     /// Today first, as local dates.
-    private static func dayKeys(back count: Int) -> [String] {
+    private static func dayKeys(back count: Int, from now: Date = Date()) -> [String] {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
+        let today = calendar.startOfDay(for: now)
         return (0..<count).compactMap { offset in
             calendar.date(byAdding: .day, value: -offset, to: today).map { date in
                 let parts = calendar.dateComponents([.year, .month, .day], from: date)
