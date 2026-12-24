@@ -10,4 +10,8 @@ enum SessionWait: Equatable {
     static func codex(_ state: CodexState?, chatQuestion: Bool) -> SessionWait? {
         chatQuestion || state?.pendingInputRequest != nil ? .answer : nil
     }
+
+    static func gemini(_ state: GeminiState?, chatQuestion: Bool) -> SessionWait? {
+        chatQuestion || state?.pendingInputRequest != nil ? .answer : nil
+    }
 }

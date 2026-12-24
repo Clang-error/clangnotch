@@ -6,7 +6,7 @@ struct DropdownNoticeOrderChecks {
 
     static let all: [Flag] = [
         \.permissionWaiting, \.permissionShown, \.securityAlertShown, \.questionShown, \.claudeQuestion,
-        \.codexQuestion, \.chatQuestionShown, \.speed, \.tether, \.done, \.pendingDone, \.answer, \.media, \.song,
+        \.codexQuestion, \.geminiQuestion, \.chatQuestionShown, \.speed, \.tether, \.done, \.pendingDone, \.answer, \.media, \.song,
     ]
 
     static func with(_ flags: [Flag]) -> DropdownNotices {
@@ -24,7 +24,7 @@ struct DropdownNoticeOrderChecks {
         var notices = with(all)
         let order: [(Flag, DropdownNotice)] = [
             (\.permissionWaiting, .permission), (\.securityAlertShown, .securityAlert),
-            (\.claudeQuestion, .claudeQuestion), (\.codexQuestion, .codexQuestion),
+            (\.claudeQuestion, .claudeQuestion), (\.codexQuestion, .codexQuestion), (\.geminiQuestion, .geminiQuestion),
             (\.chatQuestionShown, .chatQuestion), (\.speed, .speed), (\.tether, .tether), (\.done, .done),
             (\.pendingDone, .pendingDone), (\.answer, .answer), (\.media, .media), (\.song, .song),
         ]
@@ -53,6 +53,7 @@ struct DropdownNoticeOrderChecks {
             (\.questionShown, true, true, true, true, nil),
             (\.claudeQuestion, false, false, false, false, nil),
             (\.codexQuestion, false, false, false, false, nil),
+            (\.geminiQuestion, false, false, false, false, nil),
             (\.chatQuestionShown, true, true, true, true, .chatQuestion),
             (\.speed, false, true, true, false, .speed),
             (\.tether, false, true, false, false, .tether),

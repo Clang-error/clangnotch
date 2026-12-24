@@ -47,7 +47,9 @@ enum GeminiTranscript {
     /// Enough for the last steps: a step's `content` holds a tool's whole output.
     static let tailBytes = 512 * 1024
 
-    static func read(_ url: URL) -> Summary? {
+    static func read(_ url: URL) -> Summary? { tail(url).map(summarize) }
+
+    private static func tail(_ url: URL) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
@@ -57,7 +59,54 @@ enum GeminiTranscript {
         if start > 0, let newline = data.firstIndex(of: UInt8(ascii: "\n")) {
             data = data.subdata(in: data.index(after: newline)..<data.endIndex)
         }
-        return summarize(data)
+        return data
+    }
+
+    /// A message to the agent. One typed by the person has the source `USER_EXPLICIT`, a hook's `SYSTEM_SDK`,
+    /// one from `agentapi send-message` `SYSTEM`.
+    struct Prompt: Equatable {
+        let step: Int
+        let source: String?
+        let text: String
+
+        /// Messages sent together stand in one, each on lines of its own.
+        func holds(_ message: String) -> Bool { "\n\(text)\n".contains("\n\(message)\n") }
+    }
+
+    /// Oldest first.
+    static func prompts(_ url: URL) -> [Prompt] { fullestTail(url).map(prompts(in:)) ?? [] }
+
+    static func prompts(in data: Data) -> [Prompt] {
+        stepsInOrder(data).compactMap { step in
+            guard let index = step["step_index"] as? Int, let content = step["content"] as? String else { return nil }
+            let text: String? = switch step["type"] as? String {
+            case "USER_INPUT": userRequest(content)
+            case "SYSTEM_MESSAGE": sentMessage(content)
+            default: nil
+            }
+            return text.map { Prompt(step: index, source: step["source"] as? String, text: $0) }
+        }
+    }
+
+    /// The newest step, whatever it is; nil before the conversation's first.
+    static func lastStep(_ url: URL) -> Int? { fullestTail(url).flatMap { stepsInOrder($0).last?["step_index"] as? Int } }
+
+    /// `transcript.jsonl` cuts long messages short, so it stands in only with no full one.
+    private static func fullestTail(_ url: URL) -> Data? {
+        tail(url) ?? tail(url.deletingLastPathComponent().appendingPathComponent("transcript.jsonl"))
+    }
+
+    /// The text of a `SYSTEM_MESSAGE` that `agentapi send-message` brought from outside any
+    /// conversation. nil for the app's own notices, one of which comes with the same sender and
+    /// priority (`[BROWSER_USER_TAKEOVER subagent=<id>]`), and for a task's or another agent's.
+    static func sentMessage(_ content: String) -> String? {
+        let head = #"<SYSTEM_MESSAGE>\n\[Message\] timestamp=\S+ sender=system priority=MESSAGE_PRIORITY_HIGH content="#
+        guard let start = content.range(of: head, options: .regularExpression),
+              content[..<start.lowerBound].range(of: "<SYSTEM_MESSAGE>\n") == nil,
+              let end = content.range(of: "\n</SYSTEM_MESSAGE>", options: .backwards), start.upperBound <= end.lowerBound else { return nil }
+        let text = content[start.upperBound..<end.lowerBound]
+        guard text.range(of: #"^\[[A-Z_]+ subagent="#, options: .regularExpression) == nil else { return nil }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func summarize(_ data: Data) -> Summary {

@@ -6,6 +6,9 @@ enum HookHTTP {
         case claudeHook
         case geminiHook
         case geminiStatus
+        /// Antigravity's `ask_question`, and the hooks around its model calls: both take an answer.
+        case geminiQuestionHook
+        case geminiInjectHook
         case permissionHook
         case nextStepHook
         case sessionOfferHook
@@ -52,6 +55,18 @@ enum HookHTTP {
         return .accept(route: route, contentLength: contentLength)
     }
 
+    /// The process a status line's command runs for.
+    static let callerHeader = "X-ClangNotch-PPID"
+
+    static func caller(inHeader header: String) -> Int32? {
+        for line in header.split(separator: "\r\n").dropFirst() {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2, parts[0].lowercased() == callerHeader.lowercased() else { continue }
+            return Int32(parts[1].trimmingCharacters(in: .whitespaces)).flatMap { $0 > 1 ? $0 : nil }
+        }
+        return nil
+    }
+
     private static func route(for path: String) -> Route {
         if path.hasSuffix("/claude-hook") {
             return .claudeHook
@@ -61,6 +76,12 @@ enum HookHTTP {
         }
         if path.hasSuffix("/gemini-status") {
             return .geminiStatus
+        }
+        if path.hasSuffix("/gemini-question-hook") {
+            return .geminiQuestionHook
+        }
+        if path.hasSuffix("/gemini-inject-hook") {
+            return .geminiInjectHook
         }
         if path.hasSuffix("/permission-hook") {
             return .permissionHook
@@ -94,6 +115,7 @@ struct HookRequestReader {
     private var pending = Data()
     private var header: (route: HookHTTP.Route, length: Int)?
     private var answered = false
+    private(set) var caller: Int32?
 
     mutating func take(_ bytes: Data) -> Outcome {
         guard !answered else { return .waiting }
@@ -103,10 +125,11 @@ struct HookRequestReader {
                 return pending.count > HookHTTP.maxHeaderBytes ? settle(.refused(status: 431)) : .waiting
             }
             // A refused permission request gets no decision, so the agent asks in its own prompt.
-            guard case .accept(let route, let length) =
-                    HookHTTP.verdict(forHeader: String(decoding: pending[..<end.lowerBound], as: UTF8.self)) else {
+            let text = String(decoding: pending[..<end.lowerBound], as: UTF8.self)
+            guard case .accept(let route, let length) = HookHTTP.verdict(forHeader: text) else {
                 return settle(.refused(status: 403))
             }
+            caller = HookHTTP.caller(inHeader: text)
             header = (route, length)
             pending = Data(pending[end.upperBound...])
         }

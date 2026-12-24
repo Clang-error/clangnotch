@@ -1,4 +1,4 @@
-// --recover list | mine <claude> <how the helper ended> <ko|en> | resume <record> <claude>
+// --recover list | mine <claude or agy> <how the helper ended> <ko|en> | resume <record> <claude>
 // Works with ClangNotch closed. It never sends a prompt again and never starts a second process
 // for a conversation that is still running.
 #include "common.h"
@@ -49,6 +49,8 @@ bool load(const char *from, Rec *r) {
             r->active = atol(v);
         else if (!strcmp(l, "left"))
             r->left = true;
+        else if (!strcmp(l, "agent"))
+            r->agy = !strncmp(v, "agy", 3);
         else if (!strcmp(l, "session"))
             value(r->session, sizeof r->session, v);
         else if (!strcmp(l, "cwd"))
@@ -106,6 +108,7 @@ static bool transcript(const char *id) {
 static const char *can(const Rec *r) {
     struct stat st;
     if (startOf(r->kid) == r->born) return startOf(r->owner) ? "in use" : "live";
+    if (r->agy) return "not Claude Code";
     if (!isId(r->session)) return "no conversation";
     if (!transcript(r->session)) return "nothing said yet";
     if (running(r->session)) return "open elsewhere";
@@ -185,8 +188,13 @@ static int resume(const Rec *r, char *claude) {
     return 1;
 }
 
-static int mine(Rec *r, void *claude) {
+static void restoreTerminal(void) {
     struct termios t;
+    if (!tcgetattr(0, &t) && sane(&t)) tcsetattr(0, TCSAFLUSH, &t);
+    dprintf(2, "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<9u\x1b[?25h\x1b[0m\r\n");
+}
+
+static int mine(Rec *r, void *claude) {
     if (r->shell != getppid() || r->shellBorn != startOf(getppid()) || startOf(r->owner)) return 0;
     // The side process may still be at it: it notes a loss, or forgets one that ended as it should.
     // If it is lost too, the program ends within moments.
@@ -204,13 +212,12 @@ static int mine(Rec *r, void *claude) {
     if (strcmp(c, "yes")) {
         note("not offered", "\"why\":\"%s\"", c);
         drop(r);
+        if (r->agy) restoreTerminal();
         return 0;
     }
-    if (!tcgetattr(0, &t) && sane(&t)) tcsetattr(0, TCSAFLUSH, &t);
-    dprintf(2,
-        "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<9u\x1b[?25h\x1b[0m\r\n%s\r\n%s\r\n%s%"
-        "s",
-        L("Claude 세션이 예기치 않게 종료되었습니다.", "The Claude session ended unexpectedly."),
+    restoreTerminal();
+    dprintf(2, "%s\r\n%s\r\n%s%s",
+        L("세션이 예기치 않게 종료되었습니다.", "The session ended unexpectedly."),
         L("하던 명령과 보내지 않은 메시지는 다시 실행하지 않습니다.",
             "The command it was running and unsent messages are not run again."),
         r->left ? L("권한 등 일부 실행 옵션은 빼고 엽니다.\r\n", "Some options, such as permissions, are left out.\r\n") : "",

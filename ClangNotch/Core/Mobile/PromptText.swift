@@ -83,9 +83,9 @@ struct ClaudeComposer: Equatable {
     /// transcript view, an external editor or a file list has another. `listing` lets any footer
     /// pass: only for a box just seen as the prompt's own.
     init?(vt: String, rows height: Int, columns: Int, listing: Bool = false) {
-        let (lines, cursor) = Self.lines(vt)
-        guard height > 0, let cursor else { return nil }
-        let screen = Array(lines.suffix(height))
+        let whole = TerminalRows(vt: vt)
+        guard height > 0, let cursor = whole.cursor?.row else { return nil }
+        let screen = Array(whole.rows.suffix(height))
         // Someone who moved into the text is there; this also proves the rows are lined up. A status
         // line can draw rules of its own under the box.
         let bottom = cursor
@@ -275,21 +275,25 @@ struct ClaudeComposer: Equatable {
             shown.contains(full) || shown.count > 5 && full.hasPrefix(shown)
         }
     }
+}
 
-    private struct Cell { let character: Character; let dim: Bool }
-    private struct Line {
+/// A terminal's screen in its `vt` format: text, colours, `CSI n C` for blanks, and the cursor's place last.
+struct TerminalRows {
+    struct Cell { let character: Character; let dim: Bool }
+    struct Row {
         var cells: [Cell] = []
         var text: String { String(cells.map(\.character)) }
     }
 
-    /// The terminal's `vt` format: text, colours, `CSI n C` for blanks, and the cursor's place last.
-    private static func lines(_ vt: String) -> (lines: [Line], cursor: Int?) {
-        var lines = [Line()]
-        var cursor: Int?
+    private(set) var rows = [Row()]
+    /// From 1, as the terminal counts.
+    private(set) var cursor: (row: Int, column: Int)?
+
+    init(vt: String) {
         var dim = false
         var text = ""
         func flush() {
-            lines[lines.count - 1].cells += text.map { Cell(character: $0, dim: dim) }
+            rows[rows.count - 1].cells += text.map { Cell(character: $0, dim: dim) }
             text = ""
         }
         let scalars = Array(vt.unicodeScalars)
@@ -314,9 +318,10 @@ struct ClaudeComposer: Equatable {
                     flush()
                     switch final {
                     case "C":
-                        lines[lines.count - 1].cells += Array(repeating: Cell(character: " ", dim: dim), count: min(Int(body) ?? 1, 2000))
+                        rows[rows.count - 1].cells += Array(repeating: Cell(character: " ", dim: dim), count: min(Int(body) ?? 1, 2000))
                     case "H":
-                        cursor = body.split(separator: ";").first.flatMap { Int($0) }
+                        let place = body.split(separator: ";").compactMap { Int($0) }
+                        cursor = place.first.map { ($0, place.count > 1 ? place[1] : 1) }
                     case "m":
                         let codes = body.split(separator: ";", omittingEmptySubsequences: false)
                         // 38 and 48 carry a colour's numbers with them.
@@ -334,11 +339,10 @@ struct ClaudeComposer: Equatable {
             case "\r": break
             case "\n":
                 flush()
-                lines.append(Line())
+                rows.append(Row())
             default: text.unicodeScalars.append(scalar)
             }
         }
         flush()
-        return (lines, cursor)
     }
 }

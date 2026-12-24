@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 
 /// No hook comes for an Esc or a Ctrl+C, for agy or the app quitting or being killed, or during
 /// one long model call or command, so a running turn is checked while it runs (`poll`).
@@ -38,6 +38,12 @@ final class GeminiManager: ObservableObject {
         didSet {
             if turns.states != sessionStates { sessionStates = turns.states }
             if turns.workingSubagents != workingSubagents { workingSubagents = turns.workingSubagents }
+            if !typableQuestions.isEmpty || !typedQuestions.isEmpty {
+                let asked = Set(turns.states.values.compactMap { $0.pendingInputRequest?.id })
+                if !typableQuestions.isSubset(of: asked) { typableQuestions.formIntersection(asked) }
+                if !asked.isSuperset(of: typedQuestions.keys) { typedQuestions = typedQuestions.filter { asked.contains($0.key) } }
+            }
+            for (id, held) in heldQuestions where turns.states[id]?.pendingInputRequest?.id != held.request { releaseQuestion(id) }
         }
     }
 
@@ -69,6 +75,22 @@ final class GeminiManager: ObservableObject {
     private var scanning = false
     private var graceRedraw: Task<Void, Never>?
 
+    private struct HeldQuestion {
+        let request: String
+        let reply: HookReply
+        let timeout: Task<Void, Never>
+    }
+
+    /// The Antigravity app's questions whose hook waits on the notch, by conversation.
+    @Published private var heldQuestions: [String: HeldQuestion] = [:]
+    /// Questions agy's terminal got an answer for; false where it didn't go in whole, and the rest is the
+    /// person's there.
+    @Published private var typedQuestions: [String: Bool] = [:]
+    /// Those whose list stands in a terminal that can be typed into.
+    @Published private(set) var typableQuestions: Set<String> = []
+    /// What is installed, as of the last look: the hooks follow it.
+    private var programs: [String: Date]?
+    private var versionMisses = 0
 
     private init() {
         if AppSettings.shared.showSourceGemini { setTrackingEnabled(true) }
@@ -90,16 +112,16 @@ final class GeminiManager: ObservableObject {
     func setTrackingEnabled(_ enabled: Bool) {
         guard !DemoMode.isActive else { return }
         if enabled {
-            if let file = GeminiHooks.configFile {
-                do { try GeminiHooks.install(in: file, socket: HookSocket.path) } catch {
-                    debugLog("[Gemini] Could not install hooks: \(error.localizedDescription)")
-                }
-            }
+            programs = nil
+            syncHooks()
             syncUsage()
             scanForSessions()
             if scanTimer == nil {
                 scanTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.scanForSessions() }
+                    Task { @MainActor in
+                        self?.syncHooks()
+                        self?.scanForSessions()
+                    }
                 }
             }
         } else {
@@ -118,6 +140,56 @@ final class GeminiManager: ObservableObject {
         }
     }
 
+    /// Once at the start, and again when an agy or the app is installed, updated or removed.
+    private func syncHooks() {
+        guard let file = GeminiHooks.configFile else { return }
+        let apps = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: GeminiHost.appBundleIdentifier)
+            .map { $0.appendingPathComponent("Contents/Info.plist") }
+        let home = NSHomeDirectory()
+        // Check the active agy on PATH order, not abandoned leftovers from an older installer (e.g. ~/.gemini/bin/agy).
+        let clis = [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy", home + "/.gemini/bin/agy"]
+            .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+            .map { [$0] } ?? []
+        let found = Dictionary((apps + clis).map { ($0.path, Self.modified($0) ?? .distantPast) }) { first, _ in first }
+        guard found != programs else { return }
+        programs = found
+        Task {
+            let versions = await Task.detached(priority: .utility) {
+                (apps: apps.map { NSDictionary(contentsOf: $0)?["CFBundleShortVersionString"] as? String }, clis: clis.map(Self.version))
+            }.value
+            let asksQuestions = GeminiHooks.takesQuestions(apps: versions.apps, clis: versions.clis)
+            // Busy as the Mac starts, one can fail to answer in time.
+            versionMisses = versions.clis.contains(nil) ? versionMisses + 1 : 0
+            if (1...3).contains(versionMisses), programs == found {
+                Task {
+                    try? await Task.sleep(for: .seconds(60))
+                    if programs == found { programs = nil }
+                }
+            }
+            guard AppSettings.shared.showSourceGemini, programs == found else { return }
+            do { try GeminiHooks.install(in: file, socket: HookSocket.path, asksQuestions: asksQuestions) } catch {
+                debugLog("[Gemini] Could not install hooks: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// nil when it doesn't tell within ten seconds.
+    private nonisolated static func version(of agy: URL) -> String? {
+        let process = Process(), pipe = Pipe()
+        DisclaimedLaunch.configure(process, executable: agy.path, arguments: ["--version"])
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let limit = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: limit)
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        limit.cancel()
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).last.map(String.init)
+    }
+
     // MARK: - Usage
 
     private static let usageKey = "geminiUsage"
@@ -132,7 +204,8 @@ final class GeminiManager: ObservableObject {
         let on = settings.showSourceGemini && settings.showGeminiUsage
         if let file = GeminiStatusLine.settingsFile {
             do {
-                if on {
+                // It also names the terminal a phone's message goes to.
+                if on || settings.showSourceGemini && MobilePrompts.shared.isOn {
                     try GeminiStatusLine.install(in: file, socket: HookSocket.path)
                 } else {
                     try GeminiStatusLine.remove(from: file)
@@ -258,8 +331,9 @@ final class GeminiManager: ObservableObject {
         }
     }
 
-    func receiveStatusLine(_ json: [String: Any]) {
+    func receiveStatusLine(_ json: [String: Any], from caller: pid_t?) {
         let settings = AppSettings.shared
+        if settings.showSourceGemini, let caller { GeminiTerminals.note(json, from: caller, at: Date()) }
         guard settings.showSourceGemini, settings.showGeminiUsage,
               var parsed = GeminiUsage.parse(json, at: Date()) else { return }
         statusLineAt = parsed.updatedAt
@@ -343,6 +417,124 @@ final class GeminiManager: ObservableObject {
         }
         finish(finishes, at: now)
         updatePolling()
+    }
+
+    /// Before and after each model call. The answer can bring what the person wrote on the phone.
+    func receiveInvocation(_ body: Data, reply: HookReply) {
+        guard AppSettings.shared.showSourceGemini,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            reply.send(nil)
+            return
+        }
+        MobilePrompts.shared.answerInvocation(json, reply: reply)
+        if json["hookEventName"] as? String == "PreInvocation" { receiveHook(json) }
+    }
+
+    // MARK: - Questions
+
+    /// Oldest first.
+    var pendingInputRequests: [GeminiInputRequest] {
+        sessionStates.values.compactMap(\.pendingInputRequest).sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
+    }
+
+    /// `ask_question` is about to run. agy shows its own list, which is answered in its terminal; the
+    /// app's hook waits for the notch.
+    func receiveQuestion(_ body: Data, reply: HookReply) {
+        let allow = Data(GeminiHooks.allow.utf8)
+        guard AppSettings.shared.showSourceGemini,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let id = json["conversationId"] as? String else {
+            reply.send(allow)
+            return
+        }
+        receiveHook(json)
+        if let request = turns.states[id]?.pendingInputRequest, host(of: id) == .cli {
+            reply.send(allow)
+            findTerminal(for: request, in: id)
+            return
+        }
+        guard let request = turns.states[id]?.pendingInputRequest, host(of: id) == .app,
+              request.id == GeminiInputRequest(hook: json, at: request.askedAt)?.id,
+              request.questions.allSatisfy({ !$0.options.isEmpty }),
+              !HiddenSessions.contains(id), UICoordinator.shared.isVisible else {
+            reply.send(allow)
+            return
+        }
+        releaseQuestion(id)
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(GeminiHooks.questionHold))
+            guard !Task.isCancelled else { return }
+            self?.releaseQuestion(id)
+        }
+        heldQuestions[id] = HeldQuestion(request: request.id, reply: reply, timeout: timeout)
+        reply.setOnClose { [weak self] in
+            Task { @MainActor in
+                if self?.heldQuestions[id]?.reply === reply { self?.releaseQuestion(id) }
+            }
+        }
+    }
+
+    /// The app shows its own card.
+    func releaseQuestion(_ sessionId: String) {
+        guard let held = heldQuestions.removeValue(forKey: sessionId) else { return }
+        held.timeout.cancel()
+        held.reply.send(Data(GeminiHooks.allow.utf8))
+    }
+
+    func isHeld(_ request: GeminiInputRequest) -> Bool { heldQuestions.values.contains { $0.request == request.id } }
+
+    /// Its answer is on its way: another one sends nothing.
+    func isAnswered(_ request: GeminiInputRequest) -> Bool { typedQuestions[request.id] == true }
+
+    func canAnswer(_ request: GeminiInputRequest, sessionId: String) -> Bool {
+        isHeld(request) || typableQuestions.contains(request.id) && typedQuestions[request.id] == nil
+    }
+
+    private func findTerminal(for request: GeminiInputRequest, in sessionId: String) {
+        guard request.hasKeys else { return }
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { Self.questionTerminal(sessionId) != nil }.value
+            if found, turns.states[sessionId]?.pendingInputRequest?.id == request.id { typableQuestions.insert(request.id) }
+        }
+    }
+
+    /// The agy that shows a conversation's questions to this terminal alone. Where a shared server runs the
+    /// conversation, an answer in another terminal could change the screen under a key.
+    private nonisolated static func questionTerminal(_ conversation: String) -> GeminiTerminal? {
+        guard let terminal = GeminiTerminals.of(conversation), AgyPromptTyper.isKnown(terminal.version),
+              TerminalHelper.record(ofPID: terminal.pid) != nil,
+              SessionAppResolver.geminiProcess(conversationId: conversation, host: .cli) == terminal.pid else { return nil }
+        return terminal
+    }
+
+    /// `answers`: each question's text to the picked label, to several, or to words of one's own.
+    func answerInputRequest(_ request: GeminiInputRequest, sessionId: String, answers: [String: Any]) {
+        guard canAnswer(request, sessionId: sessionId) else { return }
+        if let held = heldQuestions[sessionId] {
+            guard let body = GeminiHooks.answered(request.questions, answers) else { return }
+            held.timeout.cancel()
+            heldQuestions[sessionId] = nil
+            // Refused, the tool doesn't run: no hook tells its end.
+            if held.reply.send(body) { dismissInputRequest(id: request.id) }
+            return
+        }
+        typedQuestions[request.id] = true
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Self.questionTerminal(sessionId).flatMap { TerminalLink.to(pid: $0.pid) }.map { HelperPrompt($0).answerAgy(request.questions, answers) } ?? .refused
+            }.value
+            TerminalDiagnostics.note("question", ["outcome": "\(outcome)"])
+            // Its `PostToolUse` ends the question; what is left of it stands in the terminal.
+            guard outcome != .answered else { return }
+            typedQuestions[request.id] = false
+            focusApp(for: sessionId)
+        }
+    }
+
+    func dismissInputRequest(id: String) {
+        for (sessionId, state) in turns.states where state.pendingInputRequest?.id == id {
+            turns.update(sessionId) { $0.pendingInputRequest = nil }
+        }
     }
 
     private func finish(_ finishes: [GeminiTurns.Finish], at now: Date) {
@@ -512,8 +704,15 @@ final class GeminiManager: ObservableObject {
     }
 
     @discardableResult
-    func interruptSession(id sessionId: String) -> Bool {
+    func interruptSession(id sessionId: String) async -> Bool {
         guard canInterrupt(sessionId: sessionId), let pid = pids[sessionId] else { return false }
+        guard TerminalHelper.record(ofPID: pid) == nil else {
+            let ok = await Task.detached(priority: .userInitiated) {
+                TerminalLink.to(pid: pid).map { HelperPrompt($0).interruptAgy() } ?? false
+            }.value
+            debugLog("Sent Esc to Gemini CLI session \(sessionId) pid=\(pid) ok=\(ok)")
+            return ok
+        }
         let ok = kill(pid, SIGINT) == 0
         debugLog("Sent SIGINT to Gemini CLI session \(sessionId) pid=\(pid) ok=\(ok)")
         return ok

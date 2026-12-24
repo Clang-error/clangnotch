@@ -6,6 +6,7 @@ final class HookHTTPServer {
     struct Request {
         let route: HookHTTP.Route
         let body: Data
+        var caller: Int32? = nil
         /// Set for the held routes: the hook's curl waits on it for an answer.
         var reply: HookReply? = nil
     }
@@ -81,7 +82,8 @@ final class HookHTTPServer {
 }
 
 /// A connection: its bytes go through a `HookRequestReader` and its outcome is answered here. The
-/// permission, next-step, session-offer and Codex sleep requests are held until the notch decides.
+/// permission, next-step, session-offer, Codex sleep and Gemini question requests are held until the
+/// notch decides.
 private final class HookConnection {
     private let connection: NWConnection
     private let deliver: (HookHTTPServer.Request) -> Void
@@ -126,12 +128,13 @@ private final class HookConnection {
             break
         case .refused(let status):
             respond(status)
-        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook].contains(route):
+        case .complete(let route, let body) where [.permissionHook, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook,
+                                                       .geminiQuestionHook, .geminiInjectHook].contains(route):
             let reply = HookReply { [weak self] answer in self?.respond(200, body: answer) }
             heldReply = reply
             deliver(.init(route: route, body: body, reply: reply))
         case .complete(let route, let body):
-            deliver(.init(route: route, body: body))
+            deliver(.init(route: route, body: body, caller: reader.caller))
             respond(200)
         }
     }

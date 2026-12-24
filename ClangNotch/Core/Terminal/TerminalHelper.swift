@@ -2,9 +2,9 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// "모바일 앱에서 메시지 보내기": `claude` typed in zsh starts through ClangNotchTerminalHelper (its source is
-/// in TerminalHelper/), which holds its terminal so that a phone's message can be typed in any
-/// terminal app. Off by default. Without the app, or once this is off, `claude` runs as always.
+/// "모바일 앱에서 메시지 보내기": `claude` or `agy` typed in zsh starts through ClangNotchTerminalHelper (its
+/// source is in TerminalHelper/), which holds its terminal so that a phone's message can be typed in any
+/// terminal app. Off by default. Without the app, or once this is off, both run as always.
 enum TerminalHelper {
     enum Failure: Error { case noHelper, longPath, shellFile }
 
@@ -46,7 +46,9 @@ enum TerminalHelper {
 
         let bin = folder.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        try replace(bin.appendingPathComponent("claude"), with: launcher(helper: helper, app: app, korean: korean), mode: 0o755)
+        for (name, places) in [("claude", ["$HOME/.local/bin/claude"]), ("agy", ["$HOME/.local/bin/agy", "$HOME/.gemini/bin/agy"])] {
+            try replace(bin.appendingPathComponent(name), with: launcher(of: name, or: places, helper: helper, app: app, korean: korean), mode: 0o755)
+        }
         try replace(startFile, with: start, mode: 0o644)
         try edit(shellFile, with: ShellLine.added(to:))
     }
@@ -109,16 +111,17 @@ enum TerminalHelper {
         }
     }
 
-    /// First in the path, so that a `claude` function of the person's own finds it as well.
+    /// First in the path, so that a `claude` or `agy` function of the person's own finds it as well.
     private static let start = """
     # Written by ClangNotch. Turned off in Settings → Mobile.
     [[ -o interactive ]] && path=("$HOME/Library/Application Support/ClangNotch/Terminal/bin" $path)
 
     """
 
-    /// Finds the real `claude`, and runs it alone wherever something is missing. Over 128 the helper was
-    /// lost: `--recover mine` takes the running Claude over, or asks whether to resume; 125 is neither.
-    private static func launcher(helper: URL, app: URL, korean: Bool) -> String {
+    /// Finds the real program (in `places` when the path has none), and runs it alone wherever something
+    /// is missing. Over 128 the helper was lost: `--recover mine` takes the running program over, or asks
+    /// whether to resume Claude Code; 125 is neither.
+    private static func launcher(of name: String, or places: [String], helper: URL, app: URL, korean: Bool) -> String {
         """
         #!/bin/sh
         # Written by ClangNotch. Turned off in Settings → Mobile.
@@ -132,8 +135,12 @@ enum TerminalHelper {
         done
         PATH=$path
         export PATH
-        real=$(command -v claude) || real=$HOME/.local/bin/claude
-        [ "$real" -ef "$0" ] && real=$HOME/.local/bin/claude
+        real=$(command -v \(name))
+        [ "$real" -ef "$0" ] && real=
+        for place in \(places.map { "\"\($0)\"" }.joined(separator: " ")); do
+          [ -z "$real" ] && [ -x "$place" ] && real=$place
+        done
+        real=${real:-\(places[0])}
         helper=\(HookSocket.quoted(helper.path))
         if [ -t 0 ] && [ -t 1 ] && [ -e "$here/../claude.zsh" ] && [ -d \(HookSocket.quoted(app.path)) ] && "$helper" --check 2>/dev/null; then
           exec 3>&2 2>/dev/null
@@ -159,13 +166,13 @@ enum TerminalHelper {
     /// What the helper wrote down about a running program.
     struct Record: Equatable {
         let id: String
-        let claude: pid_t
+        let pid: pid_t
         let born: Double
         /// The half in the terminal: it changes when a lost one is replaced.
         let owner: pid_t
     }
 
-    static func record(ofClaude pid: pid_t) -> Record? {
+    static func record(ofPID pid: pid_t) -> Record? {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
         for name in names where name.hasSuffix(".rec") {
             guard let text = try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) else { continue }
@@ -176,7 +183,7 @@ enum TerminalHelper {
             }
             guard values["kid"] == Substring(String(pid)), let born = values["born"].flatMap({ Double($0) }),
                   let owner = values["owner"].flatMap({ pid_t($0) }), started(pid).map({ abs($0 - born) < 0.001 }) == true else { continue }
-            return Record(id: String(name.dropLast(4)), claude: pid, born: born, owner: owner)
+            return Record(id: String(name.dropLast(4)), pid: pid, born: born, owner: owner)
         }
         return nil
     }

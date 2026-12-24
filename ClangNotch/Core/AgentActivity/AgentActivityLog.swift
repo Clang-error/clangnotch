@@ -160,8 +160,11 @@ final class AgentActivityLog: ObservableObject {
                 folder: String, model: String?, inApp: Bool, transcript: URL?) {
         var today = self.today
         let key = "\(agent.rawValue):\(turn.sessionId)"
-        if today.sessions.isEmpty { today.turns = 0 }
-        today.turns = today.turns.map { $0 + 1 }
+        if today.turns == nil {
+            let start = Calendar.current.startOfDay(for: Date())
+            today.turns = today.sessions.isEmpty ? 0 : max(finishes.count { $0.finished >= start }, Set(today.sessions).count)
+        }
+        today.turns = (today.turns ?? 0) + 1
         if !today.sessions.contains(key) { today.sessions.append(key) }
         let seconds = max(0, turn.elapsed ?? 0)
         today.seconds += seconds

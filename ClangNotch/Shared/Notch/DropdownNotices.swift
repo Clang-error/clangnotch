@@ -2,7 +2,7 @@ import Foundation
 
 /// What a notch dropdown can be down for, highest priority first.
 enum DropdownNotice: Equatable {
-    case permission, securityAlert, claudeQuestion, codexQuestion, chatQuestion, speed, tether, done, pendingDone, answer, media, song
+    case permission, securityAlert, claudeQuestion, codexQuestion, geminiQuestion, chatQuestion, speed, tether, done, pendingDone, answer, media, song
 }
 
 enum DropdownExit: Equatable {
@@ -27,6 +27,7 @@ struct DropdownNotices {
     var questionShown = false
     var claudeQuestion = false
     var codexQuestion = false
+    var geminiQuestion = false
     var chatQuestionShown = false
     var speed = false
     var tether = false
@@ -45,6 +46,7 @@ struct DropdownNotices {
         if securityAlertShown { return .securityAlert }
         if questionShown, claudeQuestion { return .claudeQuestion }
         if questionShown, codexQuestion { return .codexQuestion }
+        if questionShown, geminiQuestion { return .geminiQuestion }
         if chatQuestionShown { return .chatQuestion }
         if speed { return .speed }
         if tether { return .tether }

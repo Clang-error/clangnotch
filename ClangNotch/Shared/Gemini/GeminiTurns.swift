@@ -5,7 +5,7 @@ import Foundation
 /// Measured on agy 1.5.19:
 /// - `SessionStart` comes with the first prompt, with `lastUserInput`; a subagent's without it.
 /// - `PreInvocation` before each model call; `invocationNum` 0 starts a prompt.
-/// - `PostToolUse` after each tool. Nothing says a tool started.
+/// - `PostToolUse` after each tool. `PreToolUse` comes for `ask_question` only (`GeminiHooks`).
 /// - `Stop` when the loop ends. With a subagent still at work it says `fullyIdle: false`, and no
 ///   later `Stop` of the parent's follows, so it is held until the subagents have stopped.
 /// - Esc in the TUI sends nothing at all (`GeminiCancelWatch` reads agy's own log).
@@ -60,12 +60,17 @@ struct GeminiTurns {
         switch event {
         case "PreInvocation":
             held[id] = nil
+            state.pendingInputRequest = nil
             // A new prompt while the last turn still shows: an Esc ended it without a hook.
             let newPrompt = json["invocationNum"] as? Int == 0 && prompt != nil && prompt != lastPrompt
             if !state.isTurnInProgress || newPrompt { start(&state, at: now) }
+        case "PreToolUse":
+            if !state.isTurnInProgress { start(&state, at: now) }
+            if let request = GeminiInputRequest(hook: json, at: now) { state.pendingInputRequest = request }
         case "PostToolUse":
             if !state.isTurnInProgress { start(&state, at: now) }
             if let call = json["toolCall"] as? [String: Any], let name = call["name"] as? String {
+                if name == GeminiInputRequest.tool { state.pendingInputRequest = nil }
                 let start = state.activeTool?.name == name ? state.activeTool?.startTime ?? now : now
                 var tool = GeminiToolExecution(id: call["id"] as? String ?? "\(name)-\(now.timeIntervalSince1970)", name: name,
                                                argument: Self.argument(of: call["args"] as? [String: Any] ?? [:]),
@@ -146,6 +151,7 @@ struct GeminiTurns {
         state.isTurnInProgress = false
         state.turnStartTime = nil
         state.activeTool = nil
+        state.pendingInputRequest = nil
     }
 
     private mutating func releaseHeld(at now: Date) -> [Finish] {

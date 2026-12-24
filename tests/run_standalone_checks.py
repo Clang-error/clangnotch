@@ -39,12 +39,17 @@ _motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
 # Files a check takes a piece of, besides its sources.
 PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"],
           "CodexShellChecks": ["ClangNotch/Core/Codex/CodexManager.swift"],
-          "ActivityMetricsChecks": ["ClangNotchMobile/Sources/Design.swift"]}
+          "ActivityMetricsChecks": ["ClangNotchMobile/Sources/Design.swift"],
+          "MobileDocumentsChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"]}
 GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index("\n}\n", _motion.index("struct GlowTone: Equatable {")) + 3]
 
 # `DayKey` lives in Design.swift with the phone's views.
 _design = (root / "ClangNotchMobile/Sources/Design.swift").read_text()
 DAY_KEY = _design[_design.index("enum DayKey {"):_design.index("\n}\n", _design.index("enum DayKey {")) + 3]
+
+# `DocumentLink` lives in DocumentViewer.swift with the phone's views.
+_viewer = (root / "ClangNotchMobile/Sources/DocumentViewer.swift").read_text()
+DOCUMENT_LINK = _viewer[_viewer.index("enum DocumentLink {"):_viewer.index("\n}\n", _viewer.index("enum DocumentLink {")) + 3]
 
 # CodexManager's own shell and held-Done methods, on a class with only the state they touch.
 _codex = (root / "ClangNotch/Core/Codex/CodexManager.swift").read_text()
@@ -104,7 +109,7 @@ checks = [
                       "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
                       "ClangNotch/Shared/Models/GeminiModels.swift", "ClangNotch/Shared/Models/ModelName.swift",
                       "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
-                      "ClangNotch/Shared/Hooks/HookSocket.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
+                      "ClangNotch/Shared/Hooks/HookSocket.swift", "ClangNotch/Shared/Hooks/HookRequest.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
      + "enum MobileAgent { case claude, codex, gemini }\nenum NotchPalette { static let waiting = Color.yellow }\n"),
     ("AgentHookRemovalChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift",
                                 "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
@@ -130,7 +135,8 @@ checks = [
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("SessionWaitChecks", ["ClangNotch/Views/ClaudeCode/SessionWait.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
-                           "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+                           "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                           "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("NotchTabSwipeChecks", ["ClangNotch/Views/Notch/NotchTabSwipe.swift"],
      "import AppKit\nfinal class NotchPanel: NSWindow {}\n"),
     ("MonthNameChecks", ["ClangNotch/Views/Notch/MonthName.swift"],
@@ -192,7 +198,8 @@ checks = [
                                        "HookRequest", "HookSocket", "NextStepHooks", "NotchAllowPolicy", "PermissionHooks", "PermissionRisk",
                                        "PermissionText", "ProcessAudit", "SecurityGuardHooks", "SensitiveFiles", "SessionOffer",
                                        "ShellSyntax", "TranscriptAudit", "AskedSecrets")]],
-     L + LOG + "enum DemoMode { static let isActive = true }\n"),
+     L + LOG + "enum DemoMode { static let isActive = true }\n"
+     + "@MainActor final class GeminiManager { static let shared = GeminiManager(); func releaseQuestion(_ sessionId: String) {} }\n"),
     ("AskedSecretsChecks", ["ClangNotch/Shared/Hooks/AskedSecrets.swift"], ""),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
@@ -215,6 +222,18 @@ checks = [
                             "ClangNotch/Core/Mobile/PromptLedger.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                             "ClangNotch/Core/Mobile/ClaudeQueue.swift", "ClangNotchMobile/Sources/PromptDraft.swift",
                             "ClangNotchMobile/Sources/PassedAnswer.swift"], L),
+    ("AgyPromptChecks", ["ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/ClaudePromptTyper.swift",
+                         "ClangNotch/Core/Mobile/AgyComposer.swift", "ClangNotch/Core/Mobile/AgyPromptTyper.swift",
+                         "ClangNotch/Core/Mobile/AgyQuestion.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                         "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
+    ("GeminiInjectionChecks", ["ClangNotch/Core/Mobile/GeminiWaiting.swift", "ClangNotch/Core/Gemini/GeminiTerminal.swift",
+                               "ClangNotch/Core/Mobile/AgyPromptTyper.swift", "ClangNotch/Core/Mobile/AgyComposer.swift",
+                               "ClangNotch/Core/Mobile/ClaudePromptTyper.swift", "ClangNotch/Core/Mobile/PromptText.swift",
+                               "ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift",
+                               "ClangNotch/Core/Helpers/ProcessArguments.swift",
+                               "ClangNotch/Shared/Gemini/GeminiHooks.swift", "ClangNotch/Shared/Gemini/GeminiTranscript.swift",
+                               "ClangNotch/Shared/Hooks/HookSocket.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                               "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("ApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobileApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobileDraftChecks", ["ClangNotchMobile/Sources/PromptDraft.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
@@ -253,17 +272,40 @@ checks = [
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                     "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
-    ("ActivityEventsChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("ActivityEventsChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
     ("MobileHistoryChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotch/Core/Mobile/MobileServer.swift", "ClangNotchMobile/Sources/HistoryRead.swift",
                              "ClangNotchMobile/Sources/MacHTTP.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
-                             "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                             "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                              *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                              *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
-    ("MobileTranscriptChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("AntigravityBridgeChecks", ["ClangNotch/Core/Mobile/AntigravityBridge.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift",
+                                 "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
+                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
+                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
+    ("MobileDocumentsChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                               *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
+                                 for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
+                               *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + DOCUMENT_LINK),
+    ("MobileSystemMonitorChecks", ["ClangNotch/Core/Mobile/MobileSystemMonitor.swift", "ClangNotch/Core/Mobile/MobileMacControl.swift",
+                                   "ClangNotch/Core/Mobile/DisplayBrightness.swift",
+                                   "ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotch/Core/Battery/MacEnergyMode.swift",
+                                   "ClangNotch/Core/Battery/MacBattery.swift", "ClangNotch/Core/Battery/SMCReader.swift",
+                                   "ClangNotch/Core/Battery/EnergyHelper.swift"], L + LOG),
+    # Stands in for the app's managers itself.
+    ("MobileAgentControlChecks", ["ClangNotch/Core/Mobile/MobileAgentControl.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                                  "ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Coordinators/KnownTerminals.swift",
+                                  "ClangNotch/Core/Coordinators/SessionAppLauncher.swift", "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
+                                  "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
+                                  "ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Codex/CodexApprovalReview.swift",
+                                  "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
+                                  "ClangNotch/Shared/Models/GeminiModels.swift", "ClangNotch/Core/Helpers/DisclaimedLaunch.swift",
+                                  "ClangNotch/Core/Helpers/ProcessArguments.swift"], ""),
+    ("MobileTranscriptChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),

@@ -10,14 +10,14 @@ struct WaitingSessionStopsChecks {
         precondition(WaitingSessionStops.next(after: "claude:gone", in: stops) == "claude:a", "A stop that's gone: the first")
         precondition(WaitingSessionStops.next(after: "claude:a", in: []) == nil, "Nothing waiting")
         precondition(WaitingSessionStops.stops(queued: [("claude", "a")], claudePermissions: ["a", "b"],
-                                               claudeQuestions: ["c"], codexQuestions: ["x"], chatQuestions: [])
+                                               claudeQuestions: ["c"], codexQuestions: ["x"], geminiQuestions: [], chatQuestions: [])
                      == ["claude:a", "claude:b", "claude:c", "codex:x"],
                      "A session both queued and waiting in its own prompt comes once, where it's queued")
         precondition(WaitingSessionStops.stops(queued: [("codex", "q"), ("gemini", "g")], claudePermissions: ["p"],
-                                               claudeQuestions: ["c"], codexQuestions: ["q", "r"],
+                                               claudeQuestions: ["c"], codexQuestions: ["q", "r"], geminiQuestions: ["g", "i"],
                                                chatQuestions: [("gemini", "h"), ("claude", "c"), ("codex", "s")])
-                     == ["codex:q", "gemini:g", "claude:p", "claude:c", "codex:r", "gemini:h", "codex:s"],
-                     "The queue, Claude permissions, Claude questions, Codex questions, then chat questions")
+                     == ["codex:q", "gemini:g", "claude:p", "claude:c", "codex:r", "gemini:i", "gemini:h", "codex:s"],
+                     "The queue, Claude permissions, Claude questions, Codex questions, Gemini questions, then chat questions")
         precondition(WaitingSessionStops.session(of: "codex:abc:1") == ("codex", "abc:1"), "An id keeps its own colons")
         precondition(WaitingSessionStops.session(of: "gemini:g") == ("gemini", "g"), "A Gemini stop")
         print("WaitingSessionStopsChecks: all passed")

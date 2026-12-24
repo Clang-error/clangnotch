@@ -4,6 +4,7 @@ import Foundation
 struct GeminiChecks {
     static func main() throws {
         try hooks()
+        try questions()
         try commandWithoutApp()
         try transcript()
         try backgroundTasks()
@@ -16,7 +17,50 @@ struct GeminiChecks {
         precondition(ModelName.short("gemini-4-neon-high") == "Gemini 4 Neon")
         precondition(ModelName.short("gemini-4-argon-medium") == "Gemini 4 Argon")
         precondition(ModelName.short("gemini-3.5-flash") == "Gemini 3.5 Flash")
-        print("PASS: Gemini hooks entry beside others, no PreToolUse, removal, {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app), a turn given up on an error; background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
+        print("PASS: Gemini hooks entry beside others, removal, ask_question's hook only for versions that take it, allow or {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app), a turn given up on an error; background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
+    }
+
+    /// `ask_question`'s hook, which versions get it, and the answers the reply-capable hooks give.
+    static func questions() throws {
+        func takes(_ apps: [String?], _ clis: [String?]) -> Bool { GeminiHooks.takesQuestions(apps: apps, clis: clis) }
+        precondition(takes(["2.41.1"], ["1.5.30"]) && takes([], ["1.6.4", "1.6.1"]) && takes(["2.43.0"], []) && takes(["2.100.0"], ["1.10.0"]))
+        precondition(!takes(["2.41.0"], ["1.6.4"]) && !takes(["2.43.0"], ["1.5.29"]) && !takes([], ["1.6.4", "1.5.29"]), "one older is enough to leave it out")
+        precondition(!takes([], []) && !takes([nil], ["1.6.4"]) && !takes([], [nil]) && !takes([], ["dev"]), "none, or one that can't be read")
+        precondition(GeminiHooks.questionHold < GeminiHooks.questionMaxTime && GeminiHooks.questionMaxTime < GeminiHooks.questionTimeout)
+
+        let entry = GeminiHooks.entry(socket: "/tmp/hook.sock", asksQuestions: true)
+        let before = (entry["PreToolUse"] as! [[String: Any]])
+        let hook = (before[0]["hooks"] as! [[String: Any]])[0]
+        precondition(before.count == 1 && before[0]["matcher"] as? String == "ask_question", "no other tool waits on it")
+        precondition(hook["timeout"] as? Int == GeminiHooks.questionTimeout
+            && (hook["command"] as! String).contains("--max-time \(GeminiHooks.questionMaxTime)")
+            && (hook["command"] as! String).contains("http://localhost/gemini-question-hook"))
+        for event in ["PreInvocation", "PostInvocation"] {
+            let command = (entry[event] as! [[String: Any]])[0]["command"] as! String
+            precondition(command.contains("http://localhost/gemini-inject-hook") && command.hasSuffix("|| echo '{}'"))
+        }
+
+        let json: [String: Any] = ["conversationId": "P", "hookEventName": "PreToolUse", "stepIdx": 4, "toolCall": ["id": "q1", "name": "ask_question", "args": ["questions": [
+            ["question": "Color?", "options": ["blue", "green"], "is_multi_select": false],
+            ["question": "Animals?", "options": ["cat", "dog"], "is_multi_select": true]]]]]
+        let asked = GeminiInputRequest(hook: json, at: Date())!
+        precondition(asked.id == "q1" && asked.questions.map(\.multiSelect) == [false, true] && asked.hasKeys && asked.takesOwnAnswer)
+        precondition(GeminiInputRequest(hook: ["toolCall": ["name": "run_command", "args": [:]]], at: Date()) == nil)
+        let reply = try JSONSerialization.jsonObject(with: GeminiHooks.answered(asked.questions, ["Color?": "green", "Animals?": ["cat", "새"]])!) as! [String: Any]
+        let reason = reply["reason"] as! String
+        precondition(Set(reply.keys) == ["decision", "reason"] && reply["decision"] as? String == "deny" && reason.hasPrefix("This is not an error.")
+            && reason.contains("Q: Color? A: green") && reason.contains("Q: Animals? A: cat, 새") && reason.contains("do not ask again"))
+        precondition(GeminiHooks.answered(asked.questions, ["Color?": "green"]) == nil, "an answer missing is none")
+
+        var turns = GeminiTurns()
+        _ = turns.receive(["conversationId": "P", "hookEventName": "PreInvocation", "invocationNum": 0, "lastUserInput": "ask me"], at: Date(), parentOf: { _ in nil })
+        _ = turns.receive(json, at: Date(), parentOf: { _ in nil })
+        precondition(turns.states["P"]?.pendingInputRequest?.id == "q1")
+        var ended = turns
+        _ = turns.receive(["conversationId": "P", "hookEventName": "PostToolUse", "toolCall": ["id": "q1", "name": "ask_question", "args": [:]]], at: Date(), parentOf: { _ in nil })
+        precondition(turns.states["P"]?.pendingInputRequest == nil && turns.states["P"]?.isTurnInProgress == true, "answered, the turn goes on")
+        ended.endTurn("P")
+        precondition(ended.states["P"]?.pendingInputRequest == nil, "an Esc takes the question along")
     }
 
     static func hooks() throws {
@@ -29,8 +73,8 @@ struct GeminiChecks {
         try GeminiHooks.install(in: file, socket: socket)
         var json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
         let entry = json[GeminiHooks.key] as! [String: Any]
-        precondition(Set(entry.keys) == ["SessionStart", "PreInvocation", "PostToolUse", "Stop"],
-                     "PreToolUse must never be installed: an answer without a decision denies the tool")
+        precondition(Set(entry.keys) == ["SessionStart", "PreInvocation", "PostInvocation", "PostToolUse", "Stop"],
+                     "PreToolUse only where every version installed takes it: an older one denies the tool")
         let command = ((entry["Stop"] as! [[String: Any]])[0]["command"] as! String)
         precondition(command.contains("--unix-socket '\(socket)'") && command.contains("http://localhost/gemini-hook")
             && command.hasSuffix("; echo '{}'"))
@@ -67,11 +111,17 @@ struct GeminiChecks {
     }
 
     /// agy runs hooks synchronously and reads their stdout as JSON: with nothing listening the
-    /// command must still print `{}`, and quickly.
+    /// command must still print its own answer, and quickly.
     static func commandWithoutApp() throws {
         let socket = FileManager.default.temporaryDirectory.appendingPathComponent("absent-\(UUID().uuidString).sock").path
-        let entry = GeminiHooks.entry(socket: socket)
-        let command = ((entry["Stop"] as! [[String: Any]])[0]["command"] as! String)
+        let entry = GeminiHooks.entry(socket: socket, asksQuestions: true)
+        try printed("{}", by: (entry["Stop"] as! [[String: Any]])[0]["command"] as! String)
+        try printed("{}", by: (entry["PreInvocation"] as! [[String: Any]])[0]["command"] as! String)
+        try printed("{}", by: (entry["PostInvocation"] as! [[String: Any]])[0]["command"] as! String)
+        try printed(#"{"decision":"allow"}"#, by: ((entry["PreToolUse"] as! [[String: Any]])[0]["hooks"] as! [[String: Any]])[0]["command"] as! String)
+    }
+
+    static func printed(_ expected: String, by command: String) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", command]
@@ -84,7 +134,7 @@ struct GeminiChecks {
         try input.fileHandleForWriting.close()
         process.waitUntilExit()
         let printed = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
-        precondition(printed == "{}\n", "Printed \(printed ?? "nil")")
+        precondition(printed == expected + "\n", "Printed \(printed ?? "nil")")
         precondition(process.terminationStatus == 0)
         precondition(Date().timeIntervalSince(start) < 1.5, "A closed socket must not hold agy up")
     }
@@ -333,7 +383,7 @@ struct GeminiChecks {
         var line = json["statusLine"] as! [String: Any]
         precondition(line["type"] as? String == "command" && line["stack_with_default"] as? Bool == true)
         let ours = line["command"] as! String
-        precondition(ours.hasPrefix(StatuslineWrap.marker) && ours.contains("http://localhost/gemini-status") && ours.hasSuffix(">/dev/null 2>&1"))
+        precondition(ours.hasPrefix(StatuslineWrap.marker) && ours.contains("http://localhost/gemini-status") && ours.contains("X-ClangNotch-PPID: $PPID") && ours.hasSuffix(">/dev/null 2>&1"))
         precondition(json["model"] as? String == "Gemini 3.5 Flash (High)" && json["toolPermission"] as? String == "always-proceed")
         precondition((try? Data(contentsOf: file.appendingPathExtension("clangnotch-statusline-bak"))) == original)
         let installed = try Data(contentsOf: file)

@@ -63,7 +63,16 @@ final class HookReceiver {
             }
         case .geminiStatus:
             if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
-                GeminiManager.shared.receiveStatusLine(json)
+                GeminiManager.shared.receiveStatusLine(json, from: request.caller)
+            }
+        case .geminiQuestionHook:
+            if let reply = request.reply {
+                EventLog.note("hook", "gemini question")
+                GeminiManager.shared.receiveQuestion(request.body, reply: reply)
+            }
+        case .geminiInjectHook:
+            if let reply = request.reply {
+                GeminiManager.shared.receiveInvocation(request.body, reply: reply)
             }
         case .permissionHook:
             if let reply = request.reply {
@@ -109,7 +118,7 @@ final class HookReceiver {
             ClaudeCodeManager.shared.handleRemoteHook(host: host, json: json)
         case .permissionHook:
             if let reply = request.reply { PermissionRequestCenter.shared.receiveRemoteQuestion(json, reply: reply) }
-        case .geminiHook, .geminiStatus, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook, .other:
+        case .geminiHook, .geminiStatus, .geminiQuestionHook, .geminiInjectHook, .nextStepHook, .sessionOfferHook, .codexSleepHook, .securityGuardHook, .other:
             request.reply?.send(nil)
         }
     }
@@ -120,6 +129,9 @@ final class HookReceiver {
            let size = (json["context_window"] as? [String: Any])?["context_window_size"] as? Int {
             ClaudeCodeManager.shared.receiveStatusline(sessionId: sessionId, contextWindowSize: size,
                                                        model: (json["model"] as? [String: Any])?["id"] as? String)
+            if let rateLimits = json["rate_limits"] as? [String: Any] {
+                ClaudeUsageManager.shared.applyStatuslineRateLimits(rateLimits)
+            }
             return
         }
         if json["tool_name"] as? String == "AskUserQuestion" {

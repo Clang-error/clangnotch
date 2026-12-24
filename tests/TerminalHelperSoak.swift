@@ -15,10 +15,10 @@ func L(_ korean: String, _ english: String) -> String { korean }
                 print("done")
             } catch { print("failed: \(error)") }
         case "look":
-            print(TerminalLink.to(claude: pid_t(arguments[2])!)?.screen() == nil ? "none" : "seen")
+            print(TerminalLink.to(pid: pid_t(arguments[2])!)?.screen() == nil ? "none" : "seen")
         case "hold":
             // Goes while the keyboard waits for it.
-            guard let link = TerminalLink.to(claude: pid_t(arguments[2])!), let screen = link.screen() else { return print("none") }
+            guard let link = TerminalLink.to(pid: pid_t(arguments[2])!), let screen = link.screen() else { return print("none") }
             print(link.write(arguments[3], after: screen.input, holdsKeyboard: true) == .wrote ? "wrote" : "refused")
             fflush(stdout)
             sleep(30)
@@ -42,7 +42,7 @@ func L(_ korean: String, _ english: String) -> String { korean }
     static func answer(_ request: [String: Any]) -> [String: Any] {
         let began = Date()
         func took(_ reply: [String: Any]) -> [String: Any] { reply.merging(["ms": Date().timeIntervalSince(began) * 1000]) { $1 } }
-        guard let link = TerminalLink.to(claude: pid_t(request["pid"] as! Int)) else { return took(["outcome": "no link"]) }
+        guard let link = TerminalLink.to(pid: pid_t(request["pid"] as! Int)) else { return took(["outcome": "no link"]) }
         let text = (request["file"] as? String).map { String(decoding: FileManager.default.contents(atPath: $0)!, as: UTF8.self) } ?? ""
         switch request["do"] as! String {
         case "look":

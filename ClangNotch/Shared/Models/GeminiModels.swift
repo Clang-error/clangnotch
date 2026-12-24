@@ -79,12 +79,50 @@ struct GeminiToolExecution: Identifiable, Equatable {
     var formattedDuration: String { ToolDuration.text(from: startTime, to: endTime) }
 }
 
+/// An `ask_question` call, from its `PreToolUse` hook until its tool ends.
+struct GeminiInputRequest: Identifiable, Equatable {
+    static let tool = "ask_question"
+
+    let id: String
+    let questions: [AgentInputQuestion]
+    let askedAt: Date
+
+    init?(hook json: [String: Any], at now: Date) {
+        guard let call = json["toolCall"] as? [String: Any], call["name"] as? String == Self.tool,
+              let list = Self.list((call["args"] as? [String: Any])?["questions"]) else { return nil }
+        questions = list.compactMap { entry in
+            guard let question = entry["question"] as? String, !question.isEmpty else { return nil }
+            return AgentInputQuestion(header: "Gemini", question: question,
+                                      options: (entry["options"] as? [String] ?? []).map { AgentInputOption(label: $0, description: "") },
+                                      multiSelect: entry["is_multi_select"] as? Bool ?? false)
+        }
+        guard !questions.isEmpty, questions.count == list.count else { return nil }
+        id = call["id"] as? String ?? "\(json["conversationId"] as? String ?? "")-\(json["stepIdx"] as? Int ?? 0)"
+        askedAt = now
+    }
+
+    /// An array, or the same as JSON text.
+    private static func list(_ value: Any?) -> [[String: Any]]? {
+        if let list = value as? [[String: Any]] { return list }
+        return (value as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [[String: Any]] }
+    }
+
+    /// Every option has a key of its own in agy's list, and two questions can be told apart.
+    var hasKeys: Bool {
+        questions.allSatisfy { (1...9).contains($0.options.count) } && Set(questions.map(\.question)).count == questions.count
+    }
+
+    /// So does the row for an answer of one's own, under the options.
+    var takesOwnAnswer: Bool { questions.allSatisfy { $0.options.count < 9 } }
+}
+
 struct GeminiState: Equatable {
     var model = ""
     var activeTool: GeminiToolExecution?
     var recentTools: [GeminiToolExecution] = []
     /// From the first `PreInvocation` until a `Stop` with nothing left in the background.
     var isTurnInProgress = false
+    var pendingInputRequest: GeminiInputRequest?
     var turnStartTime: Date?
     var lastUserPrompt: String?
     /// The last hook or transcript change.

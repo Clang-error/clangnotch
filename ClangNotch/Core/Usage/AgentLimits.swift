@@ -49,17 +49,21 @@ enum AgentLimits {
                 }
             if !windows.isEmpty {
                 usage.append(MobileUsage(agent: .claude, plan: claude.planLabel, windows: windows,
-                                         limitReached: data.accountLimitReached, models: models.isEmpty ? nil : models))
+                                         limitReached: data.accountLimitReached, models: models.isEmpty ? nil : models,
+                                         stale: claude.isStale ? true : nil, updatedAt: roundedMinute(claude.lastUpdated)))
             }
         }
 
-        let limits = CodexManager.shared.rateLimits
+        let codex = CodexManager.shared
+        let limits = codex.rateLimits
         if settings.showSourceCodex, limits.hasData {
             let windows = [limits.primary, limits.secondary].compactMap { $0 }
                 .sorted { $0.windowMinutes < $1.windowMinutes }
                 .map { window(.codex, minutes: $0.windowMinutes, used: $0.usedPercent, resetsAt: $0.resetsAt) }
             usage.append(MobileUsage(agent: .codex, plan: limits.planType.map(capitalized), windows: windows,
-                                     limitReached: limits.limitReached))
+                                     limitReached: limits.limitReached,
+                                     stale: codex.rateLimitReadFailedAt != nil ? true : nil,
+                                     updatedAt: roundedMinute(codex.rateLimitUpdatedAt)))
         }
 
         if settings.showSourceGemini, let gemini = GeminiManager.shared.usage, gemini.hasData {
@@ -67,9 +71,15 @@ enum AgentLimits {
                 limit.map { window(.gemini, minutes: minutes, used: $0.usedPercent, resetsAt: $0.resetsAt) }
             }
             usage.append(MobileUsage(agent: .gemini, plan: gemini.plan, windows: windows,
-                                     limitReached: windows.contains { $0.usedPercent >= 100 }))
+                                     limitReached: windows.contains { $0.usedPercent >= 100 },
+                                     stale: GeminiManager.shared.usageReadFailed ? true : nil,
+                                     updatedAt: roundedMinute(gemini.updatedAt)))
         }
         return usage
+    }
+
+    private static func roundedMinute(_ date: Date?) -> Date? {
+        date.map { Date(timeIntervalSinceReferenceDate: ($0.timeIntervalSinceReferenceDate / 60).rounded() * 60) }
     }
 
     /// Fetches the agent's limits again now (a reset just passed), instead of at its next poll.

@@ -1,7 +1,8 @@
 import Foundation
 
-/// agy feeds its status line a JSON with the account's limits about once a second while the TUI
-/// is open. With no status line of the user's, ours prints nothing and keeps agy's own line
+/// agy feeds its status line a JSON with the account's limits and the open conversation about once
+/// a second while the TUI is open. The shell's parent, sent along, is that TUI's own process, also
+/// where a shared server runs the conversation. With no status line of the user's, ours prints nothing and keeps agy's own line
 /// (`stack_with_default`); a user's keeps running after ours, with the same stdin.
 enum GeminiStatusLine {
     static var settingsFile: URL? {
@@ -11,7 +12,7 @@ enum GeminiStatusLine {
     }
 
     private static func post(socket: String) -> String {
-        HookSocket.curl("/gemini-status", socket: socket, maxTime: 1)
+        HookSocket.curl("/gemini-status", socket: socket, maxTime: 1) + " -H \"\(HookHTTP.callerHeader): $PPID\""
     }
 
     static func command(socket: String) -> String {

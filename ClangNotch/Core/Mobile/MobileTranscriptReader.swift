@@ -153,6 +153,7 @@ enum MobileTranscriptReader {
         var answer = item(id, .answer, text, at: at)
         answer.images = mediaPaths(in: text, cwd: cwd, imagePatterns, limit: imagesPerItem)
         answer.videos = mediaPaths(in: text, cwd: cwd, videoPatterns, limit: videosPerItem)
+        answer.documents = MobileDocuments.named(in: text, cwd: cwd)
         return answer
     }
 
@@ -164,20 +165,23 @@ enum MobileTranscriptReader {
         let images = named + (0..<pasted).map { "#\(id).\($0)" }
         prompt.images = images.isEmpty ? nil : Array(images.prefix(imagesPerItem))
         prompt.videos = mediaPaths(in: text, cwd: cwd, videoPatterns, limit: videosPerItem)
+        prompt.documents = MobileDocuments.named(in: text, cwd: cwd)
         return prompt
     }
 
-    /// What `SendUserFile` handed the person, with its caption; nil when none of it is an image
-    /// or a video on this Mac.
+    /// What `SendUserFile` handed the person, with its caption; nil when none of it is an image,
+    /// a video or a document on this Mac.
     private static func sentFiles(_ id: String, _ input: Any?, at: Date?) -> MobileTranscriptItem? {
         guard let input = input as? [String: Any], let files = input["files"] as? [String] else { return nil }
         let found = files.compactMap { resolved($0, cwd: nil) }
         let images = found.filter { matches($0, imageExtensions) }.prefix(imagesPerItem)
         let videos = found.filter { matches($0, videoExtensions) }.prefix(videosPerItem)
-        guard !images.isEmpty || !videos.isEmpty else { return nil }
+        let documents = MobileDocuments.existing(files, cwd: nil)
+        guard !images.isEmpty || !videos.isEmpty || documents != nil else { return nil }
         var sent = item(id, .answer, (input["caption"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), at: at)
         sent.images = images.isEmpty ? nil : Array(images)
         sent.videos = videos.isEmpty ? nil : Array(videos)
+        sent.documents = documents
         return sent
     }
 
@@ -215,7 +219,7 @@ enum MobileTranscriptReader {
     }
 
     /// The file a written path means, if it is one on this Mac.
-    private static func resolved(_ written: String, cwd: String?) -> String? {
+    static func resolved(_ written: String, cwd: String?) -> String? {
         var path = written
         if path.hasPrefix("file://") { path = URL(string: path)?.path ?? path }
         if path.hasPrefix("~") {
@@ -391,6 +395,7 @@ enum MobileTranscriptReader {
                     let call = block["id"] as? String ?? ""
                     if !results.failed.contains(call) {
                         used.changes = MobileFileChanges.claude(name, block["input"], result: results.edits[call], cwd: json["cwd"] as? String)
+                        used.documents = MobileDocuments.written(by: name, block["input"], changes: nil, cwd: json["cwd"] as? String)
                     }
                     return [used]
                 default:
@@ -468,7 +473,11 @@ enum MobileTranscriptReader {
             }
             var used = item(id, .tool, name, detail: CodexTurnReader.argument(of: input), at: at)
             used.command = MobileFileChanges.command(codex: name, input)
-            if !results.failed.contains(payload["call_id"] as? String ?? "") { used.changes = MobileFileChanges.codex(name, input) }
+            if !results.failed.contains(payload["call_id"] as? String ?? "") {
+                used.changes = MobileFileChanges.codex(name, input)
+                used.documents = MobileDocuments.written(by: name, try? JSONSerialization.jsonObject(with: Data(input.utf8)),
+                                                         changes: used.changes, cwd: nil)
+            }
             return [used]
         case "function_call_output", "custom_tool_call_output":
             let said = payload["output"] as? String
@@ -507,13 +516,17 @@ enum MobileTranscriptReader {
         case "USER_INPUT":
             let prompt = GeminiTranscript.userRequest(content)
             return prompt.isEmpty ? [] : [item(id, .prompt, prompt, at: at)]
+        case "SYSTEM_MESSAGE":
+            return GeminiTranscript.sentMessage(content).map { [item(id, .prompt, $0, at: at)] } ?? []
         case "PLANNER_RESPONSE":
             var items = content.isEmpty ? [] : [answer(id, content, cwd: nil, at: at)]
             let calls = step["tool_calls"] as? [[String: Any]] ?? []
             for (number, call) in calls.enumerated() {
                 guard let name = call["name"] as? String else { continue }
-                items.append(item("\(id).\(number)", .tool, name,
-                                  detail: GeminiTranscript.argument(of: call["args"] as? [String: Any] ?? [:]), at: at))
+                var used = item("\(id).\(number)", .tool, name,
+                                detail: GeminiTranscript.argument(of: call["args"] as? [String: Any] ?? [:]), at: at)
+                used.documents = MobileDocuments.written(by: name, call["args"], changes: nil, cwd: nil)
+                items.append(used)
             }
             return items
         default:

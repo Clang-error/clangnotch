@@ -1,3 +1,5 @@
+import Foundation
+
 @main
 struct SessionWaitChecks {
     static func main() {
@@ -20,6 +22,12 @@ struct SessionWaitChecks {
         codex.pendingInputRequest = CodexInputRequest(id: "ask", questions: [], isAsync: true)
         codex.isTurnInProgress = true
         precondition(SessionWait.codex(codex, chatQuestion: false) == .answer, "request_user_input, the turn going on")
+
+        var gemini = GeminiState()
+        gemini.isTurnInProgress = true
+        precondition(SessionWait.gemini(gemini, chatQuestion: false) == nil && SessionWait.gemini(nil, chatQuestion: true) == .answer, "only a chat question")
+        gemini.pendingInputRequest = GeminiInputRequest(hook: ["toolCall": ["name": "ask_question", "args": ["questions": [["question": "Tea?", "options": ["yes"]]]]]], at: .now)
+        precondition(SessionWait.gemini(gemini, chatQuestion: false) == .answer, "ask_question")
         print("PASS: what a listed session waits on")
     }
 }

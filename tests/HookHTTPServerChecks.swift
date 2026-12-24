@@ -28,6 +28,15 @@ struct HookHTTPServerChecks {
         } else {
             preconditionFailure("The Gemini status line is accepted")
         }
+        for (path, wanted) in [("/gemini-question-hook", HookHTTP.Route.geminiQuestionHook), ("/gemini-inject-hook", .geminiInjectHook)] {
+            guard case .accept(wanted, _) = HookHTTP.verdict(forHeader: head("POST \(path) HTTP/1.1", "Host: localhost", "Content-Length: 2")) else {
+                preconditionFailure("\(path) is accepted")
+            }
+        }
+        precondition(HookHTTP.caller(inHeader: head("POST /gemini-status HTTP/1.1", "Host: localhost", "x-clangnotch-ppid: 4321")) == 4321, "The status line's agy")
+        for other in ["X-ClangNotch-PPID: 1", "X-ClangNotch-PPID: -5", "X-ClangNotch-PPID: $PPID", "Accept: */*"] {
+            precondition(HookHTTP.caller(inHeader: head("POST /gemini-status HTTP/1.1", other)) == nil, "\(other) names no process")
+        }
         precondition(accepts(head("POST /permission-hook HTTP/1.1", "Host: localhost", "Content-Length: 2")),
                      "The SSH tunnel's curl posts to http://localhost/ with no port")
         precondition(accepts(head("POST /claude-hook HTTP/1.1", "Host: LOCALHOST:4318", "Content-Length: 2")),

@@ -1,4 +1,4 @@
-// ClangNotchTerminalHelper <claude> [args…]: owns the program's PTY and passes bytes. It reads no screen, opens
+// ClangNotchTerminalHelper <claude or agy> [args…]: owns the program's PTY and passes bytes. It reads no screen, opens
 // no socket and allocates nothing; the side process does the rest and may die without harm.
 #include "common.h"
 
@@ -23,15 +23,39 @@ static void run(char **av) {
     fprintf(stderr, "%s: %s\n", av[1], strerror(e));
     _exit(e == ENOENT ? 127 : 126);
 }
+static bool among(const char *word, const char *const *words) {
+    for (; *words; words++)
+        if (!strcmp(word, *words)) return true;
+    return false;
+}
+/// `--flag=value` counts as the flag. Go's flags take one dash or two.
+static bool agyPlain(int ac, char **av) {
+    static const char *const commands[] = {"acp", "agent", "agents", "agentview", "changelog", "conversations", "help",
+        "install", "login", "logout", "mcp", "mic-serve", "models", "plugin", "plugins", "remote-control", "server", "update",
+        "usage", NULL};
+    static const char *const flags[] = {"p", "print", "prompt", "input-format", "hub", "version", "h", "help", NULL};
+    if (ac > 2 && among(av[2], commands)) return true;
+    for (int i = 2; i < ac && strcmp(av[i], "--"); i++) {
+        if (av[i][0] != '-') continue;
+        char name[32];
+        const char *from = av[i] + (av[i][1] == '-' ? 2 : 1);
+        size_t n = strcspn(from, "=");
+        if (n >= sizeof name) continue;
+        memcpy(name, from, n);
+        name[n] = 0;
+        if (among(name, flags)) return true;
+    }
+    return false;
+}
 static bool plain(int ac, char **av) {
     if (!isatty(0) || !isatty(1)) return true;
     if (getenv("SSH_CONNECTION") || getenv("TMUX") || getenv("STY")) return true;
+    if (isAgy(av[1])) return agyPlain(ac, av);
     // `claude mcp list` and the like are over at once.
     static const char *const commands[] = {"accept-program", "agents", "attach", "auth", "auto-mode", "config", "doctor",
         "gateway", "import", "install", "kill", "logs", "mcp", "plugin", "plugins", "purge", "respawn", "rm", "setup-token",
-        "stop", "ultrareview", "update", "upgrade"};
-    for (size_t i = 0; ac > 2 && i < sizeof commands / sizeof *commands; i++)
-        if (!strcmp(av[2], commands[i])) return true;
+        "stop", "ultrareview", "update", "upgrade", NULL};
+    if (ac > 2 && among(av[2], commands)) return true;
     for (int i = 2; i < ac && strcmp(av[i], "--"); i++)
         if (!strcmp(av[i], "-p") || !strcmp(av[i], "--print") || !strcmp(av[i], "-v") || !strcmp(av[i], "--version") ||
             !strcmp(av[i], "-h") || !strcmp(av[i], "--help"))
@@ -489,7 +513,7 @@ int main(int ac, char **av) {
     if (ac > 1 && !strcmp(av[1], "--recover")) return recoverMain(ac, av);
     if (ac == 3 && !strcmp(av[1], "--attach")) return attach(av[2]);
     if (ac < 2) {
-        fprintf(stderr, "usage: ClangNotchTerminalHelper <claude> [args]\n");
+        fprintf(stderr, "usage: ClangNotchTerminalHelper <claude or agy> [args]\n");
         return 64;
     }
     struct stat a, b;

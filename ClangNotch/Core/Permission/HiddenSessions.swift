@@ -22,6 +22,7 @@ enum HiddenSessions {
         if ids.remove(sessionId) == nil {
             ids.insert(sessionId)
             PermissionRequestCenter.shared.letGo(of: sessionId)
+            GeminiManager.shared.releaseQuestion(sessionId)
         }
         AppSettings.shared.hiddenNotchSessionIDs = ids.sorted().joined(separator: "\n")
     }

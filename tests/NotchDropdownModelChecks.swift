@@ -269,7 +269,7 @@ func restorePeek(_ s: inout S) {
     switch notices(s).next {
     case .permission: handlePermissionQueue(&s)
     case .securityAlert: triggerSecurityAlertNotice(&s)
-    case .claudeQuestion, .codexQuestion, .chatQuestion: showInputNotice(&s)
+    case .claudeQuestion, .codexQuestion, .geminiQuestion, .chatQuestion: showInputNotice(&s)
     case .speed: peek(&s, for: .speed)
     case .tether: peek(&s, for: .tether)
     case .done:

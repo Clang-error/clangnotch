@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import Security
 
-/// The app's connection to the helper that holds one Claude Code's terminal: its screen, and writes that
+/// The app's connection to the helper that holds one Claude Code's or agy's terminal: its screen, and writes that
 /// go in only if no key was pressed since that screen.
 final class TerminalLink: @unchecked Sendable {
     struct Screen {
@@ -13,12 +13,12 @@ final class TerminalLink: @unchecked Sendable {
         let input: Int
         /// The prompt's own program reads the terminal, and all of its screen is known.
         let isWhole: Bool
-        /// Something else has the terminal, such as an editor Claude Code opened.
+        /// Something else has the terminal, such as an editor the program opened.
         let isTaken: Bool
     }
 
     let id: String
-    let claude: pid_t
+    let pid: pid_t
     private let descriptor: Int32
     private let lock = NSLock()
     private var pending = Data()
@@ -34,11 +34,11 @@ final class TerminalLink: @unchecked Sendable {
     nonisolated(unsafe) private static var open: [String: TerminalLink] = [:]
     nonisolated(unsafe) private static var seen: Set<String> = []
 
-    /// nil when no helper runs this Claude Code, or it can't be trusted.
-    static func to(claude pid: pid_t) -> TerminalLink? {
-        guard let record = TerminalHelper.record(ofClaude: pid) else { return nil }
+    /// nil when no helper runs this process, or it can't be trusted.
+    static func to(pid: pid_t) -> TerminalLink? {
+        guard let record = TerminalHelper.record(ofPID: pid) else { return nil }
         return openLock.withLock {
-            open = open.filter { TerminalHelper.started($0.value.claude) != nil }
+            open = open.filter { TerminalHelper.started($0.value.pid) != nil }
             if let link = open[record.id], !link.isGone { return link }
             guard let link = TerminalLink(record) else {
                 if seen.insert("refused " + record.id).inserted { TerminalDiagnostics.note("helper not reached", ["id": record.id]) }
@@ -72,10 +72,10 @@ final class TerminalLink: @unchecked Sendable {
         }
         self.descriptor = descriptor
         id = record.id
-        claude = record.claude
-        // HELLO <wire> <id> <its pid> <Claude Code's pid> <when that started> <the half in the terminal>
+        pid = record.pid
+        // HELLO <wire> <id> <its pid> <the program's pid> <when that started> <the half in the terminal>
         guard connected == 0, Self.isHelper(descriptor), let hello = line()?.split(separator: " "), hello.count == 7, hello[0] == "HELLO",
-              hello[1] == Self.wire, hello[2] == record.id, pid_t(hello[4]) == record.claude,
+              hello[1] == Self.wire, hello[2] == record.id, pid_t(hello[4]) == record.pid,
               Double(hello[5]).map({ abs($0 - record.born) < 0.001 }) == true else { return nil }
     }
 

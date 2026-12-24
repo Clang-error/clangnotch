@@ -85,6 +85,7 @@ struct ClangNotchContentView: View {
     @State private var questionDismissOpen = false
     @State private var codexInputRequest: CodexInputRequest?
     @State private var claudeInputRequest: ClaudeInputRequest?
+    @State private var geminiInputRequest: GeminiInputRequest?
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @State private var showChatQuestionNotice = false
     @State private var chatQuestionItem: ChatQuestionCenter.Item?
@@ -326,6 +327,12 @@ struct ClangNotchContentView: View {
     private var geminiStates: [String: GeminiState] { shown(geminiManager.sessionStates) }
     private var geminiSessions: [GeminiSession] { shown(geminiManager.availableSessions) }
     private var geminiActive: Bool { geminiManager.hasSessionActivity(hiding: hiddenSessions) }
+
+    private var geminiQuestions: [GeminiInputRequest] {
+        guard settings.showSourceGemini else { return [] }
+        let hiding = Set(geminiManager.sessionStates.filter { hiddenSessions.contains($0.key) }.compactMap { $0.value.pendingInputRequest?.id })
+        return geminiManager.pendingInputRequests.filter { !hiding.contains($0.id) }
+    }
 
     private var geminiWorkingIcons: Int {
         hiddenSessions.isEmpty ? geminiManager.workingIconCount
@@ -585,6 +592,7 @@ struct ClangNotchContentView: View {
             || !claudePermissionSessions.isEmpty
             || !claudeAwaitingSessions.isEmpty
             || (settings.showSourceCodex && !codexQuestions.isEmpty)
+            || !geminiQuestions.isEmpty
             || hasChatQuestions
             || hasSecurityAlerts
             || batteryManager.closedNotchLowBattery != nil
@@ -1000,6 +1008,11 @@ struct ClangNotchContentView: View {
                     triggerClaudeInputNotice(request)
                 }
             }
+            .onChange(of: geminiManager.typableQuestions) { _, _ in
+                if showQuestionNotice, !showPermissionNotice, let request = geminiInputRequest, !geminiManager.isAnswered(request) {
+                    triggerGeminiInputNotice(request)
+                }
+            }
             .onChange(of: notchVM.notchState) { _, state in
                 // A request or a held call that came while the panel was open, or a Done that waited
                 // its turn, drops in once the notch closes. Waits out the close animation, like the speed
@@ -1090,11 +1103,7 @@ struct ClangNotchContentView: View {
                         triggerClaudeInputNotice(request)
                     } else if requests.isEmpty, claudeInputRequest != nil {
                         claudeInputRequest = nil
-                        if let request = codexQuestions.first {
-                            triggerCodexInputNotice(request)
-                        } else {
-                            dismissQuestionNotice()
-                        }
+                        triggerNextInputNotice()
                     }
                 }
                 .onChange(of: codexManager.answerDelivery) { _, delivery in
@@ -1111,11 +1120,18 @@ struct ClangNotchContentView: View {
                         triggerCodexInputNotice(request)
                     } else if requests.isEmpty, codexInputRequest != nil {
                         codexInputRequest = nil
-                        if let request = claudeQuestions.first {
-                            triggerClaudeInputNotice(request)
-                        } else {
-                            dismissQuestionNotice()
+                        triggerNextInputNotice()
+                    }
+                }
+                .onChange(of: geminiQuestions, initial: true) { old, requests in
+                    if let request = requests.first, request != geminiInputRequest {
+                        if old != requests, request.id != geminiInputRequest?.id {
+                            NotchSounds.playAttention(for: geminiSessionId(asking: request))
                         }
+                        triggerGeminiInputNotice(request)
+                    } else if requests.isEmpty, geminiInputRequest != nil {
+                        geminiInputRequest = nil
+                        triggerNextInputNotice()
                     }
                 }
                 .onChange(of: chatQuestionSyncKey) { _, key in
@@ -1591,9 +1607,9 @@ struct ClangNotchContentView: View {
         let geminiShown = settings.showSourceGemini ? Array(geminiStates.values) : []
         input.gemini.isActive = settings.showSourceGemini && geminiActive
         input.gemini.isWorking = geminiHasRealActivity
-        input.gemini.isQuestionWaiting = settings.showSourceGemini && geminiHasChatQuestion
+        input.gemini.isQuestionWaiting = settings.showSourceGemini && (!geminiQuestions.isEmpty || geminiHasChatQuestion)
         input.gemini.worksBesideQuestion = settings.showSourceGemini && geminiStates.contains {
-            $1.isActive && !chatQuestionSessionIDs.contains($0)
+            $1.isActive && $1.pendingInputRequest == nil && !chatQuestionSessionIDs.contains($0)
         }
         input.gemini.activeTool = geminiShown.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
             .map { .init(name: $0.displayName) }
@@ -2094,6 +2110,7 @@ struct ClangNotchContentView: View {
         permissionCenter.queue.count + (settings.showSourceClaudeCode ? claudeMarkedSessions.count : 0)
             + (settings.showSourceClaudeCode ? claudeAwaitingSessions.count : 0)
             + (settings.showSourceCodex ? codexQuestions.count : 0)
+            + geminiQuestions.count
             + chatQuestions.count
             + securityAlerts.count
     }
@@ -2110,6 +2127,9 @@ struct ClangNotchContentView: View {
         }
         if settings.showSourceCodex {
             ids += codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
+        }
+        if settings.showSourceGemini {
+            ids += geminiStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
         }
         return ids
     }
@@ -2286,6 +2306,8 @@ struct ClangNotchContentView: View {
         return AgentsTabBar(selection: agentsTab, count: counts.reduce(0) { $0 + $1.count }) { tab in
             withAnimation(modeSwitchAnimation) { agentsTab = tab }
         }
+        // The cards' inner margin: the names start where the text in the cards does.
+        .padding(.leading, 12)
     }
 
     private func openListed(_ target: SessionDetailTarget) {
@@ -2352,14 +2374,12 @@ struct ClangNotchContentView: View {
                         NotchTileHeader(title: L("한도", "Limits")) {
                             LimitsControls(agent: nil)
                         }
-                        .padding(.trailing, 2)
                     }
                     limitsCard
                     HStack {
                         agentsTabBar
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 2)
                     if agentsTab == .history {
                         AgentHistoryView(agent: agentsPage.agent, listed: listedSessions) { openListed($0) }
                             .id(agentsPage)
@@ -2424,6 +2444,21 @@ struct ClangNotchContentView: View {
                                             closeNotch()
                                         }
                                     } })
+                    .id(request.id)
+            }
+        }
+        if let request = geminiQuestions.first {
+            let sessionId = geminiSessionId(asking: request)
+            NotchSection(title: "NEEDS YOU", agent: .gemini, rail: NotchPalette.waiting, onDismiss: { geminiManager.dismissInputRequest(id: request.id) }) {
+                QuestionOptionsView(questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
+                                    onSubmit: geminiQuestionAnswer(for: request),
+                                    openTitle: sessionId.map { geminiOpenTitle(request, $0) },
+                                    onOpen: sessionId.map { id in {
+                                        geminiManager.releaseQuestion(id)
+                                        focusSession(.gemini, id)
+                                        closeNotch()
+                                    } },
+                                    allowsCustom: geminiTakesOwnAnswer(request))
                     .id(request.id)
             }
         }
@@ -2511,8 +2546,8 @@ struct ClangNotchContentView: View {
                                         onDismiss: { dismissSecurityAlertNotice() }, onClear: { clearSecurityAlertNotice() })
             } else if showQuestionNotice {
                 let wrapUp = claudeInputRequest?.isWrapUp == true
-                let count = (codexInputRequest?.questions ?? claudeInputRequest?.questions ?? []).count
-                AskPeekHeader(agent: codexInputRequest == nil ? .claude : .codex,
+                let count = askedQuestions.count
+                AskPeekHeader(agent: codexInputRequest != nil ? .codex : geminiInputRequest != nil ? .gemini : .claude,
                               title: wrapUp ? L("다음 단계", "Next step")
                                   : count > 1 ? L("질문 \(min(questionStep, count - 1) + 1)/\(count)", "Question \(min(questionStep, count - 1) + 1)/\(count)")
                                   : L("질문", "Question"),
@@ -2729,6 +2764,41 @@ struct ClangNotchContentView: View {
         return { answers in manager.answerInputRequest(request, sessionId: sessionId, answers: answers) }
     }
 
+    private var geminiQuestionAnswer: (([String: Any]) -> Void)? {
+        geminiInputRequest.flatMap(geminiQuestionAnswer(for:))
+    }
+
+    private func geminiQuestionAnswer(for request: GeminiInputRequest) -> (([String: Any]) -> Void)? {
+        let manager = geminiManager
+        if manager.isAnswered(request) { return { _ in } }
+        guard let sessionId = geminiSessionId(asking: request), manager.canAnswer(request, sessionId: sessionId) else { return nil }
+        return { answers in manager.answerInputRequest(request, sessionId: sessionId, answers: answers) }
+    }
+
+    private func geminiSessionId(asking request: GeminiInputRequest) -> String? {
+        geminiStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
+    }
+
+    private func geminiTakesOwnAnswer(_ request: GeminiInputRequest) -> Bool {
+        geminiManager.isHeld(request) || request.takesOwnAnswer
+    }
+
+    /// The app shows its own card only once the notch lets the question go.
+    private func geminiOpenTitle(_ request: GeminiInputRequest, _ sessionId: String) -> String {
+        geminiManager.isHeld(request) ? L("앱에서 답하기", "Answer in the App") : openTitle(.gemini, sessionId)
+    }
+
+    private var askedQuestions: [AgentInputQuestion] {
+        codexInputRequest?.questions ?? geminiInputRequest?.questions ?? claudeInputRequest?.questions ?? []
+    }
+
+    private var askingSourceName: String {
+        codexInputRequest != nil ? "Codex" : geminiInputRequest != nil ? "Gemini" : "Claude"
+    }
+
+    private var askingAllowsCustom: Bool {
+        codexInputRequest == nil && geminiInputRequest.map(geminiTakesOwnAnswer) != false
+    }
 
     private var questionScale: CGFloat { questionExpanded ? 1.4 : 1 }
 
@@ -2758,6 +2828,9 @@ struct ClangNotchContentView: View {
                codexStates[$0.id]?.pendingInputRequest?.id == request.id
            }) {
             return (sessionLabel(.codex, session.id), session.remoteHost)
+        }
+        if let request = geminiInputRequest, let sessionId = geminiSessionId(asking: request) {
+            return (sessionLabel(.gemini, sessionId), nil)
         }
         if let request = claudeInputRequest, let sessionId = claudeSessionId(asking: request) {
             return (sessionLabel(.claude, sessionId),
@@ -2825,6 +2898,15 @@ struct ClangNotchContentView: View {
                         .id(request.id)
                 }
                 .scrollIndicators(.never)
+            } else if let request = geminiInputRequest {
+                ScrollView(.vertical) {
+                    QuestionOptionsView(questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
+                                        onSubmit: geminiQuestionAnswer, goTitle: askingSessionOpenTitle,
+                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
+                                        onStep: { questionStep = $0 }, allowsCustom: askingAllowsCustom)
+                        .id(request.id)
+                }
+                .scrollIndicators(.never)
             } else if let request = claudeInputRequest {
                 ScrollView(.vertical) {
                     QuestionOptionsView(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
@@ -2841,7 +2923,7 @@ struct ClangNotchContentView: View {
 
     private var showsQuestionResizeHandle: Bool {
         notchVM.notchState == .peeking
-            && (dropdownNotices.isInFront(.codexQuestion)
+            && (dropdownNotices.isInFront(.codexQuestion) || dropdownNotices.isInFront(.geminiQuestion)
                 || dropdownNotices.isInFront(.claudeQuestion) && claudeInputRequest?.isWrapUp == false)
     }
 
@@ -2849,10 +2931,9 @@ struct ClangNotchContentView: View {
         let limit = expandedQuestionSize()
         let content = VStack(spacing: 6) {
             questionHeader
-            QuestionOptionsView(questions: codexInputRequest?.questions ?? claudeInputRequest?.questions ?? [],
-                                sourceName: codexInputRequest == nil ? "Claude" : "Codex", accentColor: NotchPalette.waiting,
+            QuestionOptionsView(questions: askedQuestions, sourceName: askingSourceName, accentColor: NotchPalette.waiting,
                                 onSubmit: { _ in }, goTitle: askingSessionOpenTitle, onGo: {}, scale: 1.4,
-                                allowsCustom: codexInputRequest == nil)
+                                allowsCustom: askingAllowsCustom)
         }
         .padding(.top, 4)
         .frame(width: limit.width - expandedNotchInset * 2)
@@ -2869,6 +2950,8 @@ struct ClangNotchContentView: View {
             triggerClaudeInputNotice(request)
         } else if let request = codexInputRequest {
             triggerCodexInputNotice(request)
+        } else if let request = geminiInputRequest {
+            triggerGeminiInputNotice(request)
         }
     }
 
@@ -3557,8 +3640,32 @@ struct ClangNotchContentView: View {
         if request.id != codexInputRequest?.id || !showQuestionNotice { questionDismissOpen = false }
         codexInputRequest = request
         claudeInputRequest = nil
+        geminiInputRequest = nil
 
-        showInputNotice(questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting)
+        showInputNotice(questions: request.questions)
+    }
+
+    private func triggerGeminiInputNotice(_ request: GeminiInputRequest) {
+        if request.id != geminiInputRequest?.id { questionExpanded = false }
+        if request.id != geminiInputRequest?.id || !showQuestionNotice { questionDismissOpen = false }
+        geminiInputRequest = request
+        claudeInputRequest = nil
+        codexInputRequest = nil
+
+        showInputNotice(questions: request.questions)
+    }
+
+    /// The one shown is over: another agent's that still waits, or none.
+    private func triggerNextInputNotice() {
+        if let request = claudeQuestions.first {
+            triggerClaudeInputNotice(request)
+        } else if settings.showSourceCodex, let request = codexQuestions.first {
+            triggerCodexInputNotice(request)
+        } else if let request = geminiQuestions.first {
+            triggerGeminiInputNotice(request)
+        } else {
+            dismissQuestionNotice()
+        }
     }
 
     private func triggerClaudeInputNotice(_ request: ClaudeInputRequest) {
@@ -3566,6 +3673,7 @@ struct ClangNotchContentView: View {
         if request.id != claudeInputRequest?.id || !showQuestionNotice { questionDismissOpen = false }
         claudeInputRequest = request
         codexInputRequest = nil
+        geminiInputRequest = nil
 
         if request.isWrapUp {
             showQuestionNotice = true
@@ -3575,16 +3683,16 @@ struct ClangNotchContentView: View {
                          width: permissionNotchWidth)
             return
         }
-        showInputNotice(questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting)
+        showInputNotice(questions: request.questions)
     }
 
-    private func showInputNotice(questions: [AgentInputQuestion], sourceName: String, accentColor: Color) {
+    private func showInputNotice(questions: [AgentInputQuestion]) {
 
         let content = VStack(spacing: 8) {
             questionHeader
-            QuestionOptionsView(questions: questions, sourceName: sourceName, accentColor: accentColor,
-                                onSubmit: sourceName == "Claude" ? claudeQuestionAnswer : codexQuestionAnswer,
-                                goTitle: askingSessionOpenTitle, onGo: {}, allowsCustom: sourceName == "Claude")
+            QuestionOptionsView(questions: questions, sourceName: askingSourceName, accentColor: NotchPalette.waiting,
+                                onSubmit: codexInputRequest != nil ? codexQuestionAnswer : geminiInputRequest != nil ? geminiQuestionAnswer : claudeQuestionAnswer,
+                                goTitle: askingSessionOpenTitle, onGo: {}, allowsCustom: askingAllowsCustom)
         }
         .padding(.top, 8)
         .frame(width: openNotchSize.width - expandedNotchInset * 2)
@@ -3592,7 +3700,7 @@ struct ClangNotchContentView: View {
         let additionalHeight = ceil(NSHostingView(rootView: content).fittingSize.height) + 12
         showQuestionNotice = true
         // The 권한 드롭다운 and a held call have a deadline; the question shows once they're gone.
-        guard dropdownNotices.isInFront(claudeInputRequest != nil ? .claudeQuestion : .codexQuestion) else { return }
+        guard dropdownNotices.isInFront(claudeInputRequest != nil ? .claudeQuestion : codexInputRequest != nil ? .codexQuestion : .geminiQuestion) else { return }
         resetClosedJellyReveal()
         // A re-fit (answer buttons arriving) keeps a dropdown the user made bigger.
         if questionExpanded, notchVM.notchState == .peeking {
@@ -3609,6 +3717,7 @@ struct ClangNotchContentView: View {
            }) {
             return (.codex, session.id)
         }
+        if let sessionId = geminiInputRequest.flatMap(geminiSessionId(asking:)) { return (.gemini, sessionId) }
         if let request = claudeInputRequest,
            let session = claudeAwaitingSessions.first(where: {
                claudeStates[$0.id]?.pendingInputRequests.contains { $0.id == request.id } == true
@@ -3619,7 +3728,8 @@ struct ClangNotchContentView: View {
     }
 
     private var askingSessionOpenTitle: String {
-        askingSession.map { openTitle($0.source, $0.id) } ?? L("이동", "Go")
+        if let request = geminiInputRequest, let sessionId = geminiSessionId(asking: request) { return geminiOpenTitle(request, sessionId) }
+        return askingSession.map { openTitle($0.source, $0.id) } ?? L("이동", "Go")
     }
 
     private var askingSessionOpenIcon: String {
@@ -3636,6 +3746,10 @@ struct ClangNotchContentView: View {
             } else {
                 codexManager.focusApp(for: session)
             }
+            dismissQuestionNotice()
+        } else if let sessionId = geminiInputRequest.flatMap(geminiSessionId(asking:)) {
+            geminiManager.releaseQuestion(sessionId)
+            geminiManager.focusApp(for: sessionId)
             dismissQuestionNotice()
         } else if let request = claudeInputRequest,
                   let session = claudeAwaitingSessions.first(where: {
@@ -3667,6 +3781,8 @@ struct ClangNotchContentView: View {
     private func clearQuestionNotice() {
         if let request = codexInputRequest {
             codexManager.dismissInputRequest(id: request.id)
+        } else if let request = geminiInputRequest {
+            geminiManager.dismissInputRequest(id: request.id)
         } else if let request = claudeInputRequest {
             claudeCodeManager.dismissInputRequest(id: request.id)
         }
@@ -3789,13 +3905,14 @@ struct ClangNotchContentView: View {
     }
 
     private func interruptSecuritySession(_ alert: SecurityAuditCenter.Alert) {
-        let interrupted: Bool
         switch alert.agent {
-        case .claude: interrupted = claudeCodeManager.interruptSession(id: alert.sessionId)
-        case .gemini: interrupted = geminiManager.interruptSession(id: alert.sessionId)
-        case .codex: interrupted = false
+        case .claude: if claudeCodeManager.interruptSession(id: alert.sessionId) { securitySessionInterrupted(alert) }
+        case .gemini: Task { if await geminiManager.interruptSession(id: alert.sessionId) { securitySessionInterrupted(alert) } }
+        case .codex: break
         }
-        guard interrupted else { return }
+    }
+
+    private func securitySessionInterrupted(_ alert: SecurityAuditCenter.Alert) {
         if settings.doneHapticsEnabled {
             TrackpadHaptics.tap(strength: settings.notchHapticStrength)
         }
@@ -4288,7 +4405,7 @@ struct ClangNotchContentView: View {
         DropdownNotices(permissionWaiting: !permissionCenter.queue.isEmpty, permissionShown: showPermissionNotice,
                         securityAlertShown: showSecurityAlertNotice && securityAlertItem != nil,
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
-                        codexQuestion: codexInputRequest != nil,
+                        codexQuestion: codexInputRequest != nil, geminiQuestion: geminiInputRequest != nil,
                         chatQuestionShown: showChatQuestionNotice && chatQuestionItem != nil,
                         speed: showSpeedNotice,
                         tether: tetherNotice != nil, done: doneNotice != nil,
@@ -4323,6 +4440,8 @@ struct ClangNotchContentView: View {
             if let request = claudeInputRequest { triggerClaudeInputNotice(request) }
         case .codexQuestion:
             if let request = codexInputRequest { triggerCodexInputNotice(request) }
+        case .geminiQuestion:
+            if let request = geminiInputRequest { triggerGeminiInputNotice(request) }
         case .chatQuestion:
             if let item = chatQuestionItem { triggerChatQuestionNotice(item) }
         case .speed:
@@ -4405,7 +4524,7 @@ struct ClangNotchContentView: View {
         case .codex:
             codexStates[turn.sessionId]?.pendingInputRequest != nil
         case .gemini:
-            false
+            geminiStates[turn.sessionId]?.pendingInputRequest != nil
         }
         if let chatItem = chatQuestionCenter.evaluate(turn: turn, agent: source.agent, hasExistingHookQuestion: hasHook) {
             if !HiddenSessions.contains(turn.sessionId) {
@@ -4582,6 +4701,8 @@ struct ClangNotchContentView: View {
                 .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
                 .map(\.id) : [],
             codexQuestions: codex ? codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted() : [],
+            geminiQuestions: settings.showSourceGemini
+                ? geminiStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted() : [],
             chatQuestions: chatQuestions.reversed().map { ("\($0.agent)", $0.sessionId) }
         )
     }

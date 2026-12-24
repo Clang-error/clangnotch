@@ -34,6 +34,10 @@ final class CodexManager: ObservableObject {
     @Published private(set) var rateLimitReadFailedAt: Date?
     private var primaryRateLimitUpdatedAt = Date.distantPast
     private var secondaryRateLimitUpdatedAt = Date.distantPast
+    var rateLimitUpdatedAt: Date? {
+        let latest = max(primaryRateLimitUpdatedAt, secondaryRateLimitUpdatedAt)
+        return latest > .distantPast ? latest : nil
+    }
     /// When a rollout last said the usage was spent; nil while `limitReached` is off or the app-server's.
     private var outOfUsageAt: Date?
 

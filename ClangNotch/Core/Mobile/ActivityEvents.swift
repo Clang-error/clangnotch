@@ -4,7 +4,19 @@ import Foundation
 /// when a phone asks, each on from where it was read to. A tool call is no event of its own: only
 /// a build's or a test run's result is, the last of a kind in a turn.
 actor ActivityEvents {
-    static let shared = ActivityEvents()
+    static let shared = ActivityEvents(cacheURL: defaultCacheURL)
+
+    private static var defaultCacheURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ClangNotch/activity-events-cache.json")
+    }
+
+    private let cacheURL: URL?
+    private var loadedCache = false
+
+    init(cacheURL: URL? = nil) {
+        self.cacheURL = cacheURL
+    }
 
     struct Session: Sendable {
         /// `MobileSession.id`
@@ -44,16 +56,70 @@ actor ActivityEvents {
         var since: Date
         /// Gemini's: when the file was last written.
         var changed: Date?
+        /// True when restored from disk cache (valid only while the file's size/inode/mtime are unchanged).
+        var frozen = false
 
         func reaches(_ other: UInt64) -> Bool { since == .distantPast || limit >= other }
     }
 
+    private struct CachedReader: ActivityReader {
+        let events: [ActivityEvent]
+        let since: Date
+        func wants(_ line: Data) -> Bool { false }
+        mutating func read(_ json: [String: Any], at: Date) {}
+    }
+
+    private struct DiskCache: Codable {
+        static let currentVersion = 1
+        var version: Int
+        var entries: [DiskEntry]
+    }
+
+    private struct DiskEntry: Codable {
+        var path: String
+        var offset: UInt64
+        var inode: UInt64
+        var limit: UInt64
+        var since: Date
+        var changed: Date?
+        var events: [ActivityEvent]
+        var readerSince: Date
+    }
+
+    private func loadCacheIfNeeded() {
+        guard !loadedCache else { return }
+        loadedCache = true
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
+              let cache = try? JSONDecoder().decode(DiskCache.self, from: data),
+              cache.version == DiskCache.currentVersion else { return }
+        for entry in cache.entries {
+            let url = URL(fileURLWithPath: entry.path)
+            logs[url] = Log(reader: CachedReader(events: entry.events, since: entry.readerSince),
+                            offset: entry.offset, end: Data(), inode: entry.inode, limit: entry.limit,
+                            since: entry.since, changed: entry.changed, frozen: true)
+        }
+    }
+
+    private func saveCache() {
+        guard let cacheURL else { return }
+        let entries = logs.map { url, log in
+            DiskEntry(path: url.path, offset: log.offset, inode: log.inode, limit: log.limit,
+                      since: log.since, changed: log.changed, events: log.reader.events, readerSince: log.reader.since)
+        }
+        let cache = DiskCache(version: DiskCache.currentVersion, entries: entries)
+        guard let data = try? JSONEncoder().encode(cache) else { return }
+        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: cacheURL, options: .atomic)
+    }
+
     /// Newest first. `history`: as far back as 기록 by day goes. `only`: one of `sessions`, the others' logs kept.
     func read(_ sessions: [Session], only: String? = nil, history: Bool = false, now: Date = Date()) -> Reading {
+        loadCacheIfNeeded()
         var reading = Reading()
+        var dirty = false
         let kept = history ? Self.historyKept : Self.kept, limit = history ? Self.historyRead : Self.firstRead
         for session in sessions where only == nil || session.id == only {
-            guard let log = advance(session.source, kept: kept, limit: limit, now: now) else { continue }
+            guard let log = advance(session.source, kept: kept, limit: limit, now: now, dirty: &dirty) else { continue }
             reading.since[session.id] = max(log.since, log.reader.since)
             reading.events += log.reader.events.filter { now.timeIntervalSince($0.at) < kept }.map {
                 MobileEvent(id: "\(session.id)#\($0.id)", session: session.id, agent: session.agent, title: session.title,
@@ -61,7 +127,10 @@ actor ActivityEvents {
             }
         }
         let files = Set(sessions.map { Self.file($0.source) })
+        let beforeCount = logs.count
         logs = logs.filter { files.contains($0.key) }
+        if logs.count != beforeCount { dirty = true }
+        if dirty { saveCache() }
         reading.events.sort(by: Self.newer)
         return reading
     }
@@ -109,7 +178,7 @@ actor ActivityEvents {
         }
     }
 
-    private func advance(_ source: MobileTranscriptReader.Source, kept: TimeInterval, limit: UInt64, now: Date) -> Log? {
+    private func advance(_ source: MobileTranscriptReader.Source, kept: TimeInterval, limit: UInt64, now: Date, dirty: inout Bool) -> Log? {
         let file = Self.file(source)
         let fresh: any ActivityReader = switch source {
         case .claude: ClaudeActivityReader()
@@ -119,14 +188,14 @@ actor ActivityEvents {
         guard let facts = try? FileManager.default.attributesOfItem(atPath: file.path), let size = facts[.size] as? UInt64,
               let inode = facts[.systemFileNumber] as? UInt64, let changed = facts[.modificationDate] as? Date,
               now.timeIntervalSince(changed) < kept else { return nil }
-        if case .gemini = source { return rewritten(file, size: size, inode: inode, changed: changed, limit: limit) }
+        if case .gemini = source { return rewritten(file, size: size, inode: inode, changed: changed, limit: limit, dirty: &dirty) }
         let known = logs[file].flatMap { $0.inode == inode && $0.offset <= size && $0.reaches(limit) ? $0 : nil }
         if let known, known.offset == size { return known }
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         var log: Log
         var cut = false
-        if let known, Self.bytes(handle, before: known.offset) == known.end {
+        if let known, !known.frozen, Self.bytes(handle, before: known.offset) == known.end {
             log = known
         } else {
             log = Log(reader: fresh, inode: inode, limit: limit, since: .distantPast)
@@ -149,6 +218,7 @@ actor ActivityEvents {
         if log.offset > from {
             log.end = Self.bytes(handle, before: log.offset)
             logs[file] = log
+            dirty = true
         }
         return log
     }
@@ -184,7 +254,7 @@ actor ActivityEvents {
     }
 
     /// `agy` writes the whole file anew at every step, so a changed one is read again from the start.
-    private func rewritten(_ file: URL, size: UInt64, inode: UInt64, changed: Date, limit: UInt64) -> Log? {
+    private func rewritten(_ file: URL, size: UInt64, inode: UInt64, changed: Date, limit: UInt64, dirty: inout Bool) -> Log? {
         let known = logs[file]
         if let known, known.inode == inode, known.offset == size, known.changed == changed, known.reaches(limit) { return known }
         // Met half-written: what was read before stands until the next look.
@@ -195,6 +265,7 @@ actor ActivityEvents {
         let since = first.step["step_index"] as? Int == 0 ? .distantPast : first.at
         let log = Log(reader: reader, offset: size, inode: inode, limit: limit, since: since, changed: changed)
         logs[file] = log
+        dirty = true
         return log
     }
 
@@ -220,7 +291,7 @@ actor ActivityEvents {
     }
 }
 
-struct ActivityEvent: Equatable {
+struct ActivityEvent: Equatable, Codable {
     let id: String
     let kind: MobileEvent.Kind
     var text: String?
@@ -491,7 +562,7 @@ struct GeminiActivityReader: ActivityReader {
 
 /// What a build or a test run said of itself. A command in a pipe or a chain hides its exit code,
 /// so there only its own summary counts.
-struct CheckResult: Equatable {
+struct CheckResult: Equatable, Codable {
     let isTest: Bool
     let ok: Bool
     var passed: Int?

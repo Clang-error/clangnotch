@@ -42,6 +42,17 @@ while True:
     os.write(1, got)
 """
 
+# Antigravity CLI's stand-in: no record in ~/.claude, and it says what it was given.
+AGY = f"""#!{sys.executable}
+import json, os, sys, tty, termios
+open(os.environ["HOME"] + "/runs", "a").write(json.dumps([os.getpid(), sys.argv[1:], os.environ["PATH"], "CLANGNOTCH_TERMINAL" in os.environ]) + "\\n")
+old = termios.tcgetattr(0); tty.setraw(0); os.write(1, b"READY%d " % os.getpid())
+while True:
+    got = os.read(0, 65536)
+    if got in (b"\\x04", b""): termios.tcsetattr(0, termios.TCSADRAIN, old); sys.exit(7)
+    os.write(1, got)
+"""
+
 
 def until(what, seconds=6.0):
     end = time.time() + seconds
@@ -240,6 +251,51 @@ def everyday():
         shell.close()
 
 
+def agy():
+    places = [home / ".local/bin/agy", home / ".gemini/bin/agy"]
+    places[1].parent.mkdir(parents=True)
+    for place in places:
+        place.write_text(AGY)
+        place.chmod(0o755)
+    shell = Shell()
+    # Over at once, or with no screen of its own.
+    count = len(runs())
+    for line in ("agy models", "agy mcp list", "agy -p hello", "agy --print=hello", "agy --prompt hello", "agy --hub", "agy -version", "agy --help"):
+        run = shell.claude(line)
+        check(not run[3], f"{line} runs alone", run)
+        shell.key(b"\x04")
+        check(shell.code() == 7, f"{line}: ends as always")
+    check(len(runs()) == count + 8, "each once", len(runs()) - count)
+    # The words of a prompt or another option's value are no command.
+    pid, arguments, path, under = shell.claude("agy --model gemini-secret -i 'help with models'")
+    check(under and arguments == ["--model", "gemini-secret", "-i", "help with models"] and "ClangNotch" not in path, "agy runs under the helper with its arguments", arguments)
+    file, facts = record(pid)
+    text = file.read_text()
+    check(drive("record", pid).split() == [file.stem, facts["owner"]] and facts.get("agent") == "agy", "the app finds its record", text)
+    check("gemini-secret" not in text and "opt=" not in text and not facts.get("session"), "with none of its options, and no conversation of Claude's", text)
+    time.sleep(0.4)
+    check(drive("write", pid, "from the phone").split("\n") == ["wrote", "shown"], "a phone's message goes in")
+    os.kill(int(facts["owner"]), signal.SIGKILL)
+    check(until(lambda: drive("record", pid).split()[1:] not in ([], [facts["owner"]])) and alive(pid), "the same agy, taken over")
+    file, facts = record(pid)
+    check(until(lambda: "agent=agy" in file.read_text()), "still known for agy", file.read_text())
+    time.sleep(0.6)
+    shell.out = b""
+    for half in ("side", "owner"):
+        os.kill(int(facts[half]), signal.SIGKILL)
+    check(isinstance(shell.code(), int) and not alive(pid) and b"Resume" not in shell.out and b"Claude" not in shell.out, "all of it lost: no conversation of Claude's is offered", shell.out[-400:])
+    check(b"\x1b[?1049l" in shell.out, "and the terminal is put right")
+    until(lambda: not records())
+    shell.close()
+    places[0].unlink()
+    shell = Shell()
+    run = shell.claude("agy")
+    check(run[3], "found where its installer puts it, with none in the path")
+    shell.key(b"\x04")
+    check(shell.code() == 7 and until(lambda: not records()), "and ends as always", records())
+    shell.close()
+
+
 def losses():
     shell = Shell()
     pid = shell.claude("claude --model haiku --disallowedTools Bash")[0]
@@ -353,7 +409,7 @@ def diagnostics():
 
 try:
     setup()
-    for part in (shell_file, everyday, losses, broken, diagnostics):
+    for part in (shell_file, everyday, agy, losses, broken, diagnostics):
         part()
 finally:
     left = subprocess.run(["pgrep", "-f", str(home)], capture_output=True, text=True).stdout.split()

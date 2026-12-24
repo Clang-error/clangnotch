@@ -227,7 +227,11 @@ private struct MacBatteryHero: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(NotchPalette.ink)
                             .lineLimit(1)
-                        if device.charging { BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: BatteryTone.charge) }
+                        if device.charging {
+                            BatteryTag(L("충전 중", "Charging"), symbol: "bolt.fill", tint: BatteryTone.charge)
+                        } else if manager.macPower?.onCharger == true {
+                            BatteryTag(L("전원 연결됨", "Plugged in"), symbol: "powerplug.fill")
+                        }
                     }
                     if let remaining {
                         Text(remaining)

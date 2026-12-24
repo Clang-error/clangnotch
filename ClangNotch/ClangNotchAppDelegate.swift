@@ -109,6 +109,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             RemoteCodexManager.shared.stopAll()
             HookReceiver.shared.stop()
             GeminiManager.shared.stopUsageFetch()
+            MobileMacControl.shared.stopCaffeinate()
             // The history's images are kept on disk only while the app runs.
             ClipboardManager.shared.stop()
             // Last: it can wait a second for the scripts to end.

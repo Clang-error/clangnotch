@@ -52,6 +52,7 @@ final class AgentStateEventLog {
     }
 
     private static func phase(_ state: GeminiState) -> String {
+        if state.pendingInputRequest != nil { return "question" }
         if let tool = state.activeTool { return "tool \(tool.name)" }
         if state.isTurnInProgress { return "thinking" }
         if state.shellWaitSince != nil { return "shell wait (\(state.backgroundShells.count))" }

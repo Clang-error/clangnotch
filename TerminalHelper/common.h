@@ -91,6 +91,11 @@ static inline bool sane(struct termios *t) {
     t->c_lflag = TTYDEF_LFLAG;
     return true;
 }
+/// Antigravity CLI, which keeps no record in ~/.claude and takes other options.
+static inline bool isAgy(const char *program) {
+    const char *name = strrchr(program, '/');
+    return !strcmp(name ? name + 1 : program, "agy");
+}
 static inline void nonblocking(int fd) {
     fcntl(fd, F_SETFL, O_NONBLOCK);
     fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -145,7 +150,7 @@ typedef struct {
     pid_t kid, owner, side, shell;
     double born, shellBorn;
     long active;
-    bool left;
+    bool left, agy;
 } Rec;
 bool load(const char *from, Rec *r);
 /// Its program and the shell that started it are both gone.

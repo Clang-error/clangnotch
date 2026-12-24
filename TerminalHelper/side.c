@@ -70,7 +70,7 @@ static struct {
     double born, shellBorn;
     char **program;
     int count;
-    bool left;
+    bool left, agy;
     time_t active;
     const char *end;
 } rec;
@@ -101,9 +101,10 @@ static void save(void) {
     line(f, "cwd", rec.cwd);
     line(f, "session", rec.session);
     line(f, "end", rec.end ? rec.end : "");
+    if (rec.agy) fprintf(f, "agent=agy\n");
     if (rec.left) fprintf(f, "left=1\n");
     // Only what is safe to give again. A prompt given on the command line is never written down.
-    for (int i = 1; i < rec.count; i++) {
+    for (int i = 1; !rec.agy && i < rec.count; i++) {
         const char *a = rec.program[i], *v = i + 1 < rec.count ? rec.program[i + 1] : NULL;
         if ((!strcmp(a, "--model") || !strcmp(a, "--effort")) && v) {
             line(f, "opt", a);
@@ -138,6 +139,7 @@ static double lasted(void) {
 }
 /// The conversation the program is on now, by its own record. It changes with /clear.
 static void readSession(void) {
+    if (rec.agy) return;
     char p[PATH_MAX], b[8192];
     snprintf(p, sizeof p, "%s/.claude/sessions/%d.json", getenv("HOME") ? getenv("HOME") : "", rec.kid);
     int fd = open(p, O_RDONLY | O_CLOEXEC);
@@ -199,6 +201,7 @@ static void goOn(void) {
     strcpy(rec.session, was.session);
     strcpy(rec.cwd, was.cwd);
     if (rec.count) return;
+    rec.agy = was.agy;
     rec.program = program;
     rec.count = was.opts + 1;
     rec.left = was.left;
@@ -217,6 +220,7 @@ int sideMain(int ac, char **av) {
     rec.shellBorn = startOf(rec.shell);
     rec.program = av + 8;
     rec.count = ac - 8;
+    rec.agy = rec.count && isAgy(av[8]);
     strcpy(rec.nonce, av[6]);
     rec.active = time(NULL);
     if (!getcwd(rec.cwd, sizeof rec.cwd)) rec.cwd[0] = 0;

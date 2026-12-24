@@ -95,6 +95,7 @@ struct FixtureSession { let id: String }
     var codexSessions: [FixtureSession] { codexManager.availableSessions }
     var codexActive: Bool { codexManager.hasAnySessionActivity }
     var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
+    var geminiQuestions: [GeminiInputRequest] = []
     var geminiStates: [String: GeminiState] { geminiManager.sessionStates }
     var geminiActive: Bool { geminiManager.hasAnySessionActivity }
     var geminiWorkingIcons: Int { geminiManager.workingIconCount }

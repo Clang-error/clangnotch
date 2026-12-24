@@ -72,6 +72,8 @@ struct MobileStatus: Codable, Equatable {
     var approvals: [MobileApproval]?
     /// Today's work, for the Live Activity and a page with no sessions; nil from an older Mac.
     var today: MobileToday?
+    /// Interactive terminals open on the Mac without a row in `sessions`; nil from an older Mac.
+    var openTerminals: [MobileOpenTerminal]?
 }
 
 struct MobilePower: Codable, Equatable {
@@ -101,6 +103,14 @@ struct MobileFeatures: Codable, Equatable {
     var history: Bool?
     /// The Mac answers `GET /projects` and `POST /session/launch`: its switch is on. nil from an older Mac.
     var sessionLaunch: Bool?
+    /// The Mac answers `POST /document` for `.md`/`.html` files listed in a transcript.
+    var documents: Bool?
+    /// The Mac answers `GET /system` for Mac telemetry.
+    var system: Bool?
+    /// The Mac answers `POST /system/control` (caffeinate, energy mode, brightness, process kill).
+    var macControl: Bool?
+    /// The Mac answers `POST /session/stop` and `POST /shell/output`, `POST /shell/stop`.
+    var agentControl: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -284,6 +294,10 @@ struct MobileUsage: Codable, Equatable {
     var limitReached: Bool
     /// nil from an older Mac.
     var models: [ModelWindow]?
+    /// True when the Mac's last usage fetch failed or is rate-limited: numbers are cached, not live.
+    var stale: Bool? = nil
+    /// Rounded to the minute so ETag/304 stays steady; nil from an older Mac or before first fetch.
+    var updatedAt: Date? = nil
 }
 
 /// `POST /transcript`: a page of a session's conversation, the newest without `before`.
@@ -558,6 +572,8 @@ struct MobileTranscriptItem: Codable, Equatable, Identifiable {
     var images: [String]?
     /// Video files, found and sent the same way; nil from an older Mac.
     var videos: [String]?
+    /// Markdown (`.md`) and HTML (`.html`/`.htm`) files named in the item that exist on the Mac.
+    var documents: [String]?
     /// The files an edit changed; nil for any other tool, one that failed, or from an older Mac.
     var changes: [MobileFileChange]?
     /// The start of a shell call's command, longer than `detail`; nil for any other tool, or from an older Mac.
@@ -746,7 +762,7 @@ struct MobileActivity: Codable, Equatable {
 
 /// Something that happened in a session, as its conversation file says.
 struct MobileEvent: Codable, Equatable, Identifiable {
-    enum Kind: String {
+    enum Kind: String, Codable {
         case started, finished
         /// The person stopped it.
         case stopped
@@ -977,4 +993,167 @@ struct MobileTokens: Codable {
     var alert: String?
     /// The agents whose limit resets the phone is told of. Missing is unchanged.
     var resetAlerts: [MobileAgent]?
+}
+
+// MARK: - In-Session HTML / Markdown Document Viewer
+
+/// `POST /document`: reads one of `MobileTranscriptItem.documents` listed for `session`.
+struct MobileDocumentRequest: Codable, Equatable {
+    var session: String
+    var path: String
+}
+
+struct MobileDocument: Codable, Equatable {
+    enum Kind: String, Codable { case markdown, html }
+
+    var path: String
+    var name: String
+    var kind: Kind
+    var content: String
+    var bytes: Int
+    var truncated: Bool
+}
+
+// MARK: - Mac System Monitor & Controls
+
+struct MobileSystem: Codable, Equatable {
+    enum Pressure: String, Codable { case nominal, warning, critical }
+    enum Thermal: String, Codable { case nominal, fair, serious, critical }
+
+    struct CPU: Codable, Equatable {
+        var usedPercent: Double
+        var userPercent: Double
+        var systemPercent: Double
+        var cores: Int
+    }
+
+    struct Memory: Codable, Equatable {
+        var usedBytes: UInt64
+        var totalBytes: UInt64
+        var swapUsedBytes: UInt64
+        var swapTotalBytes: UInt64
+        var pressure: Pressure
+    }
+
+    struct Disk: Codable, Equatable {
+        var freeBytes: UInt64
+        var totalBytes: UInt64
+    }
+
+    struct NetworkRate: Codable, Equatable {
+        var downloadBytesPerSec: Double
+        var uploadBytesPerSec: Double
+    }
+
+    var cpu: CPU
+    var memory: Memory
+    var disk: Disk
+    var thermal: Thermal
+    var temperatureCelsius: Double?
+    var powerWatts: Double?
+    var batteryPercent: Int?
+    var pluggedIn: Bool?
+    var network: NetworkRate
+    var topCPU: [MobileProcess]
+    var topMemory: [MobileProcess]
+    var caffeinate: MobileCaffeinate
+    var energyMode: String?
+    var canSetEnergyMode: Bool
+    var supportsHighPower: Bool?
+    /// 0…1, one level for every display.
+    var brightness: Double?
+    var controlEnabled: Bool
+    var alerts: [MobileSystemAlert]
+    var sampledAt: Date
+}
+
+struct MobileProcess: Codable, Equatable, Identifiable {
+    var pid: Int32
+    var name: String
+    var cpuPercent: Double
+    var memoryBytes: UInt64
+    var killable: Bool
+
+    var id: Int32 { pid }
+}
+
+struct MobileCaffeinate: Codable, Equatable {
+    enum Mode: String, Codable, CaseIterable {
+        case off, always, whileWorking, timer
+    }
+
+    var mode: Mode
+    var expiresAt: Date?
+    /// Other apps currently holding a macOS sleep assertion (e.g. Amphetamine, Xcode).
+    var externalApps: [String]?
+}
+
+struct MobileSystemAlert: Codable, Equatable, Identifiable {
+    var id: String
+    var kind: String
+    var title: String
+    var detail: String
+    var severe: Bool
+}
+
+/// `POST /system/control`
+struct MobileMacControlRequest: Codable, Equatable {
+    enum Action: String, Codable {
+        case caffeinate, energyMode, brightness, killProcess
+    }
+
+    var action: Action
+    var caffeinateMode: MobileCaffeinate.Mode?
+    /// Used when `caffeinateMode == .timer` (seconds, e.g. 1800...86400).
+    var durationSeconds: Int?
+    var energyMode: String?
+    var brightness: Double?
+    var pid: Int32?
+    var force: Bool?
+    var confirmed: Bool?
+}
+
+struct MobileMacControlReply: Codable, Equatable {
+    var ok: Bool
+    var error: String?
+    var system: MobileSystem?
+}
+
+// MARK: - Open Terminals, Stop Turn & Background Shell Control
+
+struct MobileOpenTerminal: Codable, Equatable, Identifiable {
+    /// `"<agent>:<pid>"`
+    var id: String
+    var agent: MobileAgent
+    /// `"<agent>:<conversationId>"` when the open terminal can be opened in the conversation view.
+    var sessionID: String?
+    var title: String?
+    var folder: String
+    var terminal: String
+    var lastActive: Date
+}
+
+/// `POST /session/stop`
+struct MobileStopSessionRequest: Codable, Equatable {
+    var session: String
+}
+
+struct MobileStopSessionReply: Codable, Equatable {
+    var ok: Bool
+    var reason: String?
+}
+
+/// `POST /shell/output` and `POST /shell/stop`
+struct MobileShellActionRequest: Codable, Equatable {
+    var session: String
+    var shellID: String
+}
+
+struct MobileShellOutput: Codable, Equatable {
+    var session: String
+    var shellID: String
+    var title: String
+    var command: String?
+    var running: Bool
+    var lines: [String]
 }

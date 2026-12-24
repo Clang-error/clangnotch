@@ -16,7 +16,10 @@ final class ClaudeUsageManager: ObservableObject {
 
     @Published private(set) var usageData: ClaudeUsageData = .empty
     @Published private(set) var isLoading: Bool = false
-    @Published private(set) var lastError: ClaudeUsageError?
+    @Published private(set) var lastError: ClaudeUsageError? {
+        didSet { if lastError != nil { failedAt = Date() } }
+    }
+    private var failedAt = Date.distantPast
     @Published private(set) var isConfigured: Bool = false
 
     /// From the credential blob ("pro", "max", "max_5x"…), read again with each fetch.
@@ -74,9 +77,17 @@ final class ClaudeUsageManager: ObservableObject {
     private(set) var lastRequest: Date {
         didSet { UserDefaults.standard.set(lastRequest.timeIntervalSince1970, forKey: lastRequestKey) }
     }
+    private(set) var lastUpdated: Date? {
+        didSet {
+            if let lastUpdated { UserDefaults.standard.set(lastUpdated.timeIntervalSince1970, forKey: lastUpdatedKey) }
+        }
+    }
+    private let lastUpdatedKey = "claudeUsageLastUpdated"
     private let lastRequestKey = "claudeUsageLastRequest"
     private let lastResponseKey = "claudeUsageLastResponse"
-    private var isRateLimited: Bool { rateLimitedUntil.map { $0 > Date() } ?? false }
+    var isRateLimited: Bool { rateLimitedUntil.map { $0 > Date() } ?? false }
+    /// The last fetch failed and no newer live statusline reading has arrived since.
+    var isStale: Bool { lastError != nil && (lastUpdated ?? .distantPast) <= failedAt }
 
     /// Coalesces concurrent reads: two would renew an expired token twice, and the server may
     /// take a refresh token only once.
@@ -98,8 +109,16 @@ final class ClaudeUsageManager: ObservableObject {
         rateLimitTier = UserDefaults.standard.string(forKey: rateLimitTierKey)
         rateLimitStreak = UserDefaults.standard.integer(forKey: rateLimitStreakKey)
         let until = UserDefaults.standard.double(forKey: rateLimitedUntilKey)
-        if until > Date().timeIntervalSince1970 { rateLimitedUntil = Date(timeIntervalSince1970: until) }
         lastRequest = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: lastRequestKey))
+        let updated = UserDefaults.standard.double(forKey: lastUpdatedKey)
+        if updated > 0 { lastUpdated = Date(timeIntervalSince1970: updated) }
+        if until > Date().timeIntervalSince1970 {
+            rateLimitedUntil = Date(timeIntervalSince1970: until)
+            if (lastUpdated ?? .distantPast) < lastRequest {
+                lastError = .rateLimited
+                failedAt = lastRequest
+            }
+        }
         if let data = UserDefaults.standard.data(forKey: lastResponseKey) { try? apply(data) }
         // A copy of the token older versions kept.
         Task.detached(priority: .utility) { KeychainHelper.delete(key: "claudeUsageAccessTokenMirror") }
@@ -218,6 +237,7 @@ final class ClaudeUsageManager: ObservableObject {
 
             try apply(body)
             UserDefaults.standard.set(body, forKey: lastResponseKey)
+            lastUpdated = Date()
             rateLimitedUntil = nil
             rateLimitStreak = 0
 
@@ -309,6 +329,55 @@ final class ClaudeUsageManager: ObservableObject {
 
     private func apply(_ response: Data) throws {
         usageData = try ClaudeUsageData(response: response)
+    }
+
+    /// Live rate-limit percentages from Claude Code's own status line JSON (`rate_limits.five_hour`,
+    /// `rate_limits.seven_day`): keeps the display honest even while `/api/oauth/usage` is 429-backed-off.
+    func applyStatuslineRateLimits(_ raw: [String: Any]) {
+        guard Self.isWanted else { return }
+        func parseWindow(_ key: String) -> ClaudeUsageData.LimitData? {
+            guard let fields = raw[key] as? [String: Any],
+                  let num = fields["used_percentage"] as? NSNumber,
+                  String(cString: num.objCType) != "c" else { return nil }
+            let resets: Date?
+            if let epoch = fields["resets_at"] as? NSNumber, String(cString: epoch.objCType) != "c" {
+                let value = epoch.doubleValue
+                resets = value > 0 ? Date(timeIntervalSince1970: value > 1e12 ? value / 1000 : value) : nil
+            } else {
+                resets = nil
+            }
+            return ClaudeUsageData.LimitData(percentage: num.doubleValue, resetsAt: resets)
+        }
+        let five = parseWindow("five_hour")
+        let seven = parseWindow("seven_day")
+        guard five != nil || seven != nil else { return }
+        usageData = ClaudeUsageData(
+            fiveHour: five ?? usageData.fiveHour,
+            sevenDay: seven ?? usageData.sevenDay,
+            opus: usageData.opus,
+            sonnet: usageData.sonnet,
+            fable: usageData.fable
+        )
+        persistStatuslineUpdate(fiveHour: five, sevenDay: seven)
+        lastUpdated = Date()
+        if case .rateLimited = lastError { lastError = nil }
+        if AppSettings.shared.claudeUsageRefreshMode == "smart", let five { cadence.note(five.percentage) }
+    }
+
+    private func persistStatuslineUpdate(fiveHour: ClaudeUsageData.LimitData?, sevenDay: ClaudeUsageData.LimitData?) {
+        var top = (UserDefaults.standard.data(forKey: lastResponseKey)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        let iso = ISO8601DateFormatter()
+        func encode(_ limit: ClaudeUsageData.LimitData) -> [String: Any] {
+            var dict: [String: Any] = ["utilization": limit.percentage]
+            dict["resets_at"] = limit.resetsAt.map { iso.string(from: $0) } ?? NSNull()
+            return dict
+        }
+        if let fiveHour { top["five_hour"] = encode(fiveHour) }
+        if let sevenDay { top["seven_day"] = encode(sevenDay) }
+        if let data = try? JSONSerialization.data(withJSONObject: top) {
+            UserDefaults.standard.set(data, forKey: lastResponseKey)
+        }
     }
 
     private func scheduleNextRefresh(after: TimeInterval? = nil) {

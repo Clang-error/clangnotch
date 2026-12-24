@@ -30,7 +30,7 @@ private struct UnifiedWorkspaceGroup: Identifiable {
                                needsPermission: claudeManager.sessionsNeedingPermission.contains { $0.id == session.id },
                                chatQuestion: asked(.claude, session.id))
         } + codex.map { SessionWait.codex(codexManager.sessionStates[$0.id], chatQuestion: asked(.codex, $0.id)) }
-            + gemini.map { asked(.gemini, $0.id) ? .answer : nil }
+            + gemini.map { SessionWait.gemini(GeminiManager.shared.sessionStates[$0.id], chatQuestion: asked(.gemini, $0.id)) }
         return waits.contains(.answer) ? .answer : waits.contains(.permission) ? .permission : nil
     }
 }
@@ -568,7 +568,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                     .foregroundStyle(NotchPalette.ink.opacity(hovering ? 0.8 : 0.35))
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .frame(minHeight: 48)
             .background(NotchPalette.ink.opacity(isSelected ? (hovering ? 0.11 : 0.08) : (hovering ? 0.06 : 0)),
@@ -761,8 +761,8 @@ private struct SubagentRows: View {
                         .padding(.leading, 32)
                 }
             }
-            .padding(.leading, 32)
-            .padding(.trailing, 10)
+            .padding(.leading, 30)
+            .padding(.trailing, 2)
             .padding(.bottom, 4)
         }
     }

@@ -137,7 +137,7 @@ enum SessionAppResolver {
     static func terminal(pid: pid_t) -> TerminalLocation? {
         guard let environment = processArguments(pid: pid)?.environment else { return nil }
         // Under the terminal helper its own tty is one the helper made.
-        return terminal(environment: environment, tty: tty(pid: TerminalHelper.record(ofClaude: pid)?.owner ?? pid))
+        return terminal(environment: environment, tty: tty(pid: TerminalHelper.record(ofPID: pid)?.owner ?? pid))
     }
 
     /// The same read from a process's environment and tty, given directly.
@@ -584,7 +584,7 @@ enum SessionAppResolver {
             ancestors.append(application(containing: path))
             guard var parent = ProcessArguments.parent(of: current), parent != current else { break }
             // Its helper was lost and another took over: that one is in the terminal.
-            if parent == 1, current == pid, let owner = TerminalHelper.record(ofClaude: pid)?.owner { parent = owner }
+            if parent == 1, current == pid, let owner = TerminalHelper.record(ofPID: pid)?.owner { parent = owner }
             current = parent
         }
         return editor(among: ancestors)

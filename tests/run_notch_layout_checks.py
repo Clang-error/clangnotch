@@ -26,6 +26,7 @@ struct DismissPill: View {
     let notchVM: NotchViewModel
     var codexInputRequest: CodexInputRequest?
     var claudeInputRequest: ClaudeInputRequest?
+    var geminiInputRequest: GeminiInputRequest?
     var showQuestionNotice = false
     var questionExpanded = false
     var questionDismissOpen = false
@@ -38,10 +39,12 @@ struct DismissPill: View {
     var dropdownNotices: DropdownNotices {
         DropdownNotices(permissionShown: showPermissionNotice, securityAlertShown: showSecurityAlertNotice,
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
-                        codexQuestion: codexInputRequest != nil)
+                        codexQuestion: codexInputRequest != nil, geminiQuestion: geminiInputRequest != nil)
     }
     var claudeQuestionAnswer: (([String: Any]) -> Void)? = nil
     var codexQuestionAnswer: (([String: Any]) -> Void)? = nil
+    var geminiQuestionAnswer: (([String: Any]) -> Void)? = nil
+    func geminiTakesOwnAnswer(_ request: GeminiInputRequest) -> Bool { request.takesOwnAnswer }
     var askingSessionOpenTitle = "Go"
     var askingSessionOpenIcon = "terminal"
     let codexGlowColor = Color.blue
@@ -76,8 +79,9 @@ if "private var questionHeader:" in view:
                   .replace("$questionDismissOpen", ".constant(self.questionDismissOpen)")) + "\n"
 for signature in ["private func triggerCodexInputNotice(", "private func triggerClaudeInputNotice(",
                   "private func showInputNotice(", "private func questionNote(",
+                  "private var askingSourceName:", "private var askingAllowsCustom:",
                   "private func dismissQuestionNotice("]:
-    questions += block(signature).replace("private func", "func", 1) + "\n"
+    questions += block(signature).replace("private ", "", 1) + "\n"
 questions += "}\n"
 questions += '''
 @MainActor final class NotchChromeFixture {
@@ -106,6 +110,7 @@ questions += '''
     var claudePermissionSessions: [Int] { claudeCodeManager.sessionsNeedingPermission }
     var claudeAwaitingSessions: [Int] { claudeCodeManager.sessionsAwaitingInput }
     var codexQuestions: [CodexInputRequest] { codexManager.pendingInputRequests }
+    var geminiQuestions: [GeminiInputRequest] = []
     var hasChatQuestions = false
     var hasSecurityAlerts = false
 '''

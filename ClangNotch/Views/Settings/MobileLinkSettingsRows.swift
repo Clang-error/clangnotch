@@ -18,8 +18,8 @@ struct MobileSettingsTab: View {
                     .settingsRow("mobileLink")
                 if settings.experimentalMobileLink {
                     SettingToggle(L("모바일 앱에서 메시지 보내기", "Messages from the mobile app"),
-                                  L("연결된 기기에서 쓴 메시지를 Claude Code, Codex 세션으로 전송.",
-                                    "Sends messages written on a paired device to Claude Code and Codex sessions."),
+                                  L("연결된 기기에서 쓴 메시지를 Claude Code, Codex, Gemini 세션으로 전송.",
+                                    "Sends messages written on a paired device to Claude Code, Codex and Gemini sessions."),
                                   isOn: Binding(get: { settings.mobilePrompts },
                                                 set: { on in if on { askingPrompts = true } else { settings.mobilePrompts = false } }))
                         .onChange(of: settings.mobilePrompts) { _, _ in MobilePrompts.shared.syncWithSettings() }
@@ -29,16 +29,19 @@ struct MobileSettingsTab: View {
                             Button(L("활성화", "Enable")) { settings.mobilePrompts = true }
                             Button(L("취소", "Cancel"), role: .cancel) {}
                         } message: {
-                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 추가함. 새 zsh 탭의 Claude Code부터 메시지를 받음. 비활성화하면 그 줄을 제거함.",
-                                   "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code receives messages in new zsh tabs. Disabling this removes the line."))
+                            Text(L("~/.zshrc에 한 줄을 추가해 PATH 환경변수에 ClangNotch 폴더를 추가함. 새 zsh 탭의 Claude Code와 Gemini CLI부터 메시지를 받음. 비활성화하면 그 줄을 제거함.",
+                                   "This adds a line to ~/.zshrc that adds the ClangNotch folder to the PATH environment variable. Claude Code and Gemini CLI receive messages in new zsh tabs. Disabling this removes the line."))
                         }
                     if settings.mobilePrompts {
                         if let failure = prompts.helperFailure {
                             Text(failure == .shellFile
-                                 ? L("~/.zshrc를 수정하지 못해 Claude Code에는 보낼 수 없음.", "Can't send to Claude Code: ~/.zshrc could not be changed.")
-                                 : L("터미널 도우미를 설치하지 못해 Claude Code에는 보낼 수 없음.", "Can't send to Claude Code: the terminal helper could not be installed."))
+                                 ? L("~/.zshrc를 수정하지 못해 Claude Code와 Gemini CLI에는 보낼 수 없음.", "Can't send to Claude Code and Gemini CLI: ~/.zshrc could not be changed.")
+                                 : L("터미널 도우미를 설치하지 못해 Claude Code와 Gemini CLI에는 보낼 수 없음.", "Can't send to Claude Code and Gemini CLI: the terminal helper could not be installed."))
                                 .font(.caption)
                                 .foregroundStyle(.orange)
+                        }
+                        if settings.showSourceGemini, AntigravityBridge.isInstalled || AntigravityBridge.isAntigravityAppInstalled {
+                            AntigravityBridgeRow()
                         }
                         LabeledContent(L("진단 기록", "Diagnostics")) {
                             Button(L("Finder에서 보기", "Show in Finder")) {
@@ -57,6 +60,12 @@ struct MobileSettingsTab: View {
                                     "Shows permission requests and security alerts on a paired device, to allow or deny there."),
                                   isOn: $settings.mobileApprovals)
                         .settingsRow("mobileApprovals")
+                    SettingToggle(L("모바일 앱에서 맥 제어", "Mac controls from the mobile app"),
+                                  L("잠자기 방지, 에너지 모드, 디스플레이 밝기, 프로세스 종료를 연결된 기기에서 제어.",
+                                    "Control keep-awake, energy mode, display brightness, and process termination from a paired device."),
+                                  isOn: $settings.mobileMacControl)
+                        .onChange(of: settings.mobileMacControl) { _, _ in MobileLink.shared.syncWithSettings() }
+                        .settingsRow("mobileMacControl")
                     MobileLinkSettingsRows()
                 }
             }
@@ -67,14 +76,72 @@ struct MobileSettingsTab: View {
                 } header: {
                     Text(L("에이전트별 지원 범위", "Support by agent"))
                 } footer: {
-                    Text(L("Claude Code는 새로 연 zsh 탭에서 시작한 세션부터 메시지를 받으며, tmux 안의 세션은 받지 않음.",
-                           "Claude Code takes messages in sessions started in a new zsh tab, except inside tmux."))
+                    Text(L("Claude Code와 Gemini CLI(1.6.4 이상)는 새로 연 zsh 탭에서 시작한 세션부터 메시지를 받으며, tmux 안의 세션은 받지 않음. Antigravity 앱은 작업 중일 때 메시지를 받으며, 대기 중에는 ClangNotch Bridge가 연결되어 있어야 받음.",
+                           "Claude Code and Gemini CLI (1.6.4 or later) take messages in sessions started in a new zsh tab, except inside tmux. The Antigravity app takes messages while it works, and while idle only with ClangNotch Bridge connected."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct AntigravityBridgeRow: View {
+    @State private var installed = AntigravityBridge.isInstalled
+    /// nil until the bridge was asked.
+    @State private var ready: Bool?
+    @State private var error: String?
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if installed {
+                    if let ready {
+                        Text(ready ? L("연결됨", "Connected") : L("Automations에서 ClangNotch Bridge 켜기", "Turn on ClangNotch Bridge in Automations"))
+                            .foregroundStyle(ready ? .green : .secondary)
+                    }
+                    Button(L("제거", "Remove"), role: .destructive) {
+                        do {
+                            try AntigravityBridge.remove()
+                            installed = false
+                            ready = nil
+                            error = nil
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
+                } else {
+                    Button(L("설치", "Install")) {
+                        do {
+                            try AntigravityBridge.install()
+                            installed = true
+                            error = nil
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(L("Antigravity 앱", "Antigravity app"))
+            if let error {
+                Text(error).foregroundStyle(.orange)
+            } else if installed {
+                Text(L("대기 중 전송은 Antigravity의 사이드카 기록에도 남을 수 있습니다.",
+                       "Idle messages may also be recorded in Antigravity's sidecar logs."))
+            } else {
+                Text(L("대기 중인 Antigravity 앱에 메시지를 보내려면 ClangNotch Bridge를 설치한 뒤 Antigravity의 Automations에서 켜야 함.",
+                       "To message an idle Antigravity app conversation, install ClangNotch Bridge and turn it on in Antigravity's Automations."))
+            }
+        }
+        .task(id: installed) {
+            guard installed else { ready = nil; return }
+            while !Task.isCancelled {
+                ready = await Task.detached { AntigravityBridge.isReady() }.value
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 }
 
@@ -162,8 +229,8 @@ private struct MobileSupportMatrixView: View {
                 .init(name: L("Claude Code 앱", "Claude Code app"), marks: [true, true, false, true]),
                 .init(name: "Codex CLI", marks: [true, true, true, true]),
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, true, true, true]),
-                .init(name: "Gemini CLI (agy)", marks: [true, false, false, false]),
-                .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, false, false, false]),
+                .init(name: "Gemini CLI (agy)", marks: [true, true, true, false]),
+                .init(name: L("Antigravity 앱", "Antigravity app"), marks: [true, true, true, false]),
                 .init(name: L("SSH 원격 세션", "SSH remote"), marks: [false, true, false, false]),
             ])
     }

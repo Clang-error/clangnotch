@@ -7,11 +7,13 @@ import Network
 /// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
 /// out is what the notch shows, and a session's conversation when the phone opens it, with the
 /// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`) and the start of each
-/// edit's changes (`MobileFileChanges`): no account, no tool output, no long command whole. What
-/// comes in is pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
-/// to run, volume levels and player keys (`/volume`), and with its own switch on a message for a
-/// session (`/prompt`, `MobilePrompts`) or a new session in a project the Mac lists
-/// (`/session/launch`, `MobileLauncher`).
+/// edit's changes (`MobileFileChanges`), the end of a background shell's output (`/shell/output`) and
+/// the Mac's load (`/system`): no account, no other tool output. What comes in is pairing, push
+/// tokens, a pick among a waiting question's own options (`/answer`), a Tray script to run, volume
+/// levels and player keys (`/volume`), and with its own switch on a message for a session or a stop
+/// of its turn (`/prompt`, `/session/stop`), a new session in a project the Mac lists
+/// (`/session/launch`, `MobileLauncher`), or a change to the Mac itself (`/system/control`,
+/// `MobileMacControl`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -56,10 +58,11 @@ final class MobileLink: ObservableObject {
     private let server = MobileServer()
     private var pathMonitor: NWPathMonitor?
     private var lastSeenSave = Date.distantPast
-    /// The images and videos sent with each session's transcript pages: `/image` and `/video`
-    /// give no others.
+    /// The images, videos and documents sent with each session's transcript pages: `/image`,
+    /// `/video` and `/document` give no others.
     private var listedImages: [String: Set<String>] = [:]
     private var listedVideos: [String: Set<String>] = [:]
+    private var listedDocuments: [String: Set<String>] = [:]
     private var givenTranscripts: [String: MobileTranscriptReader.Source] = [:]
     private var terminalsAskedAt = Date.distantPast
     private static let terminalsGap: TimeInterval = 5
@@ -70,7 +73,17 @@ final class MobileLink: ObservableObject {
     }
 
     func syncWithSettings() {
-        if AppSettings.shared.experimentalMobileLink { start() } else { stop() }
+        let settings = AppSettings.shared, control = MobileMacControl.shared
+        control.hasWorkingAgents = {
+            ClaudeCodeManager.shared.isWorkingOrAsking || CodexManager.shared.hasAnySessionActivity
+                || GeminiManager.shared.hasAnySessionActivity
+        }
+        // Only a phone undoes these, and none can now.
+        if !settings.experimentalMobileLink || !settings.mobileMacControl {
+            control.stopCaffeinate()
+            DisplayBrightness.shared.undim()
+        }
+        if settings.experimentalMobileLink { start() } else { stop() }
     }
 
     private func start() {
@@ -215,6 +228,7 @@ final class MobileLink: ObservableObject {
             }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
             for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
+            for paths in page.items.compactMap(\.documents) { listedDocuments[asked.session, default: []].formUnion(paths) }
             return Self.reply(page, ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/image"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
@@ -241,6 +255,14 @@ final class MobileLink: ObservableObject {
             guard let movie = await Task.detached(priority: .userInitiated, operation: { await MobileVideo.phoneCopy(asked.path) }).value
             else { return .status(404) }
             return MobileServer.Response(status: 200, body: movie, type: "video/mp4")
+        case ("POST", "/document"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileDocumentRequest.self, from: request.body) else { return .status(400) }
+            guard MobileDocuments.allows(asked, listed: listedDocuments) else { return .status(404) }
+            guard let doc = await Task.detached(priority: .userInitiated, operation: { MobileDocuments.read(path: asked.path) }).value
+            else { return .status(404) }
+            return Self.reply(doc, ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/answer"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -298,6 +320,35 @@ final class MobileLink: ObservableObject {
             guard MobileLauncher.shared.isOn else { return .status(404) }
             guard let asked = try? JSONDecoder().decode(MobileLaunchRequest.self, from: request.body) else { return .status(400) }
             return Self.reply(await MobileLauncher.shared.launch(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("POST", "/session/stop"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard MobilePrompts.shared.isOn else { return .status(404) }
+            guard let asked = try? JSONDecoder().decode(MobileStopSessionRequest.self, from: request.body) else { return .status(400) }
+            return Self.reply(await MobileAgentControl.shared.stopTurn(sessionID: asked.session), ifNoneMatch: nil)
+        case ("POST", "/shell/output"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileShellActionRequest.self, from: request.body) else { return .status(400) }
+            guard let output = MobileAgentControl.shared.shellOutput(sessionID: asked.session, shellID: asked.shellID) else { return .status(404) }
+            return Self.reply(output, ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/shell/stop"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard MobilePrompts.shared.isOn || AppSettings.shared.mobileMacControl else { return .status(404) }
+            guard let asked = try? JSONDecoder().decode(MobileShellActionRequest.self, from: request.body) else { return .status(400) }
+            return .status(MobileAgentControl.shared.stopShell(sessionID: asked.session, shellID: asked.shellID) ? 200 : 409)
+        case ("GET", "/system"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            let system = await MobileSystemMonitor.shared.snapshot(controlEnabled: AppSettings.shared.mobileMacControl)
+            return Self.reply(system, ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/system/control"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard AppSettings.shared.mobileMacControl else { return .status(404) }
+            guard let asked = try? JSONDecoder().decode(MobileMacControlRequest.self, from: request.body) else { return .status(400) }
+            return Self.reply(await MobileMacControl.shared.apply(asked, controlEnabled: true), ifNoneMatch: nil)
         case ("GET", "/scripts"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -433,6 +484,17 @@ final class MobileLink: ObservableObject {
             guard let question = Self.codexQuestion(rest), question.readOnly != true,
                   let request = codex.sessionStates[rest]?.pendingInputRequest else { return nil }
             return (question, { codex.answerInputRequest(request, sessionId: rest, answers: $0) })
+        case "gemini":
+            let gemini = GeminiManager.shared
+            guard let question = Self.geminiQuestion(rest), question.readOnly != true,
+                  let request = gemini.sessionStates[rest]?.pendingInputRequest else { return nil }
+            return (question, { answers in
+                if answers.values.contains(where: { ($0 as? [String] ?? [$0 as? String ?? ""]).contains(Self.answerInApp) }) {
+                    gemini.releaseQuestion(rest)
+                } else {
+                    gemini.answerInputRequest(request, sessionId: rest, answers: answers)
+                }
+            })
         default:
             return nil
         }
@@ -455,6 +517,19 @@ final class MobileLink: ObservableObject {
         guard settings.showSourceCodex, let request = codex.sessionStates[session]?.pendingInputRequest else { return nil }
         let answerable = settings.experimentalCodexAppAnswers && codex.canAnswerFromNotch(request, sessionId: session)
         return question(request.id, request.questions, readOnly: !answerable)
+    }
+
+    private static var answerInApp: String { L("앱에서 답하기", "Answer in the App") }
+
+    /// The Antigravity app's question waits on the hook, so its own card needs a way to come: one more option.
+    private static func geminiQuestion(_ session: String) -> MobileQuestion? {
+        let gemini = GeminiManager.shared
+        guard AppSettings.shared.showSourceGemini, let request = gemini.sessionStates[session]?.pendingInputRequest else { return nil }
+        var question = question(request.id, request.questions, readOnly: !gemini.canAnswer(request, sessionId: session))
+        if gemini.isHeld(request) {
+            for index in question.parts.indices { question.parts[index].options.append(.init(label: answerInApp)) }
+        }
+        return question
     }
 
     private static func question(_ request: String, _ list: [AgentInputQuestion], readOnly: Bool) -> MobileQuestion {
@@ -481,14 +556,14 @@ final class MobileLink: ObservableObject {
         return shows && !HiddenSessions.contains(rest) ? givenTranscripts[id] : nil
     }
 
-    /// The file of a session `status()` lists or 기록 holds, by its `MobileSession.id`: a path never
+    /// The file of a session `status()` lists (its open terminals too) or 기록 holds, by its `MobileSession.id`: a path never
     /// comes from the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
     private func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
         let settings = AppSettings.shared
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }
-        guard let path = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript else { return nil }
-        let file = URL(fileURLWithPath: path)
+        guard let file = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript.map({ URL(fileURLWithPath: $0) })
+                ?? MobileAgentControl.shared.transcript(ofOpen: id) else { return nil }
         switch agent {
         case "claude" where settings.showSourceClaudeCode: return .claude(file)
         case "codex" where settings.showSourceCodex: return .codex(file)
@@ -581,16 +656,18 @@ final class MobileLink: ObservableObject {
             let gemini = GeminiManager.shared
             for session in gemini.availableSessions {
                 let state = gemini.sessionStates[session.id]
+                let asking = state?.pendingInputRequest != nil
                 sessions.append(MobileSession(
                     id: "gemini:\(session.id)", agent: .gemini,
                     project: Self.folderName(session.cwd), title: nil,
-                    state: state?.isActive == true ? .working : .idle,
+                    state: asking ? .asking : state?.isActive == true ? .working : .idle,
                     since: state?.turnStartTime,
-                    lastActivity: state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
+                    lastActivity: asking || state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
                     host: nil, shells: settings.showGeminiBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label,
-                    terminalName: terminals.appName(ofRow: "gemini:\(session.id)", in: gemini.destination(for: session.id))))
+                    terminalName: terminals.appName(ofRow: "gemini:\(session.id)", in: gemini.destination(for: session.id)),
+                    question: Self.geminiQuestion(session.id)))
             }
         }
 
@@ -611,6 +688,7 @@ final class MobileLink: ObservableObject {
             return $0.id < $1.id
         }
 
+        let openTerminals = MobileAgentControl.shared.openTerminals(listed: sessions)
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage
@@ -619,9 +697,11 @@ final class MobileLink: ObservableObject {
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
                                 scripts: settings.enableTray, volume: true, longPrompts: true, photos: true, history: true,
-                                sessionLaunch: MobileLauncher.shared.isOn),
+                                sessionLaunch: MobileLauncher.shared.isOn, documents: true, system: true,
+                                macControl: settings.mobileMacControl, agentControl: MobilePrompts.shared.isOn),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) },
-                            approvals: MobileApprovals.shared.list(), today: Self.today())
+                            approvals: MobileApprovals.shared.list(), today: Self.today(),
+                            openTerminals: openTerminals.isEmpty ? nil : openTerminals)
     }
 
     /// nil with both switches off and no SKT 공유 데이터 to show.
@@ -673,8 +753,17 @@ final class MobileLink: ObservableObject {
 
     private static func today() -> MobileToday {
         let log = AgentActivityLog.shared, day = log.today
+        let finished: Int?
+        if day.sessions.isEmpty {
+            finished = 0
+        } else if let turns = day.turns {
+            finished = turns
+        } else {
+            let start = Calendar.current.startOfDay(for: Date())
+            finished = max(log.finishes.count { $0.finished >= start }, Set(day.sessions).count)
+        }
         return MobileToday(sessions: Set(day.sessions).count, seconds: day.seconds,
-                           finished: day.sessions.isEmpty ? 0 : day.turns, last: log.finishes.first?.finished)
+                           finished: finished, last: log.finishes.first?.finished)
     }
 
     private func finishes() -> [MobileFinish] {
