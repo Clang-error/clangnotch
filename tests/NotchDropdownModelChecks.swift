@@ -1,11 +1,11 @@
 import Foundation
 
 // Model of the notch's dropdowns, mirroring ClangNotchContentView's handlers; the rules over
-// which notices are down are the app's DropdownNotices, compiled in. Every event order is tried.
+// which notices are down (DropdownNotices) and the order they fold, clear and hand on in
+// (DropdownStage) are the app's, compiled in. Every event order is tried.
 // When those handlers change, change this the same way and run it.
 
 enum Notch: Hashable { case closed, peeking, open }
-enum FoldClear: Hashable { case none, permission, done, answer, media, song }
 
 struct S: Hashable {
     var notch = Notch.closed
@@ -26,7 +26,7 @@ struct S: Hashable {
     var media = false          // the 미디어 드롭다운 attached to the notch
     var song = false           // 노래 찾기's answer, down or waiting its turn
     var pinnedCard = false     // the player pinned off the notch: its own panel, not a dropdown
-    var fold = FoldClear.none  // foldPeek's clear still to run
+    var fold: DropdownNotice?  // foldPeek's clear still to run
     var settle = false         // the 400 ms re-drop after the panel closed, still to run
     var alerts: [String] = []  // security alerts waiting, a held call before one that ran
     var alertTurns = NoticeTurns()
@@ -138,11 +138,14 @@ let runs: [[Part]] = {
     return sets
 }()
 
+@MainActor
 func peek(_ s: inout S, for notice: DropdownNotice) {
     if s.notch != .open { s.notch = .peeking; s.sized = notice }
 }
+@MainActor
 func fold(_ s: inout S) { collapse(&s) }
 /// The notch reaches closed; `handleSpeedNotchState` hears it, and the tethering dropdown goes.
+@MainActor
 func collapse(_ s: inout S) {
     guard s.notch != .closed else { return }
     s.settle = true
@@ -153,6 +156,7 @@ func collapse(_ s: inout S) {
 }
 
 /// closeNotch()
+@MainActor
 func closeNotch(_ s: inout S) {
     if s.secItem != held { s.showSec = false }
     s.alertTurns.foldSeen(except: Set(s.alerts).intersection([held]))
@@ -170,6 +174,7 @@ func closeNotch(_ s: inout S) {
 }
 
 /// openSelectedMode() and what the view clears on `.open`.
+@MainActor
 func open(_ s: inout S) {
     s.notch = .open
     s.sized = nil
@@ -205,25 +210,77 @@ func drawn(_ s: S) -> DropdownNotice? {
     return nil
 }
 
-func exit(_ s: inout S, _ leaving: DropdownNotice) -> DropdownExit {
-    if s.pendingStale { s.pendingDone = false; s.pendingStale = false }
-    return notices(s).exit(leaving, peeking: s.notch == .peeking, open: s.notch == .open)
+/// The state as the app's DropdownStage sees it: the order in it runs here as it does in the view.
+@MainActor
+final class Stage: DropdownStage {
+    var s: S
+    init(_ s: S) { self.s = s }
+
+    var dropdownNotices: DropdownNotices { notices(s) }
+    var isDropdownDown: Bool { s.notch == .peeking }
+    var isPanelOpen: Bool { s.notch == .open }
+    /// `afterFold` sets which notice is folding.
+    var foldingPeek: Bool {
+        get { s.fold != nil }
+        set { if !newValue { s.fold = nil } }
+    }
+
+    func dropPastFinishes() {
+        if s.pendingStale { s.pendingDone = false; s.pendingStale = false }
+    }
+
+    func showNextFinish() -> Bool {
+        guard s.pendingDone else { return false }
+        s.pendingDone = false
+        showDoneNotice(&s)
+        return true
+    }
+
+    func foldDropdown() { fold(&s) }
+    /// The landing is an event of its own, `foldLands`, which any other may come before.
+    func afterFold(of leaving: DropdownNotice?, _ land: @escaping @MainActor () -> Void) { s.fold = leaving }
+    func show(_ notice: DropdownNotice) { showAgain(notice, &s) }
 }
 
+@MainActor
+func onStage(_ s: inout S, _ run: (Stage) -> Void) {
+    let stage = Stage(s)
+    run(stage)
+    s = stage.s
+}
+
+@MainActor
+func leave(_ notice: DropdownNotice, _ s: inout S) {
+    onStage(&s) { stage in stage.leave(notice, clear: { clear(notice, &stage.s) }) }
+}
+
+@MainActor
+func clear(_ notice: DropdownNotice, _ s: inout S) {
+    switch notice {
+    case .permission: if !s.queue { s.showPerm = false }
+    case .done: s.done = false
+    case .answer: s.answer = false
+    case .media: s.media = false
+    case .song: s.song = false
+    default: preconditionFailure("\(notice) goes through dismiss")
+    }
+}
+
+@MainActor
+func restorePeek(_ s: inout S) { onStage(&s) { $0.restorePeek() } }
+
+@MainActor
 func handlePermissionQueue(_ s: inout S) {
     if s.queue {
         guard s.notch != .open else { return }
         s.showPerm = true
         peek(&s, for: .permission)
     } else if s.showPerm {
-        switch exit(&s, .permission) {
-        case .foldThenClear: fold(&s); s.fold = .permission
-        case .clear: s.showPerm = false
-        case .clearThenRestore: s.showPerm = false; restorePeek(&s)
-        }
+        leave(.permission, &s)
     }
 }
 
+@MainActor
 func showInputNotice(_ s: inout S) {
     s.showQ = true
     let notice: DropdownNotice = s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion
@@ -232,17 +289,20 @@ func showInputNotice(_ s: inout S) {
     peek(&s, for: notice)
 }
 
+@MainActor
 func ask(_ agent: WaitingQuestion.Agent, _ s: inout S) {
     s.questions.append(WaitingQuestion(agent, "", askedAt: Date(timeIntervalSince1970: Double(s.questions.count))))
     questionsChanged(&s)
 }
 
+@MainActor
 func answer(_ id: WaitingQuestion.ID, _ s: inout S) {
     s.questions = s.questions.filter { $0.id != id }.enumerated()
         .map { WaitingQuestion($1.id.agent, "", askedAt: Date(timeIntervalSince1970: Double($0))) }
     questionsChanged(&s)
 }
 
+@MainActor
 func questionsChanged(_ s: inout S) {
     s.foldedQ.formIntersection(s.questions.map(\.id))
     s.sawQ.formIntersection(s.questions.map(\.id))
@@ -250,6 +310,7 @@ func questionsChanged(_ s: inout S) {
     showQueuedQuestion(&s)
 }
 
+@MainActor
 func showQueuedQuestion(_ s: inout S) {
     guard let shown = s.turns.shown else {
         if s.showQ { dismissQuestionNotice(&s) }
@@ -260,17 +321,19 @@ func showQueuedQuestion(_ s: inout S) {
     showInputNotice(&s)
 }
 
+@MainActor
 func triggerChatQuestionNotice(_ s: inout S) {
     s.showChat = true
     guard notices(s).isInFront(.chatQuestion) else { return }
     peek(&s, for: .chatQuestion)
 }
 
+@MainActor
 func dismissChatQuestionNotice(_ s: inout S) {
-    s.showChat = false
-    if s.notch != .open { restorePeek(&s) }
+    onStage(&s) { stage in stage.dismiss { stage.s.showChat = false } }
 }
 
+@MainActor
 func showNextChatQuestion(_ s: inout S) {
     s.chatTurns.keep(s.chats)
     s.openChats.formIntersection(s.chats)
@@ -284,6 +347,7 @@ func showNextChatQuestion(_ s: inout S) {
     triggerChatQuestionNotice(&s)
 }
 
+@MainActor
 func showNextSecurityAlert(_ s: inout S) {
     s.alertTurns.keep(s.alerts)
     guard let id = s.alertTurns.front(of: s.alerts)?.id else {
@@ -296,83 +360,75 @@ func showNextSecurityAlert(_ s: inout S) {
     triggerSecurityAlertNotice(&s)
 }
 
+@MainActor
 func triggerSecurityAlertNotice(_ s: inout S) {
     s.showSec = true
     guard notices(s).isInFront(.securityAlert) else { return }
     peek(&s, for: .securityAlert)
 }
 
+@MainActor
 func dismissSecurityAlertNotice(_ s: inout S) {
-    s.showSec = false
-    if s.notch != .open { restorePeek(&s) }
+    onStage(&s) { stage in stage.dismiss { stage.s.showSec = false } }
 }
 
+@MainActor
 func dismissSpeedNotice(_ s: inout S) {
-    s.showSpeed = false
-    if s.notch != .open { restorePeek(&s) }
+    onStage(&s) { stage in stage.dismiss { stage.s.showSpeed = false } }
 }
 
+@MainActor
 func dismissQuestionNotice(_ s: inout S) {
-    s.showQ = false
-    if s.notch != .open { restorePeek(&s) }
+    onStage(&s) { stage in stage.dismiss { stage.s.showQ = false } }
 }
 
+@MainActor
 func showDoneNotice(_ s: inout S) {
     s.done = true
     if notices(s).isInFront(.done) { peek(&s, for: .done) }
     s.doneClock = !s.hovered
 }
 
+@MainActor
 func dismissDoneNotice(_ s: inout S) {
     s.doneClock = false
     guard s.done else { return }
-    switch exit(&s, .done) {
-    case .foldThenClear: fold(&s); s.fold = .done
-    case .clear: s.done = false
-    case .clearThenRestore: s.done = false; restorePeek(&s)
-    }
+    leave(.done, &s)
 }
 
+@MainActor
 func dismissTetherNotice(_ s: inout S) {
-    let was = s.tether
-    s.tether = false
-    if was, s.notch == .peeking, !notices(s).keepsTetherOut { restorePeek(&s) }
+    onStage(&s) { stage in stage.dismissTether(wasShowing: stage.s.tether) { stage.s.tether = false } }
 }
 
+@MainActor
 func dismissMedia(_ s: inout S) {
     s.mediaClock = false
     guard s.media else { return }
-    switch exit(&s, .media) {
-    case .foldThenClear: fold(&s); s.fold = .media
-    case .clear: s.media = false
-    case .clearThenRestore: s.media = false; restorePeek(&s)
-    }
+    leave(.media, &s)
 }
 
+@MainActor
 func peekAnswer(_ s: inout S) {
     if notices(s).isInFront(.answer) { peek(&s, for: .answer) }
 }
 
+@MainActor
 func dismissAnswer(_ s: inout S) {
     guard s.answer else { return }
-    switch exit(&s, .answer) {
-    case .foldThenClear: fold(&s); s.fold = .answer
-    case .clear: s.answer = false
-    case .clearThenRestore: s.answer = false; restorePeek(&s)
-    }
+    leave(.answer, &s)
 }
 
+@MainActor
 func dismissSong(_ s: inout S) {
     guard s.song else { return }
-    switch exit(&s, .song) {
-    case .foldThenClear: fold(&s); s.fold = .song
-    case .clear: s.song = false
-    case .clearThenRestore: s.song = false; restorePeek(&s)
-    }
+    leave(.song, &s)
 }
 
-func restorePeek(_ s: inout S) {
-    switch notices(s).next {
+/// The view's `show`.
+@MainActor
+func showAgain(_ notice: DropdownNotice, _ s: inout S) {
+    switch notice {
     case .permission: handlePermissionQueue(&s)
     case .securityAlert: triggerSecurityAlertNotice(&s)
     case .claudeQuestion, .codexQuestion, .geminiQuestion: showInputNotice(&s)
@@ -382,20 +438,16 @@ func restorePeek(_ s: inout S) {
     case .done:
         peek(&s, for: .done)
         s.doneClock = !s.hovered
-    case .pendingDone:
-        let stale = s.pendingStale
-        s.pendingDone = false
-        s.pendingStale = false
-        if stale { restorePeek(&s) } else { showDoneNotice(&s) }
+    case .pendingDone: break
     case .answer: peekAnswer(&s)
     case .media:
         peek(&s, for: .media)
         if !s.hovered, !s.volumeRow { s.mediaClock = true }
     case .song: peek(&s, for: .song)
-    case nil: if s.notch == .peeking { fold(&s) }
     }
 }
 
+@MainActor
 func step(_ s0: S, _ e: E) -> S? {
     var s = s0
     switch e {
@@ -439,7 +491,7 @@ func step(_ s0: S, _ e: E) -> S? {
         dismissTetherNotice(&s)
     case .mediaStarts:
         // A pinned player shows the track itself (showMediaNotice returns at once).
-        guard !s.pinnedCard, !s.media, s.notch == .closed, s.fold == .none, !notices(s).hasNotice() else { return nil }
+        guard !s.pinnedCard, !s.media, s.notch == .closed, s.fold == nil, !notices(s).hasNotice() else { return nil }
         s.media = true; s.mediaClock = true; peek(&s, for: .media)
     case .mediaTimesOut:
         guard s.media, s.mediaClock, s.fold != .media else { return nil }
@@ -465,7 +517,7 @@ func step(_ s0: S, _ e: E) -> S? {
     case .answerPicked:
         guard !s.answer else { return nil }
         s.answer = true
-        if s.fold == .none { peekAnswer(&s) }
+        if s.fold == nil { peekAnswer(&s) }
         if let id = s.asking ?? s.questions.first?.id { answer(id, &s) }
     case .answerArrives:
         guard s.answer, !s.answerIn else { return nil }
@@ -479,38 +531,17 @@ func step(_ s0: S, _ e: E) -> S? {
     case .songAnswers:
         guard !s.song, s.notch != .open else { return nil }
         s.song = true
-        if s.notch == .closed, s.fold == .none, !notices(s).hasNotice(besides: .song) { peek(&s, for: .song) }
+        if s.notch == .closed, s.fold == nil, !notices(s).hasNotice(besides: .song) { peek(&s, for: .song) }
     case .songTimesOut:
         guard s.song, s.fold != .song, s.notch == .peeking, notices(s).next == .song else { return nil }
         dismissSong(&s)
     case .foldLands:
-        switch s.fold {
-        case .none: return nil
-        case .song:
-            s.fold = .none
-            s.song = false
-            restorePeek(&s)
-        case .answer:
-            s.fold = .none
-            s.answer = false
-            restorePeek(&s)
-        case .media:
-            s.fold = .none
-            s.media = false
-            restorePeek(&s)
-        case .permission:
-            s.fold = .none
-            if !s.queue { s.showPerm = false }
-            restorePeek(&s)
-        case .done:
-            s.fold = .none
-            s.done = false
-            restorePeek(&s)
-        }
+        guard let folding = s.fold else { return nil }
+        onStage(&s) { stage in stage.landFold { clear(folding, &stage.s) } }
     case .settleRuns:
         guard s.settle else { return nil }
         s.settle = false
-        if s.notch == .closed, s.fold == .none, notices(s).next != nil { restorePeek(&s) }
+        onStage(&s) { if $0.restoresOnceClosed { $0.restorePeek() } }
     case .youOpen:
         guard s.notch != .open else { return nil }
         if s.notch == .peeking, notices(s).holdsAgainstHover { return nil }
@@ -614,21 +645,21 @@ let rules: [(String, (S) -> Bool)] = [
      { s in s.notch != .peeking || drawn(s) != nil }),
     ("A dropdown is the size of the notice it shows",
      // A fold still landing fits it again (`foldPeek` ends in `restorePeek`).
-     { s in s.notch != .peeking || s.fold != .none || s.sized == drawn(s) }),
+     { s in s.notch != .peeking || s.fold != nil || s.sized == drawn(s) }),
     ("A held call comes down until you fold it",
-     { s in !s.alerts.contains(held) || s.heldFolded || (s.showSec && s.secItem == held && (s.notch != .closed || s.fold != .none || s.settle)) }),
+     { s in !s.alerts.contains(held) || s.heldFolded || (s.showSec && s.secItem == held && (s.notch != .closed || s.fold != nil || s.settle)) }),
     ("The other alert comes down too, and comes back until you close it", { s in !s.observedOpen || s.showSec }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
         let waiting = s.queue || s.showQ || s.showChat || s.pendingDone
-        return !waiting || s.notch != .closed || s.fold != .none || s.settle
+        return !waiting || s.notch != .closed || s.fold != nil || s.settle
      }),
     ("A question you didn't close is on screen or waits behind one that is",
      { s in s.showQ || s.questions.allSatisfy { s.foldedQ.contains($0.id) } }),
     ("A question you closed stays closed", { s in !s.showQ || !s.foldedQ.contains(s.asking!) }),
     ("A chat question that came down comes back until you close it", { s in s.openChats.isEmpty || s.showChat }),
     ("A closed notch that has settled has no notice left set",
-     { s in s.notch != .closed || s.fold != .none || s.settle || notices(s).next == nil }),
+     { s in s.notch != .closed || s.fold != nil || s.settle || notices(s).next == nil }),
     ("A Done under the cursor doesn't fold",
      { s in s.notch != .peeking || !s.hovered || drawn(s) != .done || !s.doneClock }),
     ("A Done or player in front with the cursor away has its time running",
@@ -638,9 +669,9 @@ let rules: [(String, (S) -> Bool)] = [
      }),
     // Behind a Done or the player, their own time running out hands the dropdown on.
     ("노래 찾기's answer is on screen or about to come down",
-     { s in !s.song || s.notch != .closed || s.fold != .none || s.settle || s.done || s.answer || s.media }),
+     { s in !s.song || s.notch != .closed || s.fold != nil || s.settle || s.done || s.answer || s.media }),
     ("An answer on its way is on screen or about to come down",
-     { s in !s.answer || s.notch != .closed || s.fold != .none || s.settle }),
+     { s in !s.answer || s.notch != .closed || s.fold != nil || s.settle }),
 ]
 
 /// What a single event must do: the state before it, the event and the state after.
@@ -665,7 +696,7 @@ let eventRules: [(String, (S, E, S) -> Bool)] = [
 
 @main
 struct NotchDropdownModelChecks {
-    static func main() {
+    @MainActor static func main() {
         var parent: [S: (S, E)] = [:]
         var order = [S()]
         var seen: Set<S> = [S()]
@@ -694,7 +725,7 @@ struct NotchDropdownModelChecks {
             func name(_ s: S) -> String {
                 if let known = names[s] { return known }
                 let set = "\(s)".dropFirst(2).dropLast().components(separatedBy: ", ")
-                    .filter { !$0.hasSuffix(": false") && !$0.hasSuffix(".none") && $0 != "sized: nil" }
+                    .filter { !$0.hasSuffix(": false") && !$0.hasSuffix(".none") && $0 != "sized: nil" && $0 != "fold: nil" }
                 names[s] = set.joined(separator: " ").replacingOccurrences(of: "\\w+\\.\\w+\\.", with: "", options: .regularExpression)
                     .replacingOccurrences(of: ": true", with: "")
                 return names[s]!

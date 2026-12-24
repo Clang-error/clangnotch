@@ -20,7 +20,7 @@ struct DismissPill: View {
     let onClear: () -> Void
     var body: some View { EmptyView() }
 }
-@MainActor final class CodexQuestionLayoutFixture {
+@MainActor final class CodexQuestionLayoutFixture: DropdownStage {
     let notchVM: NotchViewModel
     var codexInputRequest: CodexInputRequest?
     var claudeInputRequest: ClaudeInputRequest?
@@ -54,8 +54,15 @@ struct DismissPill: View {
     func peekHeight<V: View>(for view: V, width: CGFloat) -> CGFloat { 0 }
     func enlargedQuestionSize() -> CGSize { expandedQuestionSize() }
     func resetClosedJellyReveal() {}
-    // Nothing else holds the dropdown here, so restoring it means closing it.
-    func restorePeek() { notchVM.close() }
+    var isDropdownDown: Bool { notchVM.notchState == .peeking }
+    var isPanelOpen: Bool { notchVM.notchState == .open }
+    var foldingPeek = false
+    func dropPastFinishes() {}
+    func showNextFinish() -> Bool { false }
+    // Nothing else holds the dropdown here.
+    func show(_ notice: DropdownNotice) {}
+    func foldDropdown() { notchVM.close() }
+    func afterFold(of leaving: DropdownNotice?, _ land: @escaping @MainActor () -> Void) {}
     func questionDropped() {}
 '''
 dropdowns = (root / "ClangNotch/Views/Notch/AgentDropdownViews.swift").read_text()
@@ -142,6 +149,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         "xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
         str(root / "ClangNotch/Models/NotchSizing.swift"),
         str(root / "ClangNotch/Models/NotchViewModel.swift"),
+        str(root / "ClangNotch/Models/DropdownStage.swift"),
         str(root / "ClangNotch/Models/QuestionQueue.swift"),
         str(root / "ClangNotch/Models/QuestionDraft.swift"),
         str(root / "ClangNotch/Shared/Models/CodexModels.swift"),

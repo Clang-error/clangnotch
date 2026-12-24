@@ -2,7 +2,7 @@ import SwiftUI
 import Combine
 import AppKit
 
-struct ClangNotchContentView: View {
+struct ClangNotchContentView: View, DropdownStage {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var notchVM = NotchViewModel()
     @StateObject private var settings = AppSettings.shared
@@ -75,8 +75,7 @@ struct ClangNotchContentView: View {
     @State private var hatClock = 0
     @StateObject private var permissionCenter = PermissionRequestCenter.shared
     @State private var showPermissionNotice = false
-    /// A `foldPeek` whose clear hasn't run yet; the after-close look leaves the notch to it.
-    @State private var foldingPeek = false
+    @State var foldingPeek = false
     /// The request on screen, kept so the dropdown still shows it while folding away.
     @State private var shownPermission: PermissionRequestItem?
     @State private var expandedPermission: UUID?
@@ -947,7 +946,7 @@ struct ClangNotchContentView: View {
                 guard state == .closed else { return }
                 Task {
                     try? await Task.sleep(for: .milliseconds(400))
-                    guard notchVM.notchState == .closed, !foldingPeek, dropdownNotices.next != nil else { return }
+                    guard restoresOnceClosed else { return }
                     resetClosedJellyReveal()
                     restorePeek()
                 }
@@ -2490,8 +2489,7 @@ struct ClangNotchContentView: View {
             fileDropFolding = true
             foldPeek { resetFileDrop() }
         } else {
-            resetFileDrop()
-            if notchVM.notchState != .open { restorePeek() }
+            dismiss { resetFileDrop() }
         }
     }
 
@@ -3153,10 +3151,9 @@ struct ClangNotchContentView: View {
     /// Dropping the notice also has to collapse the peek it opened, otherwise the notch is
     /// left expanded with nothing in it.
     private func dismissQuestionNotice() {
-        showQuestionNotice = false
-        questionExpanded = false
-        if notchVM.notchState != .open {
-            restorePeek()
+        dismiss {
+            showQuestionNotice = false
+            questionExpanded = false
         }
     }
 
@@ -3199,10 +3196,7 @@ struct ClangNotchContentView: View {
     }
 
     private func dismissChatQuestionNotice() {
-        showChatQuestionNotice = false
-        if notchVM.notchState != .open {
-            restorePeek()
-        }
+        dismiss { showChatQuestionNotice = false }
     }
 
     private func showNextChatQuestion() {
@@ -3362,10 +3356,9 @@ struct ClangNotchContentView: View {
     }
 
     private func dismissSecurityAlertNotice() {
-        showSecurityAlertNotice = false
-        expandedSecurityAlert = nil
-        if notchVM.notchState != .open {
-            restorePeek()
+        dismiss {
+            showSecurityAlertNotice = false
+            expandedSecurityAlert = nil
         }
     }
 
@@ -3442,10 +3435,7 @@ struct ClangNotchContentView: View {
     private func dismissSpeedNotice() {
         speedPeekTask?.cancel()
         speedDismissTask?.cancel()
-        showSpeedNotice = false
-        if notchVM.notchState != .open {
-            restorePeek()
-        }
+        dismiss { showSpeedNotice = false }
     }
 
     /// Only drops from a closed notch: an open panel or another notice already owns the
@@ -3467,12 +3457,7 @@ struct ClangNotchContentView: View {
 
     private func dismissTetherNotice() {
         tetherNoticeTask?.cancel()
-        let wasShowing = tetherNotice != nil
-        tetherNotice = nil
-        // A notice that dropped in on top owns the peek now; leave closing it to that notice.
-        if wasShowing, notchVM.notchState == .peeking, !dropdownNotices.keepsTetherOut {
-            restorePeek()
-        }
+        dismissTether(wasShowing: tetherNotice != nil) { tetherNotice = nil }
     }
 
     // MARK: - 권한 드롭다운 / 완료 드롭다운
@@ -3651,15 +3636,7 @@ struct ClangNotchContentView: View {
     private func dismissAnswerNotice() {
         answerNoticeTask?.cancel()
         guard let notice = answerNotice else { return }
-        switch dropdownExit(.answer) {
-        case .foldThenClear:
-            foldPeek { if answerNotice?.id == notice.id { answerNotice = nil } }
-        case .clear:
-            answerNotice = nil
-        case .clearThenRestore:
-            answerNotice = nil
-            restorePeek()
-        }
+        leave(.answer, clear: { answerNotice = nil }, clearAfterFold: { if answerNotice?.id == notice.id { answerNotice = nil } })
     }
 
     /// 노래 찾기 for a notch that isn't open comes down now when nothing holds the dropdown, else
@@ -3700,36 +3677,19 @@ struct ClangNotchContentView: View {
     private func dismissSongNotice() {
         songNoticeTask?.cancel()
         guard let notice = songNotice else { return }
-        let clear = {
+        leave(.song, clear: {
             guard songNotice == notice else { return }
             songNotice = nil
             // 다시 찾기 from the dropdown: the new listening goes on.
             if songFinder.phase == notice { songFinder.cancel() }
-        }
-        switch dropdownExit(.song) {
-        case .foldThenClear:
-            foldPeek(then: clear)
-        case .clear:
-            clear()
-        case .clearThenRestore:
-            clear()
-            restorePeek()
-        }
+        })
     }
 
     private func dismissMediaNotice() {
         housingWatch?.cancel()
         mediaNoticeTask?.cancel()
         guard let notice = mediaNotice else { return }
-        switch dropdownExit(.media) {
-        case .foldThenClear:
-            foldPeek { if mediaNotice == notice { mediaNotice = nil } }
-        case .clear:
-            mediaNotice = nil
-        case .clearThenRestore:
-            mediaNotice = nil
-            restorePeek()
-        }
+        leave(.media, clear: { mediaNotice = nil }, clearAfterFold: { if mediaNotice == notice { mediaNotice = nil } })
     }
 
     @ViewBuilder
@@ -3805,30 +3765,19 @@ struct ClangNotchContentView: View {
             notchVM.peek(duration: nil, additionalHeight: peekHeight(for: permissionDropdown(first), width: permissionNotchWidth),
                          width: permissionNotchWidth)
         } else if showPermissionNotice {
-            let exit = dropdownExit(.permission)
-            guard exit != .foldThenClear else {
-                foldPeek {
-                    // A request that arrived meanwhile owns the dropdown now.
-                    guard permissionCenter.queue.isEmpty else { return }
-                    showPermissionNotice = false
-                    shownPermission = nil
-                }
-                return
-            }
-            showPermissionNotice = false
-            shownPermission = nil
-            if exit == .clearThenRestore { restorePeek() }
+            leave(.permission, clear: {
+                showPermissionNotice = false
+                shownPermission = nil
+            }, clearAfterFold: {
+                // A request that arrived meanwhile owns the dropdown now.
+                guard permissionCenter.queue.isEmpty else { return }
+                showPermissionNotice = false
+                shownPermission = nil
+            })
         }
     }
 
-    /// A finish that won't come down any more mustn't count as the next: the dropdown would empty and
-    /// then fold.
-    private func dropdownExit(_ leaving: DropdownNotice) -> DropdownExit {
-        dropPastFinishes()
-        return dropdownNotices.exit(leaving, peeking: notchVM.notchState == .peeking, open: notchVM.notchState == .open)
-    }
-
-    private var dropdownNotices: DropdownNotices {
+    var dropdownNotices: DropdownNotices {
         DropdownNotices(permissionWaiting: !permissionCenter.queue.isEmpty, permissionShown: showPermissionNotice,
                         securityAlertShown: showSecurityAlertNotice && securityAlertItem != nil,
                         questionShown: showQuestionNotice, claudeQuestion: claudeInputRequest != nil,
@@ -3839,26 +3788,26 @@ struct ClangNotchContentView: View {
                         pendingDone: !doneQueue.isEmpty, answer: answerNotice != nil, media: mediaNotice != nil, song: songNotice != nil)
     }
 
-    /// Clears the content once the dropdown is tucked away: clearing first left it empty for the
-    /// whole close. The clear is followed by `restorePeek()`: a notice that came during the fold
-    /// would otherwise never come down.
-    private func foldPeek(then clear: @escaping () -> Void) {
-        foldingPeek = true
-        notchVM.fold()
+    var isDropdownDown: Bool { notchVM.notchState == .peeking }
+    var isPanelOpen: Bool { notchVM.notchState == .open }
+
+    func foldDropdown() { notchVM.fold() }
+
+    func afterFold(of leaving: DropdownNotice?, _ land: @escaping @MainActor () -> Void) {
         Task {
             try? await Task.sleep(for: .seconds(dropdownFoldDuration))
-            await MainActor.run {
-                clear()
-                foldingPeek = false
-                restorePeek()
-            }
+            await MainActor.run { land() }
         }
     }
 
-    /// Every notice that goes away comes through here, so none of them can close the notch
-    /// out from under another (or leave it stuck open, empty).
-    private func restorePeek() {
-        switch dropdownNotices.next {
+    func showNextFinish() -> Bool {
+        guard let next = doneQueue.next() else { return false }
+        showDoneNotice(next)
+        return true
+    }
+
+    func show(_ notice: DropdownNotice) {
+        switch notice {
         case .permission:
             handlePermissionQueue(permissionCenter.queue)
         case .securityAlert:
@@ -3885,8 +3834,7 @@ struct ClangNotchContentView: View {
                 if doneNoticeTask == nil || notchHovered { startDoneClock() }
             }
         case .pendingDone:
-            dropPastFinishes()
-            if let next = doneQueue.next() { showDoneNotice(next) } else { restorePeek() }
+            break
         case .answer:
             peekAnswerNotice()
         case .media:
@@ -3898,8 +3846,6 @@ struct ClangNotchContentView: View {
             }
         case .song:
             peekSongNotice()
-        case nil:
-            if notchVM.notchState == .peeking { notchVM.fold() }
         }
     }
 
@@ -4029,7 +3975,7 @@ struct ClangNotchContentView: View {
     }
 
     /// Too old, or its session was opened or hidden meanwhile, or its agent turned off.
-    private func dropPastFinishes() {
+    func dropPastFinishes() {
         doneQueue.dropExpired()
         doneQueue.drop {
             guard let done = $0.agent else { return false }
@@ -4054,15 +4000,7 @@ struct ClangNotchContentView: View {
     private func dismissDoneNotice() {
         doneNoticeTask?.cancel()
         guard let notice = doneNotice else { return }
-        switch dropdownExit(.done) {
-        case .foldThenClear:
-            foldPeek { if doneNotice == notice { setDoneNotice(nil) } }
-        case .clear:
-            setDoneNotice(nil)
-        case .clearThenRestore:
-            setDoneNotice(nil)
-            restorePeek()
-        }
+        leave(.done, clear: { setDoneNotice(nil) }, clearAfterFold: { if doneNotice == notice { setDoneNotice(nil) } })
     }
 
     private func sessionLabel(_ source: DoneFlash.Source, _ sessionId: String) -> SessionLabel {
