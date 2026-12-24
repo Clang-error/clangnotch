@@ -16,7 +16,11 @@ final class ClaudeUsageManager: ObservableObject {
 
     @Published private(set) var usageData: ClaudeUsageData = .empty
     private var readings = ClaudeUsageReadings() {
-        didSet { if readings.data != usageData { usageData = readings.data } }
+        didSet {
+            guard readings != oldValue else { return }
+            if readings.data != usageData { usageData = readings.data }
+            UserDefaults.standard.set(try? JSONEncoder().encode(readings), forKey: readingsKey)
+        }
     }
     /// When a status line last said what is known or newer.
     private var liveAt = Date.distantPast
@@ -85,7 +89,8 @@ final class ClaudeUsageManager: ObservableObject {
     private(set) var lastUpdated: Date? {
         didSet {
             // Status lines move it on with every reading.
-            guard let lastUpdated, abs(lastUpdated.timeIntervalSince(lastUpdatedSaved)) >= 60 else { return }
+            // The first since the last ask always: a launch tells by it whether that ask's failure still counts.
+            guard let lastUpdated, lastUpdatedSaved < lastRequest || abs(lastUpdated.timeIntervalSince(lastUpdatedSaved)) >= 60 else { return }
             lastUpdatedSaved = lastUpdated
             UserDefaults.standard.set(lastUpdated.timeIntervalSince1970, forKey: lastUpdatedKey)
         }
@@ -93,6 +98,8 @@ final class ClaudeUsageManager: ObservableObject {
     private var lastUpdatedSaved = Date.distantPast
     private let lastUpdatedKey = "claudeUsageLastUpdated"
     private let lastRequestKey = "claudeUsageLastRequest"
+    private let readingsKey = "claudeUsageReadings"
+    /// The endpoint's last answer as older versions kept it.
     private let lastResponseKey = "claudeUsageLastResponse"
     var isRateLimited: Bool { rateLimitedUntil.map { $0 > Date() } ?? false }
     /// The last fetch failed and no newer live statusline reading has arrived since.
@@ -128,7 +135,13 @@ final class ClaudeUsageManager: ObservableObject {
                 failedAt = lastRequest
             }
         }
-        if let data = UserDefaults.standard.data(forKey: lastResponseKey) { try? apply(data) }
+        if let saved = UserDefaults.standard.data(forKey: readingsKey).flatMap({ try? JSONDecoder().decode(ClaudeUsageReadings.self, from: $0) }) {
+            readings = saved
+            usageData = saved.data
+        } else if let data = UserDefaults.standard.data(forKey: lastResponseKey), let answer = try? ClaudeUsageData(response: data) {
+            readings.take(answer: answer)
+            usageData = answer
+        }
         // A copy of the token older versions kept.
         Task.detached(priority: .utility) { KeychainHelper.delete(key: "claudeUsageAccessTokenMirror") }
     }
@@ -148,7 +161,8 @@ final class ClaudeUsageManager: ObservableObject {
         guard !DemoMode.isActive else { return }
         stopRefreshing()
         let sinceLast = Date().timeIntervalSince(lastRequest)
-        guard sinceLast >= minInterval else {
+        // Below 0 after the clock was set back.
+        guard !(0..<minInterval).contains(sinceLast) else {
             scheduleNextRefresh(after: minInterval - sinceLast)
             return
         }
@@ -245,12 +259,13 @@ final class ClaudeUsageManager: ObservableObject {
             }
 
             try apply(body)
-            UserDefaults.standard.set(body, forKey: lastResponseKey)
             lastUpdated = Date()
             rateLimitedUntil = nil
             rateLimitStreak = 0
 
             if AppSettings.shared.claudeUsageRefreshMode == "smart" { cadence.note(usageData.fiveHour?.percentage ?? 0) }
+            // Armed for what was known before this answer.
+            if refreshTimer != nil { scheduleNextRefresh() }
             logger.info("Usage fetched: 5hr=\(self.usageData.fiveHour?.percentage ?? 0, format: .fixed(precision: 1))%")
 
         } catch let error as ClaudeUsageError {
@@ -260,14 +275,17 @@ final class ClaudeUsageManager: ObservableObject {
                 await fetchUsage(interactive: interactive, retryingAfter401: true)
                 return
             }
-            lastError = error
-            logger.error("Usage not read: \(error.localizedDescription)")
+            fail(error)
         } catch {
-            lastError = .networkError(error)
-            logger.error("Usage request failed: \(error.localizedDescription)")
+            fail(.networkError(error))
         }
 
         isLoading = false
+    }
+
+    func fail(_ error: ClaudeUsageError) {
+        lastError = error
+        logger.error("Usage not read: \(error.localizedDescription)")
     }
 
     // MARK: - Private Methods
@@ -344,30 +362,13 @@ final class ClaudeUsageManager: ObservableObject {
     /// `rate_limits.seven_day`): keeps the display honest even while `/api/oauth/usage` is 429-backed-off.
     func applyStatuslineRateLimits(_ raw: [String: Any]) {
         guard Self.isWanted else { return }
-        let before = usageData, now = Date()
-        let isLive = readings.take(statusLine: raw, at: now)
-        if usageData != before { saveWindows() }
-        guard isLive else { return }
+        let now = Date()
+        guard readings.take(statusLine: raw, at: now) else { return }
         liveAt = now
+        // `isStale` goes by `lastUpdated`, which isn't published.
+        if isStale { objectWillChange.send() }
         lastUpdated = now
         if case .rateLimited = lastError { lastError = nil }
-    }
-
-    /// Into the endpoint's last answer, which a launch shows first.
-    private func saveWindows() {
-        var top = (UserDefaults.standard.data(forKey: lastResponseKey)
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
-        let iso = ISO8601DateFormatter()
-        func encode(_ limit: ClaudeUsageData.LimitData) -> [String: Any] {
-            var dict: [String: Any] = ["utilization": limit.percentage]
-            dict["resets_at"] = limit.resetsAt.map { iso.string(from: $0) } ?? NSNull()
-            return dict
-        }
-        if let fiveHour = usageData.fiveHour { top["five_hour"] = encode(fiveHour) }
-        if let sevenDay = usageData.sevenDay { top["seven_day"] = encode(sevenDay) }
-        if let data = try? JSONSerialization.data(withJSONObject: top) {
-            UserDefaults.standard.set(data, forKey: lastResponseKey)
-        }
     }
 
     private func scheduleNextRefresh(after: TimeInterval? = nil) {
@@ -376,7 +377,8 @@ final class ClaudeUsageManager: ObservableObject {
         nextRefreshAt = Date().addingTimeInterval(interval)
         refreshTimer = .scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                if let self, !ClaudeUsageCadence.skipsPoll(liveAt: self.liveAt, askedAt: self.lastRequest, failed: self.lastError != nil, now: Date()) {
+                if let self, !ClaudeUsageCadence.skipsPoll(liveAt: self.liveAt, askedAt: self.lastRequest, failed: self.lastError != nil,
+                                                              shown: self.usageData, now: Date()) {
                     await self.fetchUsage(interactive: false)
                 }
                 // Turned off while the answer was on its way.
@@ -386,25 +388,13 @@ final class ClaudeUsageManager: ObservableObject {
         }
     }
 
-    /// A spent 5-hour or weekly window can't move before it resets, so polling pauses until
-    /// the later of the spent windows' resets.
     private func nextInterval() -> TimeInterval {
-        let spentUntil = [usageData.fiveHour, usageData.sevenDay]
-            .compactMap { $0 }
-            .filter { $0.percentage >= 100 }
-            .compactMap(\.resetsAt)
-            .max()
-        if let spentUntil, spentUntil > Date() {
-            return spentUntil.timeIntervalSinceNow + 60
-        }
-        // +1s so the timer lands past the deadline; on the deadline itself the guard in
-        // fetchUsage still saw "limited" and pushed the retry out another minute.
-        if let until = rateLimitedUntil, until > Date() { return max(60, until.timeIntervalSinceNow + 1) }
         let settings = AppSettings.shared
         let base = settings.claudeUsageRefreshMode == "smart"
             ? cadence.interval
             : TimeInterval(settings.claudeUsageRefreshInterval)
-        return max(minInterval, base)
+        return ClaudeUsageCadence.wait(base: max(minInterval, base), shown: usageData, askedAt: lastRequest,
+                                       limitedUntil: rateLimitedUntil, now: Date())
     }
 
 }

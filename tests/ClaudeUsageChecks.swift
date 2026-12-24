@@ -47,7 +47,7 @@ struct ClaudeUsageChecks {
 
     static func statusLines() {
         typealias Limit = ClaudeUsageData.LimitData
-        func line(_ five: Double?, in hours: Double? = 2, week: Double? = nil) -> [String: Any] {
+        func line(_ five: Double?, in hours: Double? = 2, week: Double? = 30) -> [String: Any] {
             func window(_ used: Double, _ hours: Double?) -> [String: Any] {
                 ["used_percentage": used, "resets_at": hours.map { now.timeIntervalSince1970 + $0 * 3600 } as Any? ?? NSNull()]
             }
@@ -75,16 +75,27 @@ struct ClaudeUsageChecks {
         expect(&readings, line(25), 43, current: false, "a session left open doesn't bring its old percent back")
         expect(&readings, line(97, in: -1), 43, current: false, "a window that has reset is over")
         expect(&readings, line(97, in: 1), 43, current: false, "nor does one that resets before the known one count")
-        expect(&readings, line(43, in: 2.005), 43, current: true, "the same window with its reset a few seconds off")
+        expect(&readings, line(43, in: 2.005, week: 31), 43, current: true, "the same window with its reset a few seconds off")
         precondition(readings == before, "and nothing changed")
         expect(&readings, ["five_hour": ["used_percentage": true]], 43, current: false, "a changed format is not read")
-        expect(&readings, line(1, in: 6), 1, current: true, "a new window starts low")
+        expect(&readings, line(43, week: nil), 43, current: false, "a line without the week doesn't confirm it")
+        expect(&readings, line(44, week: nil), 44, current: false, "but its 5 hours count")
+        expect(&readings, line(100, in: 3), 44, current: false, "a terminal still on another account doesn't replace the endpoint's window")
+        readings.take(answer: answer(45))
+        expect(&readings, line(100, in: 3), 45, current: false, "nor after the next poll")
+
+        readings = ClaudeUsageReadings()
+        readings.take(answer: answer(98, in: -0.1))
+        expect(&readings, line(nil), 98, current: false, "a window past its reset isn't confirmed by a line without it")
+        expect(&readings, line(1, in: 4.9), 1, current: true, "a new window starts low")
 
         readings = ClaudeUsageReadings()
         readings.take(answer: answer(50))
         readings.take(answer: answer(40))
         precondition(readings.data.fiveHour?.percentage == 40, "the endpoint can lower a limit")
         expect(&readings, line(50), 40, current: false, "a session still at the old percent doesn't undo it")
+        readings = try! JSONDecoder().decode(ClaudeUsageReadings.self, from: JSONEncoder().encode(readings))
+        expect(&readings, line(50), 40, current: false, "nor after a relaunch")
         readings.take(answer: answer(41))
         expect(&readings, line(50), 41, current: false, "nor after the next answer")
         expect(&readings, line(52), 52, current: true, "one past it does count")
@@ -96,12 +107,29 @@ struct ClaudeUsageChecks {
     }
 
     static func polls() {
-        func skips(live: TimeInterval, asked: TimeInterval, failed: Bool = false) -> Bool {
-            ClaudeUsageCadence.skipsPoll(liveAt: now.addingTimeInterval(-live), askedAt: now.addingTimeInterval(-asked), failed: failed, now: now)
+        func shown(_ five: Double, in seconds: TimeInterval, opus: TimeInterval? = nil) -> ClaudeUsageData {
+            ClaudeUsageData(fiveHour: .init(percentage: five, resetsAt: now.addingTimeInterval(seconds)), sevenDay: nil,
+                            opus: opus.map { .init(percentage: 1, resetsAt: now.addingTimeInterval($0)) }, sonnet: nil, fable: nil)
+        }
+        func skips(live: TimeInterval, asked: TimeInterval, failed: Bool = false, _ data: ClaudeUsageData? = nil) -> Bool {
+            ClaudeUsageCadence.skipsPoll(liveAt: now.addingTimeInterval(-live), askedAt: now.addingTimeInterval(-asked), failed: failed,
+                                         shown: data ?? shown(10, in: 900), now: now)
         }
         precondition(skips(live: 20, asked: 300), "a session just told the limits")
         precondition(!skips(live: 400, asked: 700), "none has for a while")
         precondition(!skips(live: 20, asked: 1800), "the model caps come only from the endpoint")
         precondition(!skips(live: 20, asked: 300, failed: true), "a failed ask is made again")
+        precondition(!skips(live: 20, asked: 300, shown(10, in: -1)) && !skips(live: 20, asked: 300, shown(10, in: 900, opus: -1)), "a window shown has reset")
+        precondition(!skips(live: -20, asked: 300) && !skips(live: 20, asked: -300), "the clock was set back")
+
+        func wait(_ data: ClaudeUsageData, asked: TimeInterval = 0, limited: TimeInterval? = nil) -> TimeInterval {
+            ClaudeUsageCadence.wait(base: 300, shown: data, askedAt: now.addingTimeInterval(-asked), limitedUntil: limited.map(now.addingTimeInterval), now: now)
+        }
+        precondition(wait(shown(99, in: 90_000)) == 300, "the usual pace")
+        precondition(wait(shown(100, in: 900)) == 960, "a spent window, until it resets")
+        precondition(wait(shown(100, in: 90_000)) == 1800, "a spent week is still asked about every half hour")
+        precondition(wait(shown(100, in: 90_000), asked: 1200) == 600 && wait(shown(100, in: 90_000), asked: 9000) == 300, "counted from the last ask")
+        precondition(wait(shown(100, in: 90_000), asked: -900) == 1800, "the clock was set back")
+        precondition(wait(shown(100, in: 900), limited: 3600) == 3601 && wait(shown(1, in: 900), limited: 10) == 60, "never inside a 429's backoff")
     }
 }

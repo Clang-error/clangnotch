@@ -1,9 +1,37 @@
+import Combine
 import Foundation
 
 /// Made-up credentials only: nothing here reads or writes a Keychain item or ~/.claude.
 @main
 struct ClaudeTokenChecks {
-    static func main() throws {
+    /// A line that moves no percent still ends the stale mark, and has to redraw it.
+    @MainActor static func staleMark() {
+        let domain = ProcessInfo.processInfo.processName
+        defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "claudeUsageLastRequest")
+        let usage = ClaudeUsageManager.shared
+        let reset = (Date().timeIntervalSince1970 + 7200).rounded()
+        let line: [String: Any] = ["five_hour": ["used_percentage": 20, "resets_at": reset], "seven_day": ["used_percentage": 30, "resets_at": reset]]
+        usage.applyStatuslineRateLimits(line)
+        precondition(usage.usageData.fiveHour?.percentage == 20 && !usage.isStale)
+        // Armed for the rest of the five minutes since that ask: nothing is fetched here.
+        usage.syncWithSettings()
+        precondition(usage.nextRefreshAt.map { (200...301).contains($0.timeIntervalSinceNow) } == true)
+        usage.fail(.httpError(statusCode: 500))
+        precondition(usage.isStale)
+        var redraws = 0
+        let watch = usage.objectWillChange.sink { redraws += 1 }
+        usage.applyStatuslineRateLimits(line)
+        precondition(!usage.isStale && redraws == 1, "\(redraws)")
+        usage.applyStatuslineRateLimits(line)
+        precondition(redraws == 1, "nothing changed, nothing redrawn: \(redraws)")
+        usage.applyStatuslineRateLimits(["five_hour": ["used_percentage": 21, "resets_at": reset]])
+        precondition(redraws == 2 && usage.usageData.fiveHour?.percentage == 21)
+        watch.cancel()
+    }
+
+    @MainActor static func main() throws {
+        staleMark()
         func creds(_ token: String, expiresIn seconds: TimeInterval) -> ClaudeOAuthToken.Creds {
             let expires = Int((Date().timeIntervalSince1970 + seconds) * 1000)
             return ClaudeOAuthToken.parse(Data(#"{"claudeAiOauth":{"accessToken":"\#(token)","expiresAt":\#(expires)}}"#.utf8))!

@@ -20,8 +20,25 @@ struct ClaudeUsageCadence: Equatable {
 
     /// Open sessions' status lines keep the 5-hour and weekly limits current by themselves. The
     /// per-model caps come only from the endpoint, so it is still asked every half hour.
-    static func skipsPoll(liveAt: Date, askedAt: Date, failed: Bool, now: Date) -> Bool {
-        !failed && now.timeIntervalSince(liveAt) < 300 && now.timeIntervalSince(askedAt) < 1800
+    static func skipsPoll(liveAt: Date, askedAt: Date, failed: Bool, shown: ClaudeUsageData, now: Date) -> Bool {
+        // From 0: a clock set back leaves either one ahead of now.
+        !failed && (0..<300).contains(now.timeIntervalSince(liveAt)) && (0..<longestPause).contains(now.timeIntervalSince(askedAt))
+            && ![shown.fiveHour, shown.sevenDay, shown.opus, shown.sonnet, shown.fable].contains { ($0?.resetsAt ?? .distantFuture) <= now }
+    }
+
+    private static let longestPause: TimeInterval = 1800
+
+    /// Until the next poll. A spent 5-hour or weekly window stands still until it resets, so asking
+    /// slows down, but not for longer than `longestPause`: another account, a larger plan or a
+    /// lowered limit shows only in the endpoint's answer.
+    static func wait(base: TimeInterval, shown: ClaudeUsageData, askedAt: Date, limitedUntil: Date?, now: Date) -> TimeInterval {
+        // +1s so the timer lands past the deadline; on the deadline itself the guard in
+        // fetchUsage still saw "limited" and pushed the retry out another minute.
+        if let limitedUntil, limitedUntil > now { return max(60, limitedUntil.timeIntervalSince(now) + 1) }
+        let spentUntil = [shown.fiveHour, shown.sevenDay].compactMap { $0 }.filter { $0.percentage >= 100 }.compactMap(\.resetsAt).max()
+        guard let spentUntil, spentUntil > now else { return base }
+        let sinceAsked = max(0, now.timeIntervalSince(askedAt))
+        return max(base, min(spentUntil.timeIntervalSince(now) + 60, longestPause - sinceAsked))
     }
 }
 

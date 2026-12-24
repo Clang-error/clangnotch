@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - App Data Models
 
-struct ClaudeUsageData: Equatable {
+struct ClaudeUsageData: Codable, Equatable, Sendable {
     let fiveHour: LimitData?
     let sevenDay: LimitData?
     let opus: LimitData?
@@ -23,7 +23,7 @@ struct ClaudeUsageData: Equatable {
 
     static let empty = ClaudeUsageData(fiveHour: nil, sevenDay: nil, opus: nil, sonnet: nil, fable: nil)
 
-    struct LimitData: Equatable {
+    struct LimitData: Codable, Equatable, Sendable {
         let percentage: Double       // 0-100
         let resetsAt: Date?
 
@@ -113,11 +113,15 @@ extension ClaudeUsageData {
 
 /// The account's limits from two sources: the usage endpoint, whose answer stands, and the status
 /// lines of open sessions, each of which repeats what its own last request was told.
-struct ClaudeUsageReadings: Equatable {
+struct ClaudeUsageReadings: Codable, Equatable {
     private(set) var data = ClaudeUsageData.empty
     /// A window the endpoint lowered, as it stood before: a session that still says so is behind.
     private var loweredFiveHour: ClaudeUsageData.LimitData?
     private var loweredSevenDay: ClaudeUsageData.LimitData?
+    /// When the windows the endpoint last named reset: until then, a status line with another window
+    /// is a session still on another account.
+    private var namedFiveHour: Date?
+    private var namedSevenDay: Date?
 
     mutating func take(answer: ClaudeUsageData) {
         func lowered(_ new: ClaudeUsageData.LimitData?, _ old: ClaudeUsageData.LimitData?,
@@ -128,30 +132,33 @@ struct ClaudeUsageReadings: Equatable {
         }
         loweredFiveHour = lowered(answer.fiveHour, data.fiveHour, loweredFiveHour)
         loweredSevenDay = lowered(answer.sevenDay, data.sevenDay, loweredSevenDay)
+        (namedFiveHour, namedSevenDay) = (answer.fiveHour?.resetsAt, answer.sevenDay?.resetsAt)
         data = answer
     }
 
-    /// A status line's `rate_limits`. True when it is as new as what is known; false for a session
-    /// that is behind, or with nothing readable.
+    /// A status line's `rate_limits`. True when it says every window known, each as new as that; false
+    /// for a session that is behind, or with nothing readable.
     mutating func take(statusLine raw: [String: Any], at now: Date) -> Bool {
         let five = Self.window(raw["five_hour"]), seven = Self.window(raw["seven_day"])
         guard five != nil || seven != nil else { return false }
-        let (fiveHour, fiveIsCurrent) = Self.merge(five, into: data.fiveHour, lowered: loweredFiveHour, at: now)
-        let (sevenDay, sevenIsCurrent) = Self.merge(seven, into: data.sevenDay, lowered: loweredSevenDay, at: now)
+        let (fiveHour, fiveIsCurrent) = Self.merge(five, into: data.fiveHour, lowered: loweredFiveHour, named: namedFiveHour, at: now)
+        let (sevenDay, sevenIsCurrent) = Self.merge(seven, into: data.sevenDay, lowered: loweredSevenDay, named: namedSevenDay, at: now)
         data = ClaudeUsageData(fiveHour: fiveHour, sevenDay: sevenDay, opus: data.opus, sonnet: data.sonnet, fable: data.fable)
         return fiveIsCurrent && sevenIsCurrent
     }
 
     private static func merge(_ new: ClaudeUsageData.LimitData?, into known: ClaudeUsageData.LimitData?,
-                              lowered: ClaudeUsageData.LimitData?, at now: Date) -> (ClaudeUsageData.LimitData?, isCurrent: Bool) {
-        guard let new else { return (known, true) }
+                              lowered: ClaudeUsageData.LimitData?, named: Date?, at now: Date) -> (ClaudeUsageData.LimitData?, isCurrent: Bool) {
+        guard let new else { return (known, known == nil) }
         if let resetsAt = new.resetsAt, resetsAt <= now { return (known, false) }
         guard let known, known.resetsAt.map({ $0 > now }) ?? true else { return (new, true) }
         guard let knownReset = known.resetsAt else {
             return new.resetsAt != nil || new.percentage > known.percentage ? (new, true) : (known, new.percentage == known.percentage)
         }
         guard let newReset = new.resetsAt else { return (known, false) }
-        guard new.isSameWindow(as: known) else { return newReset > knownReset ? (new, true) : (known, false) }
+        guard new.isSameWindow(as: known) else {
+            return newReset > knownReset && named.map({ $0 <= now }) ?? true ? (new, true) : (known, false)
+        }
         let isLowered = lowered.map { $0.isSameWindow(as: new) && new.percentage <= $0.percentage } ?? false
         // The two sources round differently: less than a point apart, they agree.
         guard new.percentage > known.percentage, !isLowered else { return (known, abs(new.percentage - known.percentage) < 1) }
