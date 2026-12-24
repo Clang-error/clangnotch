@@ -55,13 +55,11 @@ final class DisplayBrightness {
 
     // MARK: Gamma
 
-    /// Never black: the screen has to stay readable at 0.
-    nonisolated static func scale(_ level: Double) -> Float { Float(0.1 + 0.9 * level) }
-
     private func dim(_ display: CGDirectDisplayID) -> Bool {
         guard let table = full[display] ?? Self.table(display) else { return false }
         full[display] = table
-        let scale = Self.scale(dimmed)
+        // Black at 0, as a backlight is.
+        let scale = Float(dimmed)
         return CGSetDisplayTransferByTable(display, UInt32(table.red.count), table.red.map { $0 * scale },
                                            table.green.map { $0 * scale }, table.blue.map { $0 * scale }) == .success
     }
