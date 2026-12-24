@@ -13,6 +13,10 @@ actor ActivityEvents {
 
     private let cacheURL: URL?
     private var loadedCache = false
+    /// Not written yet: a growing conversation changes it at every look.
+    private var unsaved = false
+    private var savedAt = Date.distantPast
+    static let saveGap: TimeInterval = 5 * 60
 
     init(cacheURL: URL? = nil) {
         self.cacheURL = cacheURL
@@ -103,12 +107,16 @@ actor ActivityEvents {
     /// With no phone to read it, nothing of it stays.
     func forget() {
         loadedCache = true
+        unsaved = false
         logs = [:]
         if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
     }
 
-    private func saveCache(now: Date) {
-        guard let cacheURL else { return }
+    /// What is left to write, before the app quits.
+    func save(now: Date = Date()) {
+        guard let cacheURL, unsaved else { return }
+        unsaved = false
+        savedAt = now
         let entries = logs.map { url, log in
             DiskEntry(path: url.path, offset: log.offset, inode: log.inode, limit: log.limit,
                       since: log.since, changed: log.changed,
@@ -129,10 +137,9 @@ actor ActivityEvents {
     func read(_ sessions: [Session], only: String? = nil, history: Bool = false, now: Date = Date()) -> Reading {
         loadCacheIfNeeded()
         var reading = Reading()
-        var dirty = false
         let kept = history ? Self.historyKept : Self.kept, limit = history ? Self.historyRead : Self.firstRead
         for session in sessions where only == nil || session.id == only {
-            guard let log = advance(session.source, kept: kept, limit: limit, now: now, dirty: &dirty) else { continue }
+            guard let log = advance(session.source, kept: kept, limit: limit, now: now, dirty: &unsaved) else { continue }
             reading.since[session.id] = max(log.since, log.reader.since)
             reading.events += log.reader.events.filter { now.timeIntervalSince($0.at) < kept }.map {
                 MobileEvent(id: "\(session.id)#\($0.id)", session: session.id, agent: session.agent, title: session.title,
@@ -142,8 +149,8 @@ actor ActivityEvents {
         let files = Set(sessions.map { Self.file($0.source) })
         let beforeCount = logs.count
         logs = logs.filter { files.contains($0.key) }
-        if logs.count != beforeCount { dirty = true }
-        if dirty { saveCache(now: now) }
+        if logs.count != beforeCount { unsaved = true }
+        if now.timeIntervalSince(savedAt) >= Self.saveGap { save(now: now) }
         reading.events.sort(by: Self.newer)
         return reading
     }

@@ -114,6 +114,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             AgentActivityLog.shared.saveForQuit()
             // The history's images are kept on disk only while the app runs.
             ClipboardManager.shared.stop()
+            MobileLink.shared.saveForQuit()
             // Last: it can wait a second for the scripts to end.
             TrayManager.shared.stopAllForQuit()
         }

@@ -102,6 +102,16 @@ final class MobileLink: ObservableObject {
         MobilePrompts.shared.syncWithSettings()
     }
 
+    func saveForQuit() {
+        guard pathMonitor != nil, !devices.isEmpty else { return }
+        let saved = DispatchSemaphore(value: 0)
+        Task.detached {
+            await ActivityEvents.shared.save()
+            saved.signal()
+        }
+        _ = saved.wait(timeout: .now() + 0.5)
+    }
+
     private func forgetEvents() { Task { await ActivityEvents.shared.forget() } }
 
     private func stop() {
@@ -610,23 +620,56 @@ final class MobileLink: ObservableObject {
         Task { await OpenTerminalSessions.shared.refresh(agents) }
     }
 
+    private typealias Listed = (id: String, state: MobileSession.State)
+
+    /// `waiting`: `MobileApprovals.waiting`, a call held for approval.
+    private static func claudeState(_ session: String, _ waiting: Set<String>) -> Listed {
+        let claude = ClaudeCodeManager.shared, state = claude.sessionStates[session]
+        let asks = claude.sessionsNeedingPermission.contains { $0.id == session }
+            || state?.pendingInputRequests.contains { !$0.isWrapUp } == true
+        return listed("claude:\(session)", asks: asks, works: state?.isActive, waiting)
+    }
+
+    private static func codexState(_ session: String, _ waiting: Set<String>) -> Listed {
+        let state = CodexManager.shared.sessionStates[session]
+        return listed("codex:\(session)", asks: state?.pendingInputRequest != nil, works: state?.isActive, waiting)
+    }
+
+    private static func geminiState(_ session: String, _ waiting: Set<String>) -> Listed {
+        let state = GeminiManager.shared.sessionStates[session]
+        return listed("gemini:\(session)", asks: state?.pendingInputRequest != nil, works: state?.isActive, waiting)
+    }
+
+    private static func listed(_ id: String, asks: Bool, works: Bool?, _ waiting: Set<String>) -> Listed {
+        (id, asks || waiting.contains(id) ? .asking : works == true ? .working : .idle)
+    }
+
+    /// `status().asking`, without the rest of it.
+    var asking: Int {
+        let settings = AppSettings.shared, waiting = MobileApprovals.shared.waiting
+        let sessions = (settings.showSourceClaudeCode ? ClaudeCodeManager.shared.availableSessions.map { Self.claudeState($0.id, waiting) } : [])
+            + (settings.showSourceCodex ? CodexManager.shared.availableSessions.map { Self.codexState($0.id, waiting) } : [])
+            + (settings.showSourceGemini ? GeminiManager.shared.availableSessions.map { Self.geminiState($0.id, waiting) } : [])
+        return MobileStatus.asking(sessions, approvals: MobileApprovals.shared.list())
+    }
+
     func status() -> MobileStatus {
         let settings = AppSettings.shared
         let terminals = OpenTerminalSessions.shared
+        let waiting = MobileApprovals.shared.waiting
         var sessions: [MobileSession] = []
 
         if settings.showSourceClaudeCode {
             let claude = ClaudeCodeManager.shared
             for session in claude.availableSessions {
                 let state = claude.sessionStates[session.id]
-                let asking = claude.sessionsNeedingPermission.contains { $0.id == session.id }
-                    || state?.pendingInputRequests.contains { !$0.isWrapUp } == true
+                let (id, now) = Self.claudeState(session.id, waiting)
                 sessions.append(MobileSession(
-                    id: "claude:\(session.id)", agent: .claude,
+                    id: id, agent: .claude,
                     project: Self.folderName(session.workspacePath),
                     title: state?.title,
-                    state: asking ? .asking : state?.isActive == true ? .working : .idle,
-                    since: state?.turnStartTime, lastActivity: asking || state?.isActive == true ? nil : state?.lastUpdateTime,
+                    state: now,
+                    since: state?.turnStartTime, lastActivity: now == .idle ? state?.lastUpdateTime : nil,
                     host: session.remoteHost,
                     shells: settings.showClaudeBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     subagents: (state?.subagents.count).flatMap { $0 > 0 ? $0 : nil },
@@ -640,7 +683,7 @@ final class MobileLink: ObservableObject {
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
                         : claude.appDestination(for: session)?.label,
                     terminalName: session.remoteHost != nil ? nil
-                        : terminals.appName(ofRow: "claude:\(session.id)", in: claude.appDestination(for: session)),
+                        : terminals.appName(ofRow: id, in: claude.appDestination(for: session)),
                     question: Self.claudeQuestion(session.id)))
             }
         }
@@ -648,17 +691,18 @@ final class MobileLink: ObservableObject {
             let codex = CodexManager.shared
             for session in codex.availableSessions {
                 let state = codex.sessionStates[session.id]
+                let (id, now) = Self.codexState(session.id, waiting)
                 sessions.append(MobileSession(
-                    id: "codex:\(session.id)", agent: .codex,
+                    id: id, agent: .codex,
                     project: Self.folderName(session.cwd), title: nil,
-                    state: state?.pendingInputRequest != nil ? .asking : state?.isActive == true ? .working : .idle,
+                    state: now,
                     since: state?.turnStartTime,
-                    lastActivity: state?.pendingInputRequest != nil || state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
+                    lastActivity: now == .idle ? state?.lastUpdateTime ?? session.timestamp : nil,
                     host: nil,
                     shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label,
-                    terminalName: terminals.appName(ofRow: "codex:\(session.id)", in: codex.appDestination(for: session)),
+                    terminalName: terminals.appName(ofRow: id, in: codex.appDestination(for: session)),
                     question: Self.codexQuestion(session.id)))
             }
         }
@@ -666,25 +710,19 @@ final class MobileLink: ObservableObject {
             let gemini = GeminiManager.shared
             for session in gemini.availableSessions {
                 let state = gemini.sessionStates[session.id]
-                let asking = state?.pendingInputRequest != nil
+                let (id, now) = Self.geminiState(session.id, waiting)
                 sessions.append(MobileSession(
-                    id: "gemini:\(session.id)", agent: .gemini,
+                    id: id, agent: .gemini,
                     project: Self.folderName(session.cwd), title: nil,
-                    state: asking ? .asking : state?.isActive == true ? .working : .idle,
+                    state: now,
                     since: state?.turnStartTime,
-                    lastActivity: asking || state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
+                    lastActivity: now == .idle ? state?.lastUpdateTime ?? session.timestamp : nil,
                     host: nil, shells: settings.showGeminiBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label,
-                    terminalName: terminals.appName(ofRow: "gemini:\(session.id)", in: gemini.destination(for: session.id)),
+                    terminalName: terminals.appName(ofRow: id, in: gemini.destination(for: session.id)),
                     question: Self.geminiQuestion(session.id)))
             }
-        }
-
-        let waiting = MobileApprovals.shared.waiting
-        for index in sessions.indices where waiting.contains(sessions[index].id) {
-            sessions[index].state = .asking
-            sessions[index].lastActivity = nil
         }
 
         // A fixed order, so the same sessions read the same (304).
@@ -891,7 +929,15 @@ final class MobileLink: ObservableObject {
         }
     }
 
-    private static var macName: String { Host.current().localizedName ?? "Mac" }
+    private static var knownName: (name: String, at: Date)?
+
+    /// `Host` looks it up anew each time. A renamed Mac shows within ten minutes.
+    private static var macName: String {
+        if let knownName, abs(knownName.at.timeIntervalSinceNow) < 600 { return knownName.name }
+        let name = Host.current().localizedName ?? "Mac"
+        knownName = (name, Date())
+        return name
+    }
 
     private static func folderName(_ path: String?) -> String {
         guard let path, !path.isEmpty else { return L("알 수 없음", "Unknown") }

@@ -183,7 +183,7 @@ final class MobileLiveActivity {
             .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
             .receive(on: DispatchQueue.main)
             .filter { _ in MobileLink.shared.devices.contains { $0.activityToken != nil } }
-            .map { _ in MobileLink.shared.status().asking }
+            .map { _ in MobileLink.shared.asking }
             .removeDuplicates()
             .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { _ in MobileLiveActivity.shared.check() }

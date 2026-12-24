@@ -846,7 +846,9 @@ struct MobileHistory: Codable, Equatable {
 
 extension MobileStatus {
     /// Sessions that wait for the person, and approvals of ones the list doesn't show.
-    var asking: Int {
+    var asking: Int { Self.asking(sessions.map { ($0.id, $0.state) }, approvals: approvals) }
+
+    static func asking(_ sessions: [(id: String, state: MobileSession.State)], approvals: [MobileApproval]?) -> Int {
         let listed = Set(sessions.map(\.id))
         return sessions.filter { $0.state == .asking }.count
             + (approvals ?? []).filter { $0.kind != .warning && $0.session.map(listed.contains) != true }.count

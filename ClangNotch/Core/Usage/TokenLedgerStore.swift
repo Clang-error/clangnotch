@@ -66,6 +66,7 @@ final class TokenLedgerStore: ObservableObject {
         // the old seen ids would have it skip them all.
         var (ledger, fresh) = load()
         var seen = fresh ? [] : loadSeen()
+        let before = ledger
         let calendar = DayKeys()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if gemini {
@@ -89,7 +90,8 @@ final class TokenLedgerStore: ObservableObject {
             if ledger.claude.hasProjects == nil { publish(ledger, isDone: false) }
             TokenLedgerReader.readClaude(files(under: home + "/.claude/projects"), into: &ledger, seen: &seen, calendar: calendar)
         }
-        save(ledger, seen: seen)
+        // Every id newly seen moved a mark in the ledger too.
+        if fresh || ledger != before { save(ledger, seen: seen) }
         return ledger
     }
 

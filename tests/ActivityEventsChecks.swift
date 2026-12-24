@@ -315,6 +315,13 @@ struct ActivityEventsChecks {
         let later = Date().addingTimeInterval(ActivityEvents.historyKept + 60)
         write([user("다음 말")], to: file)
         try! FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
+        let before = saved()
+        _ = await events.read(sessions, history: true, now: Date().addingTimeInterval(1))
+        precondition(saved() == before, "a conversation that grew isn't written at every look")
+        await events.save()
+        precondition(saved() != before, "but before the app quits")
+        write([user("또 다음 말")], to: file)
+        try! FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
         _ = await events.read(sessions, history: true, now: later)
         precondition(!saved().contains("지난 말"), "older than 기록 goes back: not kept on disk")
 
