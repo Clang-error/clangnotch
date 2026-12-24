@@ -144,7 +144,7 @@ for f in glob.glob("ClangNotch/Views/**/*.swift", recursive=True):
     rows |= set(re.findall(r'settingsRow\("([^"]+)"\)', open(f).read()))
 index = open("ClangNotch/Core/Settings/SettingsIndex.swift").read()
 items = set(re.findall(r'SettingsItem\("([^"]+)"', index)) - {"tab."} | {"tab." + m for m in re.findall(r'\btab\("([^"]+)"', index)}
-modes = re.search(r"case (ai, [^\n]+)", open("ClangNotch/Views/Notch/ClangNotchContentView.swift").read()).group(1)
+modes = re.search(r"case (ai, [^\n]+)", open("ClangNotch/Views/Notch/NotchMode.swift").read()).group(1)
 rows |= {"tab." + m.strip() for m in modes.split(",") if m.strip() != "ai"}
 for i in sorted(rows - items): print("no index entry: " + i)
 for i in sorted(items - rows): print("no row marked: " + i)

@@ -5,8 +5,6 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 view = (root / "ClangNotch/Views/Notch/ClangNotchContentView.swift").read_text()
-# Compile the exact production enum, not a test reimplementation of its policy.
-mode = view[view.index("enum NotchMode:"):view.index("struct ClangNotchContentView:")]
 
 def block(signature):
     start = view.index("    " + signature)
@@ -69,8 +67,7 @@ if "struct SessionLabelText: View {" in dropdowns:
     label_start = dropdowns.index("struct SessionLabelText: View {")
     questions = dropdowns[label_start:dropdowns.index("\n}\n", label_start) + 3] + "\n" + questions
 for signature in [
-                  "private var questionContent:", "private var plainQuestionContent:",
-                  "private struct QuestionOptionsView:"]:
+                  "private var questionContent:", "private var plainQuestionContent:"]:
     questions += (block(signature).replace("{ goToAskingSession() }", "{ self.goToAskingSession() }")
                   .replace("{ questionStep = $0 }", "{ self.questionStep = $0 }")) + "\n"
 if "private var questionHeader:" in view:
@@ -132,14 +129,14 @@ questions += "extension ClosedWingFixture {\n" + wing_input + '''
 '''
 with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
     temp = Path(folder)
-    enum_file = temp / "NotchMode.swift"
+    fixtures = temp / "Fixtures.swift"
     # NotchMotion uses NotchPalette.ink; take just the enum, not the rest of that view file.
     components = (root / "ClangNotch/Views/Notch/NotchDashboardComponents.swift").read_text()
     start = components.index("enum NotchPalette {")
     palette = components[start:components.index("\n}\n", start) + 3]
     # NotchSizing's island check reads one setting; the checks run with it off.
     settings = "@MainActor final class AppSettings { static let shared = AppSettings(); var experimentalExternalIsland = false }\n"
-    enum_file.write_text("import SwiftUI\nimport AppKit\nfunc L(_ korean: String, _ english: String) -> String { korean }\n" + settings + palette + mode + questions)
+    fixtures.write_text("import SwiftUI\nimport AppKit\nfunc L(_ korean: String, _ english: String) -> String { korean }\n" + settings + palette + questions)
     binary = temp / "checks"
     subprocess.run([
         "xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
@@ -151,6 +148,8 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Shared/Models/GeminiModels.swift"),
         str(root / "ClangNotch/Shared/Models/AgentInputModels.swift"),
         str(root / "ClangNotch/Shared/Models/ClaudeCodeModels.swift"),
+        str(root / "ClangNotch/Views/Notch/NotchMode.swift"),
+        str(root / "ClangNotch/Views/Notch/QuestionOptionsView.swift"),
         str(root / "ClangNotch/Views/Notch/NotchShape.swift"),
         str(root / "ClangNotch/Views/Notch/NotchGlass.swift"),
         str(root / "ClangNotch/Views/Notch/DoneCheckmarkView.swift"),
@@ -163,7 +162,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Views/Notch/ClosedWingMetrics+Mac.swift"),
         str(root / "tests/ClosedWingFixture.swift"),
         str(root / "ClangNotch/Window/NotchDetector.swift"),
-        str(enum_file), str(root / "tests/NotchLayoutChecks.swift"),
+        str(fixtures), str(root / "tests/NotchLayoutChecks.swift"),
         "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True)
