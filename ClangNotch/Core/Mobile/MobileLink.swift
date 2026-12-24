@@ -567,7 +567,7 @@ final class MobileLink: ObservableObject {
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }
         guard let file = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript.map({ URL(fileURLWithPath: $0) })
-                ?? MobileAgentControl.shared.transcript(ofOpen: id) else { return nil }
+                ?? MobileAgentControl.shared.transcript(ofOpen: id) ?? MobilePrompts.shared.waitingTranscript(id) else { return nil }
         switch agent {
         case "claude" where settings.showSourceClaudeCode: return .claude(file)
         case "codex" where settings.showSourceCodex: return .codex(file)

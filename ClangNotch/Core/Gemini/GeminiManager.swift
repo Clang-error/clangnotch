@@ -403,7 +403,7 @@ final class GeminiManager: ObservableObject {
             reply.send(nil)
             return
         }
-        MobilePrompts.shared.answerInvocation(json, reply: reply)
+        MobilePrompts.shared.answerInvocation(json, turn: turns.turn(of: json), reply: reply)
         if json["hookEventName"] as? String == "PreInvocation" { receiveHook(json) }
     }
 
@@ -830,7 +830,9 @@ final class GeminiManager: ObservableObject {
                 guard let modified = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 else { continue }
                 let working = turns.states[id]?.isTurnInProgress == true
-                guard working || pinned.contains(id) || now.timeIntervalSince(modified) < keep else { continue }
+                // The phone takes a waiting message back from its session.
+                let isAwaited = MobilePrompts.shared.waitingTranscript("gemini:" + id) != nil
+                guard working || isAwaited || pinned.contains(id) || now.timeIntervalSince(modified) < keep else { continue }
                 candidates.append(Candidate(id: id, host: host, transcript: transcript, modified: modified))
             }
         }

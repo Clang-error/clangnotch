@@ -101,6 +101,16 @@ struct GeminiTurns {
         return finishes
     }
 
+    /// When the turn a model call's hook belongs to began, asked before `receive` has the hook. nil when it
+    /// starts another: with the same prompt as the last too, unless a subagent woke the turn.
+    func turn(of json: [String: Any]) -> Date? {
+        guard let id = json["conversationId"] as? String, let state = states[id], state.isTurnInProgress else { return nil }
+        if json["hookEventName"] as? String == "PreInvocation", json["invocationNum"] as? Int == 0 {
+            guard held[id] != nil, json["lastUserInput"] as? String == hookPrompts[id] else { return nil }
+        }
+        return state.turnStartTime
+    }
+
     /// The turn ends without a Done, and its subagents with it: a killed run sends no `Stop`.
     mutating func endTurn(_ id: String) {
         held[id] = nil

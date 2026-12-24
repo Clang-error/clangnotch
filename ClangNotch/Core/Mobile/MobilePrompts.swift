@@ -78,6 +78,11 @@ final class MobilePrompts: ObservableObject {
 
     func forget(from device: UUID) { geminiWaiting.forget(from: device) }
 
+    /// The Gemini conversation of a message still here, by `MobileSession.id`.
+    func waitingTranscript(_ session: String) -> URL? {
+        session.hasPrefix("gemini:") ? geminiWaiting.transcript(of: String(session.dropFirst("gemini:".count))) : nil
+    }
+
     private enum Route: Sendable {
         case claude(conversation: String, transcript: URL)
         case codex(thread: String, screen: SessionAppResolver.CodexScreen, untied: [String])
@@ -90,9 +95,12 @@ final class MobilePrompts: ObservableObject {
 
     /// What the hooks last told of a session, and the messages waiting here for it.
     private struct GeminiNow: Sendable {
-        let isWorking: Bool
+        /// When the turn that runs began.
+        let turn: Date?
         let isAsking: Bool
         let queue: MobileQueue
+
+        var isWorking: Bool { turn != nil }
     }
 
     struct Reading: Sendable {
@@ -138,13 +146,15 @@ final class MobilePrompts: ObservableObject {
             guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
             let secret = self.secret
             switch route {
-            case .geminiApp(let conversation, _, let now) where request.delivery != nil:
-                guard GeminiWaiting.way(request.delivery, to: .app, isWorking: now.isWorking) == .waits else {
+            case .geminiApp(let conversation, let transcript, let now) where request.delivery != nil:
+                guard GeminiWaiting.way(request.delivery, to: .app, isWorking: now.isWorking) == .waits, let turn = now.turn else {
                     return .init(.refused, .unavailable)
                 }
-                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.target("gemini app", conversation, secret: secret), inlinePhotos: true)
-            case .geminiCLI(let conversation, _, let terminal, let now) where GeminiWaiting.way(request.delivery, to: .cli, isWorking: now.isWorking) == .waits:
-                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.itself(conversation, terminal, secret: secret))
+                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.target("gemini app", conversation, secret: secret),
+                                 transcript: transcript, taker: .app(turn: turn))
+            case .geminiCLI(let conversation, let transcript, let terminal, let now) where GeminiWaiting.way(request.delivery, to: .cli, isWorking: now.isWorking) == .waits:
+                return self.wait(request, from: device, photos: photos, for: conversation, itself: Self.itself(conversation, terminal, secret: secret),
+                                 transcript: transcript, taker: .agy(terminal.opening))
             default: break
             }
             return await Task.detached(priority: .userInitiated) { Self.send(request, photos: photos, to: route, secret: secret) }.value
@@ -192,13 +202,17 @@ final class MobilePrompts: ObservableObject {
         case "gemini" where settings.showSourceGemini:
             let conversation = parts[1]
             guard let transcript = GeminiManager.shared.availableSessions.first(where: { $0.id == conversation })?.transcript
-                    ?? left(id)?.transcript, let host = GeminiHost.of(transcript: transcript) else { return nil }
+                    ?? left(id)?.transcript ?? geminiWaiting.transcript(of: conversation), let host = GeminiHost.of(transcript: transcript) else { return nil }
             await settle(conversation, transcript)
             let state = GeminiManager.shared.sessionStates[conversation]
-            let now = GeminiNow(isWorking: state?.isTurnInProgress == true, isAsking: state?.pendingInputRequest != nil,
-                                queue: MobileQueue(items: geminiWaiting.messages(of: conversation).map { .init(id: $0.id, text: $0.text) }, together: false))
+            let turn = Self.turn(state), isAsking = state?.pendingInputRequest != nil
+            let terminal = host == .cli ? GeminiTerminals.of(conversation) : nil
+            geminiWaiting.observe(conversation, at: host == .app ? .app(turn: turn)
+                                  : terminal.map { .agy($0.opening, isFree: turn == nil && !isAsking) } ?? .closed)
+            let items = geminiWaiting.messages(of: conversation).map { MobileQueue.Item(id: $0.id, text: $0.text, state: $0.state?.rawValue) }
+            let now = GeminiNow(turn: turn, isAsking: isAsking, queue: MobileQueue(items: items, together: false))
             guard host == .cli else { return .geminiApp(conversation: conversation, transcript: transcript, now: now) }
-            if let terminal = GeminiTerminals.of(conversation) {
+            if let terminal {
                 return .geminiCLI(conversation: conversation, transcript: transcript, terminal: terminal, now: now)
             }
             return now.queue.items.isEmpty ? nil : .geminiClosed(conversation: conversation, now: now)
@@ -206,6 +220,8 @@ final class MobilePrompts: ObservableObject {
             return nil
         }
     }
+
+    private static func turn(_ state: GeminiState?) -> Date? { state?.isTurnInProgress == true ? state?.turnStartTime : nil }
 
     private func codexScreen(_ thread: String, cwd: String) async -> SessionAppResolver.CodexScreen? {
         let known = codexScreens[thread]
@@ -245,35 +261,42 @@ final class MobilePrompts: ObservableObject {
     // MARK: - Waiting for Gemini
 
     private func wait(_ request: MobilePromptRequest, from device: UUID, photos: [String], for conversation: String, itself: String,
-                      inlinePhotos: Bool = false) -> MobilePromptReply {
+                      transcript: URL, taker: GeminiWaiting.Taker) -> MobilePromptReply {
         let raw = PromptText.prepared(request.text)
-        if raw.isEmpty, photos.isEmpty { return .init(.refused, .empty) }
+        // The app reads photos from the text; agy's box takes none without words.
+        let inlinePhotos = if case .app = taker { true } else { false }
+        if raw.isEmpty, photos.isEmpty || !inlinePhotos { return .init(.refused, .empty) }
         if !raw.isEmpty, let refusal = PromptText.refusal(raw) { return .init(.refused, refusal) }
         guard Self.session(of: request.target) == itself else { return .init(.refused, .changed) }
         let text = inlinePhotos ? Self.withPhotos(raw, photos: photos) : raw
         let keptPhotos = inlinePhotos ? [] : photos
-        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: keptPhotos, device: device), to: conversation) else { return .init(.refused, .busy) }
+        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: keptPhotos, device: device, transcript: transcript, taker: taker), to: conversation) else { return .init(.refused, .busy) }
         typeWaiting()
         return .init(.queued)
     }
 
     private func actOnWaiting(_ request: MobileQueueRequest, for conversation: String, on route: Route) async -> MobilePromptReply {
-        let canType = if case .geminiCLI = route { true } else { false }
-        switch geminiWaiting.act(request, of: conversation, canType: canType) {
+        let reach: GeminiWaiting.Reach = switch route {
+        case .geminiCLI: .agy
+        case .geminiApp(_, _, let now): .app(turn: now.turn)
+        default: .nothing
+        }
+        switch geminiWaiting.act(request, of: conversation, reach: reach) {
         case .reply(let reply): return reply
-        case .type(let item): return await type(item, of: conversation, on: route, delivery: .now)
+        case .send(let item): return await sendWaiting(item, of: conversation, on: route, delivery: .now)
         }
     }
 
     /// The hook before or after one of the Antigravity app's model calls, which takes what waits along.
-    func answerInvocation(_ json: [String: Any], reply: HookReply) {
+    /// `turn`: when the one it belongs to began.
+    func answerInvocation(_ json: [String: Any], turn: Date?, reply: HookReply) {
         guard isOn, let conversation = json["conversationId"] as? String, !geminiWaiting.messages(of: conversation).isEmpty,
               let transcript = (json["transcriptPath"] as? String).map({ URL(fileURLWithPath: $0) }),
               GeminiHost.of(transcript: transcript) == .app else {
             reply.send(nil)
             return
         }
-        geminiWaiting.answer(hook: json, after: Self.lastStep(transcript), at: Date()) { reply.send($0) }
+        geminiWaiting.answer(hook: json, turn: turn, after: Self.lastStep(transcript), at: Date()) { reply.send($0) }
     }
 
     /// Those given to the app wait on until its transcript has them.
@@ -287,37 +310,43 @@ final class MobilePrompts: ObservableObject {
         guard geminiTyping == nil else { return }
         geminiTyping = Task {
             defer { geminiTyping = nil }
-            while isOn {
+            while isOn, !geminiWaiting.conversationsForAgy.isEmpty {
                 try? await Task.sleep(for: .seconds(2))
-                var waits = false
-                let looked = geminiWaiting.waitingIDs
-                for conversation in geminiWaiting.conversations {
+                for conversation in geminiWaiting.conversationsForAgy {
                     let route = await route("gemini:" + conversation)
-                    let place: GeminiWaiting.Place = switch route {
-                    case .geminiCLI(_, _, _, let now): .agy(isFree: !now.isWorking && !now.isAsking)
-                    case .geminiApp: .app
-                    default: isOn && AppSettings.shared.showSourceGemini ? .closed : .off
+                    let place: GeminiWaiting.Place = if case .geminiCLI(_, _, let terminal, let now) = route {
+                        .agy(terminal.opening, isFree: !now.isWorking && !now.isAsking)
+                    } else { .closed }
+                    if case .type(let item) = geminiWaiting.next(for: conversation, at: place, now: Date()), let route {
+                        _ = await sendWaiting(item, of: conversation, on: route, delivery: .queue)
                     }
-                    let next = geminiWaiting.next(for: conversation, at: place)
-                    if next != .nothing { waits = true }
-                    if case .type(let item) = next, let route { _ = await type(item, of: conversation, on: route, delivery: .queue) }
                 }
-                // One can have come during the looks.
-                guard waits || !geminiWaiting.waitingIDs.isSubset(of: looked) else { return }
             }
         }
     }
 
-    /// What may be in is never typed again; the rest waits on.
-    private func type(_ item: String, of conversation: String, on route: Route, delivery: MobilePromptRequest.Delivery) async -> MobilePromptReply {
-        guard case .geminiCLI(_, let transcript, let terminal, _) = route,
-              let message = geminiWaiting.hand(item, of: conversation, after: .max, at: .distantFuture) else { return .init(.refused, .gone) }
+    /// What may be in never goes again; the rest waits on.
+    private func sendWaiting(_ item: String, of conversation: String, on route: Route, delivery: MobilePromptRequest.Delivery) async -> MobilePromptReply {
         let secret = secret
-        let (last, reply) = await Task.detached(priority: .userInitiated) {
-            (Self.lastStep(transcript), Self.type(message.text, photos: message.photos, into: terminal, of: conversation, transcript: transcript, delivery: delivery,
-                      target: Self.itself(conversation, terminal, secret: secret), secret: secret))
-        }.value
-        geminiWaiting.typed(item, of: conversation, outcome: reply.outcome, after: last, isTold: delivery == .now)
+        let send: @Sendable (GeminiWaiting.Message) -> (Int, MobilePromptReply)
+        switch route {
+        case .geminiCLI(_, let transcript, let terminal, _):
+            send = { message in
+                (Self.lastStep(transcript), Self.type(message.text, photos: message.photos, into: terminal, of: conversation, transcript: transcript,
+                                                      delivery: delivery, target: Self.itself(conversation, terminal, secret: secret), secret: secret))
+            }
+        case .geminiApp(_, let transcript, _):
+            send = { message in
+                guard let last = GeminiTranscript.lastStep(transcript), AntigravityBridge.isReady() else { return (-1, .init(.refused, .unavailable)) }
+                return (last, AntigravityBridge.deliver(message.text, to: conversation, transcript: transcript, after: last))
+            }
+        default: return .init(.refused, .unavailable)
+        }
+        guard let message = geminiWaiting.hand(item, of: conversation, after: .max, at: .distantFuture) else { return .init(.refused, .gone) }
+        let (last, reply) = await Task.detached(priority: .userInitiated) { send(message) }.value
+        geminiWaiting.sent(item, of: conversation, outcome: reply.outcome, after: last, isTold: delivery == .now, at: Date())
+        // The looks can have ended while it was on its way.
+        typeWaiting()
         return reply
     }
 
@@ -409,7 +438,7 @@ final class MobilePrompts: ObservableObject {
                 }
             }
             let last = lastStep(transcript)
-            if isWorking || !now.queue.items.isEmpty {
+            if isWorking || now.queue.items.contains(where: { $0.state == nil }) {
                 let spot = target(String(last), now.queue.items.map(\.id).joined(separator: " "), secret: secret)
                 reading.state = blocked(.working, by: itself(conversation, terminal, secret: secret) + "." + spot)
             } else {
@@ -492,6 +521,7 @@ final class MobilePrompts: ObservableObject {
         case .codex(let thread, _, _):
             guard request.items.count == 1 else { return .init(.refused, .unavailable) }
             switch action {
+            case .dismiss: return .init(.refused, .unavailable)
             case .now: return reply(CodexDaemonIPC.sendNow(item, of: thread))
             case .cancel: return reply(CodexDaemonIPC.cancel(item, of: thread))
             case .edit:
@@ -502,7 +532,7 @@ final class MobilePrompts: ObservableObject {
         case .codexApp(let thread, let transcript):
             guard request.items.count == 1, SessionAppResolver.codexAppHolds(transcript) else { return .init(.refused, .unavailable) }
             switch action {
-            case .now: return .init(.refused, .unavailable)
+            case .now, .dismiss: return .init(.refused, .unavailable)
             case .cancel: return reply(CodexDaemonIPC.cancel(item, of: thread, inApp: true))
             case .edit:
                 let text = PromptText.prepared(request.text ?? "")

@@ -199,6 +199,21 @@ struct GeminiChecks {
         precondition(turns.states["S"] == nil && turns.subagents == ["S"] && turns.workingSubagents.isEmpty)
         precondition(turns.states["P"]?.isTurnInProgress == false)
 
+        // Which turn a hook belongs to, for the phone's messages.
+        let began = Date(timeIntervalSince1970: 1000)
+        let call0 = hook("P", "PreInvocation", sub.merging(["invocationNum": 0]) { $1 })
+        var asked = GeminiTurns()
+        precondition(asked.turn(of: call0) == nil, "A conversation's first")
+        _ = asked.receive(call0, at: began, parentOf: { _ in nil })
+        precondition(asked.turn(of: hook("P", "PostInvocation", sub)) == began)
+        precondition(asked.turn(of: hook("P", "PreInvocation", sub.merging(["invocationNum": 1]) { $1 })) == began)
+        precondition(asked.turn(of: call0) == nil, "The same prompt again after an Esc no hook told of")
+        _ = asked.receive(hook("S", "SessionStart"), at: began, parentOf: { _ in "P" })
+        _ = asked.receive(hook("P", "Stop", parentStop), at: began, parentOf: { _ in nil })
+        precondition(asked.turn(of: call0) == began, "Its subagent wakes it")
+        precondition(asked.turn(of: hook("P", "PreInvocation", ["lastUserInput": "Another", "invocationNum": 0])) == nil, "The person writes meanwhile")
+        _ = asked.receive(hook("P", "Stop", sub.merging(stop) { $1 }), at: began, parentOf: { _ in nil })
+
         // Interactive: Esc sends nothing; the next prompt's PreInvocation starts a turn of its own.
         (turns, finishes, working) = replay([
             (0, hook("P", "SessionStart", ["lastUserInput": "Run sleep 20, then reply TWO."])),

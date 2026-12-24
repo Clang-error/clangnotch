@@ -20,6 +20,7 @@ struct GeminiInjectionChecks {
         looks()
         outcomes()
         hooks()
+        try items()
         unpairing()
         try answers()
         prompts()
@@ -38,6 +39,20 @@ struct GeminiInjectionChecks {
         waiting.forget(from: gone)
         expect(waiting.messages(of: "A").map(\.id) == ["1", "3"], "a removed phone's waiting messages go nowhere")
         expect(waiting.conversations == ["A"], "and hold no conversation")
+
+        for (outcome, isTold) in [("refused", false), ("unknown", false), ("refused", true)] {
+            var typing = queue("1", device: gone)
+            _ = typing.hand("1", of: "A", after: .max, at: .distantFuture)
+            typing.forget(from: gone)
+            typing.sent("1", of: "A", outcome: outcome, after: 3, isTold: isTold, at: now)
+            expect(typing.conversations.isEmpty, "\(outcome) after its phone was removed: it doesn't come back")
+        }
+        var held = queue("1", "2", device: gone)
+        held.doubt("1", of: "A", after: 3)
+        held.observe("A", at: .closed)
+        expect(held.messages(of: "A").map(\.state) == [.doubt, .held], "one in doubt, one held")
+        held.forget(from: gone)
+        expect(held.conversations.isEmpty, "held ones and those in doubt go with their phone")
     }
 
     static func handing() {
@@ -59,14 +74,15 @@ struct GeminiInjectionChecks {
         waiting.settle("A", shown: [.init(step: 3, source: nil, text: "second")], at: now.addingTimeInterval(30))
         expect(waiting.messages(of: "A").map(\.id) == ["2"], "the same words from before don't count")
         waiting.settle("A", shown: [], at: now.addingTimeInterval(61))
-        expect(waiting.conversations.isEmpty, "never seen: given up, not sent again")
+        expect(waiting.messages(of: "A").map(\.state) == [.doubt] && waiting.handOver(hook: hook("PreInvocation"), after: 9, at: now).isEmpty, "never seen: in doubt, not sent again")
+        waiting = GeminiWaiting()
 
         _ = waiting.add(.init(id: "3", text: "third"), to: "A")
         expect(waiting.change("3", of: "A", to: "changed"), "one that waits can be changed")
         _ = waiting.handOver(hook: hook("PostInvocation"), after: 7, at: now)
         waiting.putBack(["3"], to: "A")
         expect(waiting.handOver(hook: hook("PreInvocation"), after: 7, at: now).map(\.text) == ["changed"], "a hook gone before the answer: it goes with the next")
-        waiting.forget("A")
+        waiting = GeminiWaiting()
         _ = waiting.add(.init(id: "4", text: "fourth"), to: "A")
         expect(waiting.hand("4", of: "A", after: .max, at: .distantFuture) != nil && waiting.hand("4", of: "A", after: .max, at: .distantFuture) == nil, "typed once")
         waiting.settle("A", shown: [.init(step: 9, source: "USER_EXPLICIT", text: "fourth")], at: now)
@@ -77,9 +93,13 @@ struct GeminiInjectionChecks {
         expect(!waiting.add(.init(id: "more", text: "x"), to: "A"), "and no more")
     }
 
-    static func queue(_ ids: String...) -> GeminiWaiting {
+    static let here = GeminiTerminal.Opening(pid: 10, born: 1, at: now)
+
+    static func queue(_ ids: String..., taker: GeminiWaiting.Taker = .agy(here), device: UUID? = nil) -> GeminiWaiting {
         var waiting = GeminiWaiting()
-        for id in ids { _ = waiting.add(.init(id: id, text: "text \(id)"), to: "A") }
+        for id in ids {
+            _ = waiting.add(.init(id: id, text: "text \(id)", device: device, transcript: URL(fileURLWithPath: "/t/A"), taker: taker), to: "A")
+        }
         return waiting
     }
 
@@ -94,46 +114,92 @@ struct GeminiInjectionChecks {
             expect(GeminiWaiting.way(delivery, to: host, isWorking: isWorking) == way, "\(delivery ?? "a turn") to \(host), working: \(isWorking)")
         }
 
-        func act(_ waiting: inout GeminiWaiting, _ action: String, _ items: [String] = ["1"], text: String? = nil, canType: Bool = true) -> GeminiWaiting.Act {
-            waiting.act(.init(session: "gemini:A", requestID: "r", action: action, items: items, text: text), of: "A", canType: canType)
+        func act(_ waiting: inout GeminiWaiting, _ action: String, _ items: [String] = ["1"], text: String? = nil, reach: GeminiWaiting.Reach = .agy) -> GeminiWaiting.Act {
+            waiting.act(.init(session: "gemini:A", requestID: "r", action: action, items: items, text: text), of: "A", reach: reach)
         }
+        let done = GeminiWaiting.Act.reply(.init(.done)), gone = GeminiWaiting.Act.reply(.init(.refused, .gone))
+        let unavailable = GeminiWaiting.Act.reply(.init(.refused, .unavailable))
         var waiting = queue("1", "2")
-        expect(act(&waiting, "now") == .type("1") && act(&waiting, "now", canType: false) == .reply(.init(.refused, .unavailable)), "typed only into an agy")
-        expect(act(&waiting, "later") == .reply(.init(.refused, .unavailable)) && act(&waiting, "cancel", ["1", "2"]) == .reply(.init(.refused, .unavailable)),
-               "no such action, or more than one")
-        expect(act(&waiting, "edit", text: "") == .reply(.init(.refused, .empty)), "changed to nothing")
-        expect(waiting.waitingIDs == ["1", "2"], "all of them left the queue as it was")
-        expect(act(&waiting, "edit", text: "new") == .reply(.init(.done)) && waiting.messages(of: "A").first?.text == "new", "changed")
-        expect(act(&waiting, "cancel", canType: false) == .reply(.init(.done)) && waiting.waitingIDs == ["2"], "taken back, with agy closed too")
-        expect(act(&waiting, "cancel") == .reply(.init(.refused, .gone)), "once")
+        expect(act(&waiting, "now") == .send("1") && act(&waiting, "now", reach: .nothing) == unavailable, "sent only into an agy")
+        expect(act(&waiting, "later") == unavailable && act(&waiting, "cancel", ["1", "2"]) == unavailable, "no such action, or more than one")
+        expect(act(&waiting, "edit", text: "") == .reply(.init(.refused, .empty)) && act(&waiting, "dismiss") == gone, "changed to nothing, or not in doubt")
+        expect(waiting.messages(of: "A").map(\.text) == ["text 1", "text 2"], "all of them left the queue as it was")
+        expect(act(&waiting, "edit", text: "new") == done && waiting.messages(of: "A").first?.text == "new", "changed")
+        expect(act(&waiting, "cancel", reach: .nothing) == done && waiting.messages(of: "A").map(\.id) == ["2"], "taken back, with agy closed too")
+        expect(act(&waiting, "cancel") == gone, "once")
         _ = waiting.hand("2", of: "A", after: .max, at: .distantFuture)
-        for action in ["cancel", "edit"] {
-            expect(act(&waiting, action, ["2"], text: "x") == .reply(.init(.refused, .gone)), "\(action) while it is typed")
+        for action in ["cancel", "edit", "now", "dismiss"] { expect(act(&waiting, action, ["2"], text: "x") == gone, "\(action) while it is typed") }
+
+        for (action, answer) in [("dismiss", done), ("cancel", .reply(.init(.unknown)))] {
+            var doubt = queue("1")
+            doubt.doubt("1", of: "A", after: 3)
+            expect(act(&doubt, "now") == gone && act(&doubt, "edit", text: "x") == gone, "in doubt: not sent, not changed")
+            expect(act(&doubt, action) == answer && doubt.conversations.isEmpty, "\(action) of one in doubt never says it was stopped")
         }
+
+        var held = queue("1", "2")
+        held.observe("A", at: .closed)
+        expect(act(&held, "edit", text: "new") == done && held.messages(of: "A").map(\.state) == [.held, .held], "changed, still held")
+        expect(act(&held, "now") == .send("1") && act(&held, "cancel") == done, "sent by the person, or taken back")
+
+        let turn = now, later = now.addingTimeInterval(60)
+        var app = queue("1", "2", taker: .app(turn: turn))
+        expect(act(&app, "now", reach: .app(turn: turn)) == unavailable, "one that waits goes with the turn's next hook")
+        app.observe("A", at: .app(turn: nil))
+        expect(act(&app, "now", reach: .app(turn: nil)) == .send("1"), "at rest: over the bridge")
+        expect(act(&app, "now", reach: .app(turn: later)) == .reply(.init(.queued)) && app.messages(of: "A").map(\.state) == [nil, .held], "into the turn that runs")
+        app.answer(hook: hook("PostInvocation"), turn: later, after: 3, at: now) { _ in true }
+        expect(app.messages(of: "A").map { $0.handed != nil } == [true, false], "which takes that one alone")
     }
 
     static func looks() {
-        let table: [(String, GeminiWaiting.Place, GeminiWaiting.Next, left: Set<String>)] = [
-            ("agy rests", .agy(isFree: true), .type("1"), ["1", "2"]),
-            ("agy works or asks", .agy(isFree: false), .later, ["1", "2"]),
-            ("agy quit", .closed, .later, ["1", "2"]),
-            ("the app's hooks take them", .app, .nothing, ["1", "2"]),
-            ("switched off", .off, .nothing, []),
-        ]
-        for (name, place, next, left) in table {
+        let elsewhere = [("another agy", GeminiTerminal.Opening(pid: 11, born: 2, at: now)), ("a reused pid", .init(pid: 10, born: 2, at: now)),
+                         ("agy opened it again", .init(pid: 10, born: 1, at: now.addingTimeInterval(9)))]
+        let table: [(String, GeminiWaiting.Place, GeminiWaiting.Next, MobileQueue.Item.State?)] = [
+            ("agy rests", .agy(here, isFree: true), .type("1"), nil),
+            ("agy works or asks", .agy(here, isFree: false), .later, nil),
+            ("agy quit, or has another conversation", .closed, .nothing, .held),
+            ("the app", .app(turn: now), .nothing, .held),
+        ] + elsewhere.map { ($0.0, .agy($0.1, isFree: true), .nothing, .held) }
+        for (name, place, next, state) in table {
             var waiting = queue("1", "2")
-            expect(waiting.next(for: "A", at: place) == next && waiting.waitingIDs == left, name)
+            expect(waiting.next(for: "A", at: place, now: now) == next && waiting.messages(of: "A").map(\.state) == [state, state], name)
+            guard state == .held else { continue }
+            expect(waiting.next(for: "A", at: .agy(here, isFree: true), now: now) == .nothing && waiting.conversationsForAgy.isEmpty, "\(name): held for good, and not looked at")
         }
+        expect(queue("1").conversationsForAgy == ["A"] && queue("1", taker: .app(turn: now)).conversationsForAgy.isEmpty, "looks only for an agy")
+        expect(queue("1").transcript(of: "A")?.path == "/t/A", "found again once no list has the session")
+
         var waiting = queue("1", "2")
-        expect(waiting.next(for: "A", at: .closed) == .later && waiting.next(for: "A", at: .agy(isFree: true)) == .type("1"), "agy opened it again: it goes in")
         _ = waiting.hand("1", of: "A", after: .max, at: .distantFuture)
-        expect(waiting.next(for: "A", at: .agy(isFree: true)) == .type("2"), "one on its way isn't typed again")
+        expect(waiting.next(for: "A", at: .agy(here, isFree: true), now: now) == .type("2"), "one on its way isn't typed again")
         waiting.doubt("1", of: "A", after: 3)
         waiting.drop("2", of: "A")
-        for place: GeminiWaiting.Place in [.agy(isFree: true), .closed] {
-            expect(waiting.next(for: "A", at: place) == .nothing && waiting.messages(of: "A").count == 1, "one in doubt is shown, never typed again")
+        expect(waiting.next(for: "A", at: .agy(here, isFree: true), now: now) == .nothing && waiting.messages(of: "A").count == 1, "one in doubt is shown, never typed again")
+        expect(waiting.next(for: "B", at: .agy(here, isFree: true), now: now) == .nothing, "none waits")
+
+        // Refused over and over, a draft in the box: further apart each time, up to a minute.
+        var refused = queue("1"), at = now, gaps: [TimeInterval] = []
+        for _ in 0..<7 {
+            _ = refused.hand("1", of: "A", after: .max, at: .distantFuture)
+            refused.sent("1", of: "A", outcome: "refused", after: 3, isTold: false, at: at)
+            var gap = 0.0
+            while refused.next(for: "A", at: .agy(here, isFree: true), now: at.addingTimeInterval(gap)) == .later { gap += 1 }
+            gaps.append(gap)
+            at = at.addingTimeInterval(gap)
         }
-        expect(waiting.next(for: "B", at: .agy(isFree: true)) == .nothing, "none waits")
+        expect(gaps == [4, 8, 16, 32, 60, 60, 60], "\(gaps)")
+
+        // Send Now takes the only one, the looks end, and the typing is refused.
+        var only = queue("1")
+        _ = only.hand("1", of: "A", after: .max, at: .distantFuture)
+        expect(only.conversationsForAgy.isEmpty, "nothing to look at while it is typed")
+        only.sent("1", of: "A", outcome: "refused", after: 3, isTold: true, at: now)
+        expect(only.conversationsForAgy == ["A"] && only.next(for: "A", at: .agy(here, isFree: true), now: now.addingTimeInterval(4)) == .type("1"), "it waits again, and is looked at")
+        only.observe("A", at: .closed)
+        _ = only.hand("1", of: "A", after: .max, at: .distantFuture)
+        only.sent("1", of: "A", outcome: "refused", after: 3, isTold: true, at: now)
+        expect(only.messages(of: "A").map(\.state) == [.held] && only.conversationsForAgy.isEmpty, "a held one is held again")
     }
 
     static func outcomes() {
@@ -148,44 +214,62 @@ struct GeminiInjectionChecks {
                 var waiting = queue("1", "2")
                 let name = "\(outcome), the phone told: \(isTold)"
                 expect(waiting.hand("1", of: "A", after: .max, at: .distantFuture) != nil, name)
-                waiting.typed("1", of: "A", outcome: outcome, after: 3, isTold: isTold)
-                expect(waiting.waitingIDs == (left == .waits ? ["1", "2"] : ["2"]), "\(name): types it again only when nothing went in")
-                expect(waiting.messages(of: "A").map(\.id) == (left == .gone ? ["2"] : ["1", "2"]), "\(name): shows it")
+                waiting.sent("1", of: "A", outcome: outcome, after: 3, isTold: isTold, at: now)
+                let states = waiting.messages(of: "A").map(\.state)
+                expect(states == (left == .gone ? [nil] : left == .doubt ? [.doubt, nil] : [nil, nil]), "\(name): \(states)")
+                expect((waiting.hand("1", of: "A", after: 3, at: now) != nil) == (left == .waits), "\(name): goes again only when nothing went in")
 
-                // The switch went off while it was typed.
-                var off = queue("1")
-                _ = off.hand("1", of: "A", after: .max, at: .distantFuture)
-                _ = off.next(for: "A", at: .off)
-                off.typed("1", of: "A", outcome: outcome, after: 3, isTold: isTold)
+                // Switched off while it was typed.
+                var off = GeminiWaiting()
+                off.sent("1", of: "A", outcome: outcome, after: 3, isTold: isTold, at: now)
                 expect(off.conversations.isEmpty, "\(name): nothing comes back once switched off")
             }
         }
 
         var waiting = queue("1")
         _ = waiting.hand("1", of: "A", after: .max, at: .distantFuture)
-        waiting.typed("1", of: "A", outcome: "unknown", after: 3, isTold: false)
+        waiting.sent("1", of: "A", outcome: "unknown", after: 3, isTold: false, at: now)
         waiting.settle("A", shown: [.init(step: 3, source: "USER_EXPLICIT", text: "text 1")], at: now.addingTimeInterval(9999))
         expect(waiting.messages(of: "A").count == 1, "in doubt for as long as the transcript doesn't have it")
-        expect(!waiting.change("1", of: "A", to: "x") && waiting.hand("1", of: "A", after: 3, at: now) == nil, "not changed, not sent")
-        var takenBack = waiting
-        expect(takenBack.remove("1", of: "A") && takenBack.conversations.isEmpty, "the phone can take it off")
         waiting.settle("A", shown: [.init(step: 4, source: "USER_EXPLICIT", text: "text 1")], at: now)
         expect(waiting.conversations.isEmpty, "it was in after all")
     }
 
     static func hooks() {
         for isOpen in [true, false] {
-            var waiting = queue("1", "2")
+            var waiting = queue("1", "2", taker: .app(turn: now))
             var answers: [Data?] = []
-            waiting.answer(hook: hook("PreInvocation"), after: 3, at: now) { answers.append($0); return isOpen }
+            waiting.answer(hook: hook("PreInvocation"), turn: now, after: 3, at: now) { answers.append($0); return isOpen }
             expect(answers.count == 1 && answers[0] != nil, "one answer, with both")
-            expect(waiting.waitingIDs == (isOpen ? [] : ["1", "2"]) && waiting.messages(of: "A").count == 2, "the hook open: \(isOpen)")
+            expect(waiting.messages(of: "A").map { $0.handed != nil } == [isOpen, isOpen], "the hook open: \(isOpen)")
         }
-        var waiting = queue("1")
+
+        let missed: [(String, [String: Any], Date?)] = [
+            ("the turn ended", hook("PreInvocation"), nil), ("another turn runs", hook("PostInvocation"), now.addingTimeInterval(60)),
+        ]
+        for (name, json, turn) in missed {
+            var waiting = queue("1", taker: .app(turn: now))
+            var answers: [Data?] = []
+            waiting.answer(hook: json, turn: turn, after: 3, at: now) { answers.append($0); return true }
+            waiting.answer(hook: hook("PostInvocation"), turn: now, after: 3, at: now) { answers.append($0); return true }
+            expect(answers == [nil, nil] && waiting.messages(of: "A").map(\.state) == [.held], "\(name): held, not put into it")
+        }
+
+        var waiting = queue("1", taker: .app(turn: now))
         var answers: [Data?] = []
-        waiting.answer(hook: hook("PreInvocation", "S"), after: 3, at: now) { answers.append($0); return true }
-        waiting.answer(hook: hook("Stop"), after: 3, at: now) { answers.append($0); return true }
-        expect(answers == [nil, nil] && waiting.waitingIDs == ["1"], "another's hook, or one that takes none, is answered with nothing")
+        waiting.answer(hook: hook("PreInvocation", "S"), turn: now, after: 3, at: now) { answers.append($0); return true }
+        waiting.answer(hook: hook("Stop"), turn: now, after: 3, at: now) { answers.append($0); return true }
+        expect(answers == [nil, nil] && waiting.messages(of: "A").map(\.state) == [nil], "another's hook, or one that takes none, is answered with nothing")
+    }
+
+    static func items() throws {
+        typealias Item = MobileQueue.Item
+        let old = try JSONDecoder().decode(Item.self, from: Data(#"{"id":"1","text":"x"}"#.utf8))
+        expect(old == Item(id: "1", text: "x") && old.state == nil, "an older Mac tells no state")
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        expect(Set(plain.keys) == ["id", "text"], "one that waits looks as before")
+        struct OldItem: Decodable { let id, text: String }
+        expect(try! JSONDecoder().decode(OldItem.self, from: JSONEncoder().encode(Item(id: "1", text: "x", state: "held"))).text == "x", "an older phone reads it")
     }
 
     static func answers() throws {
@@ -226,6 +310,12 @@ struct GeminiInjectionChecks {
         expect(all.byConversation.mapValues(\.pid) == ["A": 10, "B": 11], "each agy with its conversation")
         all.receive(["conversation_id": "C"], from: 10, born: 1, at: now)
         expect(all.byConversation.mapValues(\.pid) == ["B": 11, "C": 10], "one agy has one open: its last one goes")
+        all.receive(["conversation_id": "B"], from: 11, born: 2, at: now.addingTimeInterval(5))
+        let stay = all.byConversation["B"]?.opening
+        expect(stay == .init(pid: 11, born: 2, at: now), "one stay, however many status lines")
+        all.receive(["conversation_id": "D"], from: 11, born: 2, at: now.addingTimeInterval(6))
+        all.receive(["conversation_id": "B"], from: 11, born: 2, at: now.addingTimeInterval(7))
+        expect(all.byConversation["B"]?.opening != stay, "gone to another and back: a new one")
         all.receive(["conversation_id": ""], from: 10, born: 1, at: now)
         expect(all.byConversation.mapValues(\.pid) == ["B": 11], "also when the new one has no prompt yet")
     }

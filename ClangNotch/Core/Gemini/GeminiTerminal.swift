@@ -14,6 +14,17 @@ struct GeminiTerminal: Codable, Equatable, Sendable {
     /// A tool call waits for the person's approval.
     fileprivate(set) var toolConfirmationPending: Bool
     let updatedAt: Date
+    /// When it opened the conversation. nil in one kept from an app that didn't note it.
+    fileprivate(set) var openedAt: Date?
+
+    /// One stay of one agy in the conversation: closed or left for another in between, it is a new one.
+    struct Opening: Equatable, Sendable {
+        let pid: pid_t
+        let born: Double
+        let at: Date?
+    }
+
+    var opening: Opening { Opening(pid: pid, born: born, at: openedAt) }
 
     init(_ json: [String: Any], pid: pid_t, born: Double, at now: Date) {
         self.pid = pid
@@ -23,6 +34,7 @@ struct GeminiTerminal: Codable, Equatable, Sendable {
         agentState = json["agent_state"] as? String
         toolConfirmationPending = json["tool_confirmation_pending"] as? Bool ?? false
         updatedAt = now
+        openedAt = now
     }
 
     /// Its prompt waits, while the turn can still count as open: an Esc reaches the log late, and
@@ -47,9 +59,12 @@ struct GeminiTerminals: Codable, Equatable, Sendable {
 
     /// One agy has one conversation open: its last one goes, also where the new one has no prompt yet.
     mutating func receive(_ json: [String: Any], from pid: pid_t, born: Double, at now: Date) {
+        let before = byConversation
         byConversation = byConversation.filter { $0.value.pid != pid }
         guard let id = json["conversation_id"] as? String, !id.isEmpty else { return }
-        byConversation[id] = GeminiTerminal(json, pid: pid, born: born, at: now)
+        var terminal = GeminiTerminal(json, pid: pid, born: born, at: now)
+        if let open = before[id], open.pid == pid, open.born == born { terminal.openedAt = open.openedAt }
+        byConversation[id] = terminal
     }
 
     /// What has to be known after a restart, apart from what a status line changes all the time.

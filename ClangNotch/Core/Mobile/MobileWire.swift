@@ -330,8 +330,17 @@ struct MobileTranscript: Codable, Equatable {
 /// The agent's own queue, whoever put the messages there.
 struct MobileQueue: Codable, Equatable {
     struct Item: Codable, Equatable, Identifiable {
+        enum State: String {
+            /// It goes only when the person sends it: what it was written for is over.
+            case held
+            /// It may have gone in.
+            case doubt
+        }
+
         var id: String
         var text: String
+        /// A `State`; nil for one that waits, and from an older Mac.
+        var state: String?
     }
 
     var items: [Item]
@@ -410,6 +419,8 @@ struct MobilePhoto: Codable {
 struct MobileQueueRequest: Codable {
     enum Action: String {
         case now, edit, cancel
+        /// Takes one in doubt off the list.
+        case dismiss
     }
 
     var session: String
