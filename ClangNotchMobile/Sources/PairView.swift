@@ -3,7 +3,10 @@ import UIKit
 
 struct PairView: View {
     let link: MacLink
+    /// From outside the app: it asks first.
+    @Binding var openedLink: URL?
     @State private var scanning = false
+    @State private var asking = false
 
     var body: some View {
         NavigationStack {
@@ -71,7 +74,23 @@ struct PairView: View {
             .headerProminence(.increased)
             .navigationTitle("ClangNotch")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $scanning) { scanner }
+            // An alert can't show over the scanner: it closes first.
+            .sheet(isPresented: $scanning, onDismiss: { asking = openedLink != nil }) { scanner }
+            .onChange(of: openedLink, initial: true) { _, url in
+                guard url != nil else { return }
+                if scanning { scanning = false } else { asking = true }
+            }
+            .alert(L("이 맥과 연결할까요?", "Pair with this Mac?"), isPresented: $asking, presenting: openedLink) { url in
+                Button(L("연결", "Pair")) {
+                    openedLink = nil
+                    Task { await link.pair(with: url) }
+                }
+                Button(L("취소", "Cancel"), role: .cancel) { openedLink = nil }
+            } message: { url in
+                if let address = MobileWire.parsePairLink(url)?.host {
+                    Text(L("Tailscale 주소: \(address)", "Tailscale address: \(address)"))
+                }
+            }
         }
     }
 

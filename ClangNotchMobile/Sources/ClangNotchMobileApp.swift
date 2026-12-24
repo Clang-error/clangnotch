@@ -12,7 +12,7 @@ struct ClangNotchMobileApp: App {
         WindowGroup {
             Group {
                 if link.mac == nil {
-                    PairView(link: link)
+                    PairView(link: link, openedLink: $openedLink)
                 } else {
                     RootView(link: link)
                 }
@@ -21,18 +21,9 @@ struct ClangNotchMobileApp: App {
             .modifier(KeepsAwake())
             .onOpenURL { url in
                 if link.mac == nil, MobileWire.parsePairLink(url) != nil {
-                    openedLink = url
+                    if openedLink == nil { openedLink = url }
                 } else {
                     Task { await link.pair(with: url) }
-                }
-            }
-            .alert(L("이 맥과 연결할까요?", "Pair with this Mac?"),
-                   isPresented: Binding { openedLink != nil } set: { if !$0 { openedLink = nil } }, presenting: openedLink) { url in
-                Button(L("연결", "Pair")) { Task { await link.pair(with: url) } }
-                Button(L("취소", "Cancel"), role: .cancel) {}
-            } message: { url in
-                if let address = MobileWire.parsePairLink(url)?.host {
-                    Text(L("Tailscale 주소: \(address)", "Tailscale address: \(address)"))
                 }
             }
             #if DEBUG
