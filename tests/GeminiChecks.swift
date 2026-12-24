@@ -367,11 +367,24 @@ struct GeminiChecks {
         precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity-ide/brain/\(tail)")) == nil, "Not the IDE")
         precondition(GeminiHost.of(transcript: URL(fileURLWithPath: "\(home)/.gemini/antigravity/brainy/\(tail)")) == nil)
 
-        func agy(_ installed: String...) -> String? { GeminiHost.agyExecutable(home: "/Users/me") { installed.contains($0) }?.path }
+        func agy(_ installed: String...) -> String? { AgyProgram.installed(home: "/Users/me") { installed.contains($0) }?.path }
         let old = "/Users/me/.gemini/bin/agy"
         precondition(agy("/opt/homebrew/bin/agy") == "/opt/homebrew/bin/agy" && agy("/usr/local/bin/agy") == "/usr/local/bin/agy", "Homebrew's alone is found")
         precondition(agy(old, "/opt/homebrew/bin/agy", "/Users/me/.local/bin/agy") == "/Users/me/.local/bin/agy")
         precondition(agy(old, "/opt/homebrew/bin/agy") == "/opt/homebrew/bin/agy" && agy(old) == old && agy() == nil, "An older installer's comes last")
+
+        let cask = "/opt/homebrew/Caskroom/antigravity-cli/1.6.1,5833254750781440/antigravity"
+        precondition(["/Users/me/.local/bin/agy", cask].allSatisfy(AgyProgram.isCLI(executable:)), "Homebrew's script ends up as antigravity")
+        let app = "/Applications/Antigravity.app/Contents"
+        for path in ["\(app)/MacOS/Antigravity", "\(app)/Resources/bin/agy-desktop-helper", "\(app)/Resources/bin/language_server",
+                     "\(app)/Resources/bin/antigravity", "\(app)/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper", "/bin/bash"] {
+            precondition(!AgyProgram.isCLI(executable: path), "\(path) is not the CLI")
+        }
+        let ours = ["agy"] + GeminiStatusLine.fetchArguments(socket: "/s", log: "/c/agy.log")
+        func fetch(_ path: String, _ arguments: [String]) -> Bool { AgyProgram.isFetch(executable: path, arguments: arguments, log: "/c/agy.log") }
+        precondition(fetch(cask, ours) && fetch("/Users/me/.local/bin/agy", ours), "Our own fetch, either way it was installed")
+        precondition(!fetch(cask, ["agy"]) && !fetch(cask, ["agy", "-p", "/c/agy.log"]) && !fetch(cask, ["agy", "--log-file", "/other.log"])
+                     && !fetch("\(app)/MacOS/Antigravity", ours) && !fetch("/usr/bin/tail", ours), "No one else's process is ever ended")
     }
 
     static func statusLine() throws {

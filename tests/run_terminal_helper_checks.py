@@ -163,7 +163,7 @@ def setup():
     test = ["-DTESTING", '-DTEAM_ID="X"']
     helper = subprocess.Popen(["sh", root / "TerminalHelper/build.sh", built, *test])
     sources = ["Core/Terminal/TerminalHelper.swift", "Core/Terminal/TerminalDiagnostics.swift", "Core/Terminal/TerminalLink.swift",
-               "Core/Helpers/ProcessArguments.swift", "Shared/Hooks/HookSocket.swift"]
+               "Core/Helpers/ProcessArguments.swift", "Shared/Hooks/HookSocket.swift", "Shared/Gemini/AgyProgram.swift"]
     subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", "-D", "TESTING", *[root / "ClangNotch" / s for s in sources],
                     root / "tests/TerminalHelperChecks.swift", "-o", driver], check=True)
     if helper.wait():
@@ -252,11 +252,9 @@ def everyday():
 
 
 def agy():
-    places = [home / ".local/bin/agy", home / ".gemini/bin/agy"]
-    places[1].parent.mkdir(parents=True)
-    for place in places:
-        place.write_text(AGY)
-        place.chmod(0o755)
+    place = home / ".local/bin/agy"
+    place.write_text(AGY)
+    place.chmod(0o755)
     shell = Shell()
     # Over at once, or with no screen of its own.
     count = len(runs())
@@ -287,9 +285,9 @@ def agy():
     check(b"\x1b[?1049l" in shell.out, "and the terminal is put right")
     until(lambda: not records())
     shell.close()
-    places[0].unlink()
     shell = Shell()
-    run = shell.claude("agy")
+    # Never without the stand-in there: the places after it hold this Mac's own agy.
+    run = shell.claude("path=(${path:#$HOME/.local/bin}); agy")
     check(run[3], "found where its installer puts it, with none in the path")
     shell.key(b"\x04")
     check(shell.code() == 7 and until(lambda: not records()), "and ends as always", records())

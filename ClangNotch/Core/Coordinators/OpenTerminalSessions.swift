@@ -149,8 +149,8 @@ private actor OpenTerminalScanner {
         }
     }
 
-    private func processes(_ name: String, _ agent: MobileAgent) -> [OpenTerminalSession] {
-        SessionAppResolver.processIDs(named: name).compactMap { pid in
+    private func processes(_ pids: [pid_t], _ agent: MobileAgent) -> [OpenTerminalSession] {
+        pids.compactMap { pid in
             guard SessionAppResolver.isInTerminal(pid),
                   let arguments = SessionAppResolver.processArguments(pid: pid)?.arguments,
                   OpenTerminalSession.isInteractive(agent, arguments: arguments) else { return nil }
@@ -162,7 +162,7 @@ private actor OpenTerminalScanner {
     private func codex() -> [OpenTerminalSession] {
         var kept: [String: (thread: SessionAppResolver.CodexThread?, readAt: Date)] = [:]
         defer { threads = kept }
-        return processes("codex", .codex).map { process in
+        return processes(SessionAppResolver.processIDs(named: "codex"), .codex).map { process in
             let key = Self.key(process.pid)
             // Finding the thread asks lsof and Codex's logs, so not on every scan.
             let known = threads[key].flatMap { Date().timeIntervalSince($0.readAt) < 30 ? $0 : nil }
@@ -178,7 +178,7 @@ private actor OpenTerminalScanner {
     }
 
     private func gemini() -> [OpenTerminalSession] {
-        let running = processes("agy", .gemini)
+        let running = processes(SessionAppResolver.agyProcessIDs(), .gemini)
         guard !running.isEmpty else { return [] }
         let conversations = Dictionary(SessionAppResolver.geminiLiveConversations(host: .cli).map { ($0.value, $0.key) },
                                        uniquingKeysWith: { first, _ in first })

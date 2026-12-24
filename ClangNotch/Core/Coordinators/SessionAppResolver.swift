@@ -70,13 +70,22 @@ enum SessionAppResolver {
 
     // MARK: - Antigravity CLI and app
 
+    /// What holds the presence locks: one agy per conversation, but one `language_server` for all of the
+    /// app's, so for the app it only says whether the app is still open.
+    private static func lsofName(_ host: GeminiHost) -> String { host == .cli ? AgyProgram.lsofName : "language_server" }
+
+    /// Every agy that runs.
+    static func agyProcessIDs() -> [pid_t] {
+        processIDs { executablePath(pid: $0).map(AgyProgram.isCLI(executable:)) == true }
+    }
+
     /// The process running a conversation holds `presence/<conversation id>.lock` open while it
     /// runs. nil once it exits.
     static func geminiProcess(conversationId: String, host: GeminiHost) -> pid_t? {
         guard UUID(uuidString: conversationId) != nil else { return nil }
         let lock = host.presence.appendingPathComponent("\(conversationId).lock")
         guard FileManager.default.fileExists(atPath: lock.path) else { return nil }
-        return output("/usr/sbin/lsof", ["-a", "-c", host.processName, "-t", "--", lock.path])
+        return output("/usr/sbin/lsof", ["-a", "-c", lsofName(host), "-t", "--", lock.path])
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }.first
     }
 
@@ -86,7 +95,7 @@ enum SessionAppResolver {
         guard FileManager.default.fileExists(atPath: presence.path) else { return [:] }
         var live: [String: pid_t] = [:]
         var pid: pid_t?
-        for line in output("/usr/sbin/lsof", ["-a", "-c", host.processName, "-F", "pn", "+d", presence.path]).split(separator: "\n") {
+        for line in output("/usr/sbin/lsof", ["-a", "-c", lsofName(host), "-F", "pn", "+d", presence.path]).split(separator: "\n") {
             if line.hasPrefix("p") {
                 pid = pid_t(line.dropFirst())
             } else if line.hasPrefix("n"), line.hasSuffix(".lock"), let pid {
@@ -564,13 +573,17 @@ enum SessionAppResolver {
     }
 
     static func processIDs(named name: String) -> [pid_t] {
-        var pids = [pid_t](repeating: 0, count: 4096)
-        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-        guard count > 0 else { return [] }
-        return pids.prefix(min(count, pids.count)).filter { pid in
+        processIDs { pid in
             var buffer = [CChar](repeating: 0, count: 64)
             return proc_name(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == name
         }
+    }
+
+    private static func processIDs(where isWanted: (pid_t) -> Bool) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 4096)
+        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        guard count > 0 else { return [] }
+        return pids.prefix(min(count, pids.count)).filter(isWanted)
     }
 
     /// The editor whose process tree holds `pid`: an agent's extension, or a CLI in the

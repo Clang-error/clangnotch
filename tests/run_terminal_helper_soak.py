@@ -666,7 +666,7 @@ def setup():
     helper = subprocess.Popen(["sh", root / "TerminalHelper/build.sh", built, "-DTESTING", '-DTEAM_ID="X"'])
     sources = ["Core/Terminal/TerminalHelper.swift", "Core/Terminal/TerminalDiagnostics.swift", "Core/Terminal/TerminalLink.swift",
                "Core/Terminal/HelperPrompt.swift", "Core/Mobile/PromptText.swift", "Core/Mobile/ClaudePromptTyper.swift",
-               "Core/Mobile/MobileWire.swift", "Core/Helpers/ProcessArguments.swift", "Shared/Hooks/HookSocket.swift"]
+               "Core/Mobile/MobileWire.swift", "Core/Helpers/ProcessArguments.swift", "Shared/Hooks/HookSocket.swift", "Shared/Gemini/AgyProgram.swift"]
     subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library", "-D", "TESTING", *[root / "ClangNotch" / s for s in sources],
                     root / "tests/TerminalHelperSoak.swift", "-o", driver], check=True)
     if helper.wait():

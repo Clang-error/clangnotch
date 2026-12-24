@@ -226,7 +226,7 @@ final class GeminiManager: ObservableObject {
         refreshUsage()
     }
 
-    static var agyExecutable: URL? { GeminiHost.agyExecutable() }
+    static var agyExecutable: URL? { AgyProgram.installed() }
 
     private static let usageFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("com.clangerror.ClangNotch/Gemini", isDirectory: true)
@@ -234,8 +234,9 @@ final class GeminiManager: ObservableObject {
 
     /// agy left by a run of the app that ended mid-fetch: nothing else ever stops it.
     private static func stopLeftoverFetches() {
-        for pid in ProcessArguments.pids(named: "agy") where ProcessArguments.parent(of: pid) == 1 {
-            guard ProcessArguments.of(pid)?.contains(usageLog) == true else { continue }
+        for pid in SessionAppResolver.agyProcessIDs() where ProcessArguments.parent(of: pid) == 1 {
+            guard let path = SessionAppResolver.executablePath(pid: pid), let arguments = ProcessArguments.of(pid),
+                  AgyProgram.isFetch(executable: path, arguments: arguments, log: usageLog) else { continue }
             kill(pid, SIGKILL)
         }
     }

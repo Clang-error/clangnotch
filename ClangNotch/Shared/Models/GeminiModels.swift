@@ -16,11 +16,6 @@ enum GeminiHost: Equatable, Sendable, CaseIterable {
     var brain: URL { root.appendingPathComponent("brain") }
     var presence: URL { root.appendingPathComponent("presence") }
 
-    /// The process that holds a running conversation's presence lock: one `agy` per
-    /// conversation, but one `language_server` for all of the app's, so for the app it only
-    /// says whether the app is still open.
-    var processName: String { self == .cli ? "agy" : "language_server" }
-
     /// One `cli-*.log` per `agy` process; the app's `language_server.log` starts over at each launch.
     var logs: URL {
         self == .cli ? root.appendingPathComponent("log")
@@ -28,13 +23,6 @@ enum GeminiHost: Equatable, Sendable, CaseIterable {
     }
 
     static let appBundleIdentifier = "com.google.antigravity"
-
-    /// The agy a shell finds first; `~/.gemini/bin` can hold one an older installer left behind.
-    static func agyExecutable(home: String = NSHomeDirectory(),
-                              isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> URL? {
-        [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy", home + "/.gemini/bin/agy"]
-            .first(where: isExecutable).map { URL(fileURLWithPath: $0) }
-    }
 
     /// The host whose `brain/` holds this transcript; nil for anywhere else (the IDE).
     static func of(transcript: URL) -> GeminiHost? {

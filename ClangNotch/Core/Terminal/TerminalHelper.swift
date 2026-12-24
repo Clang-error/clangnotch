@@ -46,7 +46,7 @@ enum TerminalHelper {
 
         let bin = folder.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        for (name, places) in [("claude", ["$HOME/.local/bin/claude"]), ("agy", ["$HOME/.local/bin/agy", "$HOME/.gemini/bin/agy"])] {
+        for (name, places) in [("claude", ["$HOME/.local/bin/claude"]), ("agy", AgyProgram.places(home: "$HOME"))] {
             try replace(bin.appendingPathComponent(name), with: launcher(of: name, or: places, helper: helper, app: app, korean: korean), mode: 0o755)
         }
         try replace(startFile, with: start, mode: 0o644)
