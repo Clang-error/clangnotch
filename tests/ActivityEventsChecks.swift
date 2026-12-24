@@ -307,6 +307,11 @@ struct ActivityEventsChecks {
         let events = ActivityEvents(cacheURL: cache)
         let sessions: [ActivityEvents.Session] = [.init(id: "claude:a", agent: .claude, title: "a", source: .claude(file))]
         func saved() -> String { (try? String(contentsOf: cache, encoding: .utf8)) ?? "" }
+        await events.keepFile(false)
+        _ = await events.read(sessions, history: true)
+        await events.save()
+        precondition(!FileManager.default.fileExists(atPath: cache.path), "통계 with no phone paired writes no conversation")
+        await events.keepFile(true)
         _ = await events.read(sessions, history: true)
         precondition(saved().contains("지난 말"))
         let mode = try? FileManager.default.attributesOfItem(atPath: cache.path)[.posixPermissions] as? Int
@@ -325,10 +330,22 @@ struct ActivityEventsChecks {
         _ = await events.read(sessions, history: true, now: later)
         precondition(!saved().contains("지난 말"), "older than 기록 goes back: not kept on disk")
 
-        await events.forget()
-        precondition(!FileManager.default.fileExists(atPath: cache.path), "no phone left: no cache")
+        await events.keepFile(false)
         let after = await events.read(sessions, history: true)
-        precondition(after.events.map(\.text) == ["지난 말"], "read anew from the conversation: \(after.events.map(\.text))")
+        await events.save()
+        precondition(!FileManager.default.fileExists(atPath: cache.path), "no phone left: no cache")
+        precondition(after.events.map(\.text) == ["지난 말"], "still read from memory: \(after.events.map(\.text))")
+
+        // A deep look right after a save: 기록 opened after the list.
+        let long = folder.appendingPathComponent("b.jsonl"), deep = ActivityEvents(cacheURL: cache)
+        try! Data((String(repeating: String(repeating: "x", count: 1023) + "\n", count: 21 << 10)).utf8).write(to: long)
+        write([user("끝 말")], to: long)
+        let one: [ActivityEvents.Session] = [.init(id: "claude:b", agent: .claude, title: "b", source: .claude(long))]
+        await deep.keepFile(true)
+        _ = await deep.read(one)
+        let shallow = saved()
+        _ = await deep.read(one, history: true)
+        precondition(!shallow.isEmpty && saved() != shallow, "what took long to read is written at once")
     }
 
     static func history() async {

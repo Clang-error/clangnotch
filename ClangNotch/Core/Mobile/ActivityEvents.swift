@@ -12,9 +12,13 @@ actor ActivityEvents {
     }
 
     private let cacheURL: URL?
+    /// Only for a paired phone with the link on; the Mac's own 통계 reads from memory.
+    private var keepsFile = false
     private var loadedCache = false
     /// Not written yet: a growing conversation changes it at every look.
     private var unsaved = false
+    /// The read took long: a conversation from its start, or further back.
+    private var isCostly = false
     private var savedAt = Date.distantPast
     static let saveGap: TimeInterval = 5 * 60
 
@@ -91,30 +95,30 @@ actor ActivityEvents {
     }
 
     private func loadCacheIfNeeded() {
-        guard !loadedCache else { return }
+        guard keepsFile, !loadedCache else { return }
         loadedCache = true
         guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
               let cache = try? JSONDecoder().decode(DiskCache.self, from: data),
               cache.version == DiskCache.currentVersion else { return }
         for entry in cache.entries {
             let url = URL(fileURLWithPath: entry.path)
+            guard logs[url] == nil else { continue }
             logs[url] = Log(reader: CachedReader(events: entry.events, since: entry.readerSince),
                             offset: entry.offset, end: Data(), inode: entry.inode, limit: entry.limit,
                             since: entry.since, changed: entry.changed, frozen: true)
         }
     }
 
-    /// With no phone to read it, nothing of it stays.
-    func forget() {
-        loadedCache = true
-        unsaved = false
-        logs = [:]
-        if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
+    /// Off, nothing of it stays on disk.
+    func keepFile(_ keeps: Bool) {
+        if keeps, !keepsFile, !logs.isEmpty { unsaved = true }
+        keepsFile = keeps
+        if !keeps, let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
     }
 
     /// What is left to write, before the app quits.
     func save(now: Date = Date()) {
-        guard let cacheURL, unsaved else { return }
+        guard let cacheURL, keepsFile, unsaved else { return }
         unsaved = false
         savedAt = now
         let entries = logs.map { url, log in
@@ -150,7 +154,8 @@ actor ActivityEvents {
         let beforeCount = logs.count
         logs = logs.filter { files.contains($0.key) }
         if logs.count != beforeCount { unsaved = true }
-        if now.timeIntervalSince(savedAt) >= Self.saveGap { save(now: now) }
+        if isCostly || now.timeIntervalSince(savedAt) >= Self.saveGap { save(now: now) }
+        isCostly = false
         reading.events.sort(by: Self.newer)
         return reading
     }
@@ -218,6 +223,7 @@ actor ActivityEvents {
         if let known, !known.frozen, Self.bytes(handle, before: known.offset) == known.end {
             log = known
         } else {
+            isCostly = true
             log = Log(reader: fresh, inode: inode, limit: limit, since: .distantPast)
             cut = size > limit
             log.offset = cut ? size - limit : 0
@@ -279,6 +285,7 @@ actor ActivityEvents {
         if let known, known.inode == inode, known.offset == size, known.changed == changed, known.reaches(limit) { return known }
         // Met half-written: what was read before stands until the next look.
         guard let steps = Self.steps(file, size: size, limit: limit), let first = steps.first else { return known }
+        if known?.inode != inode || known?.reaches(limit) != true { isCostly = true }
         var reader = GeminiActivityReader()
         for (step, at) in steps { reader.read(step, at: at) }
         // Without its first steps the file can't say what came before.
