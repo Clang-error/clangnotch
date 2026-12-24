@@ -15,7 +15,7 @@ Needs ClangNotch 2.0.2 or later on the Mac, and [Tailscale](https://tailscale.co
 On the Mac, open ClangNotch's **Settings → Mobile → Mobile app → Add device**. A QR code shows; scan it with the iPhone app, or paste its link.
 
 <p align="center">
-  <img src="assets/mobile/en-0-pairing-1218.webp" width="30%" alt="The iPhone app's pairing screen">
+  <img src="assets/mobile/en-0-pairing-1224.webp" width="30%" alt="The iPhone app's pairing screen">
 </p>
 
 ## Agents
@@ -25,9 +25,9 @@ On the Mac, open ClangNotch's **Settings → Mobile → Mobile app → Add devic
 Each agent has its own page with its limits and where they're heading by the reset, its sessions, its tokens (last day, 30 days, all time) and its activity by day or week.
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="All: three agents' limits and their sessions">
-  <img src="assets/mobile/en-2-claude-1218.webp" width="30%" alt="The Claude page: limits, sessions, tokens">
-  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
+  <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="Sessions: three agents' limits, needs-you card, and active sessions">
+  <img src="assets/mobile/en-2-history-1224.webp" width="30%" alt="History: work grouped by session and day">
+  <img src="assets/mobile/en-3-stats-1224.webp" width="30%" alt="Stats: daily summary, token trend, and agent share">
 </p>
 
 The last reading stays on the iPhone, so the app shows it at once when it opens and updates as the Mac answers.
@@ -39,8 +39,8 @@ Tap a session to read its conversation: your prompts, the agent's replies, and e
 When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex.
 
 <p align="center">
-  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="A session's conversation: prompts, replies and folded tools">
-  <img src="assets/mobile/en-8-answer-1218.webp" width="30%" alt="A waiting question with options to pick">
+  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="A session's conversation: prompts, replies, folded tools, and message box">
+  <img src="assets/mobile/en-8-answer-1224.webp" width="30%" alt="A waiting question with changed files and options to pick">
 </p>
 
 ## Messages
@@ -49,9 +49,22 @@ Type in a session's message box to send it to Claude Code or Codex on the Mac, w
 
 On the iPad, you can split the screen into up to 4 conversations.
 
+<p align="center">
+  <img src="assets/mobile/en-ipad-sessions-1224.webp" width="48%" alt="iPad mini: sessions, limits, and active agents">
+  <img src="assets/mobile/en-ipad-stats-1224.webp" width="48%" alt="iPad mini: daily summary, token trend, agent share, and heatmap">
+</p>
+
+<p align="center">
+  <img src="assets/mobile/en-ipad-split-1224.webp" width="68%" alt="iPad mini: split view with three conversations side by side">
+</p>
+
 ## Approvals
 
 Commands waiting for approval and held security alerts show on the iPhone too, to allow or deny. A risky command opens in full first and asks for Face ID once. Turn on **Command approval in the mobile app** in the Mac's Settings → Mobile; it's off by default. Needs ClangNotch 2.3.0 or later on the Mac.
+
+<p align="center">
+  <img src="assets/mobile/en-9-approval-1224.webp" width="30%" alt="A risky command held before running, with full command view and block/allow controls">
+</p>
 
 ## Sessions and history
 
@@ -76,8 +89,8 @@ Claude Code takes messages once started in a new zsh tab, except inside tmux.
 **Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards. **Volume** sets each app's volume on the Mac and controls the Mac's media player. **Scripts** runs the Mac's Tray scripts.
 
 <p align="center">
-  <img src="assets/mobile/en-4-network-1218.webp" width="30%" alt="Network: data by app on Wi-Fi">
-  <img src="assets/mobile/en-5-battery-1218.webp" width="30%" alt="Battery: the Mac and other devices">
+  <img src="assets/mobile/en-4-network-1224.webp" width="30%" alt="Network: data by app on Wi-Fi">
+  <img src="assets/mobile/en-5-battery-1224.webp" width="30%" alt="Battery: the Mac and other devices">
 </p>
 
 ## Dynamic Island and Lock Screen
@@ -85,7 +98,7 @@ Claude Code takes messages once started in a new zsh tab, except inside tmux.
 At rest the island shows each agent's limit; at work, who's working and for how long; and a count when questions wait for you. The Lock Screen shows the same with the Mac's battery.
 
 <p align="center">
-  <img src="assets/mobile/en-6-island-1213.webp" width="90%" alt="The Dynamic Island at rest, at work and waiting, and the Lock Screen at work and idle">
+  <img src="assets/mobile/en-6-island-1224.webp" width="90%" alt="The Dynamic Island at rest, at work and waiting, and the Lock Screen at work and finished today">
 </p>
 
 When a session finishes, the island shows that agent and a check. The island, the Lock Screen and limit reset alerts keep up with the app closed too: the pushes pass through a relay that stores nothing, which the Mac asks you to allow when you add the device.

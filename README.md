@@ -154,9 +154,14 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 Your Mac's sessions, limits, and token usage on your iPhone and iPad, paired via QR code over Tailscale. Open a session to read its conversation, answer its questions, or send it a message with photos. Approve or deny commands without going back to your Mac. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations, 2.3.0 for messages and approvals).
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="The iPhone app's All page: limits and sessions for all three agents">
-  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="The Gemini page: limits, sessions, tokens and activity">
-  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="A session's conversation: prompts, replies, and collapsed tool calls">
+  <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="Sessions tab: limits, needs-you card, and active sessions">
+  <img src="assets/mobile/en-3-stats-1224.webp" width="30%" alt="Stats tab: daily summary, token trend, and agent share">
+  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="A session's conversation: prompts, replies, folded tools, and message box">
+</p>
+
+<p align="center">
+  <img src="assets/mobile/en-ipad-sessions-1224.webp" width="47%" alt="iPad mini: sessions, limits, and active agents in landscape">
+  <img src="assets/mobile/en-ipad-stats-1224.webp" width="47%" alt="iPad mini: daily summary, token trend, agent share, and activity heatmap">
 </p>
 
 [Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)

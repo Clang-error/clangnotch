@@ -152,9 +152,14 @@
 맥의 세션, 한도, 토큰을 아이폰과 아이패드에서 확인합니다. Tailscale을 통해 QR 코드로 연결하고, 세션을 열어 대화를 읽고, 질문에 답하고, 사진과 함께 메시지를 보낼 수 있습니다. 맥으로 돌아가지 않아도 명령을 승인하거나 거부할 수 있습니다. 맥에 ClangNotch 2.0.2 이상(대화 보기는 2.1.0, 메시지와 승인은 2.3.0 이상)이 필요합니다.
 
 <p align="center">
-  <img src="assets/mobile/ko-1-overview-1218.webp" width="30%" alt="아이폰 앱의 전체 페이지: 세 에이전트의 한도와 세션">
-  <img src="assets/mobile/ko-3-gemini-1218.webp" width="30%" alt="Gemini 페이지: 한도, 세션, 토큰, 작업량">
-  <img src="assets/mobile/ko-7-conversation-1218.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 접힌 도구 호출">
+  <img src="assets/mobile/ko-1-overview-1224.webp" width="30%" alt="세션 탭: 에이전트 한도, 확인 필요, 작업 중인 세션">
+  <img src="assets/mobile/ko-3-stats-1224.webp" width="30%" alt="통계 탭: 오늘 요약, 토큰 사용 추이, 에이전트별 비중">
+  <img src="assets/mobile/ko-7-conversation-1224.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 도구 호출, 메시지 입력">
+</p>
+
+<p align="center">
+  <img src="assets/mobile/ko-ipad-sessions-1224.webp" width="47%" alt="아이패드 미니 가로 화면: 세션, 한도, 작업 중인 에이전트">
+  <img src="assets/mobile/ko-ipad-stats-1224.webp" width="47%" alt="아이패드 미니 가로 화면: 오늘 요약, 토큰 추이, 에이전트별 비중, 활동 히트맵">
 </p>
 
 [TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 자세히](MOBILE.ko.md) · [개인정보 처리방침](PRIVACY.ko.md)

@@ -158,9 +158,14 @@ Mac 电量分别降至 20% 和 10% 时，也会以同样方式弹出低电量下
 通过 Tailscale 扫码配对，在 iPhone 和 iPad 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容、回答问题，或发送带照片的消息。无需回到 Mac 前即可批准或拒绝命令。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上，发送消息和命令审批需 2.3.0 及以上）。
 
 <p align="center">
-  <img src="assets/mobile/en-1-overview-1218.webp" width="30%" alt="iPhone 端的 All 总览页：三个 Agent 的额度与会话">
-  <img src="assets/mobile/en-3-gemini-1218.webp" width="30%" alt="Gemini 详情页：额度、会话、Token 用量与活跃记录">
-  <img src="assets/mobile/en-7-conversation-1218.webp" width="30%" alt="会话详情页：提示词、回复以及折叠展示的工具调用">
+  <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="会话页：三个 Agent 的额度、待确认与进行中的会话">
+  <img src="assets/mobile/en-3-stats-1224.webp" width="30%" alt="统计页：今日概览、Token 趋势与 Agent 占比">
+  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="会话详情页：提示词、回复、折叠的工具调用与消息输入框">
+</p>
+
+<p align="center">
+  <img src="assets/mobile/en-ipad-sessions-1224.webp" width="47%" alt="iPad mini 横屏：会话、额度与进行中的 Agent">
+  <img src="assets/mobile/en-ipad-stats-1224.webp" width="47%" alt="iPad mini 横屏：今日概览、Token 趋势、Agent 占比与活跃热力图">
 </p>
 
 [加入 TestFlight 测试](https://testflight.apple.com/join/sAyxH86z) · [了解 iPhone 端详情](MOBILE.md) · [隐私政策](PRIVACY.md)
