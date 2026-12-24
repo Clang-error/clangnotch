@@ -326,8 +326,7 @@ struct PermissionDropdownView: View {
                         .padding(.top, 2)
                 } else {
                     Button(action: onExpand) {
-                        Text(L("… \(text.lines.count > 1 ? "\(text.lines.count)줄" : "\(text.full.count)자") 전체 보기",
-                               "… Show all \(text.lines.count > 1 ? "\(text.lines.count) lines" : "\(text.full.count) chars")"))
+                        Text(showAllTitle(lines: text.lines.count, characters: text.full.count))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(NotchPalette.ink.opacity(0.7))
                             .padding(.top, 2)
@@ -338,6 +337,11 @@ struct PermissionDropdownView: View {
             }
         }
     }
+}
+
+private func showAllTitle(lines: Int, characters: Int) -> String {
+    let size = lines > 1 ? L("\(lines)줄", "\(lines) lines") : L("\(characters)자", "\(characters) chars")
+    return L("… \(size) 전체 보기", "… Show all \(size)")
 }
 
 /// 다음 단계 드롭다운: the Claude desktop app's next-step box. Its buttons are labels
@@ -662,8 +666,7 @@ private struct SecurityEvidenceBox: View {
                         Button(action: onToggle) {
                             Text(expanded
                                  ? L("접기", "Collapse")
-                                 : L("… \(lines.count > 1 ? "\(lines.count)줄" : "\(text.full.count)자") 전체 보기",
-                                     "… Show all \(lines.count > 1 ? "\(lines.count) lines" : "\(text.full.count) chars")"))
+                                 : showAllTitle(lines: lines.count, characters: text.full.count))
                                 .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .semibold))
                                 .foregroundColor(collapsedLines == 2 ? accent : NotchPalette.ink.opacity(0.7))
                         }

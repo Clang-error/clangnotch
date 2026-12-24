@@ -119,7 +119,7 @@ struct NetworkView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Label(L("SKT 공유 데이터", "SKT shared data"), systemImage: "personalhotspot").labelText()
             HStack(alignment: .firstTextBaseline) {
-                Text(L(String(format: "%.2fGB 남음", share.remainingGB), String(format: "%.2f GB left", share.remainingGB)))
+                Text(L("\(gigabytes(share.remainingGB))GB 남음", "\(gigabytes(share.remainingGB)) GB left"))
                     .font(TextStep.figure)
                     .monospacedDigit()
                     .foregroundStyle(tint)
@@ -138,7 +138,7 @@ struct NetworkView: View {
             .frame(height: 9)
             .padding(.vertical, 12)
             HStack(spacing: 4) {
-                Text(L(String(format: "%.2fGB 사용", share.usedGB), String(format: "%.2f GB used", share.usedGB)))
+                Text(L("\(gigabytes(share.usedGB))GB 사용", "\(gigabytes(share.usedGB)) GB used"))
                 Spacer(minLength: 6)
                 Text(share.fetchedAt, style: .time)
                 Text(L("조회", "checked"))
@@ -215,6 +215,8 @@ struct NetworkView: View {
         }
     }
 }
+
+private func gigabytes(_ value: Double) -> String { String(format: "%.2f", value) }
 
 /// The apps side by side in one bar, widest first, each a shade of the ink.
 private struct StackedBar: View {

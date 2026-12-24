@@ -907,7 +907,10 @@ private struct TrayOutputPane: View {
     }
 
     static func duration(_ seconds: TimeInterval) -> String {
-        if seconds < 10 { return L(String(format: "%.1f초", seconds), String(format: "%.1f s", seconds)) }
+        if seconds < 10 {
+            let tenths = String(format: "%.1f", seconds)
+            return L("\(tenths)초", "\(tenths) s")
+        }
         let whole = Int(seconds.rounded())
         if whole < 60 { return L("\(whole)초", "\(whole) s") }
         return L("\(whole / 60)분 \(whole % 60)초", "\(whole / 60)m \(whole % 60)s")

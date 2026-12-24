@@ -1,15 +1,6 @@
 import Foundation
 
-/// Simplified Chinese is looked up by the English text; what has no translation stays English.
-func L(_ korean: String, _ english: String) -> String {
-    switch appLanguage {
-    case "ko": return korean
-    case "zh-Hans":
-        guard let chinese = SimplifiedChinese.strings[english], !chinese.isEmpty else { return english }
-        return chinese
-    default: return english
-    }
-}
+var chineseTexts: [String: String] { SimplifiedChinese.strings }
 
 /// "ko", "en" or "zh-Hans". Reads UserDefaults directly so it also works off the main actor.
 var appLanguage: String {

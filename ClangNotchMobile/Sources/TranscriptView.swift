@@ -174,7 +174,7 @@ struct TranscriptView: View {
             Button(L("취소", "Cancel"), role: .cancel) {}
         } message: {
             Text(L("\(name ?? agent?.name ?? "") 세션에 Esc를 보냄. 터미널은 그대로 유지됨.",
-                   "Sends Esc to \(name ?? agent?.name ?? "the session"). Its terminal stays open."))
+                   "Sends Esc to \(name ?? agent?.name ?? L("이 세션", "the session")). Its terminal stays open."))
         }
         .task(id: stopNote) {
             guard stopNote != nil else { return }

@@ -864,7 +864,7 @@ private struct HourCard: View {
                     .frame(width: width, height: height)
                     .position(x: x, y: plot - height / 2)
                 if hour % 4 == 0 {
-                    Text(L("\(hour)시", "\(hour)h"))
+                    Text(L("\(hour)시", "\(hour)\(L("시", "h"))"))
                         .support()
                         .monospacedDigit()
                         .fixedSize()

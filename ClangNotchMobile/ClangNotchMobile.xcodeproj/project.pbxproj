@@ -10,7 +10,9 @@
 		C0DE00000000000000000024 /* AgentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000022 /* AgentActivity.swift */; };
 		C0DE00000000000000000025 /* AgentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000022 /* AgentActivity.swift */; };
 		C0DE00000000000000000035 /* StatePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000034 /* StatePalette.swift */; };
+		C0DE00000000000000000041 /* EnglishText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000040 /* EnglishText.swift */; };
 		C0DE00000000000000000036 /* StatePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000034 /* StatePalette.swift */; };
+		C0DE00000000000000000042 /* EnglishText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000040 /* EnglishText.swift */; };
 		C0DE00000000000000000026 /* ClangNotchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000021 /* ClangNotchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C0DE00000000000000000003 /* MobileWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000002 /* MobileWire.swift */; };
 /* End PBXBuildFile section */
@@ -43,6 +45,7 @@
 		C0DE00000000000000000021 /* ClangNotchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClangNotchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DE00000000000000000022 /* AgentActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AgentActivity.swift; path = Shared/AgentActivity.swift; sourceTree = SOURCE_ROOT; };
 		C0DE00000000000000000034 /* StatePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StatePalette.swift; path = Shared/StatePalette.swift; sourceTree = SOURCE_ROOT; };
+		C0DE00000000000000000040 /* EnglishText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnglishText.swift; path = ../ClangNotch/Shared/EnglishText.swift; sourceTree = SOURCE_ROOT; };
 		C0DE00000000000000000031 /* WidgetsInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = WidgetsInfo.plist; sourceTree = "<group>"; };
 		C0DE00000000000000000033 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 		C0DE00000000000000000032 /* ClangNotchMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ClangNotchMobile.entitlements; sourceTree = "<group>"; };
@@ -111,6 +114,7 @@
 				C0DE00000000000000000002 /* MobileWire.swift */,
 				C0DE00000000000000000022 /* AgentActivity.swift */,
 				C0DE00000000000000000034 /* StatePalette.swift */,
+				C0DE00000000000000000040 /* EnglishText.swift */,
 			);
 			name = Shared;
 			sourceTree = "<group>";
@@ -223,6 +227,7 @@
 				C0DE00000000000000000003 /* MobileWire.swift in Sources */,
 				C0DE00000000000000000024 /* AgentActivity.swift in Sources */,
 				C0DE00000000000000000035 /* StatePalette.swift in Sources */,
+				C0DE00000000000000000041 /* EnglishText.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -232,6 +237,7 @@
 			files = (
 				C0DE00000000000000000025 /* AgentActivity.swift in Sources */,
 				C0DE00000000000000000036 /* StatePalette.swift in Sources */,
+				C0DE00000000000000000042 /* EnglishText.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

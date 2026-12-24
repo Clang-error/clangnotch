@@ -28,7 +28,7 @@ struct TWorldUsageView: View {
             }
             if let balance = session.balance {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(L(String(format: "%.2f GB 남음", balance.remainingGB), String(format: "%.2f GB left", balance.remainingGB)))
+                    Text(L("\(gigabytes(balance.remainingGB)) GB 남음", "\(gigabytes(balance.remainingGB)) GB left"))
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(remainingColor(balance.remainingFraction))
                     Spacer(minLength: 4)
@@ -48,7 +48,7 @@ struct TWorldUsageView: View {
                 }
                 .frame(height: 4)
                 HStack(spacing: 4) {
-                    Text(L(String(format: "%.2f GB 사용", balance.usedGB), String(format: "%.2f GB used", balance.usedGB)))
+                    Text(L("\(gigabytes(balance.usedGB)) GB 사용", "\(gigabytes(balance.usedGB)) GB used"))
                     Spacer()
                     Text(balance.fetchedAt, style: .time)
                     Text(session.nextAutoRefresh == nil ? L("조회", "checked") : L("조회,", "checked,"))
@@ -105,6 +105,8 @@ struct TWorldUsageView: View {
         }
     }
 }
+
+private func gigabytes(_ value: Double) -> String { String(format: "%.2f", value) }
 
 struct TWorldSettingsView: View {
     @ObservedObject private var settings = AppSettings.shared

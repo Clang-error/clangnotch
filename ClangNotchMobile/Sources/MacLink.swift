@@ -4,22 +4,14 @@ import Observation
 import Security
 import UIKit
 
-private let mobileLanguage: String = {
+let appLanguage: String = {
     let tag = (Locale.preferredLanguages.first ?? "en") + "-"
     if tag.hasPrefix("ko-") { return "ko" }
     if ["zh-Hans-", "zh-CN-", "zh-SG-"].contains(where: tag.hasPrefix) { return "zh-Hans" }
     return "en"
 }()
 
-func L(_ korean: String, _ english: String) -> String {
-    switch mobileLanguage {
-    case "ko": return korean
-    case "zh-Hans":
-        guard let chinese = MobileSimplifiedChinese.strings[english], !chinese.isEmpty else { return english }
-        return chinese
-    default: return english
-    }
-}
+var chineseTexts: [String: String] { MobileSimplifiedChinese.strings }
 
 /// The paired Mac (`MobileWire`). The token stays in this app's Keychain; the Mac's address and
 /// name in UserDefaults.

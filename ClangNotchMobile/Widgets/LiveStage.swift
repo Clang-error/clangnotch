@@ -172,28 +172,11 @@ func sessionsText(_ count: Int) -> String {
     L("세션 \(count)개", count == 1 ? "1 session" : "\(count) sessions")
 }
 
-let widgetLanguage: String = {
+let appLanguage: String = {
     let tag = (Locale.preferredLanguages.first ?? "en") + "-"
     if tag.hasPrefix("ko-") { return "ko" }
     if ["zh-Hans-", "zh-CN-", "zh-SG-"].contains(where: tag.hasPrefix) { return "zh-Hans" }
     return "en"
 }()
 
-private let widgetSimplifiedChinese: [String: String] = [
-    "5-hour limit": "5 小时限额",
-    "Idle": "空闲",
-    "Last finished ": "上次完成 · ",
-    "Limits": "限额",
-    "Mac not answering": "Mac 无响应",
-    "Weekly limit": "每周限额",
-]
-
-func L(_ korean: String, _ english: String) -> String {
-    switch widgetLanguage {
-    case "ko": return korean
-    case "zh-Hans":
-        guard let chinese = widgetSimplifiedChinese[english], !chinese.isEmpty else { return english }
-        return chinese
-    default: return english
-    }
-}
+var chineseTexts: [String: String] { WidgetSimplifiedChinese.strings }

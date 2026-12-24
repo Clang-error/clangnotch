@@ -165,7 +165,7 @@ checks = [
      "import AppKit\nfinal class NotchPanel: NSWindow {}\n"),
     ("MonthNameChecks", ["ClangNotch/Views/Notch/MonthName.swift"],
      "func L(_ korean: String, _ english: String) -> String { appSpeaksEnglish ? english : korean }\n"),
-    ("LocalizeChecks", ["ClangNotch/Shared/Localize.swift", "ClangNotch/Shared/SimplifiedChinese.swift"], ""),
+    ("LocalizeChecks", ["ClangNotch/Shared/Localize.swift", "ClangNotch/Shared/EnglishText.swift", "ClangNotch/Shared/SimplifiedChinese.swift"], ""),
     ("BackgroundShellChecks", ["ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("HookHTTPServerChecks", ["ClangNotch/Shared/Hooks/HookRequest.swift"], ""),

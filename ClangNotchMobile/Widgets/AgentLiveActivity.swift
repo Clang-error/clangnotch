@@ -229,7 +229,7 @@ private struct WorkSummary: View {
             }
         } else if rests, let last = state.lastDone {
             FinishedAgo(date: Date(timeIntervalSince1970: TimeInterval(last)))
-                .environment(\.locale, Locale(identifier: widgetLanguage))
+                .environment(\.locale, Locale(identifier: appLanguage))
         }
     }
 
