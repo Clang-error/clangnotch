@@ -2,6 +2,30 @@
 
 import Foundation
 import Combine
+import Network
+
+/// How much one test may move.
+struct SpeedTestBudget: Equatable {
+    static let uploadProbeBytes = 2 * 1024 * 1024
+
+    let downloadBytes: Int
+    /// The download ends at its bytes or this, whichever comes first.
+    let downloadCap: TimeInterval
+    let uploadSeconds: Double
+    let uploadMaxBytes: Int
+
+    /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for just under it.
+    static let full = SpeedTestBudget(downloadBytes: 99_000_000, downloadCap: 8, uploadSeconds: 6, uploadMaxBytes: 64 * 1024 * 1024)
+    /// For a data allowance. A download shorter than `SpeedProbe.shortestDownload` is no
+    /// measurement, so its bytes still have to last that long on a fast 5G link.
+    static let metered = SpeedTestBudget(downloadBytes: 25_000_000, downloadCap: 4, uploadSeconds: 3, uploadMaxBytes: 10 * 1024 * 1024)
+
+    static func pick(hotspot: Bool, expensive: Bool) -> SpeedTestBudget { hotspot || expensive ? .metered : .full }
+
+    func uploadBytes(probedMbps: Double) -> Int {
+        min(max(Int(probedMbps * 1_000_000 / 8 * uploadSeconds), Self.uploadProbeBytes), uploadMaxBytes)
+    }
+}
 
 enum SpeedTestPhase {
     case idle
@@ -27,14 +51,8 @@ final class SpeedTestManager: ObservableObject {
     /// The Cloudflare data centre that answers (its airport code, "ICN"), from the `colo` header.
     @Published private(set) var server: String?
 
-    /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for just under it.
-    private let downloadURL = URL(string: "https://speed.cloudflare.com/__down?bytes=99000000")!
     private let uploadURL = URL(string: "https://speed.cloudflare.com/__up")!
     private let pingURL = URL(string: "https://speed.cloudflare.com/__down?bytes=0")!
-    private let uploadProbeBytes = 2 * 1024 * 1024
-
-    /// The download ends at its byte budget or this cap, whichever comes first.
-    private let downloadCap: TimeInterval = 8
 
     private let resultLifetime: TimeInterval = 5 * 60
 
@@ -75,6 +93,7 @@ final class SpeedTestManager: ObservableObject {
 
     private func run() async {
         phase = .ping
+        let budget = await Self.budget()
         latencyMs = await measureLatency()
         guard !Task.isCancelled else { return }
         guard latencyMs != nil else {
@@ -83,12 +102,13 @@ final class SpeedTestManager: ObservableObject {
         }
 
         phase = .download
-        downloadMbps = await measure(request: URLRequest(url: downloadURL), body: nil, cap: downloadCap)
+        let download = URL(string: "https://speed.cloudflare.com/__down?bytes=\(budget.downloadBytes)")!
+        downloadMbps = await measure(request: URLRequest(url: download), body: nil, cap: budget.downloadCap)
         guard !Task.isCancelled else { return }
         liveMbps = 0
 
         phase = .upload
-        uploadMbps = await measureUpload()
+        uploadMbps = await measureUpload(budget)
         guard !Task.isCancelled else { return }
         liveMbps = 0
 
@@ -99,6 +119,18 @@ final class SpeedTestManager: ObservableObject {
             phase = .finished
             scheduleClear()
         }
+    }
+
+    private static func budget() async -> SpeedTestBudget {
+        let paths = AsyncStream<Bool> { found in
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { found.yield($0.isExpensive); found.finish() }
+            found.onTermination = { _ in monitor.cancel() }
+            monitor.start(queue: .global(qos: .userInitiated))
+        }
+        let expensive = await paths.first { _ in true } ?? false
+        NetworkInfoManager.shared.refresh()
+        return .pick(hotspot: AppSettings.shared.isTetherHotspot(NetworkInfoManager.shared.ssid), expensive: expensive)
     }
 
     private func fail(_ message: String) {
@@ -125,13 +157,11 @@ final class SpeedTestManager: ObservableObject {
     /// Timed to the server's acknowledgement, not the last byte handed to the socket: the kernel
     /// accepts megabytes before they reach the wire, which reports roughly double the real rate.
     /// So the payload has to fit the link, and a short probe sizes the real one.
-    private func measureUpload() async -> Double? {
-        guard let probed = await upload(bytes: uploadProbeBytes, cap: 20) else { return nil }
+    private func measureUpload(_ budget: SpeedTestBudget) async -> Double? {
+        guard let probed = await upload(bytes: SpeedTestBudget.uploadProbeBytes, cap: 20) else { return nil }
         guard !Task.isCancelled else { return probed }
 
-        let target = Int(probed * 1_000_000 / 8 * 6)   // ~6 seconds' worth
-        let size = min(max(target, uploadProbeBytes), 64 * 1024 * 1024)
-        return await upload(bytes: size, cap: 30) ?? probed
+        return await upload(bytes: budget.uploadBytes(probedMbps: probed), cap: 30) ?? probed
     }
 
     private func upload(bytes: Int, cap: TimeInterval) async -> Double? {
@@ -194,6 +224,7 @@ final class SpeedTestManager: ObservableObject {
 /// One timed transfer. The counters are only touched on URLSession's single-width delegate
 /// queue; the lock guards what `stop()` reaches from the cancelling side.
 final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let shortestDownload: TimeInterval = 0.3
     private let onProgress: @Sendable (Double) -> Void
     private let lock = NSLock()
     private var session: URLSession!
@@ -310,7 +341,7 @@ final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let elapsed = (endsAtCompletion ? CFAbsoluteTimeGetCurrent() : lastByteAt) - startedAt
         let accepted = (task.response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
         let usable = accepted && startedAt > 0 && bytes > 0
-            && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > 0.3)
+            && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > Self.shortestDownload)
         let result: Double? = usable ? Double(bytes) * 8 / elapsed / 1_000_000 : nil
 
         let cont = continuation

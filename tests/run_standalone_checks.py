@@ -90,7 +90,9 @@ checks = [
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("BatteryChecks", ["ClangNotch/Core/Battery/MacEnergyMode.swift", "ClangNotch/Core/Battery/SMCReader.swift",
                        "ClangNotch/Core/Battery/LowBatteryNotices.swift", "ClangNotch/Core/Battery/DisconnectedLevels.swift"], L),
-    ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO),
+    ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO
+     + "@MainActor final class AppSettings { static let shared = AppSettings(); func isTetherHotspot(_ ssid: String?) -> Bool { false } }\n"
+     + "@MainActor final class NetworkInfoManager { static let shared = NetworkInfoManager(); let ssid: String? = nil; func refresh() {} }\n"),
     ("TetherChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/AppUsageStore.swift",
                       "ClangNotch/Core/Network/TetherPlaceMonitor.swift"], TETHER),
     ("AppUsageStoreChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/AppUsageStore.swift",

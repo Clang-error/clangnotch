@@ -56,7 +56,21 @@ struct SpeedTestChecks {
         await SpeedProbe { _ in }.run(request: URLRequest(url: serve(status: status, chunks: chunks)), body: nil, cap: cap)
     }
 
+    static func budgets() {
+        precondition(SpeedTestBudget.pick(hotspot: false, expensive: false) == .full)
+        let metered = SpeedTestBudget.pick(hotspot: true, expensive: false)
+        precondition(metered == .metered && SpeedTestBudget.pick(hotspot: false, expensive: true) == .metered)
+
+        let most = metered.downloadBytes + SpeedTestBudget.uploadProbeBytes + metered.uploadBytes(probedMbps: 10_000)
+        precondition(most < 40_000_000, "a test on a hotspot may take \(most) bytes")
+        precondition(Double(metered.downloadBytes) * 8 / 600_000_000 > SpeedProbe.shortestDownload,
+                     "a 600 Mbps hotspot would end the download too soon to measure")
+        precondition(metered.uploadBytes(probedMbps: 0.1) == SpeedTestBudget.uploadProbeBytes)
+        precondition(SpeedTestBudget.full.uploadBytes(probedMbps: 40) == 30_000_000)
+    }
+
     static func main() async {
+        budgets()
         let taken = await upload(status: 200)
         precondition(taken ?? 0 > 0, "An upload the server took")
         for status in [403, 429, 500] {
