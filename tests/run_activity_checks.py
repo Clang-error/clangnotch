@@ -631,6 +631,12 @@ swift += '''}
         c.handleNotificationHook(transcriptPath: "/test.jsonl", notificationType: "elicitation_dialog")
         precondition(c.state.isAwaitingInput && !c.state.needsPermission, "MCP input is a question rather than an approval")
         precondition(c.state.pendingInputRequests.first?.questions.isEmpty == true, "A notification without question text must not invent content")
+        c.sessionJSONLPaths["t"] = "/other.jsonl"
+        c.sessionStates["t"] = ClaudeCodeState()
+        c.handleNotificationHook(transcriptPath: "/other.jsonl", notificationType: "elicitation_dialog")
+        precondition(Set(c.sessionStates.values.flatMap { $0.pendingInputRequests.map(\\.id) }) == ["notification:s", "notification:t"], "Two sessions' notifications are two questions")
+        c.sessionStates["t"] = nil
+        c.sessionJSONLPaths["t"] = nil
         c.parseMessageForSession(["role":"user", "content":"답변"], sessionId:"s")
         precondition(!c.state.isAwaitingInput)
 

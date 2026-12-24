@@ -1336,7 +1336,7 @@ final class ClaudeCodeManager: ObservableObject {
         guard !sessionState.isAwaitingInput else { return }
 
         if notificationType != "permission_prompt" {
-            let id = sessionState.activeTools.first?.id ?? "notification"
+            let id = sessionState.activeTools.first?.id ?? ClaudeInputRequest.notificationID(session: sessionId)
             sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil, askedAt: Date()))
             sessionStates[sessionId] = sessionState
             syncStateIfSelected(sessionId)
@@ -1601,7 +1601,7 @@ final class ClaudeCodeManager: ObservableObject {
         // sends PostToolUse, so this can't wait for the tool's own end). Not another tool's
         // event while the host's registry still says `waiting`: `Resumed` comes after that.
         if event != "Notification" {
-            sessionState.pendingInputRequests.removeAll { $0.id == "notification" }
+            sessionState.pendingInputRequests.removeAll(where: \.isNotification)
             let isToolEvent = ["PreToolUse", "PostToolUse", "PostToolUseFailure"].contains(event)
             if !isToolEvent || !remoteRegistry.values.contains(where: { $0.conversation == conversationId && $0.waiting != nil }) {
                 sessionState.needsPermission = false
@@ -1686,7 +1686,7 @@ final class ClaudeCodeManager: ObservableObject {
                   Self.attentionNotificationTypes.contains(type) else { return }
             if sessionState.isAwaitingInput { break }
             if type != "permission_prompt" {
-                let id = sessionState.activeTools.first?.id ?? "notification"
+                let id = sessionState.activeTools.first?.id ?? ClaudeInputRequest.notificationID(session: session.id)
                 sessionState.pendingInputRequests.append(ClaudeInputRequest(id: id, input: nil, askedAt: Date()))
                 break
             }

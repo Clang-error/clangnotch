@@ -231,6 +231,10 @@ struct ClaudeInputRequest: Identifiable, Equatable {
     var isWrapUp = false
     var recap: String?
 
+    /// Told of by a Notification hook alone, with no tool call to take an id from.
+    var isNotification: Bool { id.hasPrefix("notification") }
+    static func notificationID(session: String) -> String { "notification:" + session }
+
     /// nil for a plain recap.
     static func wrapUp(id: String, input: Any?, askedAt: Date = .distantPast) -> ClaudeInputRequest? {
         // Most boxes with a question carry no `blocked` at all; only `ask` marks one.

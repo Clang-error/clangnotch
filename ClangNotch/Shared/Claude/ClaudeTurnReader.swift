@@ -50,7 +50,7 @@ struct ClaudeTurnReader {
 
         if let model = message["model"] as? String, !model.hasPrefix("<") { state.model = model }
         if role == "user" || role == "assistant", !ClaudeTranscriptLine.isLocalCommand(message) {
-            state.pendingInputRequests.removeAll { $0.id == "notification" }
+            state.pendingInputRequests.removeAll(where: \.isNotification)
             // Dated by the line, so an old line read again neither stretches the idle time nor
             // starts a turn of its own.
             state.lastUpdateTime = at
