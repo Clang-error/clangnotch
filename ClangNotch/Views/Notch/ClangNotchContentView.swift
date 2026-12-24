@@ -359,16 +359,20 @@ struct ClangNotchContentView: View {
             : geminiStates.values.filter(\.isActive).count + geminiManager.workingSubagents.count
     }
 
+    private func showsSource(_ agent: PermissionRequestItem.Agent) -> Bool {
+        switch agent {
+        case .claude: settings.showSourceClaudeCode
+        case .codex: settings.showSourceCodex
+        case .gemini: settings.showSourceGemini
+        }
+    }
+
     private var chatQuestions: [ChatQuestionCenter.Item] {
         guard settings.detectChatQuestions else { return [] }
         let hidden = hiddenSessions
         return chatQuestionCenter.items.filter { item in
             guard !hidden.contains(item.sessionId) else { return false }
-            switch item.agent {
-            case .claude: return settings.showSourceClaudeCode
-            case .codex: return settings.showSourceCodex
-            case .gemini: return settings.showSourceGemini
-            }
+            return showsSource(item.agent)
         }
     }
 
@@ -383,11 +387,7 @@ struct ClangNotchContentView: View {
         let hidden = hiddenSessions
         return securityAuditCenter.alerts.filter { alert in
             guard !hidden.contains(alert.sessionId) else { return false }
-            switch alert.agent {
-            case .claude: return settings.showSourceClaudeCode
-            case .codex: return settings.showSourceCodex
-            case .gemini: return settings.showSourceGemini
-            }
+            return showsSource(alert.agent)
         }
     }
 
@@ -955,7 +955,7 @@ struct ClangNotchContentView: View {
             }
             .onReceive(trayManager.$wingRuns) { scriptWingRuns = $0 }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
-                if !doneQueue.isEmpty { dropOpenedFinishes() }
+                if !doneQueue.isEmpty { dropPastFinishes() }
             }
             // Folded by another notice's end, or opened: nothing of it is left on screen.
             .onChange(of: notchVM.notchState) { _, state in
@@ -4496,8 +4496,7 @@ struct ClangNotchContentView: View {
                 if doneNoticeTask == nil || notchHovered { startDoneClock() }
             }
         case .pendingDone:
-            dropOpenedFinishes()
-            doneQueue.dropExpired()
+            dropPastFinishes()
             if let next = doneQueue.next() { showDoneNotice(next) } else { restorePeek() }
         case .answer:
             peekAnswerNotice()
@@ -4640,9 +4639,14 @@ struct ClangNotchContentView: View {
         scheduleDoneNoticeDismiss(after: Double(settings.foldSecondsDone) + Self.peekSettleTime)
     }
 
-    /// The user went to these sessions meanwhile: their finishes are no news.
-    private func dropOpenedFinishes() {
-        doneQueue.drop { $0.agent.map { isSessionAppFrontmost($0.source, $0.turn.sessionId) } ?? false }
+    /// Too old, or of a session the user went to, hid or turned the agent of off meanwhile.
+    private func dropPastFinishes() {
+        doneQueue.dropExpired()
+        doneQueue.drop {
+            guard let done = $0.agent else { return false }
+            return !showsSource(done.source.agent) || HiddenSessions.contains(done.turn.sessionId)
+                || isSessionAppFrontmost(done.source, done.turn.sessionId)
+        }
     }
 
     /// How long a dropdown takes to come all the way down (`notchOpenSpring`); its time to stay
