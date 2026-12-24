@@ -28,9 +28,13 @@ struct S: Hashable {
     var pinnedCard = false     // the player pinned off the notch: its own panel, not a dropdown
     var fold = FoldClear.none  // foldPeek's clear still to run
     var settle = false         // the 400 ms re-drop after the panel closed, still to run
-    var alert = Alert.none     // securityAlertItem
+    var alerts: [String] = []  // security alerts waiting, a held call before one that ran
+    var alertTurns = NoticeTurns()
+    var secItem: String?       // securityAlertItem
     var showSec = false
-    var alertFolded = false    // you folded the alert, or went to its session
+    var heldFolded = false     // you folded the held call, or went to its session
+    var observedFront = false  // the other alert has been the one in front
+    var observedOpen = false   // it came with the panel closed, and you haven't closed it since
     var chats: [String] = []   // chat questions waiting, newest first
     var chatTurns = NoticeTurns()
     var chatItem: String?
@@ -46,8 +50,8 @@ struct S: Hashable {
     var sized: DropdownNotice? // the notice the dropdown was last sized for
 }
 
-/// A held call waits for an answer and ends blocked without one; an observed one already ran.
-enum Alert: Hashable { case none, observed, held }
+/// The call held for an answer, blocked without one; the other alert's call already ran.
+let held = "held", observed = "observed"
 
 enum E: String, CaseIterable {
     case permissionArrives = "a permission request arrives"
@@ -83,7 +87,8 @@ enum E: String, CaseIterable {
     case youCloseDirectly = "you close it by button or shortcut, or a full-screen app hides it"
     case alertObserved = "a security alert comes for a call that ran"
     case alertHeld = "a security alert holds a call"
-    case alertEnds = "the alert is answered or times out"
+    case heldEnds = "the held call is answered or times out"
+    case observedCleared = "you clear the alert of the call that ran"
     case alertFoldedByHand = "you fold the alert"
     case chatArrives = "a reply ends in a question"
     case otherChatArrives = "another session's reply ends in a question"
@@ -109,7 +114,7 @@ extension E {
         case .tetherStarts, .tetherTimesOut: .tether
         case .mediaStarts, .mediaTimesOut, .volumeRowComes, .volumeRowGoes, .mediaPinned, .pinnedCardCloses: .media
         case .songAnswers, .songTimesOut: .song
-        case .alertObserved, .alertHeld, .alertEnds, .alertFoldedByHand: .alert
+        case .alertObserved, .alertHeld, .heldEnds, .observedCleared, .alertFoldedByHand: .alert
         case .chatArrives, .otherChatArrives, .chatCleared, .chatFolded: .chat
         case .answerPicked, .answerArrives, .answerTimesOut, .answerClosed: .answer
         case .testStarts, .testEnds, .speedTimesOut, .speedSafety: .speed
@@ -149,7 +154,9 @@ func collapse(_ s: inout S) {
 
 /// closeNotch()
 func closeNotch(_ s: inout S) {
-    if s.alert != .held { s.showSec = false }
+    if s.secItem != held { s.showSec = false }
+    s.alertTurns.foldSeen(except: Set(s.alerts).intersection([held]))
+    if s.observedFront { s.observedOpen = false }
     s.showChat = false
     s.chatTurns.foldSeen()
     s.openChats = []
@@ -177,7 +184,7 @@ func open(_ s: inout S) {
 
 func notices(_ s: S) -> DropdownNotices {
     DropdownNotices(permissionWaiting: s.queue, permissionShown: s.showPerm,
-                    securityAlertShown: s.showSec && s.alert != .none, questionShown: s.showQ,
+                    securityAlertShown: s.showSec && s.secItem != nil, questionShown: s.showQ,
                     claudeQuestion: s.asking?.agent == .claude, codexQuestion: s.asking?.agent == .codex, chatQuestionShown: s.showChat && s.chatItem != nil,
                     speed: s.showSpeed, tether: s.tether,
                     done: s.done, pendingDone: s.pendingDone, answer: s.answer, media: s.media, song: s.song)
@@ -186,7 +193,7 @@ func notices(_ s: S) -> DropdownNotices {
 /// What `peekContent` draws.
 func drawn(_ s: S) -> DropdownNotice? {
     if s.showPerm { return .permission }
-    if s.showSec, s.alert != .none { return .securityAlert }
+    if s.showSec, s.secItem != nil { return .securityAlert }
     if s.showQ { return s.asking?.agent == .codex ? .codexQuestion : .claudeQuestion }
     if s.showChat, s.chatItem != nil { return .chatQuestion }
     if s.showSpeed { return .speed }
@@ -275,6 +282,18 @@ func showNextChatQuestion(_ s: inout S) {
     guard !s.showChat || s.chatItem != id else { return }
     s.chatItem = id
     triggerChatQuestionNotice(&s)
+}
+
+func showNextSecurityAlert(_ s: inout S) {
+    s.alertTurns.keep(s.alerts)
+    guard let id = s.alertTurns.front(of: s.alerts)?.id else {
+        s.secItem = nil
+        if s.showSec { dismissSecurityAlertNotice(&s) }
+        return
+    }
+    guard !s.showSec || s.secItem != id else { return }
+    s.secItem = id
+    triggerSecurityAlertNotice(&s)
 }
 
 func triggerSecurityAlertNotice(_ s: inout S) {
@@ -522,18 +541,29 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.notch == .open else { return nil }
         closeNotch(&s)
     case .alertObserved, .alertHeld:
-        guard s.alert == .none else { return nil }
-        s.alert = e == .alertHeld ? .held : .observed
-        triggerSecurityAlertNotice(&s)
-    case .alertEnds:
-        guard s.alert != .none else { return nil }
-        s.alert = .none
-        s.alertFolded = false
-        dismissSecurityAlertNotice(&s)
+        let id = e == .alertHeld ? held : observed
+        guard !s.alerts.contains(id) else { return nil }
+        s.alerts.insert(id, at: id == held ? 0 : s.alerts.count)
+        if id == observed { s.observedOpen = s.notch != .open }
+        showNextSecurityAlert(&s)
+    case .heldEnds:
+        guard s.alerts.contains(held) else { return nil }
+        s.alerts.removeAll { $0 == held }
+        s.heldFolded = false
+        showNextSecurityAlert(&s)
+    case .observedCleared:
+        guard s.notch == .open || s.notch == .peeking && drawn(s) == .securityAlert && s.secItem == observed,
+              s.alerts.contains(observed) else { return nil }
+        s.alerts.removeAll { $0 == observed }
+        s.observedFront = false
+        s.observedOpen = false
+        showNextSecurityAlert(&s)
     case .alertFoldedByHand:
-        guard s.notch == .peeking, drawn(s) == .securityAlert else { return nil }
-        s.alertFolded = true
-        dismissSecurityAlertNotice(&s)
+        guard s.notch == .peeking, drawn(s) == .securityAlert, let item = s.secItem else { return nil }
+        if item == held { s.heldFolded = true }
+        if s.observedFront { s.observedOpen = false }
+        s.alertTurns.foldSeen(except: Set(s.alerts).intersection([held]).subtracting([item]))
+        showNextSecurityAlert(&s)
     case .chatArrives, .otherChatArrives:
         let id = e == .chatArrives ? "a" : "b"
         guard !s.chats.contains(id) else { return nil }
@@ -572,6 +602,7 @@ func step(_ s0: S, _ e: E) -> S? {
     if !s.media { s.volumeRow = false }
     if !s.answer { s.answerIn = false }
     if !s.showQ { s.asking = nil }
+    if s.showSec, s.secItem == observed { s.observedFront = true }
     if s.cards { s.turns.see(s.questions.map(\.id)) }
     if s.cards { s.sawQ.formUnion(s.questions.map(\.id)) }
     if s.notch == .peeking, let asking = s.asking, [.claudeQuestion, .codexQuestion].contains(drawn(s)) { s.sawQ.insert(asking) }
@@ -585,7 +616,8 @@ let rules: [(String, (S) -> Bool)] = [
      // A fold still landing fits it again (`foldPeek` ends in `restorePeek`).
      { s in s.notch != .peeking || s.fold != .none || s.sized == drawn(s) }),
     ("A held call comes down until you fold it",
-     { s in s.alert != .held || s.alertFolded || (s.showSec && (s.notch != .closed || s.fold != .none || s.settle)) }),
+     { s in !s.alerts.contains(held) || s.heldFolded || (s.showSec && s.secItem == held && (s.notch != .closed || s.fold != .none || s.settle)) }),
+    ("The other alert comes down too, and comes back until you close it", { s in !s.observedOpen || s.showSec }),
     ("A waiting permission, question or Done is on screen or about to come down",
      { s in
         let waiting = s.queue || s.showQ || s.showChat || s.pendingDone
@@ -627,7 +659,7 @@ let eventRules: [(String, (S, E, S) -> Bool)] = [
     ("However it opens, the panel takes the place of a Done, the player, a song and a speed test",
      { _, e, t in ![.youOpen, .youOpenByShortcut].contains(e) || !(t.done || t.media || t.song || t.showSpeed) }),
     ("However the panel closes, only a held call and a question you haven't seen stay set",
-     { s, e, t in s.notch != .open || ![.youLeave, .youCloseDirectly].contains(e) || !(t.showQ && s.sawQ.contains(t.asking!) || t.tether || t.showSec && t.alert != .held) }),
+     { s, e, t in s.notch != .open || ![.youLeave, .youCloseDirectly].contains(e) || !(t.showQ && s.sawQ.contains(t.asking!) || t.tether || t.showSec && t.secItem != held) }),
     ("A speed dropdown whose 90 s run out doesn't come straight back", { _, e, t in e != .speedSafety || !t.showSpeed }),
 ]
 
