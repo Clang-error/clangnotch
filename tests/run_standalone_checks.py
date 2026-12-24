@@ -13,6 +13,7 @@ servers of their own on the loopback interface and the Sidecar check runs withou
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -316,18 +317,34 @@ if typecheck:
     touched = set(sys.argv[2:])
     checks = [c for c in checks if touched & {*c[1], *PIECES.get(c[0], []), f"tests/{c[0]}.swift", "tests/run_standalone_checks.py"}]
 
+
+def build(check):
+    name, sources, stand_ins = check
+    stub = Path(folder) / f"{name}StandIns.swift"
+    stub.write_text("import Foundation\n" + stand_ins)
+    files = [*[str(root / source) for source in sources], str(root / "tests" / f"{name}.swift"), str(stub)]
+    output = ["-typecheck"] if typecheck else ["-o", str(Path(folder) / name)]
+    return subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *files, *output],
+                          capture_output=True, text=True)
+
+
 with tempfile.TemporaryDirectory(prefix="clangnotch-standalone-checks-") as folder:
-    for name, sources, stand_ins in checks:
-        stub = Path(folder) / f"{name}StandIns.swift"
-        stub.write_text("import Foundation\n" + stand_ins)
-        files = [*[str(root / source) for source in sources], str(root / "tests" / f"{name}.swift"), str(stub)]
+    # The checks themselves run one at a time, with nothing building beside them: some measure time.
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        built = list(pool.map(build, checks))
+    failed = False
+    for (name, _, _), done in zip(checks, built):
         if typecheck:
-            done = subprocess.run(["xcrun", "swiftc", "-typecheck", "-swift-version", "5", "-parse-as-library", *files],
-                                  capture_output=True, text=True)
             if done.returncode != 0:
                 first = next((line for line in done.stderr.splitlines() if "error:" in line), "does not compile")
                 print(f"tests/{name}.swift: {first.strip()}")
             continue
-        binary = Path(folder) / name
-        subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *files, "-o", str(binary)], check=True)
-        subprocess.run([str(binary)], check=True, stdin=subprocess.DEVNULL, start_new_session=True)
+        sys.stderr.write(done.stderr)
+        if done.returncode != 0:
+            failed = True
+            print(f"tests/{name}.swift does not compile", file=sys.stderr)
+    if failed:
+        sys.exit(1)
+    if not typecheck:
+        for name, _, _ in checks:
+            subprocess.run([str(Path(folder) / name)], check=True, stdin=subprocess.DEVNULL, start_new_session=True)
