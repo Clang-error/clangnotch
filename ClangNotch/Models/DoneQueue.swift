@@ -11,7 +11,7 @@ protocol QueuedFinish {
 struct DoneQueue<Finish: QueuedFinish> {
     /// More would keep the notch busy long after the last one.
     static var limit: Int { 3 }
-    /// Not counting the time another Done was down before it.
+    /// Not counting the time another Done was in front of it.
     static var lifetime: TimeInterval { 60 }
 
     private struct Entry {
@@ -32,8 +32,8 @@ struct DoneQueue<Finish: QueuedFinish> {
         if entries.count > Self.limit { entries.remove(at: entries.firstIndex { !$0.finish.isFailure } ?? 0) }
     }
 
-    mutating func doneIsDown(_ isDown: Bool, now: Date = Date()) {
-        if isDown {
+    mutating func doneIsInFront(_ isInFront: Bool, now: Date = Date()) {
+        if isInFront {
             doneSince = doneSince ?? now
         } else {
             for index in entries.indices { entries[index].behindDone = behindDone(entries[index], now: now) }

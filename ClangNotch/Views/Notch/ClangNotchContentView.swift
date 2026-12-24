@@ -919,6 +919,7 @@ struct ClangNotchContentView: View {
                 }
                 .onChange(of: dropdownNotices.next) { _, next in
                     EventLog.note("dropdown", next.map { "\($0)" } ?? "none")
+                    doneQueue.doneIsInFront(next == .done)
                 }
                 .onChange(of: mediaNotice != nil) { _, down in
                     MediaVolumeBand.shared.attachedIsDown = down
@@ -4577,9 +4578,6 @@ struct ClangNotchContentView: View {
                 showNextChatQuestion()
             } else {
                 chatQuestionTurns.fold(chatItem.id)
-                if isSessionAppFrontmost(source, turn.sessionId) {
-                    chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: turn.sessionId)
-                }
             }
             return
         }
@@ -4635,7 +4633,7 @@ struct ClangNotchContentView: View {
 
     private func setDoneNotice(_ notice: DoneNotice?) {
         doneNotice = notice
-        doneQueue.doneIsDown(notice != nil)
+        doneQueue.doneIsInFront(dropdownNotices.next == .done)
     }
 
     /// Under the cursor it is being read: its time to fold starts when the cursor leaves.
