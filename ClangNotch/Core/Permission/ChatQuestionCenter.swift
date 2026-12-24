@@ -17,6 +17,9 @@ final class ChatQuestionCenter: ObservableObject {
     }
 
     @Published private(set) var items: [Item] = []
+    /// The user went to its session, or was there as it came: it waits on, but the reminder leaves it.
+    @Published private var lookedAt: Set<String> = []
+    var notLookedAt: [Item] { items.filter { !lookedAt.contains($0.id) } }
     private var dismissedIDs: Set<String> = []
 
     @discardableResult
@@ -36,8 +39,13 @@ final class ChatQuestionCenter: ObservableObject {
             choices: detected.choices,
             detectedAt: Date()
         )
+        lookedAt.remove(item.id)
         items.insert(item, at: 0)
         return item
+    }
+
+    func markLookedAt(agent: PermissionRequestItem.Agent, sessionId: String) {
+        lookedAt.formUnion(items.filter { $0.agent == agent && $0.sessionId == sessionId }.map(\.id))
     }
 
     func dismiss(id: String) {

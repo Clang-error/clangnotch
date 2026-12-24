@@ -232,6 +232,11 @@ checks = [
     ("DoneQueueChecks", ["ClangNotch/Models/DoneQueue.swift"], ""),
     ("QuestionQueueChecks", ["ClangNotch/Models/QuestionQueue.swift"], ""),
     ("ChatQuestionChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
+    ("ChatQuestionCenterChecks", ["ClangNotch/Core/Permission/ChatQuestionCenter.swift",
+                                  "ClangNotch/Shared/Models/ChatQuestionDetector.swift"],
+     "enum PermissionRequestItem { enum Agent { case claude, codex, gemini } }\n"
+     + "@MainActor final class AppSettings { static let shared = AppSettings(); let detectChatQuestions = true }\n"
+     + "struct CompletedTurn { let sessionId: String; let answer: String }\n"),
     ("CodexActivityScanChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("CodexShellChecks", ["ClangNotch/Core/Codex/CodexShells.swift", "ClangNotch/Shared/Codex/CodexRollout.swift",
                           "ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift",

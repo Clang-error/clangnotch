@@ -2074,7 +2074,9 @@ struct ClangNotchContentView: View {
 
     /// What the reminder chimes for: a held approval ends before the first reminder is due.
     private var remindedSessionIDs: [String] {
-        waitingStops(queued: [], claudePermissions: settings.showPermissionIndicator).map { WaitingSessionStops.session(of: $0).id }
+        let notLookedAt = Set(chatQuestionCenter.notLookedAt.map(\.id))
+        return waitingStops(queued: [], claudePermissions: settings.showPermissionIndicator,
+                            chatQuestions: chatQuestions.filter { notLookedAt.contains($0.id) }).map { WaitingSessionStops.session(of: $0).id }
     }
 
     private var overviewHasActivity: Bool {
@@ -4575,6 +4577,9 @@ struct ClangNotchContentView: View {
                 showNextChatQuestion()
             } else {
                 chatQuestionTurns.fold(chatItem.id)
+                if isSessionAppFrontmost(source, turn.sessionId) {
+                    chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: turn.sessionId)
+                }
             }
             return
         }
@@ -4759,11 +4764,12 @@ struct ClangNotchContentView: View {
     /// about the wing.
     private var jumpStops: [String] {
         waitingStops(queued: permissionCenter.queue.compactMap { item in item.sessionId.map { ("\(item.agent)", $0) } },
-                     claudePermissions: true)
+                     claudePermissions: true, chatQuestions: chatQuestions)
     }
 
     /// Questions are real ones, not a next-step box.
-    private func waitingStops(queued: [(agent: String, sessionId: String)], claudePermissions: Bool) -> [String] {
+    private func waitingStops(queued: [(agent: String, sessionId: String)], claudePermissions: Bool,
+                              chatQuestions: [ChatQuestionCenter.Item]) -> [String] {
         let claude = settings.showSourceClaudeCode, codex = settings.showSourceCodex
         return WaitingSessionStops.stops(
             queued: queued,
@@ -4793,6 +4799,7 @@ struct ClangNotchContentView: View {
 
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
         dropFinishes(source, sessionId)
+        chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: sessionId)
         switch source {
         case .claude:
             if let session = claudeSessions.first(where: { $0.id == sessionId }) {
@@ -4811,7 +4818,11 @@ struct ClangNotchContentView: View {
         // The resize moves the edges under a cursor that may sit near one; don't let that
         // read as leaving the notch.
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
-        if let target { dropFinishes(.init(target.agent), target.sessionId) }
+        if let target {
+            let source = DoneFlash.Source(target.agent)
+            dropFinishes(source, target.sessionId)
+            chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: target.sessionId)
+        }
         withAnimation(modeSwitchAnimation) { sessionDetail = target }
         notchVM.resizeOpen(to: target == nil ? openSize : sessionDetailNotchSize)
     }
