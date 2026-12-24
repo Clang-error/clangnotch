@@ -44,7 +44,9 @@ private struct LimitCell: View {
         let shown = usage.window(week: week)
         let reached = usage.limitReached || (shown?.usedPercent ?? 0) >= 100
         let percent = shown?.usedPercent ?? 0
-        let color = reached ? StatePalette.danger : LimitTone.color(percent: percent, green: usage.agent == .codex)
+        let tier = shown?.pace?.tier
+        let alarm = reached || tier == .fast
+        let color = reached ? StatePalette.danger : Pace.color(tier)
         // Reached: when the window that blocks lifts.
         let reset = usage.limitReached ? (usage.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
         VStack(alignment: .leading, spacing: roomy ? 9 : 8) {
@@ -55,11 +57,11 @@ private struct LimitCell: View {
                 Text(shown.map { _ in "\(Int(percent.rounded()))%" } ?? "–")
                     .font(roomy ? .title3.weight(.semibold) : .headline)
                     .monospacedDigit()
-                    .foregroundStyle(reached ? StateInk.danger : Color.primary)
+                    .foregroundStyle(alarm ? StateInk.danger : Color.primary)
                     .lineLimit(1)
                     .fixedSize()
             }
-            LimitBar(fraction: percent / 100, color: color, height: 4)
+            LimitBar(fraction: percent / 100, color: color, projected: reached ? nil : shown?.pace?.projected, height: 4)
             HStack(spacing: 4) {
                 if roomy {
                     Text(usage.limitReached ? L("한도 도달", "Limit reached") : week ? L("주간 한도", "Weekly limit") : L("5시간 한도", "5-hour limit"))

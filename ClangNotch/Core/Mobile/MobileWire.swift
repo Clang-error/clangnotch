@@ -99,6 +99,8 @@ struct MobileFeatures: Codable, Equatable {
     var photos: Bool?
     /// The Mac answers `POST /history`; nil from an older Mac.
     var history: Bool?
+    /// The Mac answers `GET /projects` and `POST /session/launch`: its switch is on. nil from an older Mac.
+    var sessionLaunch: Bool?
 }
 
 struct MobileNetwork: Codable, Equatable {
@@ -210,8 +212,14 @@ struct MobileSession: Codable, Equatable, Identifiable {
     var model: String?
     /// "Terminal", "Claude app", "Codex app", "VS Code", "Antigravity", "SSH".
     var environment: String?
+    /// The terminal or editor itself ("Rex", "Ghostty", "VS Code"), as the notch names it; nil for
+    /// another place, one the Mac can't tell, or from an older Mac.
+    var terminalName: String?
     /// The question it waits on, as the notch's NEEDS YOU card shows it; nil from an older Mac.
     var question: MobileQuestion?
+
+    /// Where it runs, as the phone shows it.
+    var app: String? { terminalName ?? environment }
 }
 
 /// A subagent a Claude session runs, as its 서브에이전트 줄.
@@ -286,7 +294,8 @@ struct MobileTranscriptRequest: Codable {
     var before: Int?
 }
 
-/// The person's prompts, the agent's words and the tools it ran, with no tool output. A page can
+/// The person's prompts, the agent's words and the tools it ran, with the start of what each edit
+/// changed and no tool output. A page can
 /// come back short, even empty, when it ran into what the Mac reads per request: only a nil
 /// `before` is the conversation's start.
 struct MobileTranscript: Codable, Equatable {
@@ -399,6 +408,48 @@ struct MobileQueueRequest: Codable {
     var text: String?
 }
 
+/// `GET /projects`: where a new session can start.
+struct MobileProjects: Codable, Equatable {
+    /// The latest used first, then others beside them.
+    var recentProjects: [MobileProject]
+    var agents: [MobileAgent]
+    /// Model choices offered by this Mac, keyed by `MobileAgent.rawValue`. nil from an older Mac.
+    var models: [String: [MobileModelChoice]]?
+}
+
+struct MobileModelChoice: Codable, Equatable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    /// Reasoning effort levels supported by this model (e.g. low, medium, high, xhigh, max).
+    var efforts: [String]? = nil
+}
+
+struct MobileProject: Codable, Equatable, Identifiable {
+    var name: String
+    /// "~" stands for the Mac's home folder.
+    var path: String
+
+    var id: String { path }
+}
+
+/// `POST /session/launch`: a new session in the Mac's terminal. Answered with a `MobilePromptReply`.
+struct MobileLaunchRequest: Codable, Equatable {
+    /// A `MobileAgent`: claude or codex.
+    var agent: String
+    /// `MobileProject.path`, one the Mac listed.
+    var projectPath: String
+    var prompt: String
+    /// Claude Code's "acceptEdits", "auto" or "plan"; nil for the Mac's own default.
+    var permissionMode: String?
+    /// One of the `MobileModelChoice.id` values or a safe model ID; nil for the Mac's own default.
+    var model: String?
+    /// Reasoning effort level (low, medium, high, xhigh, max, ...); nil for the Mac's own default.
+    var effort: String? = nil
+    /// A UUID, and the new conversation's id with Claude Code. The same id again gets the first
+    /// one's reply; nothing starts twice.
+    var requestID: String
+}
+
 struct MobilePromptReply: Codable, Equatable {
     enum Outcome: String {
         case sent
@@ -433,6 +484,10 @@ struct MobilePromptReply: Codable, Equatable {
         case part
         /// The switch is off, or the session can't be reached.
         case unavailable
+        /// A new session's project is not one the Mac lists, or its folder is gone.
+        case folder
+        /// The Mac's terminal didn't open.
+        case terminal
     }
 
     var outcome: String
@@ -503,6 +558,20 @@ struct MobileTranscriptItem: Codable, Equatable, Identifiable {
     var images: [String]?
     /// Video files, found and sent the same way; nil from an older Mac.
     var videos: [String]?
+    /// The files an edit changed; nil for any other tool, one that failed, or from an older Mac.
+    var changes: [MobileFileChange]?
+    /// The start of a shell call's command, longer than `detail`; nil for any other tool, or from an older Mac.
+    var command: String?
+}
+
+struct MobileFileChange: Codable, Equatable {
+    /// Within the session's folder where it is there.
+    var path: String
+    /// Of the whole change, however few of its `lines` came along.
+    var addedLines: Int
+    var removedLines: Int
+    /// Its start as a diff has it: "+" added, "-" removed, " " around them, "@@" where another place begins.
+    var lines: [String]
 }
 
 /// `POST /image`: a JPEG of one of `MobileTranscriptItem.images`. `POST /video/poster` (a JPEG of

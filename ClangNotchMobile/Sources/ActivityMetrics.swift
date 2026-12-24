@@ -1,6 +1,7 @@
 import Foundation
 
-/// What 통계 shows, worked out from `MobileActivity` for one agent or for all of them.
+/// What 통계 shows, worked out from `MobileActivity` for one agent or for all of them. The Mac app
+/// compiles this file too, for its own 통계.
 struct ActivityMetrics {
     struct Day {
         let date: Date
@@ -45,6 +46,8 @@ struct ActivityMetrics {
         struct Project: Identifiable {
             let name: String
             let tokens: Int64
+            /// Per-agent tokens for this project in `MobileAgent.allCases` order.
+            var shares: [Share] = []
             var id: String { name }
         }
 
@@ -77,8 +80,6 @@ struct ActivityMetrics {
         var total: Int { counts.reduce(0, +) }
     }
 
-    static let weekCount = 26
-
     let today: Date
     /// Monday first, the oldest week first; this week ends with today.
     let weeks: [[Day]]
@@ -102,7 +103,7 @@ struct ActivityMetrics {
     private let projectTokens: [String: [String: [String: Int64]]]?
 
     /// `asked`: when the Mac was asked for `activity`; nil when not known.
-    init(_ activity: MobileActivity, asked: Date?, agent: MobileAgent?, now: Date) {
+    init(_ activity: MobileActivity, asked: Date?, agent: MobileAgent?, now: Date, weekCount: Int = 26) {
         let calendar = Self.mondayFirst
         let today = calendar.startOfDay(for: now)
         let sources: [[String: Int64]] = agent.map { [activity.days[$0.rawValue] ?? [:]] } ?? Array(activity.days.values)
@@ -111,7 +112,7 @@ struct ActivityMetrics {
         let last = max(asked.map { DayKey.of($0) } ?? "", used.max() ?? "")
         let record = used.min().map { $0...last }
         let monday = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today
-        let weeks: [[Day]] = (0..<Self.weekCount).reversed().map { back in
+        let weeks: [[Day]] = (0..<weekCount).reversed().map { back in
             (0..<7).compactMap { weekday -> Day? in
                 guard let date = calendar.date(byAdding: .day, value: weekday - 7 * back, to: monday), date <= today else { return nil }
                 return Day(date, byDay, in: record)
@@ -146,6 +147,8 @@ struct ActivityMetrics {
 
     func day(_ back: Int) -> Date { calendar.date(byAdding: .day, value: -back, to: today) ?? today }
     func tokens(on date: Date) -> Int64 { byDay[DayKey.of(date)] ?? 0 }
+    /// Of one agent, whichever is picked.
+    func tokens(on date: Date, of agent: MobileAgent) -> Int64 { agents[agent.rawValue]?[DayKey.of(date)] ?? 0 }
 
     /// `count` days, the oldest first, the last one `back` days before today.
     func days(_ count: Int, back: Int = 0) -> [Day] {
@@ -177,7 +180,7 @@ struct ActivityMetrics {
     func projects(_ count: Int) -> Projects? {
         guard let projectTokens else { return nil }
         let keys = (0..<count).map { DayKey.of(day($0)) }
-        var result = Projects(), named: [String: Int64] = [:], used: Set<String> = [], told: Set<String> = []
+        var result = Projects(), named: [String: Int64] = [:], byAgent: [String: [MobileAgent: Int64]] = [:], used: Set<String> = [], told: Set<String> = []
         for agent in MobileAgent.allCases where picked == nil || picked == agent {
             guard let days = agents[agent.rawValue] else { continue }
             guard let byDay = projectTokens[agent.rawValue] else {
@@ -191,10 +194,19 @@ struct ActivityMetrics {
                 if tokens > 0 || !parts.isEmpty { used.insert(key) }
                 if !parts.isEmpty { told.insert(key) }
                 named.merge(parts, uniquingKeysWith: +)
+                for (project, amount) in parts {
+                    byAgent[project, default: [:]][agent, default: 0] += amount
+                }
                 result.unsorted += max(tokens - parts.values.reduce(0, +), 0)
             }
         }
-        result.named = named.map { Projects.Project(name: $0.key, tokens: $0.value) }
+        result.named = named.map { project, total in
+            let shares = MobileAgent.allCases.compactMap { agent -> Share? in
+                guard let amount = byAgent[project]?[agent], amount > 0 else { return nil }
+                return Share(agent: agent, tokens: amount)
+            }
+            return Projects.Project(name: project, tokens: total, shares: shares)
+        }
             .sorted { $0.tokens == $1.tokens ? $0.name < $1.name : $0.tokens > $1.tokens }
         result.daysUsed = used.count
         result.daysTold = told.count

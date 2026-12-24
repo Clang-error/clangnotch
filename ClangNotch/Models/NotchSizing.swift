@@ -15,6 +15,19 @@ let sessionDetailNotchSize: CGSize = .init(width: 720, height: openNotchSize.hei
 let sidePlayerWidth: CGFloat = 320
 let sidePlayerGap: CGFloat = 30
 let permissionNotchWidth: CGFloat = 520
+/// The tab dock hangs this far below the open notch.
+let notchDockGap: CGFloat = 8
+/// Its tabs' 40 and 4 of padding each side.
+let notchDockHeight: CGFloat = 48
+/// 통계's size: 700 tall, or what the screen leaves above the Dock with the tab dock under it.
+@MainActor
+func statisticsNotchSize(screen: NSScreen? = NotchDetector.notchScreen) -> CGSize {
+    let frame = screen?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let island = NotchIsland.isOn(on: screen) ? NotchIsland.gap : 0
+    let room = min(frame.maxY - (screen?.visibleFrame.minY ?? 0), windowSize.height) - island - notchDockGap - notchDockHeight - shadowPadding
+    return CGSize(width: min(openNotchSize.width + sidePlayerGap + sidePlayerWidth, frame.width),
+                  height: min(700, max(room, openNotchSize.height)))
+}
 /// The card's 340 (`AirPodsDropdown.mediaCardSize`) plus 19 each side for the notch's top
 /// corners (`cornerRadiusInsets.opened.top`).
 let mediaNotchWidth: CGFloat = 340 + 2 * 19
@@ -58,8 +71,9 @@ func springArrival(response: Double, damping: Double) -> TimeInterval {
 let openHeaderHeight: CGFloat = 56
 
 // Its size must not determine the visible surface or the click-through region.
-// Wide and tall enough for the largest surface, `expandedQuestionSize`.
-let windowSize: CGSize = .init(width: 1140, height: 700 + shadowPadding)
+// Wide enough for the largest surface, `expandedQuestionSize`, and tall enough for 통계 with the
+// floating island's gap above it and the tab dock below: past its edge the dock is cut and takes no clicks.
+let windowSize: CGSize = .init(width: 1140, height: NotchIsland.floatGap + 700 + notchDockGap + notchDockHeight + shadowPadding)
 
 let cornerRadiusInsets = (
     opened: (top: CGFloat(19), bottom: CGFloat(24)),

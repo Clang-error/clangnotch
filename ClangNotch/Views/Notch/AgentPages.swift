@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The Agents tab's pages: 전체 (every agent's limits and sessions) or one agent's (its limits,
-/// sessions, 토큰 and 작업량). Stored in `AppSettings.agentsPage`.
+/// 에이전트 고르기: every agent's limits, sessions, history and statistics, or one agent's.
 enum AgentsPage: String, CaseIterable, Identifiable {
     case all, claude, codex, gemini
 
@@ -64,6 +63,64 @@ struct AgentMark: View {
     }
 }
 
+/// The Agents tab's pages under 한도: what is open now, what finished, and the numbers.
+enum AgentsTab: String, CaseIterable, Identifiable {
+    case sessions, history, statistics
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sessions: L("세션", "Sessions")
+        case .history: L("기록", "History")
+        case .statistics: L("통계", "Statistics")
+        }
+    }
+}
+
+struct AgentsTabBar: View {
+    let selection: AgentsTab
+    /// Open sessions, on 세션.
+    let count: Int
+    let pick: (AgentsTab) -> Void
+    @Namespace private var line
+
+    var body: some View {
+        HStack(spacing: 18) {
+            ForEach(AgentsTab.allCases) { tab in
+                let picked = tab == selection
+                Button { pick(tab) } label: {
+                    HStack(spacing: 5) {
+                        Text(tab.title)
+                            .font(.system(size: 13, weight: picked ? .semibold : .medium))
+                            .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.5))
+                        if tab == .sessions, count > 0 {
+                            Text("\(count)")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(NotchPalette.ink.opacity(picked ? 0.86 : 0.5))
+                                .padding(.horizontal, 6)
+                                .frame(height: 16)
+                                .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+                        }
+                    }
+                    .frame(height: 28)
+                    .overlay(alignment: .bottom) {
+                        if picked {
+                            Capsule().fill(NotchPalette.ink.opacity(0.92)).frame(height: 2)
+                                .matchedGeometryEffect(id: "line", in: line)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(picked ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+    }
+}
+
 struct AgentsPageBar: View {
     let pages: [AgentsPage]
     let selection: AgentsPage
@@ -84,7 +141,7 @@ struct AgentsPageBar: View {
                         Text(page.title).font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(ink)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 9)
                     .frame(height: HeaderChipMetrics.height - 4)
                     .background { if picked { Capsule().fill(NotchChoiceStyle.picked) } }
                     .contentShape(Capsule())
@@ -92,11 +149,12 @@ struct AgentsPageBar: View {
                 .buttonStyle(NotchPressButtonStyle())
             }
         }
+        .fixedSize()
         .notchChoiceGroup()
     }
 }
 
-/// Two or three small choices in a card's title row (한도's 5시간 · 주간, 작업량's 일 · 주).
+/// Two or three small choices in a title row (한도's 5시간 · 주간, 통계's 7일 · 30일).
 struct NotchChoice: View {
     let options: [(id: String, title: String)]
     let selection: String
@@ -124,174 +182,139 @@ struct NotchChoice: View {
 
 // MARK: - 전체's 한도
 
-/// An agent's 5-hour or weekly limit, or both: as lines (bar, percent, 사용량 추정, time to the
-/// reset) or as gauges. A reached limit is the agent's own flag, never the percent alone.
+/// A column an agent, side by side: its 5-hour or weekly limit, or both, as bars or as gauges. A
+/// reached limit is the agent's own flag, never the percent alone.
 struct OverviewLimitsCard: View {
     let usage: [MobileUsage]
     let window: String
     let showsBothWindows: Bool
     let usesGauges: Bool
-    let pickWindow: (String) -> Void
     let open: (MobileAgent) -> Void
-    /// Reads one agent's limits again, and whether that is under way.
-    let refresh: (MobileAgent) -> Void
-    let loading: (MobileAgent) -> Bool
     /// Its last read failed: the figures are dimmed under 갱신 실패.
     let failed: (MobileAgent) -> Bool
 
-    @Environment(\.notchTabCompact) private var compact
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            NotchTileHeader(title: L("한도", "Limits")) {
-                // One for all, before the window choice: a ↻ a line read like part of the reset time (2026-12-04).
-                LimitsRefreshButton(loading: usage.contains { loading($0.agent) }) {
-                    for line in usage where !loading(line.agent) { refresh(line.agent) }
-                }
-                if !showsBothWindows {
-                    NotchChoice(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))],
-                                selection: window, pick: pickWindow)
-                }
-            }
-            .padding(.trailing, 6)
-            if usesGauges {
-                gaugeRows
-            } else {
-                barRows
-                    .notchTile()
-            }
+        if usesGauges {
+            gaugeRows
+        } else {
+            barColumns.notchTile()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// An agent to a row: its name on the first line, so the bar takes the card's width. One
-    /// window: its name, reset and percent on that line, the bar and 사용량 추정 under it. Both: a
-    /// cell per window under the name.
-    private var barRows: some View {
-        VStack(spacing: 0) {
+    private var barColumns: some View {
+        HStack(alignment: .top, spacing: 0) {
             ForEach(Array(usage.enumerated()), id: \.element.agent) { index, line in
                 if index > 0 {
-                    Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
+                    Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(width: 0.5).padding(.vertical, 10)
                 }
-                let stale = failed(line.agent)
-                Group {
-                    if showsBothWindows {
-                        let short = picked(line, week: false)
-                        let long = picked(line, week: true)
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                agentName(line.agent)
-                                if stale { LimitsStalePill() }
-                            }
-                            HStack(alignment: .top, spacing: 18) {
-                                if let short {
-                                    cell(shown: short, period: period(short, week: false),
-                                         blocked: reached(line, short, first: true), reset: short.resetsAt)
-                                } else {
-                                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
-                                }
-                                cell(shown: long, period: period(long, week: true),
-                                     blocked: reached(line, long, first: short == nil), reset: long?.resetsAt)
-                            }
-                            .opacity(stale ? LimitsStalePill.dim : 1)
-                        }
-                    } else {
-                        let week = window == "week"
-                        let shown = picked(line, week: week)
-                        let blocking = line.windows.first { $0.usedPercent >= 100 }
-                        cell(shown: shown, period: period(shown, week: week), blocked: line.limitReached,
-                             reset: (line.limitReached ? blocking ?? shown : shown)?.resetsAt, agent: line.agent, stale: stale)
-                    }
+                let gauges = gauges(for: line)
+                Button { open(line.agent) } label: {
+                    column(line.agent, gauges)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, compact ? 10 : 13)
-                .padding(.bottom, compact ? 10 : 12)
-                .contentShape(Rectangle())
-                .onTapGesture { open(line.agent) }
+                .buttonStyle(NotchHoverButtonStyle(cornerRadius: 16))
+                .help(gauges.compactMap { gauge in gauge.pace.map { "\(gauge.label): " + [$0.text, gauge.forecast?.text].compactMap { $0 }.joined(separator: ", ") } }
+                    .joined(separator: "\n"))
+                .accessibilityLabel(line.agent.notchName)
+                .accessibilityValue(gauges.map { "\($0.label) \($0.accessibilitySummary)" }.joined(separator: ", "))
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func agentName(_ agent: MobileAgent) -> some View {
-        HStack(spacing: 6) {
-            AgentMark(agent: agent, size: 15)
-            Text(agent.notchName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(NotchPalette.ink)
-        }
-        .fixedSize()
-    }
-
-    /// A window: its name and the time to its reset over the bar, the percent at the end, and
-    /// under the bar the pace word and 사용량 추정 (or 한도 도달). With `agent`, the agent's name
-    /// leads the line and the percent is larger: the row's only cell.
-    private func cell(shown: MobileUsage.Window?, period: String, blocked: Bool, reset: Date?,
-                      agent: MobileAgent? = nil, stale: Bool = false) -> some View {
-        let dim = stale ? LimitsStalePill.dim : 1
-        let percent = shown?.usedPercent ?? 0
-        let tier = shown?.pace?.tier
-        let color: Color = blocked || percent >= 100 ? NotchPalette.danger : Self.color(tier)
-        let forecast = blocked ? nil : shown?.pace.flatMap(Self.forecast)
+    private func column(_ agent: MobileAgent, _ gauges: [OverviewLimitGauge]) -> some View {
+        let stale = failed(agent)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 6) {
-                if let agent {
-                    agentName(agent).padding(.trailing, 4)
-                }
-                Text(period)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                if stale {
-                    LimitsStalePill()
-                } else if let reset {
-                    HStack(spacing: 2) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 9))
-                            .foregroundStyle(NotchPalette.ink.opacity(blocked ? 0.95 : 0.46))
-                            .accessibilityHidden(true)
-                        ResetTime(date: reset, strong: blocked, worded: false)
-                    }
-                    .font(.system(size: 10.5))
-                }
-                Spacer(minLength: 0)
-                Group {
-                    if shown == nil {
-                        Text("–")
-                    } else {
-                        Text("\(Int(percent.rounded()))")
-                            + Text("%").font(.system(size: agent == nil ? 11 : 13, weight: .semibold))
-                                .foregroundStyle((blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink).opacity(agent == nil ? 0.7 : 0.5))
-                    }
-                }
-                .font(.system(size: agent == nil ? 14 : 24, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(blocked || tier == .fast ? NotchPalette.danger : NotchPalette.ink)
-                .opacity(dim)
-            }
-            .lineLimit(1)
-            LimitBar(fraction: percent / 100, color: color, projected: blocked ? nil : shown?.pace?.projected,
-                     height: agent == nil ? 5 : 6)
-                .padding(.top, agent == nil ? 6 : 8)
-                .padding(.bottom, agent == nil ? 5 : 6)
-                .opacity(dim)
-            Group {
-                if blocked {
-                    Text(L("한도 도달", "Limit reached"))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(NotchPalette.danger.opacity(0.9))
-                } else if let tier {
-                    Text(Self.label(tier)).fontWeight(.semibold).foregroundStyle(Self.color(tier))
-                        + Text(forecast.map { ", \($0.text)" } ?? "")
-                            .foregroundStyle(forecast?.warns == true ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.7))
+            HStack(spacing: 6) {
+                AgentMark(agent: agent, size: 13)
+                Text(agent.notchName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink)
+                Spacer(minLength: 4)
+                if showsBothWindows {
+                    if stale { LimitsStalePill() }
                 } else {
-                    Text(" ")
+                    Text(gauges.first?.percent ?? "–")
+                        .font(.system(size: 15, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(gauges.first?.warns == true ? NotchPalette.danger : NotchPalette.ink)
+                        .opacity(stale ? LimitsStalePill.dim : 1)
                 }
             }
-            .font(.system(size: 11))
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-            .opacity(dim)
+            .frame(height: 18)
+            if showsBothWindows {
+                if usage.count == 1 && gauges.count > 1 {
+                    HStack(alignment: .top, spacing: 18) {
+                        ForEach(gauges, id: \.label) { gauge in
+                            windowRow(gauge)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .opacity(stale ? LimitsStalePill.dim : 1)
+                } else {
+                    ForEach(gauges, id: \.label) { gauge in
+                        windowRow(gauge).padding(.top, 8)
+                    }
+                    .opacity(stale ? LimitsStalePill.dim : 1)
+                }
+            } else {
+                LimitBar(fraction: gauges.first?.fraction ?? 0, color: gauges.first?.color ?? NotchPalette.ink,
+                         projected: gauges.first?.projected, height: 4)
+                    .padding(.top, 6)
+                    .padding(.bottom, 6)
+                    .opacity(stale ? LimitsStalePill.dim : 1)
+                Group {
+                    if stale {
+                        LimitsStalePill()
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            caption(gauges.first, worded: true, detailed: true)
+                            caption(gauges.first, worded: true, detailed: false)
+                            caption(gauges.first, worded: false, detailed: false)
+                        }
+                    }
+                }
+                .frame(height: 15)
+            }
         }
+        .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func caption(_ gauge: OverviewLimitGauge?, worded: Bool, detailed: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let reset = gauge?.reset { ResetTime(date: reset, strong: gauge?.blocked == true, worded: worded) }
+            Spacer(minLength: 4)
+            if let pace = gauge?.pace {
+                if detailed, let forecast = gauge?.forecast {
+                    Text(pace.text).fontWeight(.semibold).foregroundStyle(pace.color)
+                        + Text(", \(forecast.text)")
+                            .foregroundStyle(forecast.warns ? NotchPalette.danger.opacity(0.85) : NotchPalette.ink.opacity(0.62))
+                } else {
+                    Text(pace.text).fontWeight(.semibold).foregroundStyle(pace.color)
+                }
+            }
+        }
+        .font(.system(size: 10.5))
+    }
+
+    private func windowRow(_ gauge: OverviewLimitGauge) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Text(gauge.label).foregroundStyle(NotchPalette.ink.opacity(0.5))
+                if let reset = gauge.reset { ResetTime(date: reset, strong: gauge.blocked, worded: false) }
+                Spacer(minLength: 4)
+                Text(gauge.percent)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(gauge.warns ? NotchPalette.danger : NotchPalette.ink)
+            }
+            .font(.system(size: 10.5))
+            .minimumScaleFactor(0.85)
+            LimitBar(fraction: gauge.fraction, color: gauge.color, projected: gauge.projected, height: 3)
+        }
     }
 
     /// A tile an agent: its windows as rings one inside the other (5시간 outside), the percents
@@ -380,7 +403,7 @@ struct OverviewLimitsCard: View {
     }
 }
 
-/// One window as 전체's gauges draw it.
+/// One window as 전체's bars and gauges draw it.
 struct OverviewLimitGauge {
     let label: String
     let limit: MobileUsage.Window
@@ -394,6 +417,11 @@ struct OverviewLimitGauge {
 
     var forecast: (text: String, warns: Bool)? {
         blocked ? nil : limit.pace.flatMap(OverviewLimitsCard.forecast)
+    }
+
+    var pace: (text: String, color: Color)? {
+        if blocked { return (L("한도 도달", "Limit reached"), NotchPalette.danger) }
+        return limit.pace.map { (OverviewLimitsCard.label($0.tier), OverviewLimitsCard.color($0.tier)) }
     }
 
     var accessibilitySummary: String {
@@ -628,7 +656,7 @@ private struct LimitHatching: View {
 }
 
 /// The time left to a reset; `strong` once a limit is reached, as that is when work resumes.
-/// `worded` says "뒤 리셋" after it (the agent page; 전체's column is the time alone). With
+/// `worded` says "후 초기화" after it, where there is room. With
 /// `refresh`, a tap on or around it reads that agent's limits again, dimmed while they are read.
 struct ResetTime: View {
     let date: Date
@@ -658,7 +686,7 @@ struct ResetTime: View {
     private var time: some View {
         TimelineView(.periodic(from: .now, by: 60)) { _ in
             let left = UsagePaceRules.duration(max(0, date.timeIntervalSinceNow))
-            Text(worded ? L("\(left) 뒤 리셋", "resets in \(left)") : left).monospacedDigit()
+            Text(worded ? L("\(left) 후 초기화", "resets in \(left)") : left).monospacedDigit()
                 .fontWeight(strong ? .semibold : .regular)
                 .foregroundStyle(NotchPalette.ink.opacity(strong ? 0.95 : 0.5))
         }
@@ -740,9 +768,9 @@ struct LimitsRefreshButton: View {
 
 // MARK: - An agent's 한도
 
-/// The agent page's limits, as drawn on 2026-12-04: the plan beside the title, the windows two to
-/// a row (5시간 and 주간 side by side, Claude's per-model caps after them), each a thin bar with
-/// its percent above and 사용량 추정 and the time to its reset below.
+/// One agent's limits: the windows two to a row (5시간 and 주간 side by side, Claude's per-model
+/// caps after them), each a thin bar with its percent above and 사용량 추정 and the time to its reset
+/// below. Its plan and ↻ are up in `LimitsControls`.
 struct AgentLimitsCard: View {
     struct Cell: Identifiable {
         /// `UsagePace`'s series, as `AgentLimits` names it ("claude.10080", "claude.Fable").
@@ -754,61 +782,27 @@ struct AgentLimitsCard: View {
         var id: String { label }
     }
 
-    let agent: MobileAgent
-    let plan: String?
     let cells: [Cell]
     let reached: Bool
     /// Reads the agent's limits again now (Claude's API, Codex's app server, Gemini's agy).
     var refresh: (() -> Void)? = nil
     var loading = false
-    /// When the agent's own poll reads them next, counted down beside the ↻ as the old usage
-    /// cards did.
-    var nextRefresh: Date? = nil
-    /// The last read failed: 갱신 실패 in the countdown's place, the figures dimmed.
+    /// The last read failed: the figures are dimmed.
     var stale = false
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
-        let gauges = settings.agentsUseLimitGauges
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Text(L("한도", "Limits"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                if let plan { PlanBadge(text: plan) }
-                Spacer(minLength: 0)
-                if loading {
-                    Text(L("새로고침 중", "Refreshing"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                } else if stale {
-                    LimitsStalePill()
-                } else if let nextRefresh {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let remaining = max(0, nextRefresh.timeIntervalSince(context.date))
-                        HStack(spacing: 3) {
-                            Image(systemName: "timer")
-                            Text(remaining >= 1 ? ClaudeUsageNotchSection.formatCountdown(remaining) : L("곧", "soon"))
-                        }
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                    }
-                }
-                if let refresh { LimitsRefreshButton(loading: loading, action: refresh) }
+        Group {
+            if settings.agentsUseLimitGauges {
+                ringSummary
+            } else {
+                barColumns
             }
-            .padding(.horizontal, 2)
-            Group {
-                if gauges {
-                    ringSummary
-                } else {
-                    barColumns
-                }
-            }
-            .opacity(stale ? LimitsStalePill.dim : 1)
         }
+        .opacity(stale ? LimitsStalePill.dim : 1)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .notchTile(cornerRadius: 18)
+        .notchTile()
     }
 
     /// Three windows (Claude's model cap) to a row, else two, set apart by hairlines: all in the
@@ -962,12 +956,62 @@ struct AgentLimitsCard: View {
 
 // MARK: - Where the limits come from
 
-/// The notch view doesn't watch Claude's usage manager (its card did), so these two do: a fetch
-/// redraws them.
+/// Beside 에이전트 고르기: the ↻ and 5시간 · 주간 on 전체, one agent's plan and the time to its next
+/// read before its ↻.
+struct LimitsControls: View {
+    let agent: MobileAgent?
+    @ObservedObject private var claudeUsage = ClaudeUsageManager.shared
+    @ObservedObject private var codex = CodexManager.shared
+    @ObservedObject private var gemini = GeminiManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        let usage = LimitsSource.lines(settings).filter { agent == nil || $0.agent == agent && !$0.windows.isEmpty }
+        HStack(spacing: 8) {
+            if let agent, let line = usage.first {
+                if let plan = line.plan, LimitsSource.showsPlan(agent, settings: settings) { PlanBadge(text: plan) }
+                status(agent)
+            }
+            if !usage.isEmpty {
+                LimitsRefreshButton(loading: usage.contains { LimitsSource.loading($0.agent) }) {
+                    for line in usage where !LimitsSource.loading(line.agent) { LimitsSource.refresh(line.agent) }
+                }
+                if agent == nil, !settings.agentsShowBothLimitWindows {
+                    NotchChoice(options: [("five", L("5시간", "5h")), ("week", L("주간", "Weekly"))],
+                                selection: settings.agentsLimitWindow) { settings.agentsLimitWindow = $0 }
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func status(_ agent: MobileAgent) -> some View {
+        Group {
+            if LimitsSource.loading(agent) {
+                Text(L("새로고침 중", "Refreshing"))
+            } else if LimitsSource.failed(agent) {
+                LimitsStalePill()
+            } else if let next = LimitsSource.nextRefresh(agent) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = max(0, next.timeIntervalSince(context.date))
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer")
+                        Text(remaining >= 1 ? ClaudeUsageNotchSection.formatCountdown(remaining) : L("곧", "soon"))
+                    }
+                    .monospacedDigit()
+                }
+            }
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(NotchPalette.ink.opacity(0.5))
+    }
+}
+
+/// The notch view doesn't watch Claude's usage manager, so these do: a fetch redraws them.
 struct OverviewLimitsSection: View {
     let open: (MobileAgent) -> Void
     @ObservedObject private var claudeUsage = ClaudeUsageManager.shared
-    // Their refresh turns while they read.
     @ObservedObject private var codex = CodexManager.shared
     @ObservedObject private var gemini = GeminiManager.shared
     @ObservedObject private var settings = AppSettings.shared
@@ -978,9 +1022,7 @@ struct OverviewLimitsSection: View {
             OverviewLimitsCard(usage: usage, window: settings.agentsLimitWindow,
                                showsBothWindows: settings.agentsShowBothLimitWindows,
                                usesGauges: settings.agentsUseLimitGauges,
-                               pickWindow: { settings.agentsLimitWindow = $0 }, open: open,
-                               refresh: { LimitsSource.refresh($0) }, loading: { LimitsSource.loading($0) },
-                               failed: { LimitsSource.failed($0) })
+                               open: open, failed: { LimitsSource.failed($0) })
         }
     }
 }
@@ -989,7 +1031,6 @@ struct AgentLimitsSection<Fallback: View>: View {
     let agent: MobileAgent
     @ViewBuilder let fallback: Fallback
     @ObservedObject private var claudeUsage = ClaudeUsageManager.shared
-    // Their refresh buttons turn while they read.
     @ObservedObject private var codex = CodexManager.shared
     @ObservedObject private var gemini = GeminiManager.shared
     @ObservedObject private var settings = AppSettings.shared
@@ -1024,9 +1065,7 @@ enum LimitsSource {
                                  label: AgentLimitsCard.label(minutes: window.minutes ?? 0), percent: window.usedPercent,
                                  resetsAt: window.resetsAt, length: TimeInterval((window.minutes ?? 0) * 60))
         }
-        let showsPlan: Bool
-        switch agent {
-        case .claude:
+        if agent == .claude {
             // Per-model weekly caps block on their own.
             let models: [(String, ClaudeUsageData.LimitData?)] = [("Opus", claude.usageData.opus), ("Sonnet", claude.usageData.sonnet),
                                                                    ("Fable", claude.isMaxPlan ? claude.usageData.fable : nil)]
@@ -1034,13 +1073,17 @@ enum LimitsSource {
                 guard let limit else { continue }
                 cells.append(.init(series: "claude.\(name)", label: name, percent: limit.percentage, resetsAt: limit.resetsAt, length: 7 * 86_400))
             }
-            showsPlan = UserDefaults.standard.object(forKey: "showClaudePlan") as? Bool ?? true
-        case .codex: showsPlan = UserDefaults.standard.object(forKey: "showCodexPlan") as? Bool ?? true
-        case .gemini: showsPlan = settings.showGeminiPlan
         }
-        return AgentLimitsCard(agent: agent, plan: showsPlan ? line.plan : nil, cells: cells, reached: line.limitReached,
-                               refresh: { refresh(agent) }, loading: loading(agent), nextRefresh: nextRefresh(agent),
-                               stale: failed(agent))
+        return AgentLimitsCard(cells: cells, reached: line.limitReached,
+                               refresh: { refresh(agent) }, loading: loading(agent), stale: failed(agent))
+    }
+
+    static func showsPlan(_ agent: MobileAgent, settings: AppSettings) -> Bool {
+        switch agent {
+        case .claude: settings.showClaudePlan
+        case .codex: settings.showCodexPlan
+        case .gemini: settings.showGeminiPlan
+        }
     }
 
     /// Reads the agent's limits again now: Claude's API, Codex's app server, Gemini's agy.
@@ -1076,239 +1119,4 @@ enum LimitsSource {
         case .gemini: GeminiManager.shared.isRefreshingUsage
         }
     }
-}
-
-// MARK: - 토큰 and 작업량 from the ledger
-
-/// Watches the ledger itself, so its reads redraw these two cards only. Reads while on show:
-/// on appearing, then each minute.
-struct AgentLedgerCards: View {
-    let agent: MobileAgent
-    @ObservedObject private var store = TokenLedgerStore.shared
-    @ObservedObject private var settings = AppSettings.shared
-
-    var body: some View {
-        let days = store.days[agent] ?? [:]
-        VStack(spacing: 8) {
-            AgentTokensCard(days: days, reading: store.isReading)
-            AgentActivityCard(days: days, unit: settings.agentsActivityUnit) {
-                settings.agentsActivityUnit = $0
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                store.refresh()
-                try? await Task.sleep(for: .seconds(60))
-            }
-        }
-    }
-}
-
-// MARK: - 토큰
-
-struct AgentTokensCard: View {
-    let days: [String: Int64]
-    let reading: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            stat(L("최근 1일 토큰", "Tokens, last day"), Self.sum(days, last: 1), first: true)
-            stat(L("30일", "30 days"), Self.sum(days, last: 30))
-            stat(L("누적", "All time"), days.values.reduce(0, +))
-        }
-    }
-
-    private func stat(_ label: String, _ value: Int64, first: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                    .lineLimit(1)
-                if first && reading { ProgressView().controlSize(.mini) }
-            }
-            Text(Self.short(value))
-                .font(.system(size: 17, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(NotchPalette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .notchTile(cornerRadius: 14)
-    }
-
-    /// Today and the days before it, `last` in all.
-    static func sum(_ days: [String: Int64], last: Int, now: Date = Date()) -> Int64 {
-        let keys = DayKeys()
-        return (0..<last).reduce(0) { total, back in
-            total + (days[keys.day(seconds: now.timeIntervalSince1970 - Double(back) * 86_400)] ?? 0)
-        }
-    }
-
-    /// The 세션 카드's notation, so an agent page and 전체 give a figure alike (만 and 억 in Korean).
-    static func short(_ value: Int64) -> String {
-        SessionCardPages<EmptyView>.count(Int(value))
-    }
-}
-
-// MARK: - 작업량
-
-/// Tokens by day in the ink, deeper the more was used. 일별: a cell a day, a column a
-/// week, weekdays down the side. 주별: a bar a week, as tall as its tokens. As many weeks as fit,
-/// the newest on the right; hovering a cell or bar names its day or week and tokens.
-struct AgentActivityCard: View {
-    let days: [String: Int64]
-    let unit: String
-    let pickUnit: (String) -> Void
-
-    private static let cell: CGFloat = 11
-    private static let gap: CGFloat = 3
-    private static let labelWidth: CGFloat = 16
-    private static var gridHeight: CGFloat { 7 * cell + 6 * gap }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(L("작업량", "Activity"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                Spacer(minLength: 0)
-                NotchChoice(options: [("day", L("일별", "Daily")), ("week", L("주별", "Weekly"))],
-                            selection: unit, pick: pickUnit)
-            }
-            GeometryReader { geometry in
-                let width = geometry.size.width - (unit == "week" ? 0 : Self.labelWidth + Self.gap)
-                let columns = max(1, Int((width + Self.gap) / (Self.cell + Self.gap)))
-                chart(columns: columns)
-            }
-            .frame(height: Self.gridHeight + 14)
-            if unit == "day" { legend }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .notchTile(cornerRadius: 18)
-    }
-
-    private func chart(columns: Int) -> some View {
-        let weeks = Self.weeks(count: columns)
-        let keys = DayKeys()
-        func tokens(_ day: Date) -> Int64 { days[keys.day(seconds: day.timeIntervalSince1970)] ?? 0 }
-        let weekTotals = weeks.map { $0.reduce(Int64(0)) { $0 + tokens($1) } }
-        let today = Calendar.current.startOfDay(for: Date())
-        return VStack(alignment: .leading, spacing: 4) {
-            if unit == "week" {
-                let top = max(weekTotals.max() ?? 0, 1)
-                HStack(alignment: .bottom, spacing: Self.gap) {
-                    ForEach(weeks.indices, id: \.self) { column in
-                        let value = weekTotals[column]
-                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .fill(value == 0 ? NotchPalette.ink.opacity(0.07) : NotchPalette.ink.opacity(0.85))
-                            .frame(width: Self.cell,
-                                   height: value == 0 ? 3 : max(3, Self.gridHeight * CGFloat(Double(value) / Double(top))))
-                            .help(L("\(Self.date(weeks[column][0])) 주, \(AgentTokensCard.short(value)) 토큰",
-                                    "Week of \(Self.date(weeks[column][0])), \(AgentTokensCard.short(value)) tokens"))
-                    }
-                }
-                .frame(height: Self.gridHeight, alignment: .bottom)
-                months(weeks)
-            } else {
-                let top = max(weeks.flatMap { $0 }.map(tokens).max() ?? 0, 1)
-                HStack(alignment: .top, spacing: Self.gap) {
-                    weekdayLabels
-                    ForEach(weeks.indices, id: \.self) { column in
-                        VStack(spacing: Self.gap) {
-                            ForEach(weeks[column], id: \.self) { day in
-                                let value = tokens(day)
-                                square(level: Self.level(value, top: top), future: day > today)
-                                    .help(day > today ? "" : L("\(Self.date(day)), \(AgentTokensCard.short(value)) 토큰",
-                                                               "\(Self.date(day)), \(AgentTokensCard.short(value)) tokens"))
-                            }
-                        }
-                    }
-                }
-                months(weeks).padding(.leading, Self.labelWidth + Self.gap)
-            }
-        }
-    }
-
-    /// In the app's language, not the system's (M, W, F under a Korean notch).
-    private static var weekdays: [String] {
-        var calendar = Calendar.current
-        calendar.locale = Locale(identifier: L("ko_KR", "en_US"))
-        return calendar.veryShortWeekdaySymbols
-    }
-
-    /// Monday, Wednesday and Friday, as the rows run Sunday to Saturday.
-    private var weekdayLabels: some View {
-        VStack(alignment: .leading, spacing: Self.gap) {
-            ForEach(0..<7, id: \.self) { row in
-                Text([1, 3, 5].contains(row) ? Self.weekdays[row] : "")
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.4))
-                    .frame(width: Self.labelWidth, height: Self.cell, alignment: .leading)
-            }
-        }
-    }
-
-    private var legend: some View {
-        HStack(spacing: Self.gap) {
-            Spacer(minLength: 0)
-            Text(L("적음", "Less")).padding(.trailing, 2)
-            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { level in
-                square(level: level, future: false)
-            }
-            Text(L("많음", "More")).padding(.leading, 2)
-        }
-        .font(.system(size: 9))
-        .foregroundStyle(NotchPalette.ink.opacity(0.4))
-    }
-
-    /// The ink deepens with the tokens, as the legend shows.
-    private func square(level: Double, future: Bool) -> some View {
-        let tint = NotchPalette.ink
-        return RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-            .fill(future ? .clear : level == 0 ? NotchPalette.ink.opacity(0.07) : tint.opacity(0.2 + 0.8 * level))
-            .frame(width: Self.cell, height: Self.cell)
-    }
-
-    /// Square root: one heavy day doesn't wash the rest out.
-    private static func level(_ value: Int64, top: Int64) -> Double {
-        value == 0 ? 0 : max(0.18, (Double(value) / Double(top)).squareRoot())
-    }
-
-    private func months(_ weeks: [[Date]]) -> some View {
-        HStack(spacing: Self.gap) {
-            ForEach(weeks.indices, id: \.self) { column in
-                let month = Self.gregorian.component(.month, from: weeks[column][0])
-                let starts = column == 0 || Self.gregorian.component(.month, from: weeks[column - 1][0]) != month
-                Text(starts && column < weeks.count - 1 ? shortMonthName(month) : "")
-                    .font(.system(size: 9))
-                    .foregroundStyle(NotchPalette.ink.opacity(0.4))
-                    .fixedSize()
-                    .frame(width: Self.cell, alignment: .leading)
-            }
-        }
-    }
-
-    /// `count` weeks of days, Sunday first, the last one this week's.
-    static func weeks(count: Int, now: Date = Date()) -> [[Date]] {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        let weekday = calendar.component(.weekday, from: today) - 1
-        guard let thisSunday = calendar.date(byAdding: .day, value: -weekday, to: today) else { return [] }
-        return (0..<count).reversed().map { back in
-            let sunday = calendar.date(byAdding: .day, value: -7 * back, to: thisSunday) ?? thisSunday
-            return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: sunday) }
-        }
-    }
-
-    private static func date(_ day: Date) -> String {
-        let parts = gregorian.dateComponents([.month, .day], from: day)
-        return L("\(parts.month ?? 0)월 \(parts.day ?? 0)일", "\(shortMonthName(parts.month ?? 1)) \(parts.day ?? 0)")
-    }
-
-    private static var gregorian: Calendar { Calendar(identifier: .gregorian) }
 }

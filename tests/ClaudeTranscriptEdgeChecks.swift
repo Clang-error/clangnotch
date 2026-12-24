@@ -55,8 +55,10 @@ struct ClaudeTranscriptEdgeChecks {
         precondition(ClaudeLine(#"{"type":"user","isMeta":true,"message":{"content":"<cross-session-message from=\"a\">hi</cross-session-message>"}}"#)?.source == .peer,
                      "another session's message")
         precondition(ClaudeLine(#"{"type":"user","isMeta":true,"message":{"content":"caveat"}}"#)?.source == .other, "a meta line")
-        precondition(ClaudeLine(#"{"type":"user","turnOrigin":"human"}"#)?.source == .person && ClaudeLine(#"{"type":"user"}"#)?.source == .person,
-                     "the person")
+        precondition(ClaudeLine(#"{"type":"user","turnOrigin":"human"}"#)?.source == .person
+                     && ClaudeLine(#"{"type":"user","turnOrigin":"sdk"}"#)?.source == .person
+                     && ClaudeLine(#"{"type":"user"}"#)?.source == .person,
+                     "the person or sdk prompt")
         precondition(ClaudeLine(#"{"type":"user","turnOrigin":"scheduled"}"#)?.source == .other, "a line the host wrote")
 
         // A session read message by message.

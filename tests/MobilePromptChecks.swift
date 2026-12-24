@@ -500,8 +500,14 @@ struct MobilePromptChecks {
         let quick: () async -> MobilePromptReply = { sends += 1; return .init(.sent) }
 
         async let first = ledger.submit(ask("1"), from: phone, send: slow)
-        async let again = ledger.submit(ask("1"), from: phone, send: quick)
         while open == nil { await Task.yield() }
+        // Only now: two begun together can reach the ledger in either order.
+        var repeated = false
+        let again = Task { @MainActor in
+            repeated = true
+            return await ledger.submit(ask("1"), from: phone, send: quick)
+        }
+        while !repeated { await Task.yield() }
         let other = await ledger.submit(ask("2"), from: pad, send: quick)
         expect(other == .init(.refused, .busy) && sends == 1, "Another device waits")
         let changed = await ledger.submit(ask("1", "other"), from: phone, send: quick)
@@ -509,7 +515,7 @@ struct MobilePromptChecks {
         let elsewhere = await ledger.submit(ask("1", target: "u", session: "claude:b"), from: pad, send: quick)
         expect(elsewhere == .init(.sent) && sends == 2, "Another session isn't held up")
         open?.resume()
-        let replies = await [first, again]
+        let replies = await [first, again.value]
         expect(replies == [.init(.sent), .init(.sent)] && sends == 2, "One send, both told")
         let late = await ledger.submit(ask("1"), from: phone, send: quick)
         expect(late == .init(.sent) && sends == 2, "A repeat gets the first reply")

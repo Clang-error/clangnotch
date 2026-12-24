@@ -150,8 +150,11 @@ struct TrayChecks {
         let own = try! TrayProcess.start(arguments: ["/bin/sleep", "5"], directory: folder.path, onOutput: { _ in }, onFinish: { _ in })
         precondition(responsible(plain.processIdentifier) == responsible(getpid()))
         precondition(responsible(own.pid) == own.pid, "\(responsible(own.pid)) answers for \(own.pid)")
+        let shared = try! TrayProcess.start(arguments: ["/bin/sleep", "5"], directory: folder.path, disclaim: false, onOutput: { _ in }, onFinish: { _ in })
+        precondition(responsible(shared.pid) == responsible(getpid()), "\(responsible(shared.pid)) should inherit \(responsible(getpid()))")
         plain.terminate()
         own.stop()
+        shared.stop()
 
         print("TrayChecks: ok")
     }

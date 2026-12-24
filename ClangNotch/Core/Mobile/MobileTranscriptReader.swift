@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// A page of a session's conversation for ClangNotch Mobile (`POST /transcript`), read from the
 /// end of its file back: the person's prompts, the agent's words, its questions, and the tools it
-/// ran by name and short argument. Never a tool's output or a whole command.
+/// ran by name and short argument, with the start of a command and of what an edit changed
+/// (`MobileFileChanges`). Never a tool's output.
 enum MobileTranscriptReader {
     enum Source: Sendable {
         /// Append-only JSONL: `before` is the offset a line starts at.
@@ -25,10 +26,22 @@ enum MobileTranscriptReader {
     /// nil when the file can't be read.
     static func page(_ source: Source, before: Int?) -> MobileTranscript? {
         switch source {
-        case .claude(let file): offsetPage(file, before: before, parse: claudeItems)
-        case .codex(let file): offsetPage(file, before: before, parse: codexItems)
-        case .gemini(let file): geminiPage(file, before: before)
+        case .claude(let file):
+            var results = ToolResults()
+            return offsetPage(file, before: before) { claudeItems($0, id: $1, results: &results) }
+        case .codex(let file):
+            var results = ToolResults()
+            return offsetPage(file, before: before) { codexItems($0, id: $1, results: &results) }
+        case .gemini(let file):
+            return geminiPage(file, before: before)
         }
+    }
+
+    /// What came of the calls further up: a file is read from its end, so a result comes first.
+    private struct ToolResults {
+        var failed: Set<String> = []
+        /// Claude's edits: their `toolUseResult`.
+        var edits: [String: Any] = [:]
     }
 
     // MARK: Paging
@@ -41,7 +54,7 @@ enum MobileTranscriptReader {
         /// Takes a line's items unless the page is full; false to stop before this line.
         mutating func take(_ new: [MobileTranscriptItem]) -> Bool {
             let newMessages = new.filter { $0.kind != .tool }.count
-            let newText = new.reduce(0) { $0 + $1.text.utf8.count + ($1.detail?.utf8.count ?? 0) }
+            let newText = new.reduce(0) { $0 + MobileTranscriptReader.size($1) }
             if newMessages > 0, messages >= MobileTranscriptReader.pageMessages { return false }
             if !items.isEmpty, text + newText > MobileTranscriptReader.textLimit { return false }
             items.insert(contentsOf: new, at: 0)
@@ -49,6 +62,11 @@ enum MobileTranscriptReader {
             text += newText
             return true
         }
+    }
+
+    private static func size(_ item: MobileTranscriptItem) -> Int {
+        item.text.utf8.count + (item.detail?.utf8.count ?? 0) + (item.command?.utf8.count ?? 0)
+            + (item.changes ?? []).reduce(0) { $0 + $1.path.utf8.count + $1.lines.reduce(0) { $0 + $1.utf8.count } }
     }
 
     private static func offsetPage(_ file: URL, before: Int?,
@@ -321,7 +339,7 @@ enum MobileTranscriptReader {
         }
     }
 
-    private static func claudeItems(_ line: Data, id: String) -> [MobileTranscriptItem] {
+    private static func claudeItems(_ line: Data, id: String, results: inout ToolResults) -> [MobileTranscriptItem] {
         guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               json["isSidechain"] as? Bool != true, json["isCompactSummary"] as? Bool != true else { return [] }
         let at = (json["timestamp"] as? String).flatMap(ClaudeLine.date)
@@ -335,14 +353,20 @@ enum MobileTranscriptReader {
             guard ClaudeUserLineSource(line: json) == .person else { return [] }
             let content = message["content"]
             let blocks = content as? [[String: Any]] ?? []
-            guard !blocks.contains(where: { $0["type"] as? String == "tool_result" }) else { return [] }
+            let done = blocks.filter { $0["type"] as? String == "tool_result" }
+            for result in done {
+                guard let call = result["tool_use_id"] as? String else { continue }
+                if result["is_error"] as? Bool == true { results.failed.insert(call) }
+                if done.count == 1, let edit = json["toolUseResult"] as? [String: Any], edit["structuredPatch"] != nil { results.edits[call] = edit }
+            }
+            guard done.isEmpty else { return [] }
             let text = content as? String
                 ?? blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
             return shownPrompt(id, text, shown: ClaudeTurnReader.shownPrompt(text),
                                pasted: blocks.filter { pastedBase64($0) != nil }.count, cwd: json["cwd"] as? String, at: at)
         case "assistant":
             let blocks = message["content"] as? [[String: Any]] ?? []
-            return blocks.enumerated().flatMap { index, block -> [MobileTranscriptItem] in
+            return blocks.enumerated().flatMap { [results] index, block -> [MobileTranscriptItem] in
                 let blockID = "\(id).\(index)"
                 switch block["type"] as? String {
                 case "text":
@@ -362,8 +386,13 @@ enum MobileTranscriptReader {
                         return questions(ClaudeInputRequest(id: blockID, input: block["input"]).questions, id: blockID, at: at)
                     }
                     let tool = ClaudeToolExecution(id: blockID, toolName: name, argument: nil, startTime: .distantPast)
-                    return [item(blockID, .tool, tool.displayName,
-                                 detail: ClaudeToolExecution.argument(from: block["input"]), at: at)]
+                    var used = item(blockID, .tool, tool.displayName, detail: ClaudeToolExecution.argument(from: block["input"]), at: at)
+                    used.command = MobileFileChanges.command(claude: block["input"])
+                    let call = block["id"] as? String ?? ""
+                    if !results.failed.contains(call) {
+                        used.changes = MobileFileChanges.claude(name, block["input"], result: results.edits[call], cwd: json["cwd"] as? String)
+                    }
+                    return [used]
                 default:
                     return []
                 }
@@ -409,7 +438,7 @@ enum MobileTranscriptReader {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    private static func codexItems(_ line: Data, id: String) -> [MobileTranscriptItem] {
+    private static func codexItems(_ line: Data, id: String, results: inout ToolResults) -> [MobileTranscriptItem] {
         guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               json["type"] as? String == "response_item",
               let payload = json["payload"] as? [String: Any] else { return [] }
@@ -437,8 +466,14 @@ enum MobileTranscriptReader {
                 let request = CodexInputRequest(id: id, input: input, isAsync: name == "request_user_input_async")
                 return questions(request?.questions ?? [], id: id, at: at)
             }
-            return [item(id, .tool, name, detail: CodexTurnReader.argument(of: input), at: at)]
+            var used = item(id, .tool, name, detail: CodexTurnReader.argument(of: input), at: at)
+            used.command = MobileFileChanges.command(codex: name, input)
+            if !results.failed.contains(payload["call_id"] as? String ?? "") { used.changes = MobileFileChanges.codex(name, input) }
+            return [used]
         case "function_call_output", "custom_tool_call_output":
+            let said = payload["output"] as? String
+                ?? (payload["output"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            if said.contains("apply_patch verification failed"), let call = payload["call_id"] as? String { results.failed.insert(call) }
             // An answer sent from the notch rides the hook's refusal of the next tool call.
             guard let output = payload["output"] as? String, let answer = codexAnswer(output) else { return [] }
             return [item(id, .prompt, answer, at: at)]

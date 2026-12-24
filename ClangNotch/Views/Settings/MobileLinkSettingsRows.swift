@@ -47,6 +47,11 @@ struct MobileSettingsTab: View {
                             }
                         }
                     }
+                    SettingToggle(L("모바일 앱에서 새 세션 시작", "New sessions from the mobile app"),
+                                  L("연결된 기기에서 프로젝트를 골라 맥 터미널에 Claude Code, Codex 세션 시작.",
+                                    "Starts Claude Code and Codex sessions in the Mac's terminal, in a project picked on a paired device."),
+                                  isOn: $settings.allowMobileSessionLaunch)
+                        .settingsRow("mobileSessionLaunch")
                     SettingToggle(L("모바일 앱에서 명령 승인", "Command approval in the mobile app"),
                                   L("명령 승인 요청과 보안 경고를 연결된 기기에서 확인하고 허용, 거부.",
                                     "Shows permission requests and security alerts on a paired device, to allow or deny there."),

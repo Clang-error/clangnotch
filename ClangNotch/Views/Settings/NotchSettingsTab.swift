@@ -76,6 +76,11 @@ struct NotchSettingsTab: View {
                         Button(L("빼기", "Remove")) { tray.removeFolder(folder) }
                     }
                 }
+                SettingToggle(L("스크립트에 앱 권한 공유", "Share app permissions with scripts"),
+                              L("iCloud Drive나 다운로드 폴더를 다루는 스크립트가 권한 오류로 막힐 때 켬. 트레이 스크립트가 ClangNotch의 개인정보 권한을 함께 씀.",
+                                "Turn on when scripts reading iCloud Drive or Downloads hit permission errors. Tray scripts share ClangNotch's privacy grants."),
+                              isOn: $settings.trayInheritPrivacy)
+                    .settingsRow("trayInheritPrivacy")
             } header: {
                 Text(L("트레이", "Tray"))
             }

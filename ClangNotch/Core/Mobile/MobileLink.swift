@@ -6,11 +6,12 @@ import Network
 /// ClangNotch Mobile reads this Mac's sessions and usage over Tailscale (`MobileWire`, `MobileServer`).
 /// Listens on the Tailscale address only; the Mac keeps only the hash of a phone's token. What goes
 /// out is what the notch shows, and a session's conversation when the phone opens it, with the
-/// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`): no account, no
-/// tool output, no whole command. What comes in is
-/// pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
+/// images and videos it names or sent (`MobileTranscriptReader`, `MobileVideo`) and the start of each
+/// edit's changes (`MobileFileChanges`): no account, no tool output, no long command whole. What
+/// comes in is pairing, push tokens, a pick among a waiting question's own options (`/answer`), a Tray script
 /// to run, volume levels and player keys (`/volume`), and with its own switch on a message for a
-/// session (`/prompt`, `MobilePrompts`).
+/// session (`/prompt`, `MobilePrompts`) or a new session in a project the Mac lists
+/// (`/session/launch`, `MobileLauncher`).
 @MainActor
 final class MobileLink: ObservableObject {
     static let shared = MobileLink()
@@ -60,6 +61,8 @@ final class MobileLink: ObservableObject {
     private var listedImages: [String: Set<String>] = [:]
     private var listedVideos: [String: Set<String>] = [:]
     private var givenTranscripts: [String: MobileTranscriptReader.Source] = [:]
+    private var terminalsAskedAt = Date.distantPast
+    private static let terminalsGap: TimeInterval = 5
 
     private init() {
         server.onRequest = { request in await MobileLink.shared.answer(request) }
@@ -168,6 +171,7 @@ final class MobileLink: ObservableObject {
         case ("GET", "/status"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
+            refreshTerminals()
             // Unchanged since the phone's last reply: no body (304).
             var current = status()
             let sentAt = current.sentAt
@@ -283,6 +287,17 @@ final class MobileLink: ObservableObject {
             guard let asked = try? JSONDecoder().decode(MobileQueueRequest.self, from: request.body),
                   !asked.requestID.isEmpty else { return .status(400) }
             return Self.reply(await MobilePrompts.shared.act(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("GET", "/projects"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let projects = await MobileLauncher.shared.projects() else { return .status(404) }
+            return Self.reply(projects, ifNoneMatch: request.ifNoneMatch)
+        case ("POST", "/session/launch"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard MobileLauncher.shared.isOn else { return .status(404) }
+            guard let asked = try? JSONDecoder().decode(MobileLaunchRequest.self, from: request.body) else { return .status(400) }
+            return Self.reply(await MobileLauncher.shared.launch(asked, from: devices[index].id), ifNoneMatch: nil)
         case ("GET", "/scripts"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -500,8 +515,19 @@ final class MobileLink: ObservableObject {
 
     // MARK: Status
 
+    /// The reply doesn't wait for it: the phone's next one has the names.
+    private func refreshTerminals() {
+        let now = Date(), settings = AppSettings.shared
+        guard now.timeIntervalSince(terminalsAskedAt) >= Self.terminalsGap else { return }
+        terminalsAskedAt = now
+        let agents = Set([settings.showSourceClaudeCode ? MobileAgent.claude : nil, settings.showSourceCodex ? .codex : nil,
+                          settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
+        Task { await OpenTerminalSessions.shared.refresh(agents) }
+    }
+
     func status() -> MobileStatus {
         let settings = AppSettings.shared
+        let terminals = OpenTerminalSessions.shared
         var sessions: [MobileSession] = []
 
         if settings.showSourceClaudeCode {
@@ -528,6 +554,8 @@ final class MobileLink: ObservableObject {
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
                         : claude.appDestination(for: session)?.label,
+                    terminalName: session.remoteHost != nil ? nil
+                        : terminals.appName(ofRow: "claude:\(session.id)", in: claude.appDestination(for: session)),
                     question: Self.claudeQuestion(session.id)))
             }
         }
@@ -545,6 +573,7 @@ final class MobileLink: ObservableObject {
                     shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
                     environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label,
+                    terminalName: terminals.appName(ofRow: "codex:\(session.id)", in: codex.appDestination(for: session)),
                     question: Self.codexQuestion(session.id)))
             }
         }
@@ -560,7 +589,8 @@ final class MobileLink: ObservableObject {
                     lastActivity: state?.isActive == true ? nil : state?.lastUpdateTime ?? session.timestamp,
                     host: nil, shells: settings.showGeminiBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
-                    environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label))
+                    environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label,
+                    terminalName: terminals.appName(ofRow: "gemini:\(session.id)", in: gemini.destination(for: session.id))))
             }
         }
 
@@ -588,7 +618,8 @@ final class MobileLink: ObservableObject {
                                 battery: settings.enableBattery, transcripts: true,
                                 cardOrder: AgentsCard.order(from: settings.agentsCardOrder).map(\.rawValue),
                                 sessionPages: SessionCardPage.order(from: settings.sessionCardPageOrder).map(\.rawValue),
-                                scripts: settings.enableTray, volume: true, longPrompts: true, photos: true, history: true),
+                                scripts: settings.enableTray, volume: true, longPrompts: true, photos: true, history: true,
+                                sessionLaunch: MobileLauncher.shared.isOn),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) },
                             approvals: MobileApprovals.shared.list(), today: Self.today())
     }
@@ -661,8 +692,9 @@ final class MobileLink: ObservableObject {
 
     /// nil while 배터리 잔량 is off.
     /// Asks the ledger to read on (at most once a minute) and gives what it has: the phone asks
-    /// only while one of its agent pages shows.
-    private func activity() async -> MobileActivity {
+    /// only while one of its agent pages shows, the notch only on 통계. Without `events` it doesn't wait
+    /// for the conversation files.
+    func activity(events: Bool = true) async -> MobileActivity {
         let store = TokenLedgerStore.shared
         store.refresh()
         let settings = AppSettings.shared
@@ -686,7 +718,7 @@ final class MobileLink: ObservableObject {
         return MobileActivity(days: days, reading: store.isReading, finished: finished,
                               today: Self.today(),
                               approvals: MobileApprovals.shared.isOn ? MobileApprovals.shared.records : nil,
-                              events: Array(await events(finished).events.prefix(ActivityEvents.most)), recentWork: recentWork, projectTokens: projectTokens)
+                              events: events ? Array(await self.events(finished).events.prefix(ActivityEvents.most)) : nil, recentWork: recentWork, projectTokens: projectTokens)
     }
 
     /// The phone drops a whole reply past 1 MiB, its head included: one too long goes without its projects.

@@ -19,16 +19,14 @@ enum StatePalette {
     }
 }
 
-/// A usage bar's colour by what is used: blue with room left (Codex's green), amber from 75%, red at the limit.
+/// A usage bar's colour by pace tier (matching the Mac notch and LimitLine):
+/// ink while easy/unknown (0/nil), amber when brisk (1), red when fast (2) or at 100%.
 enum LimitTone {
-    static func color(percent: Double, green: Bool) -> Color {
-        if percent >= 100 { return StatePalette.danger }
-        return percent >= 75 ? amber : green ? Self.green : blue
+    static func color(percent: Double, tier: Int?) -> Color {
+        if percent >= 100 || tier == 2 { return StatePalette.danger }
+        if tier == 1 { return StatePalette.waiting }
+        return Color.primary.opacity(0.7)
     }
-
-    private static let blue = StatePalette.dynamic(dark: (0.47, 0.75, 1.0), light: (0.05, 0.4, 0.85))
-    private static let green = StatePalette.dynamic(dark: (0.4, 0.85, 0.75), light: (0.04, 0.53, 0.42))
-    private static let amber = StatePalette.dynamic(dark: (1.0, 0.73, 0.46), light: (0.8, 0.45, 0.0))
 }
 
 /// The lighthouse icon's colours: its night sky, its sea and its lamp.

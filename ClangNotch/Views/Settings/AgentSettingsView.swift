@@ -65,7 +65,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .codex:    return ("Codex", "Codex")
         case .gemini:   return ("Gemini", "Gemini")
         case .mobile:   return ("모바일", "Mobile")
-        case .agentsCards: return ("Agents 탭 카드", "Agents tab cards")
+        case .agentsCards: return ("Agents 탭", "Agents tab")
         case .claudeRemote, .codexRemote: return ("SSH 원격 세션", "Remote sessions over SSH")
         case .security: return ("개인정보와 보안", "Privacy and Security")
         case .experimental: return ("실험 기능", "Experimental")
@@ -128,7 +128,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .codex:    return ["codex", "ssh", "원격", "remote"]
         case .gemini:   return ["gemini", "antigravity", "agy"]
         case .mobile:   return ["모바일", "아이폰", "아이패드", "tailscale", "라이브 액티비티", "mobile", "iphone", "ipad", "live activity"]
-        case .agentsCards: return ["카드", "순서", "세션 카드", "기록", "터미널", "cards", "order", "history", "terminal"]
+        case .agentsCards: return ["세션", "기록", "통계", "터미널", "session", "history", "statistics", "terminal"]
         case .claudeRemote, .codexRemote: return ["ssh", "원격", "호스트", "remote", "hosts"]
         case .security: return ["보안", "권한", "허용", "위험", "security", "permission", "allow", "danger"]
         case .experimental: return ["실험", "아일랜드", "입력 효과음", "experimental", "island", "typing"]

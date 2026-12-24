@@ -56,7 +56,7 @@ struct ActivityStatistics: View {
                         .frame(width: stacked ? nil : shareWidth)
                 }
                 .fixedSize(horizontal: false, vertical: !stacked)
-                HeatCard(metrics: metrics, row: narrow ? 18 : roomy ? 14 : 11, narrow: narrow)
+                HeatCard(metrics: metrics, agent: agent, row: narrow ? 18 : roomy ? 14 : 11, narrow: narrow)
             }
             pair {
                 if !metrics.isEmpty {
@@ -104,14 +104,35 @@ private enum ChartColor {
     static let blue = dynamic(rgb(0x72BBFF), rgb(0x1F6FCB))
     static let mint = dynamic(rgb(0x62DFC3), rgb(0x128A75))
     static let purple = dynamic(rgb(0xB39AFF), rgb(0x7551CF))
-    /// From a day without tokens to the heaviest.
-    static let heat: [Color] = [
-        Color.primary.opacity(0.08),
-        dynamic(rgb(0x326296), rgb(0xBBD8F6)),
-        dynamic(rgb(0x348ACF), rgb(0x7FB5EC)),
-        dynamic(rgb(0x60BAFF), rgb(0x3B86D8)),
-        dynamic(rgb(0x9EDCFF), rgb(0x0E4C9C)),
-    ]
+    /// From a day without tokens to the heaviest: blue for 전체/Codex, each agent's own ramp for Claude/Gemini.
+    static func heat(for agent: MobileAgent?) -> [Color] {
+        switch agent {
+        case nil, .codex:
+            return [
+                Color.primary.opacity(0.08),
+                dynamic(rgb(0x1E3A5F), rgb(0xC6E0FA)),
+                dynamic(rgb(0x2862A8), rgb(0x84B9F2)),
+                dynamic(rgb(0x4495EB), rgb(0x3A82D6)),
+                dynamic(rgb(0x85C7FF), rgb(0x134C9E)),
+            ]
+        case .claude:
+            return [
+                Color.primary.opacity(0.08),
+                dynamic(rgb(0x5C2F1E), rgb(0xFAD5C3)),
+                dynamic(rgb(0x9C492B), rgb(0xF4A57E)),
+                dynamic(rgb(0xDB6D40), rgb(0xE3703D)),
+                dynamic(rgb(0xFF9B6E), rgb(0xB54316)),
+            ]
+        case .gemini:
+            return [
+                Color.primary.opacity(0.08),
+                dynamic(rgb(0x392963), rgb(0xDCD0FA)),
+                dynamic(rgb(0x5D43A3), rgb(0xB39AF2)),
+                dynamic(rgb(0x8A6AE0), rgb(0x825CD9)),
+                dynamic(rgb(0xC1AAFF), rgb(0x522FA8)),
+            ]
+        }
+    }
 
     static func of(_ agent: MobileAgent) -> Color {
         switch agent {
@@ -144,6 +165,7 @@ private struct TodayCard: View {
         var change: ActivityMetrics.Change?
         var trend: [Double?] = []
         var color: Color = ChartColor.blue
+        var mark: MobileAgent? = nil
         var reading = false
         var id: String { title }
     }
@@ -204,8 +226,13 @@ private struct TodayCard: View {
     }
 
     private var spans: [Figure] {
-        [Figure(title: L("30일 토큰", "30-Day Tokens"), value: unread ? "–" : AgentTokens.short(metrics.total(30))),
-         Figure(title: L("누적 토큰", "All-Time Tokens"), value: unread ? "–" : AgentTokens.short(metrics.allTime))]
+        let monthTrend: [Double?] = metrics.days(30).map { $0.recorded ? Double($0.tokens) : nil }
+        return [
+            Figure(title: L("30일 토큰", "30-Day Tokens"), value: unread ? "–" : AgentTokens.short(metrics.total(30)),
+                   trend: monthTrend, color: ChartColor.mint),
+            Figure(title: L("누적 토큰", "All-Time Tokens"), value: unread ? "–" : AgentTokens.short(metrics.allTime),
+                   mark: agent),
+        ]
     }
 
     /// `plain`: without its trend, the change below the value.
@@ -226,7 +253,11 @@ private struct TodayCard: View {
             .lineLimit(plain ? nil : 1)
             .fixedSize(horizontal: !plain, vertical: true)
             Spacer(minLength: plain ? 0 : 10).layoutPriority(-1)
-            if !plain, figure.trend.compactMap({ $0 }).count > 1 { Spark(values: figure.trend, color: figure.color) }
+            if !plain, let mark = figure.mark {
+                AgentMark(agent: mark, size: 28)
+            } else if !plain, figure.trend.compactMap({ $0 }).count > 1 {
+                Spark(values: figure.trend, color: figure.color)
+            }
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -582,6 +613,7 @@ private struct ShareCard: View {
 
 private struct HeatCard: View {
     let metrics: ActivityMetrics
+    let agent: MobileAgent?
     let row: CGFloat
     /// Fewer weeks, so that a day stays large enough to see and tap.
     let narrow: Bool
@@ -589,6 +621,7 @@ private struct HeatCard: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     private var weeks: [[ActivityMetrics.Day]] { narrow ? Array(metrics.weeks.suffix(13)) : metrics.weeks }
+    private var palette: [Color] { ChartColor.heat(for: agent) }
 
     var body: some View {
         let stacked = narrow || textSize.isAccessibilitySize
@@ -653,10 +686,11 @@ private struct HeatCard: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 6) {
+        let colors = palette
+        return HStack(spacing: 6) {
             Text(L("적음", "Less"))
-            ForEach(ChartColor.heat.indices, id: \.self) { level in
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ChartColor.heat[level]).frame(width: 13, height: 13)
+            ForEach(colors.indices, id: \.self) { level in
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(colors[level]).frame(width: 13, height: 13)
             }
             Text(L("많음", "More"))
         }
@@ -684,9 +718,10 @@ private struct HeatCard: View {
                 }
                 .frame(height: 16)
                 GeometryReader { geometry in
+                    let colors = palette
                     ZStack {
-                        ForEach(ChartColor.heat.indices, id: \.self) { level in
-                            HeatCells(places: places(level), weeks: weeks.count).fill(ChartColor.heat[level])
+                        ForEach(colors.indices, id: \.self) { level in
+                            HeatCells(places: places(level), weeks: weeks.count).fill(colors[level])
                         }
                         if let place { HeatCells(places: [place], weeks: weeks.count).stroke(Color.primary, lineWidth: 1.5) }
                     }
@@ -827,12 +862,13 @@ private struct ProjectCard: View {
         let id: String
         let name: String
         let tokens: Int64
+        /// Per-agent shares for named projects; empty for rest/unsorted/untold.
+        var shares: [ActivityMetrics.Share] = []
         /// nil: no project's.
         var color: Color?
     }
 
     private static let most = 4
-    private static let colors = [ChartColor.blue, ChartColor.mint, ChartColor.purple, ChartColor.of(.claude)]
 
     var body: some View {
         let projects = metrics.projects(count)
@@ -867,8 +903,9 @@ private struct ProjectCard: View {
     private func rows(_ projects: ActivityMetrics.Projects) -> [Row] {
         // One more is shown by its name rather than as "one more".
         let shown = projects.named.count == Self.most + 1 ? Self.most + 1 : Self.most
-        var rows = projects.named.prefix(shown).enumerated().map { index, project in
-            Row(id: "project:" + project.name, name: project.name, tokens: project.tokens, color: Self.colors[index % Self.colors.count])
+        var rows = projects.named.prefix(shown).map { project in
+            Row(id: "project:" + project.name, name: project.name, tokens: project.tokens,
+                shares: project.shares, color: project.shares.first.map { ChartColor.of($0.agent) } ?? ChartColor.blue)
         }
         let rest = projects.named.dropFirst(shown)
         if !rest.isEmpty {
@@ -921,8 +958,20 @@ private struct ProjectCard: View {
     private func bar(_ row: Row, of whole: Int64) -> some View {
         let part = CGFloat(Double(row.tokens) / Double(max(whole, 1)))
         return GeometryReader { geometry in
+            let fillWidth = max(geometry.size.width * part, 6)
             Capsule().fill(Color.primary.opacity(0.1))
-            Capsule().fill(row.color ?? Color.primary.opacity(0.25)).frame(width: max(geometry.size.width * part, 6))
+            if !row.shares.isEmpty {
+                HStack(spacing: 0) {
+                    ForEach(row.shares) { share in
+                        ChartColor.of(share.agent)
+                            .frame(width: fillWidth * CGFloat(Double(share.tokens) / Double(max(row.tokens, 1))))
+                    }
+                }
+                .frame(width: fillWidth, alignment: .leading)
+                .clipShape(Capsule())
+            } else {
+                Capsule().fill(row.color ?? Color.primary.opacity(0.25)).frame(width: fillWidth)
+            }
         }
         .frame(height: 6)
     }

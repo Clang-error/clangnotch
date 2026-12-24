@@ -22,13 +22,13 @@ final class ClipboardManager: ObservableObject {
     private let maxItems = 20
     private let maxImageBytes = 50 * 1024 * 1024
 
-    static let imageFolder: URL = {
+    nonisolated static let imageFolder: URL = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent("com.clangerror.ClangNotch/Clipboard", isDirectory: true)
     }()
 
     /// Pinned items outlive the app: their list and their images.
-    static let pinFolder = URL(fileURLWithPath: NSHomeDirectory())
+    nonisolated static let pinFolder = URL(fileURLWithPath: NSHomeDirectory())
         .appendingPathComponent("Library/Application Support/ClangNotch/Clipboard", isDirectory: true)
     private nonisolated static var pinList: URL { pinFolder.appendingPathComponent("pins.json") }
 

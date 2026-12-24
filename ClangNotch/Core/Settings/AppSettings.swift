@@ -29,6 +29,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("enableKeyboardLock") public var enableKeyboardLock: Bool = false
 
     @AppStorage("enableTray") public var enableTray: Bool = true
+    @AppStorage("trayInheritPrivacy") public var trayInheritPrivacy: Bool = false
 
     // Replaces macOS volume/brightness banners with the 조절창 and centers the other banners.
     @AppStorage("centerSystemBanners") public var centerSystemBanners: Bool = false
@@ -101,15 +102,13 @@ public final class AppSettings: ObservableObject {
     // Comma-joined NotchMode rawValues; unknown/new modes are appended by NotchMode.order(from:).
     @AppStorage("notchModeOrder") public var notchModeOrder: String =
         "ai,volume,sidecar,clipboard,speed,battery,keyboardLock"
-    // Comma-joined AgentsCard rawValues. Empty: the default order.
+    // Comma-joined AgentsCard rawValues, for the phone: the notch's order is fixed. Empty: the default order.
     @AppStorage("agentsCardOrder") public var agentsCardOrder: String = ""
     /// 전체's 한도 card: "five" (the shortest window) or "week" (the longest).
     @AppStorage("agentsLimitWindow") public var agentsLimitWindow: String = "five"
     @AppStorage("agentsShowBothLimitWindows") public var agentsShowBothLimitWindows = false
     @AppStorage("agentsUseLimitGauges") public var agentsUseLimitGauges = false
-    /// 작업량: "day" (일별, a cell a day) or "week" (주별, a bar a week).
-    @AppStorage("agentsActivityUnit") public var agentsActivityUnit: String = "day"
-    // Comma-joined SessionCardPage rawValues. Empty: sessions, 오늘, 완료 기록, 시작.
+    // Comma-joined SessionCardPage rawValues, for the phone. Empty: the default order.
     @AppStorage("sessionCardPageOrder") public var sessionCardPageOrder: String = ""
 
 
@@ -162,6 +161,7 @@ public final class AppSettings: ObservableObject {
     @AppStorage("mobileRelayAllowed") public var mobileRelayAllowed: Bool = false
     @AppStorage("mobilePrompts") public var mobilePrompts: Bool = false
     @AppStorage("mobileApprovals") public var mobileApprovals: Bool = false
+    @AppStorage("allowMobileSessionLaunch") public var allowMobileSessionLaunch: Bool = false
     @AppStorage("experimentalTypingSounds") public var experimentalTypingSounds: Bool = false
     // An output that doesn't tell what it is (USB) plays when its UID is among the allowed
     // ones, newline-separated.

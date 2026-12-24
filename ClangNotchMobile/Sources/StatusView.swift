@@ -45,6 +45,7 @@ struct StatusView: View {
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
+            .modifier(NewSessionButton(link: link, shown: page == .sessions, open: open))
             .toolbar { bar }
             .navigationDestination(for: AgentsRoute.self) { route in
                 switch route {

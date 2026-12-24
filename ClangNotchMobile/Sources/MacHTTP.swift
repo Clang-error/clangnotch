@@ -32,45 +32,63 @@ enum MacHTTP {
         let request = Data((head + "\r\n").utf8) + (body ?? Data())
 
         return try await withCheckedThrowingContinuation { continuation in
-            let queue = DispatchQueue(label: "com.clangerror.ClangNotchMobile.http")
-            var finished = false
-            var received = Data()
-            var sent = false
-            // Every path ends here once, on `queue`.
-            func finish(_ result: Result<Reply, Error>) {
-                guard !finished else { return }
-                finished = true
-                connection.cancel()
-                continuation.resume(with: result.mapError { _ in Failure(sent: sent) })
-            }
-            func receive() {
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
-                    if let data { received.append(data) }
-                    if received.count > maxReply { return finish(.failure(Failure())) }
-                    if isComplete || error != nil {
-                        return finish(parse(received).map(Result.success) ?? .failure(Failure()))
-                    }
-                    receive()
-                }
-            }
+            Exchange(connection: connection, request: request, maxReply: maxReply, continuation: continuation).start(timeout: timeout)
+        }
+    }
+
+    /// One request and its reply, confined to its queue.
+    private final class Exchange: @unchecked Sendable {
+        private let connection: NWConnection
+        private let request: Data
+        private let maxReply: Int
+        private let continuation: CheckedContinuation<Reply, Error>
+        private let queue = DispatchQueue(label: "com.clangerror.ClangNotchMobile.http")
+        private var finished = false
+        private var received = Data()
+        private var sent = false
+
+        init(connection: NWConnection, request: Data, maxReply: Int, continuation: CheckedContinuation<Reply, Error>) {
+            self.connection = connection
+            self.request = request
+            self.maxReply = maxReply
+            self.continuation = continuation
+        }
+
+        func start(timeout: TimeInterval) {
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    sent = true
-                    connection.send(content: request, completion: .contentProcessed { error in
-                        if error != nil { finish(.failure(Failure())) } else { receive() }
+                    self.sent = true
+                    self.connection.send(content: self.request, completion: .contentProcessed { error in
+                        if error != nil { self.finish(nil) } else { self.receive() }
                     })
-                case .failed, .cancelled:
-                    finish(.failure(Failure()))
-                case .waiting:
-                    // No route now (Tailscale off): fail rather than wait for one.
-                    finish(.failure(Failure()))
+                // Waiting: no route now (Tailscale off), so it fails rather than wait for one.
+                case .failed, .cancelled, .waiting:
+                    self.finish(nil)
                 default:
                     break
                 }
             }
             connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + timeout) { finish(.failure(Failure())) }
+            queue.asyncAfter(deadline: .now() + timeout) { self.finish(nil) }
+        }
+
+        private func receive() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
+                if let data { self.received.append(data) }
+                if self.received.count > self.maxReply { return self.finish(nil) }
+                if isComplete || error != nil { return self.finish(MacHTTP.parse(self.received)) }
+                self.receive()
+            }
+        }
+
+        /// Every path ends here once.
+        private func finish(_ reply: Reply?) {
+            guard !finished else { return }
+            finished = true
+            connection.stateUpdateHandler = nil
+            connection.cancel()
+            if let reply { continuation.resume(returning: reply) } else { continuation.resume(throwing: Failure(sent: sent)) }
         }
     }
 

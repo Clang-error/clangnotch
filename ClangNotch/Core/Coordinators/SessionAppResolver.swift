@@ -317,6 +317,18 @@ enum SessionAppResolver {
         return nil
     }
 
+    /// Where Codex worked, and when it last did.
+    static func codexFolders() -> [(path: String, at: Date)] {
+        let answer = output("/usr/bin/sqlite3", ["-init", "/dev/null", "-readonly", "-json",
+                                                 codexDirectory.appendingPathComponent("state_5.sqlite").path, """
+            select cwd, max(updated_at) as updated_at from threads where archived = 0 group by cwd
+            """])
+        let rows = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            (row["cwd"] as? String).map { ($0, Date(timeIntervalSince1970: row["updated_at"] as? Double ?? 0)) }
+        }
+    }
+
     /// `pid` is nil when several could be it: `inFolder` holds them.
     private static func codexClient(file: URL, sessionId: String, cwd: String) -> (pid: pid_t?, inFolder: [pid_t])? {
         let writers = output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])

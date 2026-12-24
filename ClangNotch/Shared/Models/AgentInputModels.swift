@@ -80,7 +80,7 @@ struct ToolChange: Equatable {
 
     /// Newer Codex calls the patch from inside an `exec` script (`tools.apply_patch("…")`),
     /// escaped as a string literal, so it is cut out and unescaped first.
-    static func patch(_ text: String) -> ToolChange? {
+    static func patchBody(_ text: String) -> String? {
         guard let start = text.range(of: "*** Begin Patch") else { return nil }
         var body = String(text[start.lowerBound...])
         if let end = body.range(of: "*** End Patch") { body = String(body[..<end.upperBound]) }
@@ -91,6 +91,11 @@ struct ToolChange: Equatable {
                 .replacingOccurrences(of: "\\\"", with: "\"")
                 .replacingOccurrences(of: "\u{0}", with: "\\")
         }
+        return body
+    }
+
+    static func patch(_ text: String) -> ToolChange? {
+        guard let body = patchBody(text) else { return nil }
         var file = ""
         var lines: [Line] = []
         for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {

@@ -41,10 +41,10 @@ struct ClaudeSessionListView: View {
     @ObservedObject var geminiManager = GeminiManager.shared
     /// A chat question moves its row up and into the counts.
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
-    /// An agent page in the Agents tab: that agent's working and waiting sessions only, the rows
-    /// alone without the card's pages (오늘, 완료 기록, 시작).
+    /// nil: every agent's.
     var only: MobileAgent? = nil
     let onSelect: (SessionDetailTarget) -> Void
+    @ObservedObject private var terminals = OpenTerminalSessions.shared
     /// nil while the rows aren't on show, so rows coming back with the page don't count as new
     /// sessions.
     @State private var listAppearedAt: Date?
@@ -70,16 +70,15 @@ struct ClaudeSessionListView: View {
     @ViewBuilder
     private var content: some View {
         let rows = sessionRows
-
-        if only != nil {
-            rowList(rows)
-        } else {
-            let asking = rows.filter(needsYou).count
-            SessionCardPages(hasSessions: !rows.isEmpty, listed: listedKeys(rows),
-                             codexFolders: Set(rows.flatMap { $0.codex.map(\.cwd) }),
-                             working: rows.filter { isActive($0) && !needsYou($0) }.count, asking: asking,
-                             openSession: { open($0) }) {
+        let idle = OpenTerminalSession.unlisted(terminals.sessions, listed: listedKeys(rows),
+                                                codexFolders: Set(rows.flatMap { $0.codex.map(\.cwd) }))
+            .filter { only == nil || $0.agent == only }
+        VStack(spacing: 8) {
+            if rows.isEmpty, idle.isEmpty {
+                NoSessionsTile(agent: only)
+            } else {
                 rowList(rows)
+                if !idle.isEmpty { OpenTerminalList(sessions: idle) }
             }
         }
     }
@@ -132,7 +131,7 @@ struct ClaudeSessionListView: View {
                 }
             }
             .padding(4)
-            .notchTile(cornerRadius: 14)
+            .notchTile()
             .onAppear { listAppearedAt = Date() }
             // Opening a 세션 화면 removes the list without a hover-exit.
             .onDisappear {
@@ -153,18 +152,6 @@ struct ClaudeSessionListView: View {
         Set(groups.flatMap {
             $0.claude.map { "claude:\($0.id)" } + $0.codex.map { "codex:\($0.id)" } + $0.gemini.map { "gemini:\($0.id)" }
         })
-    }
-
-    private func open(_ target: SessionDetailTarget) {
-        switch target.agent {
-        case .claude:
-            if let session = manager.availableSessions.first(where: { $0.id == target.sessionId }) { manager.selectSession(session) }
-        case .codex:
-            if let session = codexManager.availableSessions.first(where: { $0.id == target.sessionId }) { codexManager.selectSession(session) }
-        case .gemini:
-            break
-        }
-        onSelect(target)
     }
 
     private var unifiedGroups: [UnifiedWorkspaceGroup] {
@@ -205,10 +192,7 @@ struct ClaudeSessionListView: View {
         }
     }
 
-    private var sessionRows: [UnifiedWorkspaceGroup] {
-        let rows = unifiedGroups.flatMap(\.rows)
-        return only == nil ? rows : rows.filter { isActive($0) || needsYou($0) }
-    }
+    private var sessionRows: [UnifiedWorkspaceGroup] { unifiedGroups.flatMap(\.rows) }
 
     private func normalizedPath(_ path: String) -> String {
         guard !path.isEmpty else { return L("알 수 없음", "Unknown") }
@@ -222,31 +206,6 @@ struct ClaudeSessionListView: View {
         return rows.enumerated()
             .sorted { (rank[$0.element.rowID] ?? Int.max, $0.offset) < (rank[$1.element.rowID] ?? Int.max, $1.offset) }
             .map(\.element)
-    }
-
-    /// Whether `only: agent` has a row: a session of it at work or waiting on the user.
-    @MainActor
-    static func hasLive(_ agent: MobileAgent, claude: ClaudeCodeManager, codex: CodexManager, gemini: GeminiManager) -> Bool {
-        switch agent {
-        case .claude:
-            AppSettings.shared.showSourceClaudeCode && claude.availableSessions.contains { session in
-                claude.sessionStates[session.id]?.isActive == true
-                    || UnifiedWorkspaceGroup(path: "", claude: [session])
-                        .wait(claudeManager: claude, codexManager: codex) != nil
-            }
-        case .codex:
-            AppSettings.shared.showSourceCodex && codex.availableSessions.contains { session in
-                codex.sessionStates[session.id]?.isActive == true
-                    || UnifiedWorkspaceGroup(path: "", codex: [session])
-                        .wait(claudeManager: claude, codexManager: codex) != nil
-            }
-        case .gemini:
-            AppSettings.shared.showSourceGemini && gemini.availableSessions.contains { session in
-                gemini.sessionStates[session.id]?.isActive == true
-                    || UnifiedWorkspaceGroup(path: "", gemini: [session])
-                        .wait(claudeManager: claude, codexManager: codex) != nil
-            }
-        }
     }
 
     private func needsYou(_ group: UnifiedWorkspaceGroup) -> Bool {
@@ -503,7 +462,8 @@ private struct UnifiedWorkspaceSessionRow: View {
                     if !group.codex.isEmpty { sourceIcon("ChatGPTIcon", glow: GlowTone.work(.codex, colored: settings.agentGlowColors).glow, active: codexActive) }
                     if !group.gemini.isEmpty { sourceIcon("GeminiIcon", glow: GlowTone.work(.gemini, colored: settings.agentGlowColors).glow, active: geminiActive) }
                 }
-                .frame(minWidth: Self.iconSize, alignment: .leading)
+                .frame(width: 28, height: 28)
+                .background(NotchPalette.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -520,16 +480,6 @@ private struct UnifiedWorkspaceSessionRow: View {
                         if let session = group.gemini.first {
                             SourceBadge(label: geminiManager.sessionStates[session.id].flatMap { ModelName.short($0.model) } ?? "Gemini")
                         }
-                        HStack(spacing: 3) {
-                            Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
-                                .font(.system(size: 9))
-                                .accessibilityHidden(true)
-                            Text(destinationLabel)
-                        }
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
-                        .frame(height: 16)
-                        .fixedSize()
                         if subagentCount > 0 {
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.triangle.branch")
@@ -604,6 +554,19 @@ private struct UnifiedWorkspaceSessionRow: View {
                 }
                 .font(.system(size: 10.5))
                 .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                HStack(spacing: 4) {
+                    Image(systemName: remoteHost != nil ? "network" : destination?.iconName ?? "macwindow")
+                        .font(.system(size: 9.5))
+                        .accessibilityHidden(true)
+                    WidthCap(cap: 130) { Text(destinationLabel).lineLimit(1) }
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                .layoutPriority(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink.opacity(hovering ? 0.8 : 0.35))
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -798,7 +761,7 @@ private struct SubagentRows: View {
                         .padding(.leading, 32)
                 }
             }
-            .padding(.leading, 26)
+            .padding(.leading, 32)
             .padding(.trailing, 10)
             .padding(.bottom, 4)
         }
@@ -863,5 +826,145 @@ private struct WidthCap: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let view = subviews.first else { return }
         view.place(at: bounds.origin, proposal: self.proposal(proposal, view))
+    }
+}
+
+/// 세션 with nothing open: what today came to.
+private struct NoSessionsTile: View {
+    let agent: MobileAgent?
+    @ObservedObject private var log = AgentActivityLog.shared
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "terminal")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(NotchPalette.ink.opacity(0.4))
+                .accessibilityHidden(true)
+            VStack(spacing: 3) {
+                Text(L("열린 세션 없음", "No open sessions"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink)
+                if !today.isEmpty {
+                    Text(today)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .notchTile()
+    }
+
+    /// "오늘 세션 43개 · 마지막 작업 51분 전"
+    private var today: String {
+        let name = agent?.rawValue
+        let count = log.today.sessions.filter { session in name.map { session.hasPrefix($0 + ":") } ?? true }.count
+        let last = log.finishes.first { finish in name.map { finish.agent.rawValue == $0 } ?? true }
+        return [count > 0 ? L("오늘 세션 \(count)개", count == 1 ? "1 session today" : "\(count) sessions today") : nil,
+                last.map { L("마지막 작업 \(AgentFigures.ago($0.finished))", "last finished \(AgentFigures.ago($0.finished))") }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// 열림: agents waiting in a terminal without a row of their own above.
+private struct OpenTerminalList: View {
+    let sessions: [OpenTerminalSession]
+    @State private var showsAll = false
+
+    private static let shown = 5
+
+    var body: some View {
+        let hidden = sessions.count - Self.shown
+        VStack(spacing: 4) {
+            NotchTileHeader(title: L("열림", "Open"), detail: "\(sessions.count)")
+            VStack(spacing: 0) {
+                ForEach(showsAll ? sessions : Array(sessions.prefix(Self.shown))) { session in
+                    OpenTerminalRow(session: session) { OpenTerminalSessions.shared.open(session) }
+                }
+                if hidden > 0 {
+                    Button {
+                        withAnimation(.smooth(duration: 0.25)) { showsAll.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(showsAll ? L("접기", "Show less") : L("외 \(hidden)개", "\(hidden) more"))
+                            Image(systemName: showsAll ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                            Spacer(minLength: 0)
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+                }
+            }
+            .padding(2)
+            .notchTile()
+        }
+    }
+}
+
+private struct OpenTerminalRow: View {
+    let session: OpenTerminalSession
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(icon)
+                    .resizable()
+                    .foregroundColor(NotchPalette.ink)
+                    .frame(width: 14, height: 14)
+                    .opacity(0.75)
+                Text(session.title ?? session.folderName)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.86))
+                Group {
+                    if session.title != nil { detail("folder", session.folderName) }
+                    detail("terminal", OpenTerminalSessions.terminalName(session.terminal)).layoutPriority(1)
+                }
+                Spacer(minLength: 0)
+                Text(AgentFigures.ago(session.lastActive))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                    .fixedSize()
+                if hovering {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.8))
+                }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+        .onHover { hovering = $0 }
+        .help(L("터미널로 이동", "Go to the terminal"))
+    }
+
+    private var icon: String {
+        switch session.agent {
+        case .claude: "ClaudeIcon"
+        case .codex: "ChatGPTIcon"
+        case .gemini: "GeminiIcon"
+        }
+    }
+
+    private func detail(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: 9))
+                .accessibilityHidden(true)
+            Text(text)
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(NotchPalette.ink.opacity(0.5))
     }
 }

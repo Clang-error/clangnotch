@@ -34,7 +34,7 @@ final class TrayProcess: @unchecked Sendable {
     /// `onOutput` gets stdout and stderr as they come, on a background queue; `onFinish` comes
     /// once, after the exit and the end of the output (or a second after the exit, when
     /// something the script left behind still holds the output open).
-    static func start(arguments: [String], directory: String,
+    static func start(arguments: [String], directory: String, disclaim: Bool = true,
                       onOutput: @escaping @Sendable (Data) -> Void,
                       onFinish: @escaping @Sendable (End) -> Void) throws -> TrayProcess {
         var fds: [Int32] = [0, 0]
@@ -67,10 +67,12 @@ final class TrayProcess: @unchecked Sendable {
         var none = sigset_t()
         sigemptyset(&none)
         posix_spawnattr_setsigmask(&attributes, &none)
-        guard DisclaimedLaunch.disclaim(&attributes) else {
-            close(fds[0])
-            close(fds[1])
-            throw POSIXError(.ENOTSUP)
+        if disclaim {
+            guard DisclaimedLaunch.disclaim(&attributes) else {
+                close(fds[0])
+                close(fds[1])
+                throw POSIXError(.ENOTSUP)
+            }
         }
 
         let argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]

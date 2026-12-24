@@ -51,6 +51,7 @@ struct TranscriptView: View {
     @State private var endCue = 0
     private static let end = "end"
     @State private var openTools: Set<String> = []
+    @State private var openChanges: Set<String> = []
     /// The question the session waits on, from the newest page, when the Mac can answer it.
     @State private var question: MobileQuestion?
     /// nil where the Mac takes no message for the session.
@@ -142,7 +143,7 @@ struct TranscriptView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .toolbar {
             if pane == nil {
-                ToolbarItem(placement: .principal) { title.frame(width: titleWidth) }
+                ToolbarItem(placement: .principal) { title.frame(maxWidth: titleWidth) }
                 ToolbarItem(placement: .topBarTrailing) {
                     RefreshButton(title: L("새로고침", "Refresh"), running: refreshing) { refresh() }
                 }
@@ -655,7 +656,7 @@ struct TranscriptView: View {
         case .tools(let tools):
             // By any of its tools: a run grows at both ends.
             let ids = Set(tools.map(\.id)), open = !openTools.isDisjoint(with: ids)
-            ToolRun(tools: tools, open: open) {
+            ToolRun(tools: tools, open: open, openChanges: $openChanges) {
                 withAnimation(.smooth(duration: 0.25)) {
                     if open { openTools.subtract(ids) } else { openTools.formUnion(ids) }
                 }
@@ -742,13 +743,14 @@ struct TranscriptView: View {
             .onEnded { _ in pane.drop() })
     }
 
-    /// What the two buttons take at the bar's trailing edge, with a gap.
-    private static let barButtons: CGFloat = 136
+    /// Leading back circle (~68pt) + trailing split/refresh pill (~128pt) on iPhone.
+    private static let barEdges: CGFloat = 196
 
-    /// As much room kept on both sides: the bar moves a wider title off the center. nil: its own width.
+    /// Full room between leading and trailing buttons on iPhone so model · app doesn't truncate
+    /// prematurely; short titles still sit centered. nil on iPad (uses its own width).
     private var titleWidth: CGFloat? {
         guard UIDevice.current.userInterfaceIdiom == .phone, width > 0 else { return nil }
-        return max(0, width - 2 * Self.barButtons)
+        return max(0, width - Self.barEdges)
     }
 
     private var title: some View {
@@ -760,10 +762,11 @@ struct TranscriptView: View {
                     .lineLimit(1)
             }
             if let session {
-                let facts = [session.title != nil ? session.project : nil, session.model, session.environment, session.host]
+                let facts = [session.title != nil ? session.project : nil, session.model, session.app, session.host]
                 Text(facts.compactMap { $0 }.joined(separator: " · "))
                     .supportText()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
         }
     }
@@ -955,7 +958,7 @@ private struct MessageBox: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(maxWidth: 680)
+        .frame(maxWidth: PageLayout.maxWidth)
         .padding(.bottom, 6)
         .fullScreenCover(isPresented: $editing) { MessageEditor(link: link, session: session) }
         .modifier(OpensTextFile(link: link, session: session, showing: $opening) {
@@ -1253,9 +1256,11 @@ private struct ScrollMotion: ViewModifier {
 private struct ToolRun: View {
     let tools: [MobileTranscriptItem]
     let open: Bool
+    @Binding var openChanges: Set<String>
     let toggle: () -> Void
 
     var body: some View {
+        let files = TouchedFile.all(in: tools)
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
                 HStack(spacing: 6) {
@@ -1280,19 +1285,19 @@ private struct ToolRun: View {
             if open {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(tools) { tool in
-                        HStack(spacing: 7) {
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
                             Image(systemName: Self.symbol(tool.text))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 16)
-                            Text(tool.text).font(.footnote.weight(.semibold))
-                            if let detail = tool.detail {
+                            Text(tool.text).font(.footnote.weight(.semibold)).lineLimit(1)
+                            if let detail = tool.command ?? tool.changes?.map(\.path).joined(separator: ", ") ?? tool.detail {
                                 Text(detail)
                                     .font(.system(.caption, design: .monospaced))
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(tool.command == nil ? 1 : 6)
                             }
                         }
-                        .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -1300,6 +1305,7 @@ private struct ToolRun: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tile(cornerRadius: 16)
             }
+            if !files.isEmpty { ChangedFilesCard(files: files, run: Set(tools.map(\.id)), opened: $openChanges) }
         }
         .padding(.leading, 28)
     }

@@ -63,7 +63,7 @@ struct OpenTerminalSession: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Read only while the Agents tab is on show.
+/// Read only while the Agents tab is on show or a phone asks for the sessions.
 @MainActor
 final class OpenTerminalSessions: ObservableObject {
     static let shared = OpenTerminalSessions()
@@ -90,11 +90,24 @@ final class OpenTerminalSessions: ObservableObject {
     }
 
     static func terminalName(_ bundleID: String?) -> String {
-        guard let bundleID else { return L("터미널", "Terminal") }
-        return KnownTerminals.all.first { $0.bundleID == bundleID }?.name
+        bundleID.flatMap(knownName) ?? L("터미널", "Terminal")
+    }
+
+    /// The terminal or editor a session row's session runs in, for the phone; nil where that isn't known.
+    func appName(ofRow key: String, in destination: SessionAppDestination?) -> String? {
+        Self.appName(terminal: sessions.first { $0.matches(key) }?.terminal, in: destination)
+    }
+
+    static func appName(terminal bundleID: String?, in destination: SessionAppDestination?) -> String? {
+        guard let destination else { return nil }
+        if destination == .terminal { return bundleID.flatMap(knownName) }
+        return destination.isEditor ? destination.label : nil
+    }
+
+    private static func knownName(_ bundleID: String) -> String? {
+        KnownTerminals.all.first { $0.bundleID == bundleID }?.name
             ?? SessionAppDestination(bundleIdentifier: bundleID)?.label
             ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName
-            ?? L("터미널", "Terminal")
     }
 }
 

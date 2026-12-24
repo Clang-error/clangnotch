@@ -219,6 +219,10 @@ checks = [
     ("MobileApprovalGateChecks", ["ClangNotchMobile/Sources/ApprovalGate.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("MobileDraftChecks", ["ClangNotchMobile/Sources/PromptDraft.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
                            "ClangNotch/Core/Mobile/MobileWire.swift"], L),
+    ("MobileSessionWireChecks", ["ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotchMobile/Sources/TouchedFile.swift"], L),
+    ("SessionLaunchChecks", ["ClangNotch/Core/Mobile/SessionLaunch.swift", "ClangNotch/Core/Mobile/PromptText.swift",
+                             "ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
+                             "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("MobileSyncChecks", ["ClangNotchMobile/Sources/TranscriptSync.swift"], ""),
     ("ActivityMetricsChecks", ["ClangNotchMobile/Sources/ActivityMetrics.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L + DAY_KEY),
     ("MobileTransportChecks", ["ClangNotch/Core/Mobile/MobileServer.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
@@ -249,17 +253,17 @@ checks = [
     ("CodexRolloutEdgeChecks", ["ClangNotch/Shared/Codex/CodexActivityScan.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ClaudeTranscriptEdgeChecks", ["ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                                     "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
-    ("ActivityEventsChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("ActivityEventsChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
     ("MobileHistoryChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotch/Core/Mobile/MobileServer.swift", "ClangNotchMobile/Sources/HistoryRead.swift",
                              "ClangNotchMobile/Sources/MacHTTP.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
-                             "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                             "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                              *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                              *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
-    ("MobileTranscriptChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("MobileTranscriptChecks", ["ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
@@ -284,4 +288,4 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-standalone-checks-") as fold
             continue
         binary = Path(folder) / name
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *files, "-o", str(binary)], check=True)
-        subprocess.run([str(binary)], check=True)
+        subprocess.run([str(binary)], check=True, stdin=subprocess.DEVNULL, start_new_session=True)

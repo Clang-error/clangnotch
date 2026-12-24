@@ -207,7 +207,7 @@ final class MacLink {
     func transcript(_ session: String, before: Int?, tag: String? = nil) async -> TranscriptAnswer {
         if demo {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
-            var page = Self.demoTranscript(session, before: before)
+            var page = demoStarted[session] ?? Self.demoTranscript(session, before: before)
             if before == nil {
                 page.prompt = Self.demoPrompt(session)
                 if page.prompt != nil { page.items += demoSent[session] ?? [] }
@@ -490,7 +490,95 @@ final class MacLink {
 
     func editFailed(_ reason: String, in session: String) { drafts[draftKey(session)]?.editFailed(reason) }
 
+    // MARK: - New sessions
+
+    /// Where the Mac starts sessions; nil until asked, or with its switch off.
+    private(set) var projects: MobileProjects?
+
+    func refreshProjects() async {
+        if demo {
+            projects = Self.demoProjects
+            return
+        }
+        switch await fetch("/projects", MobileProjects.self, tag: nil) {
+        case .changed(let new, _): projects = new
+        case .off:
+            projects = nil
+            status?.features?.sessionLaunch = false
+            statusTag = nil
+        case .same, .failed: break
+        }
+    }
+
+    enum Launch {
+        /// By its `MobileSession.id`.
+        case listed(String)
+        /// The Mac doesn't list it yet: the agent can wait for a confirmation in the terminal.
+        case started
+        case failed(String)
+        case unknown
+    }
+
+    func launch(_ request: MobileLaunchRequest, in project: MobileProject) async -> Launch {
+        let before = Set((status?.sessions ?? []).map(\.id)), pairing = pairings
+        let state = await post("/session/launch", request)
+        if case .failed(let failure) = state { return .failed(Self.launchFailure(failure)) }
+        if demo { demoStart(request, in: project) }
+        for _ in 0..<20 {
+            await refresh()
+            guard pairing == pairings else { return .unknown }
+            if let session = status?.sessions.first(where: { Self.began($0, by: request, in: project, before: before) }) { return .listed(session.id) }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return state == .taken ? .started : .unknown
+    }
+
+    /// Claude Code takes the request's id for the conversation's; Codex picks its own.
+    private static func began(_ session: MobileSession, by request: MobileLaunchRequest, in project: MobileProject, before: Set<String>) -> Bool {
+        guard session.agent.rawValue == request.agent, session.host == nil else { return false }
+        if session.agent == .claude { return session.conversation == request.requestID.lowercased() }
+        return !before.contains(session.id) && (session.project == project.name || project.path == "~")
+    }
+
+    private static func launchFailure(_ failure: PromptDraft.Failure) -> String {
+        guard case .refused(let reason) = failure else { return L("맥에 연결할 수 없어 시작하지 못함.", "Can't reach the Mac; not started.") }
+        return switch reason.flatMap(MobilePromptReply.Reason.init(rawValue:)) {
+        case .folder: L("맥에서 프로젝트 폴더를 찾을 수 없음.", "The Mac can't find the project's folder.")
+        case .terminal: L("맥에서 터미널을 열지 못함.", "The Mac couldn't open its terminal.")
+        case .command: L("명령어로는 시작할 수 없음.", "A command can't be the first message.")
+        case .size: L("너무 길어서 보낼 수 없음.", "Too long to send.")
+        case .characters: L("보낼 수 없는 특수 문자가 있음.", "It has a character that can't be sent.")
+        default: L("지금은 시작할 수 없음.", "Can't be started now.")
+        }
+    }
+
     // MARK: Demo
+
+    private static let demoProjects = MobileProjects(recentProjects: [
+        ("lumen-web", "~/code/lumen-web"), ("orbit-api", "~/code/orbit-api"), ("dotfiles", "~/dotfiles"),
+        ("pixel-forge", "~/code/games/pixel-forge"), ("trail-notes", "~/code/trail-notes"),
+    ].map { MobileProject(name: $0.0, path: $0.1) }, agents: [.claude, .codex], models: [
+        "claude": [
+            MobileModelChoice(id: "opus", name: "Opus (최신)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "sonnet", name: "Sonnet (최신)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "haiku", name: "Haiku (최신)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "claude-opus-5-6", name: "Opus 5.6 (claude-opus-5-6)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "claude-opus-5-5", name: "Opus 5.5 (claude-opus-5-5)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+        ],
+        "codex": [
+            MobileModelChoice(id: "gpt-6.3-astra", name: "GPT-6.3-Astra", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
+            MobileModelChoice(id: "gpt-6.2-astra", name: "GPT-6.2-Astra", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
+            MobileModelChoice(id: "gpt-6.2-sol", name: "GPT-6.2-Sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
+        ],
+    ])
+
+    private func demoStart(_ request: MobileLaunchRequest, in project: MobileProject) {
+        guard let agent = MobileAgent(rawValue: request.agent) else { return }
+        let id = agent == .claude ? "claude:demo#\(request.requestID.lowercased())" : "codex:\(request.requestID)"
+        status?.sessions.insert(MobileSession(id: id, agent: agent, project: project.name, title: nil, state: .working, since: Date(),
+                                              model: agent == .claude ? "Opus 5.5" : nil, environment: "Terminal", terminalName: "Ghostty"), at: 0)
+        demoStarted[id] = MobileTranscript(items: [.init(id: request.requestID, kind: .prompt, text: request.prompt, at: Date())])
+    }
 
     private static var demoPower: String? {
         #if DEBUG
@@ -503,6 +591,7 @@ final class MacLink {
 
     private var demoQueue: [String: [MobileQueue.Item]] = [:]
     private var demoSent: [String: [MobileTranscriptItem]] = [:]
+    private var demoStarted: [String: MobileTranscript] = [:]
 
     private func demoTake(_ text: String, id: String, in session: String, waits: Bool) {
         if waits {
@@ -757,14 +846,20 @@ final class MacLink {
     private static func demoTranscript(_ session: String, before: Int?) -> MobileTranscript {
         let start = Date().addingTimeInterval(-1_400)
         func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
-        func tool(_ id: String, _ name: String, _ detail: String, _ minutes: Double) -> MobileTranscriptItem {
-            MobileTranscriptItem(id: id, kind: .tool, text: name, detail: detail, at: at(minutes))
+        func tool(_ id: String, _ name: String, _ detail: String, _ minutes: Double, _ lines: [String]? = nil) -> MobileTranscriptItem {
+            func count(_ sign: String) -> Int { lines?.count { $0.hasPrefix(sign) } ?? 0 }
+            return MobileTranscriptItem(id: id, kind: .tool, text: name, detail: detail, at: at(minutes), changes: lines.map {
+                [MobileFileChange(path: detail, addedLines: count("+"), removedLines: count("-"), lines: $0)]
+            }, command: name == "Bash" ? detail : nil)
         }
         if session == "1" {
             let options = demoOptions
             return MobileTranscript(items: [
                 .init(id: "p1", kind: .prompt, text: L("설정에 다크 모드 토글 넣어줘.", "Add a dark mode toggle to Settings."), at: at(14)),
-                tool("t1", "Grep", "colorScheme", 14.2), tool("t2", "Read", "SettingsView.tsx", 14.3), tool("t3", "Edit", "theme.ts", 15),
+                tool("t1", "Grep", "colorScheme", 14.2), tool("t2", "Read", "SettingsView.tsx", 14.3), tool("t3", "Edit", "src/theme.ts", 15, [
+                    "@@ -1,3 +1,6 @@", " import { create } from 'zustand'", "+type Theme = 'light' | 'dark'", "+",
+                    "-export const theme = 'light'", "+export const theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'",
+                ]),
                 .init(id: "a1", kind: .answer, text: L("`theme.ts`에 테마 상태를 두고 `prefers-color-scheme`을 기본값으로 읽게 했습니다.",
                                                          "`theme.ts` holds the theme now, with `prefers-color-scheme` as the default."), at: at(16)),
                 .init(id: "q1", kind: .question, text: L("토글은 어디에 둘까요?", "Where should the toggle go?"),
@@ -774,7 +869,9 @@ final class MacLink {
         if before == nil {
             return MobileTranscript(items: [
                 .init(id: "p1", kind: .prompt, text: L("세율 표는 어디서 가져와?", "Where do the rates come from?"), at: at(9)),
-                tool("t1", "WebFetch", "tax.example.org/rates", 9.3), tool("t2", "Write", "src/region/taxTable.ts", 10),
+                tool("t1", "WebFetch", "tax.example.org/rates", 9.3), tool("t2", "Write", "src/region/taxTable.ts", 10, [
+                    "+// https://tax.example.org/rates", "+export const taxTable = {", "+  seoul: 0.01,", "+  busan: 0.008,", "+}",
+                ]),
                 .init(id: "a1", kind: .answer, text: L("""
                     공개된 시·도 세율 표를 `taxTable.ts`에 옮겨 두었습니다.
 
@@ -795,7 +892,11 @@ final class MacLink {
                     The table can change each quarter, so its source is noted at the top of the file. The rates by region are drawn in `docs/rates-map.png` and `docs/rates-chart.png`.
                     """), at: at(11), images: ["/Users/demo/orbit-api/docs/rates-map.png", "/Users/demo/orbit-api/docs/rates-chart.png"]),
                 .init(id: "p2", kind: .prompt, text: L("반올림은 원 단위 내림으로 해줘. 테스트도 돌려.", "Round down to the won. Run the tests too."), at: at(17)),
-                tool("t4", "Edit", "src/invoice/total.ts", 17.5), tool("t5", "Edit", "src/region/taxTable.ts", 18),
+                tool("t4", "Edit", "src/invoice/total.ts", 17.5, [
+                    "@@ -8,5 +8,6 @@", " export function total(invoice: Invoice) {", "   const subtotal = sum(invoice.lines)", "-  return subtotal",
+                    "+  const rate = taxTable[invoice.address.region] ?? 0", "+  const tax = Math.floor(subtotal * rate)", "+  return subtotal + tax", " }",
+                ]),
+                tool("t5", "Edit", "src/region/taxTable.ts", 18, ["@@ -2,4 +2,4 @@", "-export const taxTable = {", "+export const taxTable: Record<string, number> = {", "   seoul: 0.01,"]),
                 tool("t6", "Bash", "pnpm test billing", 18.4),
                 .init(id: "a2", kind: .answer, text: L("""
                     지역 세금을 합계에 넣었습니다.
@@ -993,6 +1094,7 @@ final class MacLink {
         demo = true
         demoQueue = [:]
         demoSent = [:]
+        demoStarted = [:]
         showDemo()
     }
 
@@ -1003,7 +1105,7 @@ final class MacLink {
             // The Mac demo's made-up projects (DemoDriver), so no real project or host is in a screenshot.
             MobileSession(id: "1", agent: .claude, project: "lumen-web", title: L("다크 모드 토글", "Dark mode toggle"), state: .asking,
                           since: now.addingTimeInterval(-420), lastActivity: now, host: nil,
-                          model: "Opus 5.5", environment: "Terminal", question: Self.demoQuestion),
+                          model: "Opus 5.5", environment: "Terminal", terminalName: "Ghostty", question: Self.demoQuestion),
             MobileSession(id: "2", agent: .claude, project: "orbit-api", title: L("인보이스에 지역 세금", "Regional tax on invoices"),
                           state: .working, since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
                             MobileShell(id: "b1", title: "pnpm test billing", isMonitor: false, since: now.addingTimeInterval(-95)),
@@ -1040,7 +1142,8 @@ final class MacLink {
                       pace: .init(tier: .easy, atReset: 38, projected: 0.38)),
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
-        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"),
+        ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true,
+                                    sessionLaunch: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"),
         today: MobileToday(sessions: 9, seconds: 312 * 60, finished: 32, last: now.addingTimeInterval(-180)))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
@@ -1553,6 +1656,7 @@ final class MacLink {
         scripts = nil
         scriptsTag = nil
         scriptsFetchedAt = nil
+        projects = nil
         volume = nil
         volumeTag = nil
         volumeFetchedAt = nil

@@ -230,9 +230,7 @@ final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         self.endsAtCompletion = endsAtCompletion
         let task = body.map { session.uploadTask(with: request, from: $0) }
             ?? session.dataTask(with: request)
-        lock.lock()
-        self.task = task
-        lock.unlock()
+        lock.withLock { self.task = task }
 
         let capTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(cap))

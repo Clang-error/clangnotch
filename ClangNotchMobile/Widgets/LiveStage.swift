@@ -81,6 +81,7 @@ struct UsageReading {
     let agent: AgentGlyph.Agent
     let window: Window
     let percent: Int
+    let tier: Int?
     let landing: Int?
     /// The week's percent beside a 5-hour reading, when the settings show both.
     let week: Int?
@@ -91,11 +92,13 @@ struct UsageReading {
         if let five = usage.five, choice != .week || usage.week == nil {
             window = .five
             percent = five
+            tier = usage.fiveTier
             landing = usage.fiveAt
             week = choice == .both ? usage.week : nil
         } else if let weekly = usage.week {
             window = .week
             percent = weekly
+            tier = usage.weekTier
             landing = usage.weekAt
             week = nil
         } else {
@@ -117,7 +120,7 @@ struct UsageReading {
     var used: CGFloat { CGFloat(min(max(percent, 0), 100)) / 100 }
 
     var color: Color {
-        LimitTone.color(percent: Double(percent), green: agent == .codex)
+        LimitTone.color(percent: Double(percent), tier: tier)
     }
 
     var weekText: String? { week.map { L("주간 \($0)%", "wk \($0)%") } }

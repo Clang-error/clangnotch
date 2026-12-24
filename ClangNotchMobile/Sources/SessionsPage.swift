@@ -294,7 +294,7 @@ struct SessionGroups: View {
     /// Its title, or what the person last asked of it; then the model and where it runs.
     private func line(_ session: MobileSession) -> String {
         let asked = link.activity?.events?.first { $0.session == session.id && $0.kind == MobileEvent.Kind.started.rawValue }?.text
-        return [session.title ?? asked, session.model, session.environment, session.host].compactMap { $0 }.joined(separator: " · ")
+        return [session.title ?? asked, session.model, session.app, session.host].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The only session open: what it did last, and a way on into it where the Mac has its conversation.
@@ -308,7 +308,7 @@ struct SessionGroups: View {
                     AgentSquare(agent: session.agent, side: wide ? 64 : 52, mark: wide ? 37 : 29)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 0) {
-                            Text([session.agent.name, session.environment, session.host].compactMap { $0 }.joined(separator: " · "))
+                            Text([session.agent.name, session.app, session.host].compactMap { $0 }.joined(separator: " · "))
                             if let last = session.lastActivity { Text(" · ") + Text(last, format: .relative(presentation: .numeric)) }
                         }
                         .font(TextStep.body.weight(.medium))
@@ -601,7 +601,7 @@ struct CopiedToast: ViewModifier {
 extension MobileSession {
     /// Under its title: the project, the model and where it runs.
     var place: String {
-        [title == nil ? nil : project, model, environment, host].compactMap { $0 }.joined(separator: " · ")
+        [title == nil ? nil : project, model, app, host].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// A Claude session over SSH has none on the Mac.

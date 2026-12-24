@@ -26,6 +26,65 @@ struct TodoListView: View {
     }
 }
 
+/// 할 일 카드: what is left to do, with the finished ones folded into one line.
+struct TodoCard: View {
+    let project: String?
+    let todos: [ClaudeTodoItem]
+    @State private var showsAll = false
+
+    var body: some View {
+        let left = todos.filter { $0.status != .completed }
+        let done = todos.count - left.count
+        VStack(alignment: .leading, spacing: 8) {
+            if !left.isEmpty || showsAll {
+                if !left.isEmpty {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                        .lineLimit(1)
+                }
+                TodoListView(todos: showsAll ? todos : left, maxItems: showsAll ? todos.count : 4)
+            }
+            if done > 0 { doneLine(done, titled: left.isEmpty) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .notchTile()
+    }
+
+    private var title: String {
+        project.map { L("\($0) 할 일", "\($0) TASKS") } ?? L("할 일", "CURRENT TASKS")
+    }
+
+    private func doneLine(_ done: Int, titled: Bool) -> some View {
+        let count = L("\(done)개 완료", "\(done) done")
+        return Button {
+            withAnimation(.smooth(duration: 0.25)) { showsAll.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(NotchPalette.done)
+                    .frame(width: 14)
+                Text(titled ? "\(title) · \(count)" : count)
+                    .foregroundStyle(NotchPalette.ink.opacity(titled ? 0.86 : 0.58))
+                Spacer(minLength: 8)
+                Text(showsAll ? L("접기", "Show less") : L("완료 항목 보기", "Show finished"))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                    .fixedSize()
+                Image(systemName: showsAll ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(NotchPalette.ink.opacity(0.5))
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .lineLimit(1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct TodoRow: View {
     let todo: ClaudeTodoItem
 

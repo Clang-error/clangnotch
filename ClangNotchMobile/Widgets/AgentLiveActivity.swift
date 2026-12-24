@@ -174,7 +174,7 @@ private struct WorkSummary: View {
     }
 
     private var symbol: String? {
-        if case .working = stage { return "terminal.fill" }
+        if case .working = stage { return nil }
         return rests ? today.map { _ in "checkmark.circle.fill" } : stage.symbol
     }
 
@@ -237,7 +237,7 @@ private struct WorkSummary: View {
         guard LiveActivityPrefs.shows(LiveActivityPrefs.extrasKey) else { return nil }
         var parts: [String] = []
         if let shells = state.shells, shells > 0 {
-            parts.append(L("터미널 \(shells)개 실행 중", shells == 1 ? "1 terminal running" : "\(shells) terminals running"))
+            parts.append(L("쉘 \(shells)개 실행 중", shells == 1 ? "1 shell running" : "\(shells) shells running"))
         }
         if let subagents = state.subagents, subagents > 0 {
             parts.append(L("서브에이전트 \(subagents)개", subagents == 1 ? "1 subagent" : "\(subagents) subagents"))

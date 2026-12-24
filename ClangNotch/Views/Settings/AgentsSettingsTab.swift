@@ -71,8 +71,7 @@ struct AgentsSettingsTab: View {
 
             Section {
                 SettingsLinkRow(title: SettingsPage.agentsCards.title,
-                                detail: L("카드 순서, 세션 카드 탭, 기록, 터미널 앱.",
-                                          "Card order, Sessions card tabs, history, terminal app.")) { open(.agentsCards) }
+                                detail: L("세션 기록, 터미널 앱.", "Session history, terminal app.")) { open(.agentsCards) }
                     .settingsRow("agentsCards")
             }
 
@@ -121,18 +120,12 @@ struct AgentsSettingsTab: View {
     }
 }
 
-/// The Agents tab's cards, opened from 에이전트.
+/// The Agents tab's own settings, opened from 에이전트.
 struct AgentsCardsSettingsPage: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
         Form {
-            Section {
-                AgentsCardOrderView(settings: settings)
-                    .settingsRow("cardOrder")
-                SessionCardPageOrderView(settings: settings)
-                    .settingsRow("sessionCardTabs")
-            }
             Section {
                 SessionCardHistoryReset()
                     .settingsRow("sessionCardHistory")
@@ -141,8 +134,8 @@ struct AgentsCardsSettingsPage: View {
                         Text(L("자동", "Automatic")).tag("")
                         ForEach(KnownTerminals.installed, id: \.bundleID) { Text($0.name).tag($0.bundleID) }
                     }
-                    Text(L("세션 카드의 '시작'으로 여는 터미널. 자동은 마지막으로 세션을 실행한 터미널.",
-                           "The terminal the Sessions card's Start opens. Automatic: the one your sessions last ran in."))
+                    Text(L("새 세션을 여는 터미널. 자동은 마지막으로 세션을 실행한 터미널.",
+                           "The terminal new sessions open in. Automatic: the one your sessions last ran in."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -646,8 +639,8 @@ private struct SessionCardHistoryReset: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(L("세션 카드 기록", "Sessions card history"))
-                Text(L("오늘, 7일, 전체 통계와 완료 기록.", "The Today, 7 days and All numbers and Finished."))
+                Text(L("세션 기록", "Session history"))
+                Text(L("통계의 세션 수와 작업 시간, 기록 탭의 목록.", "Session counts and time at work in Statistics, and the History list."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -655,99 +648,10 @@ private struct SessionCardHistoryReset: View {
             Button(L("초기화…", "Reset…")) { confirming = true }
                 .disabled(log.isEmpty)
         }
-        .confirmationDialog(L("세션 카드 기록을 모두 지울까요?", "Clear all Sessions card history?"),
+        .confirmationDialog(L("세션 기록을 모두 지울까요?", "Clear all session history?"),
                             isPresented: $confirming) {
             Button(L("초기화", "Reset"), role: .destructive) { log.reset() }
             Button(L("취소", "Cancel"), role: .cancel) {}
-        }
-    }
-}
-
-private struct SessionCardPageOrderView: View {
-    @ObservedObject var settings: AppSettings
-
-    /// The session rows are no tab since 2026-12-04: they always come first.
-    private var pages: [SessionCardPage] { SessionCardPage.order(from: settings.sessionCardPageOrder).filter { $0 != .sessions } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("세션 카드 탭", "Sessions card tabs"))
-            List {
-                ForEach(pages) { page in
-                    HStack(spacing: 8) {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                        Text(page.title)
-                            .font(.system(size: 12))
-                        Spacer()
-                    }
-                    .padding(.vertical, 1)
-                }
-                .onMove { source, destination in
-                    var reordered = pages
-                    reordered.move(fromOffsets: source, toOffset: destination)
-                    settings.sessionCardPageOrder = SessionCardPage.stored(reordered)
-                }
-            }
-            .frame(height: CGFloat(pages.count) * 26 + 6)
-        }
-    }
-}
-
-/// The Agents tab's 전체 cards under NEEDS YOU, which stays on top. A card that wouldn't show is dimmed.
-private struct AgentsCardOrderView: View {
-    @ObservedObject var settings: AppSettings
-
-    private var cards: [AgentsCard] { AgentsCard.order(from: settings.agentsCardOrder) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            List {
-                ForEach(cards) { card in
-                    let on = shows(card)
-                    HStack(spacing: 8) {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                        Text(title(card))
-                            .font(.system(size: 12))
-                            .foregroundStyle(on ? .primary : .secondary)
-                        Spacer()
-                        if !on {
-                            Text(L("비활성화", "Off"))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.vertical, 1)
-                }
-                .onMove { source, destination in
-                    var reordered = cards
-                    reordered.move(fromOffsets: source, toOffset: destination)
-                    settings.agentsCardOrder = AgentsCard.stored(reordered)
-                }
-            }
-            .frame(height: CGFloat(cards.count) * 26 + 6)
-        }
-    }
-
-    private func title(_ card: AgentsCard) -> String {
-        switch card {
-        case .limits: return L("한도", "Limits")
-        case .tasks: return L("할 일", "Current Tasks")
-        case .sessions: return L("세션", "Sessions")
-        }
-    }
-
-    /// Must agree with `ClangNotchContentView.agentsCard`.
-    private func shows(_ card: AgentsCard) -> Bool {
-        switch card {
-        case .limits: return (settings.showSourceClaudeCode && settings.enableClaudeUsage)
-            || (settings.showSourceCodex && settings.showCodexUsage)
-            || (settings.showSourceGemini && settings.showGeminiUsage)
-        case .tasks: return (settings.showSourceClaudeCode && settings.showTodoList) || settings.showSourceGemini
-        case .sessions: return true
         }
     }
 }

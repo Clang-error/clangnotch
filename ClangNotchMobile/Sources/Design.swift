@@ -36,10 +36,15 @@ extension View {
         modifier(Tile(cornerRadius: cornerRadius))
     }
 
-    /// The tab's scroll page: the wash behind it, at most 680 wide.
+    /// The tab's scroll page: the wash behind it, capped generously for iPad landscape while
+    /// keeping comfortable reading margins on large screens.
     func tabPage() -> some View {
         modifier(TabPage())
     }
+}
+
+enum PageLayout {
+    static let maxWidth: CGFloat = 1020
 }
 
 private struct TabPage: ViewModifier {
@@ -49,7 +54,7 @@ private struct TabPage: ViewModifier {
         content
             .padding(.horizontal, 16)
             .padding(.bottom, 16 + tabBarHeight)
-            .frame(maxWidth: 680)
+            .frame(maxWidth: PageLayout.maxWidth)
             .frame(maxWidth: .infinity)
     }
 }

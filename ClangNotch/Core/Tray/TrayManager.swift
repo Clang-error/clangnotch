@@ -623,6 +623,7 @@ final class TrayManager: ObservableObject {
             run.process = try TrayProcess.start(
                 arguments: ["/bin/zsh", "-l", "-c", command, script.url.path] + files.map(\.path),
                 directory: directory,
+                disclaim: !UserDefaults.standard.bool(forKey: "trayInheritPrivacy"),
                 onOutput: { output.add($0) },
                 onFinish: { [weak self] end in
                     output.finish { self?.finished(run, end) }

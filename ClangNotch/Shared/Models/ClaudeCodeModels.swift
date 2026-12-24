@@ -361,7 +361,7 @@ enum ClaudeUserLineSource: Equatable {
     case person
     /// Another session's message (`<cross-session-message>`), a meta line that starts a turn.
     case peer
-    /// Meta lines, and lines the host writes (`turnOrigin` other than `human`).
+    /// Meta lines, and lines the host writes (`turnOrigin` other than `human` or `sdk`).
     case other
 
     init(line json: [String: Any]) {
@@ -373,7 +373,7 @@ enum ClaudeUserLineSource: Equatable {
             self = .other
         } else {
             let origin = json["turnOrigin"] as? String
-            self = origin == nil || origin == "human" ? .person : .other
+            self = origin == nil || origin == "human" || origin == "sdk" ? .person : .other
         }
     }
 }

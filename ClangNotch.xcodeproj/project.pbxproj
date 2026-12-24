@@ -6,8 +6,13 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		4F9C0E012F2A000000AM0002 /* ActivityMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F9C0E012F2A000000AM0001 /* ActivityMetrics.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		4F49B1A92F0C2FB900FAB5C7 /* ClangNotch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClangNotch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4F9C0E012F2A000000AM0001 /* ActivityMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActivityMetrics.swift; path = ClangNotchMobile/Sources/ActivityMetrics.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +38,7 @@
 			isa = PBXGroup;
 			children = (
 				4F49B1AB2F0C2FB900FAB5C7 /* ClangNotch */,
+				4F9C0E012F2A000000AM0001 /* ActivityMetrics.swift */,
 				4F49B1AA2F0C2FB900FAB5C7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -193,6 +199,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4F9C0E012F2A000000AM0002 /* ActivityMetrics.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

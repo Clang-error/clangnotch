@@ -173,7 +173,7 @@ private struct SearchField: View {
         .frame(height: 42)
         .glassCapsule()
         .padding(.horizontal, 16)
-        .frame(maxWidth: 680)
+        .frame(maxWidth: PageLayout.maxWidth)
         .padding(.vertical, 8)
     }
 }
@@ -312,7 +312,7 @@ struct ScriptView: View {
         }
         .frame(height: 42)
         .padding(.horizontal, 20)
-        .frame(maxWidth: 680)
+        .frame(maxWidth: PageLayout.maxWidth)
         .padding(.vertical, 8)
     }
 

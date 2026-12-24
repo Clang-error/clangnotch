@@ -47,6 +47,11 @@ struct OpenTerminalSessionChecks {
         precondition(left([untied], ["codex:other"], [untied.folder]) == 0 && left([untied], []) == 1)
         precondition(tied.matches("codex:thread") && !tied.matches("gemini:thread") && !untied.matches("codex:"))
         precondition(OpenTerminalSessions.terminalName("com.superlogical.rex") == "Rex")
+        func app(_ terminal: String?, _ destination: SessionAppDestination?) -> String? { OpenTerminalSessions.appName(terminal: terminal, in: destination) }
+        precondition(app("com.superlogical.rex", .terminal) == "Rex" && app("com.mitchellh.ghostty", .terminal) == "Ghostty")
+        precondition(app(nil, .terminal) == nil && app("com.example.unknown", .terminal) == nil, "A guess goes to the phone")
+        precondition(app(nil, .vscode) == "VS Code" && app("com.superlogical.rex", .cursor) == SessionAppDestination.cursor.label)
+        precondition(app("com.superlogical.rex", .claude) == nil && app("com.superlogical.rex", .ssh) == nil && app(nil, nil) == nil)
         print("PASS: open terminal sessions: which count as open, their names and times, and none twice beside the session rows")
     }
 }
