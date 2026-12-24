@@ -248,7 +248,7 @@ checks = [
                          "ClangNotch/Core/Mobile/AgyComposer.swift", "ClangNotch/Core/Mobile/AgyPromptTyper.swift",
                          "ClangNotch/Core/Mobile/AgyQuestion.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                          "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
-    ("GeminiInjectionChecks", ["ClangNotch/Core/Mobile/GeminiWaiting.swift", "ClangNotch/Core/Gemini/GeminiTerminal.swift",
+    ("GeminiInjectionChecks", ["ClangNotch/Core/Mobile/GeminiWaiting.swift", "ClangNotch/Core/Mobile/GeminiDecisions.swift", "ClangNotch/Core/Gemini/GeminiTerminal.swift",
                                "ClangNotch/Core/Mobile/AgyPromptTyper.swift", "ClangNotch/Core/Mobile/AgyComposer.swift",
                                "ClangNotch/Core/Mobile/ClaudePromptTyper.swift", "ClangNotch/Core/Mobile/PromptText.swift",
                                "ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift",

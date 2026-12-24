@@ -14,6 +14,9 @@ struct GeminiWaiting {
     struct Handed: Equatable {
         let at: Date
         let after: Int
+        /// It may be in, or stand in agy's prompt box: it shows until the transcript has it or the phone
+        /// takes it back.
+        var isInDoubt = false
     }
 
     /// The time a message has to show in the transcript before it is given up.
@@ -23,6 +26,9 @@ struct GeminiWaiting {
     private var messages: [String: [Message]] = [:]
 
     var conversations: [String] { messages.keys.sorted() }
+
+    /// Those not given to the agent yet.
+    var waitingIDs: Set<String> { Set(messages.values.joined().filter { $0.handed == nil }.map(\.id)) }
 
     func messages(of conversation: String) -> [Message] { messages[conversation] ?? [] }
 
@@ -41,7 +47,7 @@ struct GeminiWaiting {
     }
 
     mutating func remove(_ id: String, of conversation: String) -> Bool {
-        guard waiting(id, in: conversation) != nil else { return false }
+        guard messages(of: conversation).contains(where: { $0.id == id && $0.handed?.isInDoubt != false }) else { return false }
         drop(id, of: conversation)
         return true
     }
@@ -76,6 +82,11 @@ struct GeminiWaiting {
         for index in messages(of: conversation).indices where ids.contains(messages(of: conversation)[index].id) {
             messages[conversation]?[index].handed = nil
         }
+    }
+
+    mutating func doubt(_ id: String, of conversation: String, after step: Int) {
+        guard let index = messages(of: conversation).firstIndex(where: { $0.id == id }) else { return }
+        messages[conversation]?[index].handed = Handed(at: .distantFuture, after: step, isInDoubt: true)
     }
 
     /// Drops the handed ones the transcript shows, and those that never came.

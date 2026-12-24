@@ -81,6 +81,8 @@ final class MobilePrompts: ObservableObject {
         case codex(thread: String, screen: SessionAppResolver.CodexScreen, untied: [String])
         case codexApp(thread: String, transcript: URL)
         case geminiCLI(conversation: String, transcript: URL, terminal: GeminiTerminal, now: GeminiNow)
+        /// No agy has it open; messages wait here for one.
+        case geminiClosed(conversation: String, now: GeminiNow)
         case geminiApp(conversation: String, transcript: URL, now: GeminiNow)
     }
 
@@ -135,11 +137,11 @@ final class MobilePrompts: ObservableObject {
             let secret = self.secret
             switch route {
             case .geminiApp(let conversation, _, let now) where request.delivery != nil:
-                guard request.delivery == MobilePromptRequest.Delivery.queue.rawValue, now.isWorking else {
+                guard GeminiWaiting.way(request.delivery, to: .app, isWorking: now.isWorking) == .waits else {
                     return .init(.refused, .unavailable)
                 }
                 return self.wait(request, photos: photos, for: conversation, itself: Self.target("gemini app", conversation, secret: secret), inlinePhotos: true)
-            case .geminiCLI(let conversation, _, let terminal, _) where request.delivery == MobilePromptRequest.Delivery.queue.rawValue:
+            case .geminiCLI(let conversation, _, let terminal, let now) where GeminiWaiting.way(request.delivery, to: .cli, isWorking: now.isWorking) == .waits:
                 return self.wait(request, photos: photos, for: conversation, itself: Self.itself(conversation, terminal, secret: secret))
             default: break
             }
@@ -155,7 +157,7 @@ final class MobilePrompts: ObservableObject {
         return await ledger.submit(entry, from: device) {
             guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
             switch route {
-            case .geminiCLI(let conversation, _, _, _), .geminiApp(let conversation, _, _):
+            case .geminiCLI(let conversation, _, _, _), .geminiApp(let conversation, _, _), .geminiClosed(let conversation, _):
                 return await self.actOnWaiting(request, for: conversation, on: route)
             default: break
             }
@@ -194,7 +196,10 @@ final class MobilePrompts: ObservableObject {
             let now = GeminiNow(isWorking: state?.isTurnInProgress == true, isAsking: state?.pendingInputRequest != nil,
                                 queue: MobileQueue(items: geminiWaiting.messages(of: conversation).map { .init(id: $0.id, text: $0.text) }, together: false))
             guard host == .cli else { return .geminiApp(conversation: conversation, transcript: transcript, now: now) }
-            return GeminiTerminals.of(conversation).map { .geminiCLI(conversation: conversation, transcript: transcript, terminal: $0, now: now) }
+            if let terminal = GeminiTerminals.of(conversation) {
+                return .geminiCLI(conversation: conversation, transcript: transcript, terminal: terminal, now: now)
+            }
+            return now.queue.items.isEmpty ? nil : .geminiClosed(conversation: conversation, now: now)
         default:
             return nil
         }
@@ -251,18 +256,10 @@ final class MobilePrompts: ObservableObject {
     }
 
     private func actOnWaiting(_ request: MobileQueueRequest, for conversation: String, on route: Route) async -> MobilePromptReply {
-        guard request.items.count == 1, let action = MobileQueueRequest.Action(rawValue: request.action) else { return .init(.refused, .unavailable) }
-        let item = request.items[0]
-        switch action {
-        case .cancel:
-            return geminiWaiting.remove(item, of: conversation) ? .init(.done) : .init(.refused, .gone)
-        case .edit:
-            let text = PromptText.prepared(request.text ?? "")
-            if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
-            return geminiWaiting.change(item, of: conversation, to: text) ? .init(.done) : .init(.refused, .gone)
-        case .now:
-            guard case .geminiCLI = route else { return .init(.refused, .unavailable) }
-            return await type(item, of: conversation, on: route, delivery: .now)
+        let canType = if case .geminiCLI = route { true } else { false }
+        switch geminiWaiting.act(request, of: conversation, canType: canType) {
+        case .reply(let reply): return reply
+        case .type(let item): return await type(item, of: conversation, on: route, delivery: .now)
         }
     }
 
@@ -274,9 +271,7 @@ final class MobilePrompts: ObservableObject {
             reply.send(nil)
             return
         }
-        let messages = geminiWaiting.handOver(hook: json, after: GeminiTranscript.prompts(transcript).last?.step ?? -1, at: Date())
-        let answer = GeminiHooks.injected(messages.map(\.text), event: json["hookEventName"] as? String ?? "")
-        if !reply.send(answer) { geminiWaiting.putBack(messages.map(\.id), to: conversation) }
+        geminiWaiting.answer(hook: json, after: Self.lastStep(transcript), at: Date()) { reply.send($0) }
     }
 
     /// Those given to the app wait on until its transcript has them.
@@ -293,21 +288,20 @@ final class MobilePrompts: ObservableObject {
             while isOn {
                 try? await Task.sleep(for: .seconds(2))
                 var waits = false
-                let looked = geminiWaiting.conversations
-                for conversation in looked {
-                    guard let route = await route("gemini:" + conversation) else {
-                        // Its agy is gone.
-                        geminiWaiting.forget(conversation)
-                        continue
+                let looked = geminiWaiting.waitingIDs
+                for conversation in geminiWaiting.conversations {
+                    let route = await route("gemini:" + conversation)
+                    let place: GeminiWaiting.Place = switch route {
+                    case .geminiCLI(_, _, _, let now): .agy(isFree: !now.isWorking && !now.isAsking)
+                    case .geminiApp: .app
+                    default: isOn && AppSettings.shared.showSourceGemini ? .closed : .off
                     }
-                    guard case .geminiCLI(_, _, _, let now) = route else { continue }
-                    waits = true
-                    guard !now.isWorking, !now.isAsking,
-                          let next = geminiWaiting.messages(of: conversation).first(where: { $0.handed == nil }) else { continue }
-                    _ = await type(next.id, of: conversation, on: route, delivery: .queue)
+                    let next = geminiWaiting.next(for: conversation, at: place)
+                    if next != .nothing { waits = true }
+                    if case .type(let item) = next, let route { _ = await type(item, of: conversation, on: route, delivery: .queue) }
                 }
                 // One can have come during the looks.
-                guard waits || !Set(geminiWaiting.conversations).isSubset(of: looked) else { return }
+                guard waits || !geminiWaiting.waitingIDs.isSubset(of: looked) else { return }
             }
         }
     }
@@ -317,15 +311,11 @@ final class MobilePrompts: ObservableObject {
         guard case .geminiCLI(_, let transcript, let terminal, _) = route,
               let message = geminiWaiting.hand(item, of: conversation, after: .max, at: .distantFuture) else { return .init(.refused, .gone) }
         let secret = secret
-        let reply = await Task.detached(priority: .userInitiated) {
-            Self.type(message.text, photos: message.photos, into: terminal, of: conversation, transcript: transcript, delivery: delivery,
-                      target: Self.itself(conversation, terminal, secret: secret), secret: secret)
+        let (last, reply) = await Task.detached(priority: .userInitiated) {
+            (Self.lastStep(transcript), Self.type(message.text, photos: message.photos, into: terminal, of: conversation, transcript: transcript, delivery: delivery,
+                      target: Self.itself(conversation, terminal, secret: secret), secret: secret))
         }.value
-        if reply.outcome == MobilePromptReply.Outcome.refused.rawValue {
-            geminiWaiting.putBack([item], to: conversation)
-        } else {
-            geminiWaiting.drop(item, of: conversation)
-        }
+        geminiWaiting.typed(item, of: conversation, outcome: reply.outcome, after: last, isTold: delivery == .now)
         return reply
     }
 
@@ -424,6 +414,8 @@ final class MobilePrompts: ObservableObject {
                 reading.state = .init(target: place(conversation, terminal, after: last, secret: secret))
             }
             return reading
+        case .geminiClosed(_, let now):
+            return Reading(state: .init(blocked: "resting", waitsOnly: true), queue: now.queue)
         case .geminiApp(let conversation, let transcript, let now):
             guard now.isWorking else {
                 if looking, let last = GeminiTranscript.lastStep(transcript), AntigravityBridge.isReady() {
@@ -515,7 +507,7 @@ final class MobilePrompts: ObservableObject {
                 if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
                 return reply(CodexDaemonIPC.change(item, of: thread, to: text, inApp: true))
             }
-        case .geminiCLI, .geminiApp:
+        case .geminiCLI, .geminiApp, .geminiClosed:
             return .init(.refused, .unavailable)
         }
     }
@@ -607,6 +599,8 @@ final class MobilePrompts: ObservableObject {
             guard let last = GeminiTranscript.lastStep(transcript) else { return .init(.refused, .unavailable) }
             guard target("gemini app", conversation, String(last), secret: secret) == request.target else { return .init(.refused, .changed) }
             return AntigravityBridge.deliver(Self.withPhotos(text, photos: photos), to: conversation, transcript: transcript, after: last)
+        case .geminiClosed:
+            return .init(.refused, .unavailable)
         }
     }
 
