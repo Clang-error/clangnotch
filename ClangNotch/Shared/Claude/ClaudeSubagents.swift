@@ -4,6 +4,10 @@ import Foundation
 /// `<conversation>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` beside it
 /// (`description`, `agentType`, and `finished` once it has ended).
 enum ClaudeSubagents {
+    static func folder(ofTranscript path: String) -> URL {
+        URL(fileURLWithPath: path).deletingPathExtension().appendingPathComponent("subagents")
+    }
+
     /// Oldest first. One silent for `quietLimit` is left out: a subagent that was stopped
     /// never gets `finished`. The folder is listed as given and each file read through `reach`:
     /// Windows opens a path past 260 characters only in its long form, which it can't list.
@@ -14,27 +18,38 @@ enum ClaudeSubagents {
             at: directory, includingPropertiesForKeys: Array(keys)) else { return [] }
 
         let now = Date()
-        var found: [(started: Date, subagent: ClaudeSubagent)] = []
+        var found: [ClaudeSubagent] = []
         for listed in files where listed.pathExtension == "jsonl" {
             let name = listed.deletingPathExtension().lastPathComponent
             let transcript = reach(listed)
             guard let values = try? transcript.resourceValues(forKeys: keys),
                   let modified = values.contentModificationDate, now.timeIntervalSince(modified) < quietLimit,
-                  let data = try? Data(contentsOf: reach(directory.appendingPathComponent(name + ".meta.json"))),
-                  let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  meta["finished"] as? Bool != true else { continue }
-            let awaited = meta["requestShape"] as? String == "foreground" && meta["spawnDepth"] as? Int == 1
-            let started = values.creationDate ?? modified
-            found.append((started, ClaudeSubagent(
-                id: name.hasPrefix("agent-") ? String(name.dropFirst(6)) : name,
-                description: meta["description"] as? String ?? "",
-                agentType: meta["agentType"] as? String ?? "",
-                awaitedToolUseId: awaited ? meta["toolUseId"] as? String : nil,
-                tool: runningTool(in: transcript),
-                startTime: started
-            )))
+                  let subagent = unfinished(transcript, meta: reach(directory.appendingPathComponent(name + ".meta.json")),
+                                            started: values.creationDate ?? modified) else { continue }
+            found.append(subagent)
         }
-        return found.sorted { ($0.started, $0.subagent.id) < ($1.started, $1.subagent.id) }.map(\.subagent)
+        return oldestFirst(found)
+    }
+
+    /// nil once its `.meta.json` says it has finished.
+    static func unfinished(_ transcript: URL, meta: URL, started: Date) -> ClaudeSubagent? {
+        guard let data = try? Data(contentsOf: meta),
+              let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              meta["finished"] as? Bool != true else { return nil }
+        let name = transcript.deletingPathExtension().lastPathComponent
+        let awaited = meta["requestShape"] as? String == "foreground" && meta["spawnDepth"] as? Int == 1
+        return ClaudeSubagent(
+            id: name.hasPrefix("agent-") ? String(name.dropFirst(6)) : name,
+            description: meta["description"] as? String ?? "",
+            agentType: meta["agentType"] as? String ?? "",
+            awaitedToolUseId: awaited ? meta["toolUseId"] as? String : nil,
+            tool: runningTool(in: transcript),
+            startTime: started
+        )
+    }
+
+    static func oldestFirst(_ subagents: [ClaudeSubagent]) -> [ClaudeSubagent] {
+        subagents.sorted { ($0.startTime ?? .distantPast, $0.id) < ($1.startTime ?? .distantPast, $1.id) }
     }
 
     /// The last tool_use in the transcript's tail with no result yet. The tail is enough, since

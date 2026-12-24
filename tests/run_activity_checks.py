@@ -79,7 +79,7 @@ final class ClaudeFixture {
     let idleStatusGrace: TimeInterval = 10
     // What the session's subagents folder would say is still running.
     var runningSubagents: [ClaudeSubagent] = []
-    func subagents(inTranscriptAt: String, waitingOn: [ClaudeToolExecution]) -> [ClaudeSubagent] { runningSubagents }
+    func subagents(inTranscriptAt: String, waitingOn: [ClaudeToolExecution], found: [ClaudeSubagent]? = nil) -> [ClaudeSubagent] { found ?? runningSubagents }
     let questionToolName = "AskUserQuestion"
     var remoteRegistry: [String: (conversation: String, waiting: String?)] = [:]
     var changes: [ToolChange?] = []
@@ -90,7 +90,6 @@ final class ClaudeFixture {
     func holdsWrapUpForStopHook(_ sessionId: String) -> Bool { false }
     func logChange(_ change: ToolChange?, sessionId: String) { changes.append(change) }
     func auditClaudeMessage(_ message: [String: Any], sessionId: String) {}
-    func logSubagentChanges(transcript: String) {}
     func updateSessionsNeedingPermission() {}
     func scanForSessions() { availableSessions = Array(remoteSessions.values) }
 '''
@@ -305,6 +304,23 @@ swift += '''}
         agents.parseMessageForSession(["id":"e2", "role":"assistant", "stop_reason":"end_turn", "content":[["type":"text", "text":"끝"]]], sessionId:"s")
         precondition(agents.lastCompletedTurn != nil && agents.heldCompletions["s"] == nil && !agents.state.isActive,
                      "The turn after the subagents finish says Done")
+        // The scan's pass was read before now: only the registry, read now, lets a held Done go.
+        let passed = ClaudeFixture()
+        let worker = ClaudeSubagent(id: "a1", description: "조사", agentType: "general-purpose", awaitedToolUseId: nil, tool: nil)
+        passed.runningSubagents = [worker]
+        passed.liveRecords = ["test": ClaudeFixture.LiveSessionRecord(terminalPid: 1, isIdle: false, waitsOnShells: false,
+                                                                     statusChangedAt: Date(), entrypoint: nil, hostSessionId: nil)]
+        passed.parseMessageForSession(["id":"p1", "role":"assistant", "stop_reason":"end_turn", "content":[["type":"text", "text":"조사 중"]]], sessionId:"s")
+        passed.refreshSubagents { _ in [] }
+        precondition(passed.lastCompletedTurn == nil && passed.heldCompletions["s"] != nil,
+                     "A pass that saw no subagents doesn't release a busy session's Done")
+        passed.liveRecords = nil
+        passed.refreshSubagents { _ in [] }
+        precondition(passed.heldCompletions["s"] != nil, "Nor does a registry that can't be read")
+        passed.liveRecords = [:]
+        passed.refreshSubagents { _ in [worker] }
+        precondition(passed.lastCompletedTurn?.answer == "조사 중" && passed.heldCompletions["s"] == nil && passed.state.subagents.isEmpty,
+                     "A stopped process does, whatever its subagents' files say")
         // 셸 줄: real line shapes (Claude Code 2.1.332, 2026-11-26), dated now so they read as live.
         let shells = ClaudeFixture()
         let iso = ISO8601DateFormatter()
@@ -347,7 +363,7 @@ swift += '''}
         }
         func scanOnce(_ fixture: ClaudeFixture) {
             fixture.refreshBackgroundShells()
-            fixture.refreshSubagents()
+            fixture.refreshSubagents { _ in nil }
         }
         startBash("bx1", "빌드 대기")
         precondition(shells.state.backgroundShells.map(\\.id) == ["bx1"] && shells.state.backgroundShells[0].title == "빌드 대기"
@@ -859,12 +875,12 @@ swift += '''}
         back.sessionJSONLPaths = ["s": relaunched.path]
         back.loadRecentHistoryForSession(from: relaunched, sessionId: "s")
         back.refreshBackgroundShells()
-        back.refreshSubagents()
+        back.refreshSubagents { _ in nil }
         precondition(back.state.backgroundShells.map(\.id) == ["br1"] && back.state.isActive && back.lastCompletedTurn == nil,
                      "A wait read back keeps the session working")
         UserDefaults.standard.removeObject(forKey: ShellWaitTime.modeKey)
         back.refreshBackgroundShells()
-        back.refreshSubagents()
+        back.refreshSubagents { _ in nil }
         precondition(!back.state.isActive && back.state.backgroundShells.count == 1 && back.lastCompletedTurn == nil,
                      "...within the limits, counted from the line; no Done for a turn read back")
         let gone = ClaudeFixture()

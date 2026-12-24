@@ -33,6 +33,12 @@ USAGE_SETTINGS = """final class AppSettings {
     var claudeUsageRefreshInterval = 300
 }
 """
+SUBAGENTS = ["ClangNotch/Core/ClaudeCode/ClaudeSubagentTranscripts.swift", "ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift",
+             "ClangNotch/Shared/Claude/ClaudeSubagentChanges.swift", "ClangNotch/Shared/Claude/ClaudeSubagents.swift",
+             "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
+             "ClangNotch/Shared/Models/ModelName.swift", "ClangNotch/Shared/Models/JSONLLine.swift",
+             "ClangNotch/Shared/Hooks/TranscriptAudit.swift", "ClangNotch/Shared/Hooks/PermissionRisk.swift",
+             "ClangNotch/Shared/Hooks/ShellSyntax.swift", "ClangNotch/Shared/Hooks/PermissionText.swift"]
 TETHER = (L + "enum DemoMode { enum Scene { case tether }; static let isActive = false; static let scene: Scene? = nil }\n"
           + "@MainActor final class AppSettings { static let shared = AppSettings(); let experimentalTetherAppUsage = false\n"
           + "    let experimentalWifiAppUsage = false; func isTetherHotspot(_ ssid: String?) -> Bool { false } }\n"
@@ -186,10 +192,8 @@ checks = [
     ("TranscriptAuditChecks", ["ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
-    ("ClaudeSubagentAuditChecks", ["ClangNotch/Shared/Claude/ClaudeSubagentAudit.swift", "ClangNotch/Shared/Models/JSONLLine.swift",
-                                   "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
-                                   "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
-                                   "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    ("ClaudeSubagentAuditChecks", SUBAGENTS, L),
+    ("ClaudeSubagentPassChecks", ["ClangNotch/Core/ClaudeCode/ClaudeSubagentPass.swift", *SUBAGENTS], L),
     ("PreRunDecisionChecks", ["ClangNotch/Core/Permission/PreRunDecision.swift", "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                               "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                               "ClangNotch/Shared/Hooks/PermissionText.swift"], L),

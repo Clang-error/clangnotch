@@ -44,24 +44,35 @@ struct ClaudeSubagentChanges {
 
         var changes: [ToolChange] = []
         for line in data[...end].split(separator: 0x0A) {
-            // Parsed only when it can matter: a result line carries the whole file it changed.
-            let use = line.range(of: editUse) != nil || line.range(of: writeUse) != nil || line.range(of: multiEditUse) != nil
-            guard use || (!follow.pending.isEmpty && line.range(of: result) != nil),
-                  let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                  let content = (json["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
-            for block in content {
-                switch block["type"] as? String {
-                case "tool_use":
-                    guard let id = block["id"] as? String, let name = block["name"] as? String,
-                          let change = ToolChange.claude(toolName: name, input: block["input"]) else { continue }
-                    follow.pending[id] = change
-                case "tool_result":
-                    guard let id = block["tool_use_id"] as? String, let change = follow.pending.removeValue(forKey: id),
-                          block["is_error"] as? Bool != true else { continue }
-                    changes.append(change.counted(by: json["toolUseResult"]))
-                default:
-                    break
-                }
+            guard concerns(line, hasPending: !follow.pending.isEmpty),
+                  let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            changes += Self.changes(in: json, pending: &follow.pending)
+        }
+        return changes
+    }
+
+    /// Whether the line is worth parsing: a result line carries the whole file it changed.
+    static func concerns(_ line: Data, hasPending: Bool) -> Bool {
+        line.range(of: editUse) != nil || line.range(of: writeUse) != nil || line.range(of: multiEditUse) != nil
+            || (hasPending && line.range(of: result) != nil)
+    }
+
+    /// The changes whose results the line has; its Edit and Write calls join `pending`.
+    static func changes(in json: [String: Any], pending: inout [String: ToolChange]) -> [ToolChange] {
+        guard let content = (json["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return [] }
+        var changes: [ToolChange] = []
+        for block in content {
+            switch block["type"] as? String {
+            case "tool_use":
+                guard let id = block["id"] as? String, let name = block["name"] as? String,
+                      let change = ToolChange.claude(toolName: name, input: block["input"]) else { continue }
+                pending[id] = change
+            case "tool_result":
+                guard let id = block["tool_use_id"] as? String, let change = pending.removeValue(forKey: id),
+                      block["is_error"] as? Bool != true else { continue }
+                changes.append(change.counted(by: json["toolUseResult"]))
+            default:
+                break
             }
         }
         return changes

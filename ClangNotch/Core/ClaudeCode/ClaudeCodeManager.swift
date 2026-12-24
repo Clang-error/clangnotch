@@ -120,9 +120,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// Each session's reader keeps the message it last announced and the tokens it counted.
     private var turnReaders: [String: ClaudeTurnReader] = [:]
     private var heldCompletions: [String: CompletedTurn] = [:]
-    /// 고친 줄 from the subagents' own transcripts.
-    private var subagentChanges = ClaudeSubagentChanges()
-    private var subagentAudit = ClaudeSubagentAudit()
+    private let subagentPass: ClaudeSubagentPass
     /// Process PIDs refreshed when scanning the session registry (`canInterrupt` reads memory only).
     private var cachedLiveProcessPids: [String: pid_t] = [:]
     /// Transcripts that ended with "continued-in" (the conversation went on in another
@@ -156,11 +154,13 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// A subagent this quiet no longer counts as running: a stopped one never gets marked
     /// finished, and a tool can run for ten minutes.
-    private let subagentQuietLimit: TimeInterval = 660
+    private static let subagentQuietLimit: TimeInterval = 660
 
     // MARK: - Initialization
 
     private init() {
+        let reader = ClaudeSubagentReader()
+        subagentPass = ClaudeSubagentPass { await reader.read($0, quietLimit: Self.subagentQuietLimit) }
         debugLog("[ClaudeCode] Watching \(projectsDir.path)")
         startSessionScanning()
     }
@@ -316,24 +316,30 @@ final class ClaudeCodeManager: ObservableObject {
             stopWatchingSession(id: watchedId)
         }
 
-        refreshBackgroundShells()
-        refreshSubagents()
-        followActiveSession()
+        if selectedSession == nil { followActiveSession() }
+        subagentPass.start({ [weak self] in self.map { Array($0.sessionJSONLPaths.values) } ?? [] },
+                           work: { [weak self] in self?.logSubagentWork($0) },
+                           settle: { [weak self] in
+            guard let self else { return }
+            self.refreshBackgroundShells()
+            self.refreshSubagents(found: self.subagentPass.unfinished)
+            self.followActiveSession()
+        })
     }
 
     // MARK: - Subagents
 
     /// A background subagent outlives its turn: the transcript says end_turn while the process stays
     /// `busy` in its registry record, so that record tells a running subagent from a stopped one.
-    private func refreshSubagents() {
+    /// `found`: what the scan's pass read of a transcript; one it has no answer for is read here.
+    private func refreshSubagents(found: (String) -> [ClaudeSubagent]?) {
         catchUpAll()
         var live: [String: LiveSessionRecord]?
         var changed = false
         for (sessionId, path) in sessionJSONLPaths {
             guard let state = sessionStates[sessionId] else { continue }
-            logSubagentChanges(transcript: path)
             let shown = state.subagents
-            var running = subagents(inTranscriptAt: path, waitingOn: state.activeTools)
+            var running = subagents(inTranscriptAt: path, waitingOn: state.activeTools, found: found(path))
             let held = heldCompletions[sessionId]
             if !running.isEmpty || held != nil {
                 if live == nil { live = liveSessionRecords() }
@@ -485,36 +491,39 @@ final class ClaudeCodeManager: ObservableObject {
         if changed { objectWillChange.send() }
     }
 
-    /// 고친 줄 made by the session's subagents, read from their own transcripts.
-    private func logSubagentChanges(transcript path: String) {
-        let folder = URL(fileURLWithPath: path).deletingPathExtension().appendingPathComponent("subagents")
-        for change in subagentChanges.read(folder) { AgentActivityLog.shared.addChange(change) }
-        let sessionId = sessionJSONLPaths.first(where: { $0.value == path })?.key
-            ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-        let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
-        for call in subagentAudit.read(folder) {
-            SecurityAuditCenter.shared.inspectToolCall(
-                agent: .claude,
-                sessionId: sessionId,
-                callId: "sub:\(call.subagentId):\(call.callId)",
-                toolName: call.toolName,
-                command: call.command,
-                filePaths: call.filePaths,
-                content: call.content,
-                urls: call.urls,
-                isSubagent: true,
-                projectName: projectName
-            )
+    /// 고친 줄 made by the sessions' subagents, and their calls for the security check.
+    private func logSubagentWork(_ found: ClaudeSubagentPass.Found) {
+        for (path, work) in found {
+            for change in work.changes { AgentActivityLog.shared.addChange(change) }
+            guard !work.calls.isEmpty else { continue }
+            let sessionId = sessionJSONLPaths.first(where: { $0.value == path })?.key
+                ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            let projectName = availableSessions.first(where: { $0.id == sessionId })?.displayName
+            for call in work.calls {
+                SecurityAuditCenter.shared.inspectToolCall(
+                    agent: .claude,
+                    sessionId: sessionId,
+                    callId: "sub:\(call.subagentId):\(call.callId)",
+                    toolName: call.toolName,
+                    command: call.command,
+                    filePaths: call.filePaths,
+                    content: call.content,
+                    urls: call.urls,
+                    isSubagent: true,
+                    projectName: projectName
+                )
+            }
         }
     }
 
     /// A subagent the session waits on runs only as long as its Agent tool call (`activeTools`):
     /// an interrupted call leaves its subagent unfinished for good.
-    private func subagents(inTranscriptAt path: String, waitingOn activeTools: [ClaudeToolExecution]) -> [ClaudeSubagent] {
-        ClaudeSubagents.unfinished(
-            in: URL(fileURLWithPath: path).deletingPathExtension().appendingPathComponent("subagents"),
-            quietLimit: subagentQuietLimit
-        ).filter { subagent in
+    private func subagents(inTranscriptAt path: String, waitingOn activeTools: [ClaudeToolExecution],
+                           found: [ClaudeSubagent]? = nil) -> [ClaudeSubagent] {
+        if found == nil { subagentPass.readNow(path) }
+        let unfinished = found
+            ?? ClaudeSubagents.unfinished(in: ClaudeSubagents.folder(ofTranscript: path), quietLimit: Self.subagentQuietLimit)
+        return unfinished.filter { subagent in
             subagent.awaitedToolUseId.map { id in activeTools.contains { $0.id == id } } ?? true
         }
     }
