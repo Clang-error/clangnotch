@@ -117,6 +117,10 @@ struct DocumentViewerSheet: View {
     @State private var failed = false
     @State private var source = false
     @State private var copied = 0
+    /// The page let onto the network, until it changes or the sheet closes.
+    @State private var online: UUID?
+    @State private var askingNetwork = false
+    @State private var askedLink: URL?
 
     private struct Loaded {
         let id = UUID()
@@ -170,6 +174,19 @@ struct DocumentViewerSheet: View {
             }
         }
         .presentationDetents([.large])
+        .alert(L("이 문서의 네트워크 사용을 허용할까요?", "Let this document use the network?"), isPresented: $askingNetwork) {
+            Button(L("허용", "Allow")) { online = shown?.id }
+            Button(L("취소", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("문서가 인터넷에서 내용을 불러오고 보낼 수 있음.", "It can load from the internet, and send to it."))
+        }
+        .alert(L("브라우저에서 열까요?", "Open in the browser?"), isPresented: Binding { askedLink != nil } set: { if !$0 { askedLink = nil } },
+               presenting: askedLink) { url in
+            Button(L("열기", "Open")) { UIApplication.shared.open(url) }
+            Button(L("취소", "Cancel"), role: .cancel) {}
+        } message: { url in
+            Text(verbatim: String(url.absoluteString.prefix(300)))
+        }
         .task(id: phase == .active) { if phase == .active { await load() } }
     }
 
@@ -219,6 +236,13 @@ struct DocumentViewerSheet: View {
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.07)))
             Spacer(minLength: 0)
+            if shown.doc.kind == .html {
+                let isOnline = online == shown.id
+                Button { if isOnline { online = nil } else { askingNetwork = true } } label: {
+                    Image(systemName: isOnline ? "network" : "network.slash").frame(width: 24).touchArea()
+                }
+                .accessibilityLabel(isOnline ? L("네트워크 차단", "Block the Network") : L("네트워크 허용", "Allow the Network"))
+            }
             Button {
                 UIPasteboard.general.string = shown.doc.content
                 copied += 1
@@ -282,7 +306,9 @@ struct DocumentViewerSheet: View {
             // Its links to the Mac's own files open nowhere here.
             .environment(\.openURL, OpenURLAction { DocumentLink.isLocal($0) ? .discarded : .systemAction })
         case .html:
-            HTMLPreview(html: shown.doc.content).ignoresSafeArea(edges: .bottom)
+            HTMLPreview(html: shown.doc.content, isOnline: online == shown.id) { askedLink = $0 }
+                .id(online == shown.id)
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 }
@@ -306,10 +332,42 @@ private struct SourceText: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {}
 }
 
+/// Keeps a page off the network with its scripts running.
+enum OfflinePage {
+    /// Fetches, WebSockets, workers and preconnects. Navigations are the web view's delegate's to stop.
+    private static let rules = """
+    [{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
+     {"trigger": {"url-filter": "^about:"}, "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^data:"}, "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^blob:"}, "action": {"type": "ignore-previous-rules"}}]
+    """
+    /// No content rule applies to WebRTC.
+    private static let withoutPeers = """
+    for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) {
+        Object.defineProperty(window, name, { value: undefined });
+    }
+    """
+
+    /// `load` runs only once all of it is in place.
+    @MainActor
+    static func prepare(_ content: WKUserContentController, load: @escaping @MainActor () -> Void) {
+        content.addUserScript(WKUserScript(source: withoutPeers, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules) { list, _ in
+            guard let list else { return }
+            content.add(list)
+            load()
+        }
+    }
+}
+
 /// An HTML file on its own: its scripts run, with no address, no files and nothing kept, and it
-/// can't take the view anywhere else.
+/// can't take the view anywhere else. Unless `isOnline` it reaches no network either: a script of
+/// someone else's in it could send away what the document says.
 private struct HTMLPreview: UIViewRepresentable {
     let html: String
+    let isOnline: Bool
+    /// A script can press a link too, with anything in its address.
+    let askToOpen: (URL) -> Void
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -317,15 +375,27 @@ private struct HTMLPreview: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.allowsLinkPreview = false
-        view.loadHTMLString(html, baseURL: nil)
+        if isOnline {
+            view.loadHTMLString(html, baseURL: nil)
+        } else {
+            OfflinePage.prepare(configuration.userContentController) { [weak view] in _ = view?.loadHTMLString(html, baseURL: nil) }
+        }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(isOnline: isOnline, askToOpen: askToOpen) }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
+        private let isOnline: Bool
+        private let askToOpen: (URL) -> Void
+
+        init(isOnline: Bool, askToOpen: @escaping (URL) -> Void) {
+            self.isOnline = isOnline
+            self.askToOpen = askToOpen
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             let url = action.request.url
@@ -334,7 +404,8 @@ private struct HTMLPreview: UIViewRepresentable {
             let inFrame = action.targetFrame?.isMainFrame == false
             if scheme == "about" || inFrame && ["data", "blob"].contains(scheme) { return decisionHandler(.allow) }
             decisionHandler(.cancel)
-            if action.navigationType == .linkActivated, scheme == "https", let url { UIApplication.shared.open(url) }
+            guard action.navigationType == .linkActivated, scheme == "https", let url else { return }
+            if isOnline { UIApplication.shared.open(url) } else { askToOpen(url) }
         }
     }
 }

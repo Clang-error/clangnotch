@@ -51,7 +51,8 @@ _motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
 PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"],
           "CodexShellChecks": ["ClangNotch/Core/Codex/CodexManager.swift"],
           "ActivityMetricsChecks": ["ClangNotchMobile/Sources/Design.swift"],
-          "MobileDocumentsChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"]}
+          "MobileDocumentsChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"],
+          "OfflinePageChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"]}
 GLOW_TONE = _motion[_motion.index("struct GlowTone: Equatable {"):_motion.index("\n}\n", _motion.index("struct GlowTone: Equatable {")) + 3]
 
 # `DayKey` lives in Design.swift with the phone's views.
@@ -61,6 +62,7 @@ DAY_KEY = _design[_design.index("enum DayKey {"):_design.index("\n}\n", _design.
 # `DocumentLink` lives in DocumentViewer.swift with the phone's views.
 _viewer = (root / "ClangNotchMobile/Sources/DocumentViewer.swift").read_text()
 DOCUMENT_LINK = _viewer[_viewer.index("enum DocumentLink {"):_viewer.index("\n}\n", _viewer.index("enum DocumentLink {")) + 3]
+OFFLINE_PAGE = "import WebKit\n" + _viewer[_viewer.index("enum OfflinePage {"):_viewer.index("\n}\n", _viewer.index("enum OfflinePage {")) + 3]
 
 # CodexManager's own shell and held-Done methods, on a class with only the state they touch.
 _codex = (root / "ClangNotch/Core/Codex/CodexManager.swift").read_text()
@@ -323,6 +325,7 @@ checks = [
                                *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                  for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + DOCUMENT_LINK),
+    ("OfflinePageChecks", [], OFFLINE_PAGE),
     ("MobileSystemMonitorChecks", ["ClangNotch/Core/Mobile/MobileSystemMonitor.swift", "ClangNotch/Core/Mobile/MobileMacControl.swift",
                                    "ClangNotch/Core/Mobile/DisplayBrightness.swift",
                                    "ClangNotch/Core/Mobile/MobileWire.swift", "ClangNotch/Core/Battery/MacEnergyMode.swift",
