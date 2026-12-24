@@ -70,9 +70,9 @@ final class TetherAppUsage: ObservableObject {
     static let saveEvery: TimeInterval = 5 * 60
     private let store: AppUsageStore
     private var unsaved: [Network: Set<String>] = [:]
-    /// Days known to have everything counted on them. Any other may have a file that couldn't be
-    /// read: its earlier counts come back with a save.
-    private var whole: [Network: Set<String>] = [:]
+    /// Days whose files couldn't be read: their earlier counts come back with a save.
+    private var unread: [Network: Set<String>] = [:]
+    private var unlisted: Set<Network> = []
     private var savedAt = Date()
 
     init(store: AppUsageStore = AppUsageStore()) {
@@ -86,9 +86,10 @@ final class TetherAppUsage: ObservableObject {
         for (network, saved) in loaded.days {
             days[network] = saved.mapValues(\.apps).filter { !$0.value.isEmpty }
             interfaceDays[network] = saved.compactMapValues(\.interface)
-            whole[network] = Set(saved.keys)
         }
         unsaved = loaded.unsaved
+        unread = loaded.unread
+        unlisted = loaded.unlisted
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.save() }
         }
@@ -173,6 +174,7 @@ final class TetherAppUsage: ObservableObject {
     /// `isLast`: the counter's closing reading, which comes after the Mac has left the network.
     func add(_ new: [FlowCounter.AppKey: Int64], interfaceBytes: Int64, to network: Network, isLast: Bool, at now: Date = Date()) {
         guard let today = Self.dayKeys(back: 1, from: now).first, interfaceBytes > 0 || !new.isEmpty else { return }
+        if unlisted.contains(network), record(of: today, on: network) == AppUsageStore.Day() { unread[network, default: []].insert(today) }
         if interfaceBytes > 0 { interfaceDays[network, default: [:]][today, default: 0] += interfaceBytes }
         if !new.isEmpty {
             var day = days[network]?[today] ?? [:]
@@ -189,7 +191,6 @@ final class TetherAppUsage: ObservableObject {
         for old in counted.subtracting(AppUsageStore.kept(counted, today: today)) {
             days[network]?[old] = nil
             interfaceDays[network]?[old] = nil
-            whole[network]?.remove(old)
         }
         unsaved[network, default: []].insert(today)
         if isLast || now.timeIntervalSince(savedAt) >= Self.saveEvery || now < savedAt { save(at: now) }
@@ -207,7 +208,7 @@ final class TetherAppUsage: ObservableObject {
     private func take(_ saved: AppUsageStore.Saved) {
         unsaved.merge(saved.failed) { $0.union($1) }
         for (network, earlier) in saved.earlier {
-            for (day, before) in earlier where whole[network, default: []].insert(day).inserted && before != AppUsageStore.Day() {
+            for (day, before) in earlier where unread[network]?.remove(day) != nil && before != AppUsageStore.Day() {
                 let sum = before.adding(record(of: day, on: network))
                 if !sum.apps.isEmpty { days[network, default: [:]][day] = sum.apps }
                 if let interface = sum.interface { interfaceDays[network, default: [:]][day] = interface }
@@ -234,8 +235,7 @@ final class TetherAppUsage: ObservableObject {
         }
         unsaved = [:]
         guard !changed.isEmpty else { return nil }
-        let partial = Dictionary(uniqueKeysWithValues: changed.map { ($0.key, Set($0.value.keys).subtracting(whole[$0.key] ?? [])) })
-        return (changed, partial, today)
+        return (changed, unread, today)
     }
 
     private func record(of day: String, on network: Network) -> AppUsageStore.Day {

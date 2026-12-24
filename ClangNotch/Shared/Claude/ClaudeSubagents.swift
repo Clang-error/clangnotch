@@ -76,7 +76,7 @@ enum ClaudeSubagents {
                 case "tool_use":
                     guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
                     // The line's own time, so the same tool reads the same on every scan.
-                    let started = (json["timestamp"] as? String).flatMap { timestamps.date(from: $0) } ?? .distantPast
+                    let started = date(of: json) ?? .distantPast
                     var tool = ClaudeToolExecution(id: id, toolName: name,
                                                    argument: ClaudeToolExecution.argument(from: block["input"]),
                                                    startTime: started)
@@ -90,6 +90,10 @@ enum ClaudeSubagents {
             }
         }
         return running.last
+    }
+
+    static func date(of json: [String: Any]) -> Date? {
+        (json["timestamp"] as? String).flatMap { timestamps.date(from: $0) }
     }
 
     private static let tailBytes: UInt64 = 128 * 1024

@@ -4,7 +4,8 @@ import Foundation
 /// once and a file opened only when it has changed. New lines are read from where a transcript
 /// stood when first seen, or from its start when it was made after the app started, so history
 /// isn't counted or checked again; whole lines only. One replaced or cut short is read from its
-/// start, and what it repeats is left out by its ids.
+/// start, and what it repeats is left out: by its ids, or by its date where it is from before
+/// the app started.
 struct ClaudeSubagentTranscripts {
     struct Found {
         /// 고친 줄 whose results came in.
@@ -24,6 +25,10 @@ struct ClaudeSubagentTranscripts {
     private struct Follow {
         var offset: UInt64
         var file: UInt64?
+        /// It had lines before it was first seen, whose ids were never read.
+        let hasHistory: Bool
+        /// Lines dated before this are left out, once such a file is read from its start.
+        var newSince: Date?
         /// The calls handed on, and the changes counted, by tool_use id.
         var called: Set<String> = []
         var counted: Set<String> = []
@@ -59,12 +64,13 @@ struct ClaudeSubagentTranscripts {
         for file in files where file.pathExtension == "jsonl" {
             let name = file.deletingPathExtension().lastPathComponent
             guard let transcript = listed[file.lastPathComponent] else { continue }
+            let hasHistory = (transcript.created ?? .distantPast) < started
             var follow = known[name]
-                ?? Follow(offset: (transcript.created ?? .distantPast) >= started ? 0 : UInt64(transcript.stamp.size),
-                         file: transcript.stamp.file)
+                ?? Follow(offset: hasHistory ? UInt64(transcript.stamp.size) : 0, file: transcript.stamp.file, hasHistory: hasHistory)
             if follow.file != transcript.stamp.file || transcript.stamp.size < follow.offset {
                 follow.offset = 0
                 follow.file = transcript.stamp.file
+                if follow.hasHistory { follow.newSince = started }
             }
             // A chunk at a time, so a long backlog is never held whole.
             var before = follow.offset
@@ -96,6 +102,7 @@ struct ClaudeSubagentTranscripts {
             let isChange = ClaudeSubagentChanges.concerns(line, hasPending: !follow.pending.isEmpty)
             let isCall = subagentId != nil && ClaudeSubagentAudit.concerns(line)
             guard isChange || isCall, let json = JSONLLine.object(line) else { continue }
+            if let newSince = follow.newSince, let date = ClaudeSubagents.date(of: json), date < newSince { continue }
             if isChange { found.changes += ClaudeSubagentChanges.changes(in: json, pending: &follow.pending, counted: &follow.counted) }
             if isCall, let subagentId {
                 found.calls += ClaudeSubagentAudit.calls(in: json, subagentId: subagentId).filter { follow.called.insert($0.callId).inserted }

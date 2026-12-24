@@ -158,13 +158,34 @@ struct AppUsageStoreChecks {
         await settle(store)
         precondition(bytes(usage) == 133 && saved() == 133, "Added once")
 
+        // The whole folder out of reach, so no day is known to have a file.
+        let wifiFolder = folder.appendingPathComponent("wifi").path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: wifiFolder)
+        let hidden = AppUsageStore(folder: folder, defaults: defaults), blind = TetherAppUsage(store: hidden)
+        blind.add([key: 10], interfaceBytes: 10, to: wifi, isLast: true, at: noon)
+        await settle(hidden)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wifiFolder)
+        blind.add([key: 1], interfaceBytes: 1, to: wifi, isLast: true, at: noon)
+        await settle(hidden)
+        precondition(bytes(blind) == 144 && saved() == 144)
+
+        // Two copies running over a day neither had a file for count it once.
+        let next = noon + 86_400
+        let pair = (0..<2).map { _ in TetherAppUsage(store: AppUsageStore(folder: folder, defaults: defaults)) }
+        for copy in pair {
+            copy.add([key: 50], interfaceBytes: 50, to: wifi, isLast: false, at: next)
+            copy.saveForQuit(at: next)
+        }
+        let both = AppUsageStore(folder: folder, defaults: defaults).load().days[wifi]?[name(next)]
+        precondition(both?.apps["a"]?.bytes == 50 && both?.interface == 50)
+
         // Readable again only as the app quits.
         try reach(0)
         let quitting = TetherAppUsage(store: AppUsageStore(folder: folder, defaults: defaults))
         quitting.add([key: 7], interfaceBytes: 7, to: wifi, isLast: false, at: noon)
         try reach(0o600)
         quitting.saveForQuit(at: noon)
-        precondition(saved() == 140)
+        precondition(saved() == 151)
     }
 
     @MainActor static func checkSaving() throws {

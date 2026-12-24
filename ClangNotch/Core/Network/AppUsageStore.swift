@@ -24,10 +24,13 @@ final class AppUsageStore: @unchecked Sendable {
     }
 
     struct Loaded {
-        /// Whole days only: one whose file couldn't be read isn't here.
         var days: [Network: [String: Day]] = [:]
         /// Read, but not safely in a file of their own yet.
         var unsaved: [Network: Set<String>] = [:]
+        /// Days whose files are there but couldn't be read: not in `days`.
+        var unread: [Network: Set<String>] = [:]
+        /// Networks whose files couldn't be listed: any day may have one.
+        var unlisted: Set<Network> = []
     }
 
     struct Saved {
@@ -53,7 +56,7 @@ final class AppUsageStore: @unchecked Sendable {
     let queue = DispatchQueue(label: "com.clangerror.ClangNotch.app-usage", qos: .utility)
     private let folder: URL
     private let defaults: UserDefaults
-    /// What the files had before this run, for days it began to count without knowing that.
+    /// What the files had before this run, for days it began to count without having read them.
     private var earlier: [Network: [String: Day]] = [:]
 
     init(folder: URL = AppUsageStore.defaultFolder, defaults: UserDefaults = .standard) {
@@ -68,7 +71,7 @@ final class AppUsageStore: @unchecked Sendable {
         queue.sync {
             var loaded = Loaded()
             for network in Network.allCases {
-                var days = readFiles(network)
+                var days = readFiles(network, into: &loaded)
                 let unsaved = moveFromDefaults(network, into: &days)
                 loaded.days[network] = days
                 if !unsaved.isEmpty { loaded.unsaved[network] = unsaved }
@@ -77,12 +80,19 @@ final class AppUsageStore: @unchecked Sendable {
         }
     }
 
-    private func readFiles(_ network: Network) -> [String: Day] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(of: network).path)) ?? []
+    private func readFiles(_ network: Network, into loaded: inout Loaded) -> [String: Day] {
+        let folder = folder(of: network)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+            if !Self.isMissing(folder) { loaded.unlisted.insert(network) }
+            return [:]
+        }
         var days: [String: Day] = [:]
         for name in names where name.hasSuffix(".json") {
             let day = String(name.dropLast(".json".count)), file = file(network, day)
-            guard let data = try? Data(contentsOf: file) else { continue }
+            guard let data = try? Data(contentsOf: file) else {
+                if !Self.isMissing(file) { loaded.unread[network, default: []].insert(day) }
+                continue
+            }
             if let read = Self.decode(data) {
                 days[day] = read
             } else {

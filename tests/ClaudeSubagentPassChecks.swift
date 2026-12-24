@@ -57,6 +57,17 @@ struct ClaudeSubagentPassChecks {
         watched = [:]
         await reads.next(found([], calls: ["c3"]))
         precondition(calls.last == "s:c3")
+
+        // A long backlog is handed on in parts, whole, once and in order, with the main thread free between.
+        watched = ["/s.jsonl": "s"]
+        calls = []
+        var turns: Set<Int> = []
+        let many = (0..<950).map(String.init)
+        scan()
+        while reads.waiting.isEmpty { await Task.yield() }
+        reads.waiting.removeFirst().resume(returning: found(["done"], calls: many))
+        while settled.last != ["done"] { turns.insert(calls.count); await Task.yield() }
+        precondition(calls == many.map { "s:" + $0 } && turns.count > 3, "\(turns.sorted())")
     }
 
     static func checkReading() throws {
@@ -144,8 +155,49 @@ struct ClaudeSubagentPassChecks {
         precondition(pass().calls.map(\.callId) == ["h2"], "Nor does one cut short")
     }
 
+    /// A transcript older than the launch, replaced or cut short: what the last run had stays out.
+    static func checkHistory() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("claude-subagent-history-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let started = Date(), format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func edit(_ id: String, _ offset: TimeInterval?) -> String {
+            let time = offset.map { #""timestamp":"\#(format.string(from: started.addingTimeInterval($0)))","# } ?? ""
+            return #"{"type":"assistant",\#(time)"message":{"content":[{"type":"tool_use","id":"\#(id)","name":"Write","input":{"file_path":"/x/\#(id)","content":"a"}}]}}"# + "\n"
+                + #"{"type":"user",\#(time)"message":{"content":[{"type":"tool_result","tool_use_id":"\#(id)","content":"ok"}]}}"# + "\n"
+        }
+        for replaces in [true, false] {
+            let file = dir.appendingPathComponent("agent-\(replaces).jsonl")
+            let old = edit("old1", -60) + edit("old2", -50) + edit("old3", -40)
+            try Data(old.utf8).write(to: file)
+            try fm.setAttributes([.creationDate: started.addingTimeInterval(-60)], ofItemAtPath: file.path)
+            var reader = ClaudeSubagentTranscripts(started: started)
+            func pass() -> [String] {
+                let found = reader.read(dir, quietLimit: 660)
+                precondition(found.changes.map(\.file) == found.calls.map { "/x/" + $0.callId })
+                return found.calls.map(\.callId)
+            }
+            precondition(pass().isEmpty)
+            if replaces {
+                try Data((old + edit("new", 5) + edit("undated", nil)).utf8).write(to: file, options: .atomic)
+            } else {
+                let handle = try FileHandle(forWritingTo: file)
+                try handle.truncate(atOffset: 0)
+                handle.write(Data((edit("old1", -60) + edit("new", 5) + edit("undated", nil)).utf8))
+                try handle.close()
+                precondition(try! Data(contentsOf: file).count < old.utf8.count)
+            }
+            precondition(pass() == ["new", "undated"], "replaced: \(replaces)")
+            precondition(pass().isEmpty)
+            try fm.removeItem(at: file)
+        }
+    }
+
     @MainActor static func main() async throws {
         await checkOrder()
+        try checkHistory()
         try checkReading()
         print("ClaudeSubagentPassChecks: all passed")
     }
