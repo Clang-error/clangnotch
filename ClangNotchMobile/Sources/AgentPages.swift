@@ -52,6 +52,7 @@ private struct LimitLine: View {
     /// The agent is blocked: the line says 한도 도달 and the reset is when work resumes.
     let blocked: Bool
     let reset: Date?
+    var stale = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -61,12 +62,13 @@ private struct LimitLine: View {
         let full = blocked || percent >= 100
         let color: Color = full ? StatePalette.danger : Pace.color(tier)
         let forecast = full ? nil : window?.pace.flatMap(Pace.forecast)
-        let alarm = full || tier == .fast
+        let alarm = !stale && (full || tier == .fast)
         VStack(alignment: .leading, spacing: 0) {
             // Larger text: the window and the time left go under the name, then a line each.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 7) {
                     name.padding(.trailing, agent == nil ? 0 : 2)
+                    if stale, agent != nil { StaleUsagePill() }
                     windowName
                     timeLeft
                     Spacer(minLength: 4)
@@ -75,6 +77,7 @@ private struct LimitLine: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
                         name
+                        if stale, agent != nil { StaleUsagePill() }
                         Spacer(minLength: 4)
                         used(percent, alarm: alarm)
                     }
@@ -91,7 +94,7 @@ private struct LimitLine: View {
                 }
             }
             .lineLimit(1)
-            LimitBar(fraction: percent / 100, color: color, projected: full ? nil : window?.pace?.projected, height: 6)
+            LimitBar(fraction: percent / 100, color: color, projected: full || stale ? nil : window?.pace?.projected, height: 6)
                 .padding(.top, 8)
                 .padding(.bottom, 6)
             Group {
@@ -109,6 +112,7 @@ private struct LimitLine: View {
             .lineLimit(textSize.isAccessibilitySize ? nil : 1)
             .minimumScaleFactor(0.85)
         }
+        .opacity(stale ? 0.48 : 1)
         .tilePadding()
     }
 
@@ -175,15 +179,30 @@ struct OverviewLimits: View {
 
     private func row(_ line: MobileUsage) -> some View {
         let shown = line.window(week: window == "week")
+        let stale = line.stale == true
         // Reached: when the window that blocks lifts.
         let reset = line.limitReached ? (line.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
         return LimitLine(agent: line.agent, title: Pace.windowTitle(shown?.minutes ?? (window == "week" ? 10_080 : 300)),
-                         window: shown, blocked: line.limitReached, reset: reset)
+                         window: shown, blocked: line.limitReached, reset: reset, stale: stale)
             .contentShape(Rectangle())
             .onTapGesture { open?(line.agent) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(open == nil ? [] : .isButton)
             .accessibilityAction { open?(line.agent) }
+    }
+}
+
+/// Amber warning pill shown whenever the Mac's last usage fetch failed or is rate-limited.
+struct StaleUsagePill: View {
+    var body: some View {
+        Label(L("갱신 실패", "Update failed"), systemImage: "exclamationmark.triangle.fill")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(StateInk.waiting)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(StatePalette.waiting.opacity(0.16)))
     }
 }
 
@@ -193,6 +212,7 @@ struct AgentLimits: View {
     var title = L("한도", "Limits")
 
     var body: some View {
+        let stale = usage.stale == true
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 AgentMark(agent: usage.agent, size: 15)
@@ -200,19 +220,28 @@ struct AgentLimits: View {
                 if let plan = usage.plan {
                     Text(plan).supportText()
                 }
+                if stale {
+                    StaleUsagePill()
+                }
                 Spacer(minLength: 0)
+                if stale, let updatedAt = usage.updatedAt {
+                    (Text(updatedAt, format: .relative(presentation: .numeric)) + Text(L(" 값", " cached")))
+                        .font(TextStep.support)
+                        .foregroundStyle(StateInk.waiting)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 13)
             ForEach(Array(usage.windows.enumerated()), id: \.offset) { index, window in
                 if index > 0 { Hairline().padding(.leading, 14) }
                 let blocked = window.usedPercent >= 100 && usage.limitReached
-                LimitLine(title: Pace.windowTitle(window.minutes), window: window, blocked: blocked, reset: window.resetsAt)
+                LimitLine(title: Pace.windowTitle(window.minutes), window: window, blocked: blocked, reset: window.resetsAt, stale: stale)
             }
             ForEach(usage.models ?? [], id: \.name) { model in
                 Hairline().padding(.leading, 14)
                 LimitLine(title: model.name, window: model.window, blocked: false,
-                          reset: model.window.resetsAt)
+                          reset: model.window.resetsAt, stale: stale)
             }
         }
         .tile()

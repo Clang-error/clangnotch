@@ -7,20 +7,24 @@ struct LimitStrip: View {
     let window: String
     let wide: Bool
     @State private var opened: MobileAgent?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let stacked = textSize.isAccessibilitySize
+        let stacked = textSize.isAccessibilitySize || (!wide && sizeClass != .regular)
+        let roomy = wide || sizeClass == .regular || stacked || usage.count == 1
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout {
             ForEach(usage, id: \.agent) { line in
                 if line.agent != usage.first?.agent {
                     Rectangle().fill(Color.primary.opacity(0.13))
                         .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+                        .padding(.horizontal, stacked ? 16 : 0)
                         .padding(.vertical, stacked ? 0 : 14)
                 }
                 Button { opened = line.agent } label: {
-                    LimitCell(usage: line, week: window == "week", roomy: wide || stacked || usage.count == 1)
+                    LimitCell(usage: line, week: window == "week", roomy: roomy, stacked: stacked,
+                              compactNamed: !roomy && usage.count <= 2)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -37,46 +41,87 @@ struct LimitStrip: View {
 private struct LimitCell: View {
     let usage: MobileUsage
     let week: Bool
-    /// Room for the agent's name, the window's and "후 초기화"; else its mark, the percent and the time.
+    /// Room for the agent's name, the window/pace and reset time; else its mark, the percent and the time.
     let roomy: Bool
+    /// Stacked vertically in one panel (iPhone / accessibility sizes): tighter row padding so 3 rows stay compact.
+    let stacked: Bool
+    /// On iPhone with 2 agents there is room for the agent name beside its mark.
+    let compactNamed: Bool
 
     var body: some View {
         let shown = usage.window(week: week)
+        let stale = usage.stale == true
         let reached = usage.limitReached || (shown?.usedPercent ?? 0) >= 100
         let percent = shown?.usedPercent ?? 0
         let tier = shown?.pace?.tier
-        let alarm = reached || tier == .fast
+        let alarm = !stale && (reached || tier == .fast)
         let color = reached ? StatePalette.danger : Pace.color(tier)
         // Reached: when the window that blocks lifts.
         let reset = usage.limitReached ? (usage.windows.first { $0.usedPercent >= 100 } ?? shown)?.resetsAt : shown?.resetsAt
-        VStack(alignment: .leading, spacing: roomy ? 9 : 8) {
+        VStack(alignment: .leading, spacing: stacked ? 7 : roomy ? 9 : 8) {
             HStack(spacing: 8) {
-                AgentMark(agent: usage.agent, size: roomy ? 21 : 17)
-                if roomy { Text(usage.agent.name).font(.headline).lineLimit(1) }
+                AgentMark(agent: usage.agent, size: stacked ? 18 : roomy ? 20 : 17)
+                if roomy || compactNamed {
+                    Text(usage.agent.name)
+                        .font(stacked ? TextStep.title : roomy ? .headline : TextStep.title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                if stale, roomy {
+                    StaleUsagePill()
+                }
                 Spacer(minLength: 2)
+                if stale, !roomy {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(StateInk.waiting)
+                }
                 Text(shown.map { _ in "\(Int(percent.rounded()))%" } ?? "–")
-                    .font(roomy ? .title3.weight(.semibold) : .headline)
+                    .font(stacked ? .headline : roomy ? .title3.weight(.semibold) : .headline)
                     .monospacedDigit()
                     .foregroundStyle(alarm ? StateInk.danger : Color.primary)
+                    .opacity(stale ? 0.45 : 1)
                     .lineLimit(1)
                     .fixedSize()
             }
-            LimitBar(fraction: percent / 100, color: color, projected: reached ? nil : shown?.pace?.projected, height: 4)
+            LimitBar(fraction: percent / 100, color: color, projected: reached || stale ? nil : shown?.pace?.projected, height: stacked ? 4 : roomy ? 5 : 4)
+                .opacity(stale ? 0.45 : 1)
             HStack(spacing: 4) {
-                if roomy {
-                    Text(usage.limitReached ? L("한도 도달", "Limit reached") : week ? L("주간 한도", "Weekly limit") : L("5시간 한도", "5-hour limit"))
+                if stale {
+                    if let updatedAt = usage.updatedAt {
+                        (Text(updatedAt, format: .relative(presentation: .numeric)) + Text(L(" 값", " cached")))
+                            .foregroundStyle(StateInk.waiting)
+                    } else {
+                        Text(L("갱신 실패", "Update failed"))
+                            .foregroundStyle(StateInk.waiting)
+                    }
                     Spacer(minLength: 4)
+                } else {
+                    if roomy {
+                        if reached {
+                            Text(L("한도 도달", "Limit reached"))
+                                .fontWeight(.semibold)
+                                .foregroundStyle(StateInk.danger)
+                        } else if let tier {
+                            Text(Pace.label(tier))
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Pace.ink(tier))
+                        } else {
+                            Text(week ? L("주간 한도", "Weekly limit") : L("5시간 한도", "5-hour limit"))
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    if let reset { left(reset) } else { Text(" ") }
                 }
-                if let reset { left(reset) } else { Text(" ") }
             }
-            .font(roomy ? TextStep.body : TextStep.support)
+            .font(stacked ? TextStep.support : roomy ? TextStep.body : TextStep.support)
             .monospacedDigit()
             .foregroundStyle(Color.primary.opacity(0.65))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
         }
-        .padding(.horizontal, roomy ? 22 : 13)
-        .padding(.vertical, roomy ? 15 : 12)
+        .padding(.horizontal, stacked ? 16 : roomy ? 18 : 13)
+        .padding(.vertical, stacked ? 11 : roomy ? 14 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(usage.agent.name)
@@ -85,7 +130,16 @@ private struct LimitCell: View {
     }
 
     private func left(_ reset: Date) -> some View {
-        TimelineView(.everyMinute) { context in Text(Self.text(reset, now: context.date, roomy: roomy)) }
+        TimelineView(.everyMinute) { context in
+            if roomy {
+                ViewThatFits(in: .horizontal) {
+                    Text(Self.text(reset, now: context.date, roomy: true))
+                    Text(Self.text(reset, now: context.date, roomy: false))
+                }
+            } else {
+                Text(Self.text(reset, now: context.date, roomy: false))
+            }
+        }
     }
 
     private static func text(_ reset: Date, now: Date, roomy: Bool) -> String {

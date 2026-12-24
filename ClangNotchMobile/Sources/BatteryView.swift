@@ -1,28 +1,14 @@
 import SwiftUI
 
+/// The tab of a Mac without `MobileFeatures.system`, whose 시스템 tab holds the batteries otherwise.
 struct BatteryView: View {
     let link: MacLink
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let battery = link.battery {
-                        let devices = Self.others(battery.devices)
-                        let rest = devices.filter { $0.kind != .mac }
-                        ForEach(devices.filter { $0.kind == .mac }) { MacTile(device: $0, pluggedIn: link.status?.power?.pluggedIn) }
-                        if rest.isEmpty {
-                            Text(L("찾은 기기 없음", "No devices found"))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                        } else {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
-                                ForEach(rest) { DeviceTile(device: $0) }
-                            }
-                        }
-                    }
+                    if let battery = link.battery { BatteryDevices(battery: battery, pluggedIn: link.status?.power?.pluggedIn) }
                     FetchedLine(link: link, fetchedAt: \.batteryFetchedAt)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -34,6 +20,32 @@ struct BatteryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
             .refreshable { await link.refreshBattery() }
+        }
+    }
+}
+
+/// The Mac's battery large, then what is connected to it.
+struct BatteryDevices: View {
+    let battery: MobileBattery
+    /// nil from an older Mac.
+    let pluggedIn: Bool?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let devices = Self.others(battery.devices)
+        let rest = devices.filter { $0.kind != .mac }
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(devices.filter { $0.kind == .mac }) { MacTile(device: $0, pluggedIn: pluggedIn) }
+            if rest.isEmpty {
+                Text(L("찾은 기기 없음", "No devices found"))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
+                    ForEach(rest) { DeviceTile(device: $0) }
+                }
+            }
         }
     }
 
@@ -91,7 +103,11 @@ private struct MacTile: View {
                 .padding(.bottom, 8)
             if let state {
                 HStack(spacing: 4) {
-                    if device.charging { Image(systemName: "bolt.fill").foregroundStyle(StatePalette.done) }
+                    if device.charging {
+                        Image(systemName: "bolt.fill").foregroundStyle(StatePalette.done)
+                    } else if pluggedIn == true {
+                        Image(systemName: "powerplug.fill").foregroundStyle(Color.primary.opacity(0.75))
+                    }
                     Text(state)
                 }
                 .bodyText()

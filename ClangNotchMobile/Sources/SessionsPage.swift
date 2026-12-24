@@ -11,34 +11,65 @@ struct SessionsView: View {
     let wide: Bool
     let showHistory: () -> Void
     @Environment(\.tabBarHeight) private var tabBarHeight
+    /// Here, not in a row: its session can leave the list while the output is read.
+    @State private var shell: ShownShell?
 
     var body: some View {
-        if wide {
-            GeometryReader { geometry in
-                ScrollView {
-                    content(room: geometry.size.width - 2 * StatusView.margin)
-                        .padding(.horizontal, StatusView.margin)
-                        .padding(.top, 5)
-                        .padding(.bottom, 16 + tabBarHeight)
+        Group {
+            if wide {
+                GeometryReader { geometry in
+                    ScrollView {
+                        content(room: geometry.size.width - 2 * StatusView.margin)
+                            .padding(.horizontal, StatusView.margin)
+                            .padding(.top, 5)
+                            .padding(.bottom, 16 + tabBarHeight)
+                    }
                 }
+            } else {
+                content(room: nil)
             }
-        } else {
-            content(room: nil)
+        }
+        .sheet(item: $shell) { shown in
+            ShellOutputSheet(sessionID: shown.session, shell: shown.shell) {
+                await link.shellOutput(session: shown.session, shellID: shown.shell.id)
+            } stop: {
+                await link.stopShell(session: shown.session, shellID: shown.shell.id)
+            }
         }
     }
 
     private func content(room: CGFloat?) -> some View {
         let usage = status.usage.filter { !$0.windows.isEmpty }
         return VStack(alignment: .leading, spacing: 12) {
-            if !usage.isEmpty { LimitStrip(usage: usage, window: window, wide: wide) }
+            if let agent {
+                if let single = usage.first(where: { $0.agent == agent }) {
+                    AgentLimits(usage: single, title: agent.name)
+                }
+            } else if !usage.isEmpty {
+                LimitStrip(usage: usage, window: window, wide: wide)
+            }
             // Before the filter: a session only the filter hides is still open.
             if status.sessions.isEmpty, link.approvals.isEmpty {
                 NoSessions(link: link, status: status, wide: wide).padding(.top, 6)
+                OpenTerminalsSection(terminals: status.openTerminals(of: agent), opens: status.features?.transcripts == true)
                 RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
             } else {
-                SessionGroups(link: link, status: status, agent: agent, room: room, showHistory: showHistory)
+                SessionGroups(link: link, status: status, agent: agent, room: room, showHistory: showHistory) { shell = $0 }
             }
         }
+    }
+}
+
+struct ShownShell: Identifiable {
+    let session: String
+    let shell: MobileShell
+    var id: String { session + "\n" + shell.id }
+}
+
+private extension MobileStatus {
+    /// nil: every agent's.
+    func openTerminals(of agent: MobileAgent?) -> [MobileOpenTerminal] {
+        (openTerminals ?? []).filter { agent == nil || $0.agent == agent }
     }
 }
 
@@ -51,7 +82,7 @@ private struct NoSessions: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(L("열려 있는 세션이 없어요", "No Open Sessions"))
+                Text(status.openTerminals?.isEmpty == false ? L("진행 중인 세션이 없어요", "No Active Sessions") : L("열려 있는 세션이 없어요", "No Open Sessions"))
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 TimelineView(.everyMinute) { _ in
@@ -92,7 +123,7 @@ private struct NoSessions: View {
     }
 }
 
-/// The latest work off the list whose conversation the Mac still opens; nothing without any.
+/// The latest work off the list, and not open in a terminal, whose conversation the Mac still opens; nothing without any.
 private struct RecentWork: View {
     let link: MacLink
     let agent: MobileAgent?
@@ -100,7 +131,8 @@ private struct RecentWork: View {
     let showHistory: () -> Void
 
     var body: some View {
-        let recent = Array(link.pastSessions.filter { agent == nil || $0.agent == agent }.prefix(3))
+        let open = Set((link.status?.openTerminals ?? []).compactMap(\.sessionID))
+        let recent = Array(link.pastSessions.filter { (agent == nil || $0.agent == agent) && !open.contains($0.session) }.prefix(3))
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 HistoryHeading(title: L("최근 작업", "Recent Work")) {
@@ -166,9 +198,12 @@ struct SessionGroups: View {
     /// The width there is where it is wide; nil where it is narrow.
     let room: CGFloat?
     let showHistory: () -> Void
+    let showShell: (ShownShell) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     /// Questions open for an answer right here.
     @State private var answering: Set<String> = []
+    /// Sessions whose subagents and shells all show.
+    @State private var unfolded: Set<String> = []
 
     private var wide: Bool { room != nil }
 
@@ -178,6 +213,7 @@ struct SessionGroups: View {
         let asking = sessions.filter { $0.state == .asking }
         let working = sessions.filter { $0.state == .working || $0.state == .idle && link.finishing.contains($0.id) }
         let resting = sessions.filter { $0.state == .idle && !link.finishing.contains($0.id) }
+        let terminals = status.openTerminals(of: agent)
         // One with its approval's card above needs no row as well.
         let bare = asking.filter { session in session.question != nil || !approvals.contains { $0.session == session.id && $0.kind != .warning } }
         VStack(alignment: .leading, spacing: 12) {
@@ -195,10 +231,14 @@ struct SessionGroups: View {
                 }
                 .padding(.top, wide ? 6 : 0)
             }
-            if let room, !working.isEmpty, !resting.isEmpty, !textSize.isAccessibilitySize {
+            if let room, !working.isEmpty, !resting.isEmpty || !terminals.isEmpty, !textSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 22) {
                     workingGroup(working)
-                    restingGroup(resting).frame(width: max(0, room - 22) * 0.34)
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !resting.isEmpty { restingGroup(resting) }
+                        OpenTerminalsSection(terminals: terminals, opens: opens)
+                    }
+                    .frame(width: max(0, room - 22) * 0.34)
                 }
             } else {
                 if !working.isEmpty { workingGroup(working) }
@@ -207,8 +247,9 @@ struct SessionGroups: View {
                 } else if !resting.isEmpty {
                     restingGroup(resting)
                 }
+                OpenTerminalsSection(terminals: terminals, opens: opens)
             }
-            if sessions.isEmpty, approvals.isEmpty, let agent {
+            if sessions.isEmpty, approvals.isEmpty, terminals.isEmpty, let agent {
                 Text(L("열려 있는 \(agent.name) 세션이 없어요", "No open \(agent.name) sessions"))
                     .font(.headline)
                     .foregroundStyle(Color.primary.opacity(0.75))
@@ -218,9 +259,7 @@ struct SessionGroups: View {
                     .tile(cornerRadius: Self.radius)
                     .padding(.top, 6)
             }
-            if working.isEmpty, asking.isEmpty, !approvals.contains(where: { $0.kind != .warning }) {
-                RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
-            }
+            RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
         }
         .animation(.smooth, value: link.finishing)
         .animation(.smooth, value: sessions.map { "\($0.id)\($0.state.rawValue)" })
@@ -283,11 +322,55 @@ struct SessionGroups: View {
     }
 
     private func row(_ session: MobileSession) -> some View {
-        OpensTranscript(link: link, session: session, opens: opens) {
-            SessionRow(session: session, line: line(session), done: link.finishing.contains(session.id), chevron: opens && session.hasTranscript)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .contentShape(Rectangle())
+        let subagents = session.subagentList ?? [], shells = session.shells ?? []
+        let bare = subagents.isEmpty && shells.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            OpensTranscript(link: link, session: session, opens: opens) {
+                SessionRow(session: session, line: line(session), done: link.finishing.contains(session.id), chevron: opens && session.hasTranscript)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 13)
+                    .padding(.bottom, bare ? 13 : 6)
+                    .contentShape(Rectangle())
+            }
+            if !bare {
+                lines(session, subagents, shells)
+                    .padding(.leading, 71)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 13)
+            }
+        }
+    }
+
+    /// What runs under a session. Two at most, the rest as "+N": six of them pushed the next session
+    /// under the tab bar. Where a shell opens its output, "+N" shows the rest.
+    @ViewBuilder
+    private func lines(_ session: MobileSession, _ subagents: [MobileSubagent], _ shells: [MobileShell]) -> some View {
+        let controls = status.features?.agentControl == true
+        let all = controls && unfolded.contains(session.id)
+        let shownSubagents = all ? subagents : Array(subagents.prefix(2))
+        let shownShells = all ? shells : Array(shells.prefix(max(0, 2 - shownSubagents.count)))
+        let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(shownSubagents) { subagent in
+                OpensTranscript(link: link, session: session, opens: opens) { SubagentRow(subagent: subagent).contentShape(Rectangle()) }
+            }
+            ForEach(shownShells) { shell in
+                if controls {
+                    Button { showShell(ShownShell(session: session.id, shell: shell)) } label: { ShellRow(shell: shell, opens: true) }
+                        .buttonStyle(.plain)
+                } else {
+                    OpensTranscript(link: link, session: session, opens: opens) { ShellRow(shell: shell, opens: false).contentShape(Rectangle()) }
+                }
+            }
+            if hidden > 0, controls {
+                Button { withAnimation(.smooth(duration: 0.25)) { _ = unfolded.insert(session.id) } } label: {
+                    Text("+\(hidden)").supportText().frame(minWidth: 44, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("외 \(hidden)개", "\(hidden) more"))
+            } else if hidden > 0 {
+                Text("+\(hidden)").supportText()
+            }
         }
     }
 
@@ -431,29 +514,15 @@ private struct SessionRow: View {
 
     var body: some View {
         let resting = session.state == .idle && !done
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 13) {
-                AgentSquare(agent: session.agent, side: 42, mark: 25).opacity(resting ? 0.8 : 1)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(session.project).font(.headline).lineLimit(1)
-                    if !line.isEmpty { Text(line).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)).lineLimit(1) }
-                }
-                Spacer(minLength: 6)
-                state.layoutPriority(1)
-                if chevron { Chevron() }
+        HStack(spacing: 13) {
+            AgentSquare(agent: session.agent, side: 42, mark: 25).opacity(resting ? 0.8 : 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.project).font(.headline).lineLimit(1)
+                if !line.isEmpty { Text(line).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)).lineLimit(1) }
             }
-            // Two at most; the rest as "+N": six of them pushed the next session under the tab bar.
-            let subagents = session.subagentList ?? [], shells = session.shells ?? []
-            if !subagents.isEmpty || !shells.isEmpty {
-                let shownSubagents = Array(subagents.prefix(2)), shownShells = Array(shells.prefix(max(0, 2 - shownSubagents.count)))
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(shownSubagents) { SubagentRow(subagent: $0) }
-                    ForEach(shownShells) { ShellRow(shell: $0) }
-                    let hidden = subagents.count + shells.count - shownSubagents.count - shownShells.count
-                    if hidden > 0 { Text("+\(hidden)").supportText() }
-                }
-                .padding(.leading, 55)
-            }
+            Spacer(minLength: 6)
+            state.layoutPriority(1)
+            if chevron { Chevron() }
         }
     }
 
@@ -479,11 +548,25 @@ private struct SessionRow: View {
 /// A background shell or Monitor under its session's row.
 private struct ShellRow: View {
     let shell: MobileShell
+    /// A tap shows its output.
+    let opens: Bool
 
     var body: some View {
-        SubLine(title: shell.title,
-                detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")) + Text(shell.lastEvent.map { "  " + $0 } ?? ""),
-                since: shell.since)
+        let line = SubLine(title: shell.title,
+                           detail: Text(shell.isMonitor ? "Monitor" : L("셸", "Shell")) + Text(shell.lastEvent.map { "  " + $0 } ?? ""),
+                           since: shell.since)
+        if opens {
+            HStack(spacing: 7) {
+                line
+                Chevron()
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.primary.opacity(0.06)))
+            .contentShape(Rectangle())
+        } else {
+            line
+        }
     }
 }
 

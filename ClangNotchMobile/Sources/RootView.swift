@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Only the tab in front is asked for, and only while the app is: 에이전트 every 3 s, 네트워크
-/// every 10 s (the Mac counts every 10 s), 배터리 every 15 s, 볼륨 and 스크립트 every 3 s. Behind
-/// another tab the sessions are read every 3 s too, for the pill when one finishes.
+/// Only the tab in front is asked for, and only while the app is: 에이전트 every 3 s, 시스템 with its
+/// batteries and 네트워크 with its speed every 5 s, 배터리 (an older Mac's) every 15 s, 볼륨 and
+/// 스크립트 every 3 s. Behind another tab the sessions are read every 3 s too, for the pill when one finishes.
 struct RootView: View {
     let link: MacLink
     @Environment(\.scenePhase) private var scenePhase
@@ -11,12 +11,13 @@ struct RootView: View {
     @State private var barHidden = false
 
     enum Tab: Hashable, CaseIterable {
-        case agents, network, battery, volume, scripts
+        case agents, network, system, battery, volume, scripts
 
         var title: String {
             switch self {
             case .agents: L("에이전트", "Agents")
             case .network: L("네트워크", "Network")
+            case .system: L("시스템", "System")
             case .battery: L("배터리", "Battery")
             case .volume: L("볼륨", "Volume")
             case .scripts: L("스크립트", "Scripts")
@@ -27,6 +28,7 @@ struct RootView: View {
             switch self {
             case .agents: "sparkles"
             case .network: "arrow.up.arrow.down"
+            case .system: "cpu"
             case .battery: "battery.100"
             case .volume: "speaker.wave.2.fill"
             case .scripts: "applescript.fill"
@@ -37,7 +39,8 @@ struct RootView: View {
             switch self {
             case .agents: true
             case .network: features?.network == true
-            case .battery: features?.battery == true
+            case .system: features?.system == true
+            case .battery: features?.battery == true && features?.system != true
             case .volume: features?.volume == true
             case .scripts: features?.scripts == true
             }
@@ -46,7 +49,7 @@ struct RootView: View {
         var every: Duration {
             switch self {
             case .agents, .volume, .scripts: .seconds(3)
-            case .network: .seconds(10)
+            case .network, .system: .seconds(5)
             case .battery: .seconds(15)
             }
         }
@@ -115,7 +118,10 @@ struct RootView: View {
             while !Task.isCancelled {
                 switch tab {
                 case .agents: await link.refresh()
-                case .network: await link.refreshNetwork()
+                case .network:
+                    await link.refreshNetwork()
+                    if link.status?.features?.system == true { await link.refreshSystem() }
+                case .system: await SystemView.refresh(link)
                 case .battery: await link.refreshBattery()
                 case .volume: await link.refreshVolume()
                 case .scripts: await link.refreshScripts()
@@ -130,19 +136,21 @@ struct RootView: View {
         switch item {
         case .agents: StatusView(link: link)
         case .network: NetworkView(link: link)
+        case .system: SystemView(link: link)
         case .battery: BatteryView(link: link)
         case .volume: VolumeView(link: link)
         case .scripts: ScriptsView(link: link)
         }
     }
 
-    /// `-demoTab network`, `battery`, `volume` or `scripts` in a DEBUG build.
+    /// `-demoTab network`, `system`, `battery`, `volume` or `scripts` in a DEBUG build.
     private static var firstTab: Tab {
         #if DEBUG
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "-demoTab"), index + 1 < arguments.count {
             switch arguments[index + 1] {
             case "network": return .network
+            case "system": return .system
             case "battery": return .battery
             case "volume": return .volume
             case "scripts": return .scripts

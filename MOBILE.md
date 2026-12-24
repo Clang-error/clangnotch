@@ -78,11 +78,11 @@ The Sessions tab lists sessions by what they need, past sessions by day, and sta
 | Claude Code app | ✓ | ✓ | – | ✓ |
 | Codex CLI | ✓ | ✓ | ✓ | ✓ |
 | Codex app | ✓ | ✓ | ✓ | ✓ |
-| Gemini CLI (agy) | ✓ | – | – | – |
-| Antigravity app | ✓ | – | – | – |
+| Gemini CLI (agy) | ✓ | ✓ | ✓ | – |
+| Antigravity app | ✓ | ✓ | ✓ | – |
 | SSH remote | – | ✓ | – | – |
 
-Claude Code takes messages once started in a new zsh tab, except inside tmux.
+Claude Code and Gemini CLI (1.6.4 or later) take messages once started in a new zsh tab, except inside tmux. The Antigravity app takes messages while working, and while idle once **ClangNotch Bridge** is installed from Settings → Mobile and enabled in Antigravity's **Automations**.
 
 ## Network, Battery, Volume and Scripts
 

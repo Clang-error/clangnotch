@@ -112,7 +112,7 @@ struct StatusView: View {
     private func column(_ status: MobileStatus, _ agents: [MobileAgent], _ agent: MobileAgent?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                heading
+                heading(agent: agent)
                 if agents.count > 1 { AgentPageBar(agents: agents, page: $picked) }
                 switch page {
                 case .sessions:
@@ -127,7 +127,7 @@ struct StatusView: View {
 
     private func widePage(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
         VStack(spacing: 6) {
-            heading
+            heading(agent: agent)
             switch page {
             case .sessions: sessions(status, agent)
             case .history: HistoryPage(link: link, agent: agent, wide: true, order: $order, filter: $historyFilter)
@@ -141,9 +141,9 @@ struct StatusView: View {
         }
     }
 
-    private var heading: some View {
+    private func heading(agent: MobileAgent?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if page == .sessions, link.status?.usage.contains(where: { !$0.windows.isEmpty }) == true {
+            if page == .sessions, agent == nil, link.status?.usage.contains(where: { !$0.windows.isEmpty }) == true {
                 // Under the titles where the text is too large.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {

@@ -1,2 +1,2 @@
 "NSCameraUsageDescription" = "맥의 ClangNotch가 띄운 연결 QR을 찍음.";
-"NSFaceIDUsageDescription" = "맥에서 스크립트를 실행하거나 위험 명령을 허용하기 전에 본인 확인.";
+"NSFaceIDUsageDescription" = "맥에서 스크립트를 실행하거나, 위험 명령을 허용하거나, 프로세스를 종료하기 전에 본인 확인.";

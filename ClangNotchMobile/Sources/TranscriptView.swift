@@ -26,6 +26,11 @@ struct TranscriptView: View {
     @State private var passedTo: String?
     /// The text to select from.
     @State private var selecting: Selecting?
+    @State private var askingStop = false
+    @State private var stopping = false
+    /// What came of the last stop, for a moment.
+    @State private var stopNote: String?
+    @State private var reading: ShownDocument?
     /// A dragged answer is over this conversation.
     @State private var targeted = false
     @State private var replacing: PassedAnswer?
@@ -102,10 +107,12 @@ struct TranscriptView: View {
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
     /// Its name goes on after it left the list.
     @State private var lastName: String?
-    private var name: String? { listedName ?? lastName ?? finish?.title }
+    private var name: String? { listedName ?? lastName ?? finish?.title ?? terminal.map { $0.title ?? $0.folder } }
     private var listedName: String? { session.map { $0.title ?? $0.project } }
     /// Opened from 기록 after it left the list.
     private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }
+    /// Opened from 열림: it has no row of its own.
+    private var terminal: MobileOpenTerminal? { link.status?.openTerminals?.first { $0.sessionID == sessionID } }
     /// From the id itself ("<agent>:<id>"): the session can leave the list while it is open.
     private var agent: MobileAgent? {
         sessionID.split(separator: ":", maxSplits: 1).first.flatMap { MobileAgent(rawValue: String($0)) }
@@ -161,6 +168,19 @@ struct TranscriptView: View {
             PassSheet(link: link, answer: passing.answer, box: passing.inBox ? sessionID : nil) { passedTo = $0 }
         }
         .sheet(item: $selecting) { SelectSheet(text: $0.text) }
+        .sheet(item: $reading) { DocumentViewerSheet(link: link, session: sessionID, path: $0.path) }
+        .alert(L("작업을 중단할까요?", "Stop the work?"), isPresented: $askingStop) {
+            Button(L("중단", "Stop"), role: .destructive) { stop() }
+            Button(L("취소", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("\(name ?? agent?.name ?? "") 세션에 Esc를 보냄. 터미널은 그대로 유지됨.",
+                   "Sends Esc to \(name ?? agent?.name ?? "the session"). Its terminal stays open."))
+        }
+        .task(id: stopNote) {
+            guard stopNote != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { withAnimation(.smooth(duration: 0.25)) { stopNote = nil } }
+        }
         .task(id: WritingCue(asked: link.writesNext == sessionID, ready: loaded && takesAnswer)) {
             guard link.writesNext == sessionID, loaded, takesAnswer else { return }
             // Once the page has slid in: a box still moving takes no keyboard.
@@ -257,6 +277,14 @@ struct TranscriptView: View {
         }
     }
 
+    /// A link to a file on the Mac opens here when the Mac listed it; iOS has nowhere to open the rest.
+    private func open(_ url: URL) -> OpenURLAction.Result {
+        guard DocumentLink.isLocal(url) else { return .systemAction }
+        guard let path = DocumentLink.document(for: url, among: items.flatMap { $0.documents ?? [] }) else { return .discarded }
+        reading = ShownDocument(path: path)
+        return .handled
+    }
+
     private var conversation: some View {
         let rows = Self.rows(Self.dropping(question, from: items), and: link.draft(sessionID).outgoing.filter(\.stays))
         let last = rows.last { $0.outgoing == nil }?.id
@@ -292,6 +320,7 @@ struct TranscriptView: View {
                 .background(alignment: .bottom) { Color.clear.frame(height: 80).modifier(InView(shown: $atEnd)) }
                 .id(Self.end)
             }
+            .environment(\.openURL, OpenURLAction { open($0) })
             .defaultScrollAnchor(.bottom)
             .scrollPosition(id: $position)
             .modifier(ScrollMotion(moving: $scrolling))
@@ -315,6 +344,16 @@ struct TranscriptView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
+                    if let stopNote {
+                        Text(stopNote)
+                            .font(TextStep.body.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .glassRounded(18)
+                            .padding(.horizontal, 16)
+                            .transition(.opacity)
+                    }
                     if pane == nil { stateCapsule }
                     if let prompt, session?.state != .asking {
                         MessageBox(link: link, session: sessionID, prompt: prompt, targeted: targeted, writing: $writing) {
@@ -640,7 +679,7 @@ struct TranscriptView: View {
         case .item(let item):
             switch item.kind {
             case .prompt:
-                PromptBubble(item: item, link: link, session: sessionID)
+                PromptBubble(item: item, link: link, session: sessionID) { reading = ShownDocument(path: $0) }
             case .question:
                 let waiting = last && session?.state == .asking
                 QuestionTile(item: item, agent: agent ?? .claude, waiting: waiting)
@@ -650,6 +689,8 @@ struct TranscriptView: View {
                     passing = Passing(answer: $0)
                 } select: {
                     selecting = Selecting(id: item.id, text: item.text)
+                } read: {
+                    reading = ShownDocument(path: $0)
                 }
             }
         case .outgoing(let message): bubble(message)
@@ -660,6 +701,8 @@ struct TranscriptView: View {
                 withAnimation(.smooth(duration: 0.25)) {
                     if open { openTools.subtract(ids) } else { openTools.formUnion(ids) }
                 }
+            } read: {
+                reading = ShownDocument(path: $0)
             }
         }
     }
@@ -785,14 +828,65 @@ struct TranscriptView: View {
                 if let since = session.since {
                     Text(since, style: .timer).monospacedDigit()
                 }
+                if canStop { stopButton.padding(.leading, 5) }
             }
             .font(TextStep.body.weight(.semibold))
             .foregroundStyle(asking ? StatePalette.waiting : Color.primary)
             .fixedSize()
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, canStop ? 6 : 16)
             .frame(height: 42)
             .glassCapsule()
             .padding(.bottom, 6)
+        }
+    }
+
+    // MARK: Stopping
+
+    /// Codex takes no Esc from the Mac app.
+    private var canStop: Bool {
+        session?.state == .working && link.status?.features?.agentControl == true && agent != .codex
+    }
+
+    private var stopButton: some View {
+        Button { askingStop = true } label: {
+            HStack(spacing: 5) {
+                if stopping { ProgressView().controlSize(.mini) } else { Image(systemName: "stop.fill").font(.caption2) }
+                Text(L("중단", "Stop"))
+            }
+            .foregroundStyle(StateInk.danger)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(StatePalette.danger.opacity(0.14)))
+            .touchArea()
+        }
+        .buttonStyle(.plain)
+        .disabled(stopping)
+    }
+
+    private func stop() {
+        guard !stopping else { return }
+        stopping = true
+        Task {
+            let reply = await link.stopSession(sessionID)
+            stopping = false
+            withAnimation(.smooth(duration: 0.25)) { stopNote = Self.line(reply) }
+        }
+    }
+
+    /// By `MobileStopSessionReply.reason`.
+    private static func line(_ reply: MobileStopSessionReply?) -> String {
+        guard let reply else { return L("맥이 응답하지 않아 중단됐는지 알 수 없음.", "The Mac didn't answer; it may or may not have stopped.") }
+        if reply.ok { return L("작업 중단됨.", "Stopped.") }
+        return switch reply.reason {
+        case "terminal_helper_required": L("맥 설정에서 '모바일 앱에서 메시지 보내기'를 활성화한 뒤 시작한 세션만 중단할 수 있음.",
+                                           "Only sessions started after Messages from the mobile app was turned on in the Mac's settings can be stopped.")
+        case "unsupported": L("이 세션은 모바일에서 중단할 수 없음.", "This session can't be stopped from here.")
+        case "not_working": L("이미 작업이 끝남.", "The work has already ended.")
+        case "asking": L("응답을 기다리는 중이라 중단하지 않음.", "Not stopped: it waits for an answer.")
+        case "covered": L("맥의 터미널에 다른 화면이 열려 있어 중단하지 않음.", "Not stopped: something else is open in its terminal.")
+        case "unconfirmed": L("Esc를 보냈지만 중단됐는지 확인하지 못함.", "Esc was sent, but the stop wasn't confirmed.")
+        default: L("맥이 중단하지 못함.", "The Mac couldn't stop it.")
         }
     }
 }
@@ -1152,6 +1246,7 @@ private struct PromptBubble: View {
     let item: MobileTranscriptItem
     let link: MacLink
     let session: String
+    let read: (String) -> Void
 
     var body: some View {
         let parsed = PassedAnswer.parse(item.text)
@@ -1159,6 +1254,7 @@ private struct PromptBubble: View {
         // Files a passed answer names are not the person's.
         let images = (item.images ?? []).filter { parsed == nil || Self.names($0, in: words) }
         let videos = (item.videos ?? []).filter { parsed == nil || Self.names($0, in: words) }
+        let documents = (item.documents ?? []).filter { parsed == nil || Self.names($0, in: words) }
         VStack(alignment: .trailing, spacing: 8) {
             if !images.isEmpty || !videos.isEmpty {
                 MediaStrip(images: images, videos: videos, trailing: true, link: link, session: session)
@@ -1173,6 +1269,7 @@ private struct PromptBubble: View {
                         .modifier(BubbleShape())
                 }
             }
+            if !documents.isEmpty { DocumentStrip(documents: documents, trailing: true, open: read).padding(.leading, 56) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -1193,6 +1290,7 @@ private struct AnswerLine: View {
     let drags: Bool
     let pass: (PassedAnswer) -> Void
     let select: () -> Void
+    let read: (String) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -1216,6 +1314,7 @@ private struct AnswerLine: View {
                 if item.images != nil || item.videos != nil {
                     MediaStrip(images: item.images ?? [], videos: item.videos ?? [], trailing: false, link: link, session: session)
                 }
+                if let documents = item.documents, !documents.isEmpty { DocumentStrip(documents: documents, open: read) }
             }
         }
     }
@@ -1258,9 +1357,11 @@ private struct ToolRun: View {
     let open: Bool
     @Binding var openChanges: Set<String>
     let toggle: () -> Void
+    let read: (String) -> Void
 
     var body: some View {
         let files = TouchedFile.all(in: tools)
+        let documents = tools.flatMap { $0.documents ?? [] }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
                 HStack(spacing: 6) {
@@ -1306,6 +1407,7 @@ private struct ToolRun: View {
                 .tile(cornerRadius: 16)
             }
             if !files.isEmpty { ChangedFilesCard(files: files, run: Set(tools.map(\.id)), opened: $openChanges) }
+            if !documents.isEmpty { DocumentStrip(documents: documents, open: read) }
         }
         .padding(.leading, 28)
     }

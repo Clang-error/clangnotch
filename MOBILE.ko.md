@@ -78,11 +78,11 @@ ClangNotch의 아이폰, 아이패드 앱입니다. 맥의 Claude Code, Codex, G
 | Claude Code 앱 | ✓ | ✓ | – | ✓ |
 | Codex CLI | ✓ | ✓ | ✓ | ✓ |
 | Codex 앱 | ✓ | ✓ | ✓ | ✓ |
-| Gemini CLI (agy) | ✓ | – | – | – |
-| Antigravity 앱 | ✓ | – | – | – |
+| Gemini CLI (agy) | ✓ | ✓ | ✓ | – |
+| Antigravity 앱 | ✓ | ✓ | ✓ | – |
 | SSH 원격 | – | ✓ | – | – |
 
-Claude Code는 새로 연 zsh 탭에서 시작한 세션부터 메시지를 받으며, tmux 안의 세션은 받지 않습니다.
+Claude Code와 Gemini CLI(1.6.4 이상)는 새로 연 zsh 탭에서 시작한 세션부터 메시지를 받으며, tmux 안의 세션은 받지 않습니다. Antigravity 앱은 작업 중일 때 메시지를 받으며, 대기 중에는 설정 → 모바일에서 **ClangNotch Bridge**를 설치하고 Antigravity의 **Automations**에서 켜 두어야 받습니다.
 
 ## 네트워크, 배터리, 볼륨, 스크립트
 

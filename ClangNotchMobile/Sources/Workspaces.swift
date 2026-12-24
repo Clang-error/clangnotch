@@ -42,6 +42,7 @@ extension MacLink {
     func opens(_ session: String) -> Bool {
         status?.sessions.contains { $0.id == session && $0.hasTranscript } == true
             || activity?.finished?.contains { $0.session == session && $0.opens == true } == true
+            || status?.openTerminals?.contains { $0.sessionID == session } == true
     }
 
     /// From the id itself ("<agent>:<id>") once the session has left the list.

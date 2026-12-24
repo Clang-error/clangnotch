@@ -148,7 +148,7 @@ struct DesignSection<Trailing: View, Content: View>: View {
                 trailing
             }
             .padding(.leading, 4)
-            .frame(minHeight: 30)
+            .frame(minHeight: 32)
             content
         }
         .padding(.top, 6)
@@ -203,6 +203,8 @@ extension View {
 struct ChoiceChips: View {
     let options: [(id: String, title: String)]
     @Binding var selection: String
+    /// Across the whole width, each as wide as the others.
+    var fills = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -211,15 +213,18 @@ struct ChoiceChips: View {
                     Text(option.title)
                         .font(TextStep.toggle)
                         .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, fills ? 4 : 10)
+                        .frame(maxWidth: fills ? .infinity : nil)
+                        .frame(height: fills ? 34 : 26)
                         .inkPill(option.id == selection)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(option.id == selection ? .isSelected : [])
             }
         }
         .choiceTrack()
-        .fixedSize()
+        .fixedSize(horizontal: !fills, vertical: true)
     }
 }
 

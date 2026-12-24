@@ -87,6 +87,16 @@ final class MacLink {
     private(set) var volume: MobileVolume?
     private(set) var volumeFetchedAt: Date?
     private var volumeTag: String?
+    private(set) var system: MobileSystem?
+    private(set) var systemFetchedAt: Date?
+    private(set) var systemLoading = false
+    /// Why the last look brought nothing; nil once one does.
+    private(set) var systemError: String?
+    private var systemTag: String?
+    /// Counts what `controlMac` began and ended: a look asked before then shows the state before it.
+    @ObservationIgnored private var systemControls = 0
+    /// Turns this phone is stopping: their end is no finish to announce.
+    @ObservationIgnored private var stopping: Set<String> = []
     /// The 볼륨 tab's app icons, by `MobileVolume.App.bundle`.
     private(set) var appIcons: [String: UIImage] = [:]
     /// When `volume` was read, for moving its track's position on.
@@ -115,6 +125,9 @@ final class MacLink {
     @ObservationIgnored private let images = NSCache<NSString, UIImage>()
     /// Videos downloaded this run, by session and path.
     @ObservationIgnored private var videos: [String: URL] = [:]
+    /// The documents read last, newest first, each with its `ETag`.
+    @ObservationIgnored private var documents: [(key: String, doc: MobileDocument, tag: String?)] = []
+    private static let keptDocuments = 8
 
     init() {
         mac = UserDefaults.standard.data(forKey: Self.macKey).flatMap { try? JSONDecoder().decode(Mac.self, from: $0) }
@@ -281,6 +294,30 @@ final class MacLink {
         return file
     }
 
+    /// The document as it was last read, nothing asked of the Mac.
+    func keptDocument(_ path: String, in session: String) -> MobileDocument? {
+        documents.first { $0.key == "\(session)\n\(path)" }?.doc
+    }
+
+    /// A Markdown or HTML file the conversation names, as it is on the Mac now; nil when the Mac gave
+    /// none. One already read comes again only if it changed, or with `force`.
+    func document(_ path: String, in session: String, force: Bool = false) async -> MobileDocument? {
+        let key = "\(session)\n\(path)", pairing = pairings
+        let kept = documents.first { $0.key == key }
+        guard let mac, let token = Keychain.token(),
+              let body = try? MobileWire.encoder.encode(MobileDocumentRequest(session: session, path: path)),
+              // 2 MB of text at the most, which JSON's escapes can make several times longer.
+              let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/document",
+                                                     token: token, ifNoneMatch: force ? nil : kept?.tag, body: body,
+                                                     maxReply: 16 << 20, timeout: 30),
+              pairing == pairings else { return nil }
+        if response.status == 304 { return kept?.doc }
+        guard response.status == 200, let doc = try? MobileWire.decoder.decode(MobileDocument.self, from: response.body) else { return nil }
+        documents.removeAll { $0.key == key }
+        documents = Array(([(key: key, doc: doc, tag: response.tag)] + documents).prefix(Self.keptDocuments))
+        return doc
+    }
+
     private func media(_ route: String, _ session: String, _ path: String,
                        maxReply: Int = MacHTTP.maxReply, timeout: TimeInterval = MacHTTP.timeout) async -> MacHTTP.Reply? {
         guard let mac, let token = Keychain.token(),
@@ -294,7 +331,10 @@ final class MacLink {
         return listed.filter { !closedWarnings.contains($0.id) } + leavingApprovals.filter { old in !listed.contains { $0.id == old.id } }
     }
 
-    func deadline(of approval: MobileApproval) -> Date? { approval.expires?.addingTimeInterval(-clockAhead) }
+    func deadline(of approval: MobileApproval) -> Date? { approval.expires.map(onThisClock) }
+
+    /// A moment by the Mac's clock.
+    func onThisClock(_ date: Date) -> Date { date.addingTimeInterval(-clockAhead) }
 
     func closeWarning(_ id: String) {
         closedWarnings = Array(([id] + closedWarnings).prefix(60))
@@ -1461,7 +1501,7 @@ final class MacLink {
     private func noteFinishes(_ new: MobileStatus) {
         guard let old = status, let fetchedAt, Date().timeIntervalSince(fetchedAt) < 15 else { return }
         let working = Set(old.sessions.filter { $0.state == .working }.map(\.id))
-        let done = new.sessions.filter { $0.state == .idle && working.contains($0.id) }
+        let done = new.sessions.filter { $0.state == .idle && working.contains($0.id) && !stopping.contains($0.id) }
         guard !done.isEmpty else { return }
         let ids = Set(done.map(\.id))
         finishing.formUnion(ids)
@@ -1488,9 +1528,22 @@ final class MacLink {
         var activity: MobileActivity?
         var activityTag: String?
         var activityFetchedAt: Date?
+        var history: [CachedHistory]?
+        var historyDays: [String: [String: Int]]?
+    }
+
+    private struct CachedHistory: Codable {
+        var place: HistoryPlace
+        var read: HistoryRead
+        var tag: String?
     }
 
     private static var snapshotURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ClangNotchMobile/last-reading.json")
+    }
+
+    private static var legacySnapshotURL: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("last-reading.json")
     }
 
@@ -1502,14 +1555,21 @@ final class MacLink {
             status?.approvals = nil
             statusTag = nil
         }
+        let cachedHistory = history
+            .filter { $0.value.complete }
+            .prefix(12)
+            .map { CachedHistory(place: $0.key, read: $0.value, tag: historyTags[$0.key]) }
         let snapshot = Snapshot(status: status, statusTag: statusTag, fetchedAt: fetchedAt,
-                                activity: activity, activityTag: activityTag, activityFetchedAt: activityFetchedAt)
+                                activity: activity, activityTag: activityTag, activityFetchedAt: activityFetchedAt,
+                                history: cachedHistory.isEmpty ? nil : cachedHistory, historyDays: historyDays)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)
     }
 
     private func restoreSnapshot() {
-        guard let url = Self.snapshotURL, let data = try? Data(contentsOf: url),
-              let snapshot = try? MobileWire.decoder.decode(Snapshot.self, from: data) else { return }
+        let data = Self.snapshotURL.flatMap { try? Data(contentsOf: $0) }
+            ?? Self.legacySnapshotURL.flatMap { try? Data(contentsOf: $0) }
+        guard let data, let snapshot = try? MobileWire.decoder.decode(Snapshot.self, from: data) else { return }
         status = snapshot.status
         statusTag = snapshot.statusTag
         fetchedAt = snapshot.fetchedAt
@@ -1517,10 +1577,18 @@ final class MacLink {
         // Kept by a version that didn't know `projectTokens`: a 304 would leave them out for good.
         activityTag = snapshot.activity?.projectTokens == nil ? nil : snapshot.activityTag
         activityFetchedAt = snapshot.activityFetchedAt
+        if let cached = snapshot.history {
+            for item in cached {
+                history[item.place] = item.read
+                if let tag = item.tag { historyTags[item.place] = tag }
+            }
+        }
+        historyDays = snapshot.historyDays
     }
 
     private func forgetSnapshot() {
         if let url = Self.snapshotURL { try? FileManager.default.removeItem(at: url) }
+        if let legacy = Self.legacySnapshotURL { try? FileManager.default.removeItem(at: legacy) }
     }
 
     func refreshNetwork() async {
@@ -1587,6 +1655,7 @@ final class MacLink {
         if history.count > 20 { history = [:] }
         history[place] = read
         historyTags[place] = tag
+        saveSnapshot()
     }
 
     #if DEBUG
@@ -1629,6 +1698,81 @@ final class MacLink {
         case .failed:
             break
         }
+    }
+
+    // MARK: - System
+
+    func refreshSystem() async {
+        let controls = systemControls
+        systemLoading = true
+        defer { systemLoading = false }
+        switch await fetch("/system", MobileSystem.self, tag: system == nil ? nil : systemTag) {
+        case .changed(let new, let tag):
+            systemError = nil
+            guard controls == systemControls else { return }
+            system = new
+            systemTag = tag
+            systemFetchedAt = Date()
+        case .same:
+            systemError = nil
+            systemFetchedAt = Date()
+        case .off:
+            system = nil
+            systemError = nil
+            status?.features?.system = false
+            statusTag = nil
+        case .failed:
+            systemError = fetchError
+        }
+    }
+
+    /// nil when the Mac didn't answer: it may have done it.
+    func controlMac(_ request: MobileMacControlRequest) async -> MobileMacControlReply? {
+        let pairing = pairings
+        systemControls += 1
+        // Turned away, as with its switch off, is an answer too.
+        let reply = await send("/system/control", request, timeout: Self.controlTimeout).map {
+            (try? MobileWire.decoder.decode(MobileMacControlReply.self, from: $0.body)) ?? MobileMacControlReply(ok: false)
+        }
+        guard pairing == pairings else { return nil }
+        systemControls += 1
+        if let new = reply?.system {
+            system = new
+            systemTag = nil
+            systemFetchedAt = Date()
+        }
+        return reply
+    }
+
+    // MARK: - Turns and shells
+
+    /// Stops the running turn; nil when the Mac didn't answer.
+    func stopSession(_ sessionID: String) async -> MobileStopSessionReply? {
+        stopping.insert(sessionID)
+        defer { stopping.remove(sessionID) }
+        let reply = await send("/session/stop", MobileStopSessionRequest(session: sessionID), timeout: Self.controlTimeout).map {
+            (try? MobileWire.decoder.decode(MobileStopSessionReply.self, from: $0.body)) ?? MobileStopSessionReply(ok: false)
+        }
+        if reply?.ok == true { await refresh() }
+        return reply
+    }
+
+    func shellOutput(session: String, shellID: String) async -> MobileShellOutput? {
+        await send("/shell/output", MobileShellActionRequest(session: session, shellID: shellID))
+            .flatMap { try? MobileWire.decoder.decode(MobileShellOutput.self, from: $0.body) }
+    }
+
+    /// Whether the Mac told the shell to end.
+    func stopShell(session: String, shellID: String) async -> Bool {
+        await send("/shell/stop", MobileShellActionRequest(session: session, shellID: shellID))?.status == 200
+    }
+
+    /// The Mac waits to see a turn or a process end before it answers.
+    private static let controlTimeout: TimeInterval = 15
+
+    private func send(_ path: String, _ request: some Encodable, timeout: TimeInterval = MacHTTP.timeout) async -> MacHTTP.Reply? {
+        guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(request) else { return nil }
+        return try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: path, token: token, body: body, timeout: timeout)
     }
 
     private enum Fetched<Value> {
@@ -1720,6 +1864,7 @@ final class MacLink {
     func forget() {
         pairings += 1
         demo = false
+        documents = []
         openApproval = nil
         overApprovals = [:]
         leavingApprovals = []
@@ -1755,6 +1900,10 @@ final class MacLink {
         volumeTag = nil
         volumeFetchedAt = nil
         volumeError = nil
+        system = nil
+        systemTag = nil
+        systemFetchedAt = nil
+        systemError = nil
         appIcons = [:]
         mediaArt = nil
         volumeReadAt = nil

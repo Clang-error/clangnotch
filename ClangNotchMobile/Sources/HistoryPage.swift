@@ -304,10 +304,13 @@ struct HistoryPage: View {
                             }
                             .padding(.bottom, 16 + tabBarHeight)
                         }
-                        .frame(width: max(0, geometry.size.width - Self.gap) * 0.3)
+                        .frame(width: max(0, geometry.size.width - Self.gap) * 0.3, height: geometry.size.height, alignment: .top)
                         timeline(shown, day, today: today, place)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 28)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -431,13 +434,14 @@ struct HistoryPage: View {
     private func timeline(_ entries: [HistoryEntry], _ day: Date, today: Date, _ place: HistoryPlace) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HistoryHeading(title: Self.name(day, today: today), count: entries.isEmpty ? nil : entries.count) { orders }
-            ZStack(alignment: .top) {
-                ScrollView { list(entries, place) }
-                    .id(Shown(day: day, type: filter.type, agent: agent, order: order))
+            ScrollView {
+                list(entries, place)
+                    .padding(.bottom, 16 + tabBarHeight)
             }
-            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Self.radius, bottomTrailingRadius: Self.radius, style: .continuous))
-            .padding(.bottom, 6 + tabBarHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .id(Shown(day: day, type: filter.type, agent: agent, order: order))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private static func name(_ day: Date, today: Date) -> String {
@@ -476,10 +480,12 @@ struct HistoryPage: View {
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(SessionEntries.of(entries)) { session in
-                    HistoryHeading(title: place(session.entries[0]), count: session.entries.count).padding(.top, 8)
-                    VStack(spacing: 0) { rows(session.entries, named: false) }
-                        .padding(.horizontal, wide ? 19 : 14)
-                        .tile(cornerRadius: Self.radius)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HistoryHeading(title: place(session.entries[0]), count: session.entries.count).padding(.top, 8)
+                        VStack(spacing: 0) { rows(session.entries, named: false) }
+                            .padding(.horizontal, wide ? 19 : 14)
+                            .tile(cornerRadius: Self.radius)
+                    }
                 }
             }
         }

@@ -6,16 +6,30 @@ struct NetworkView: View {
     let link: MacLink
     @AppStorage("networkPeriod") private var period = MobileNetwork.Period.today
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var samples: [(down: Double, up: Double)] = []
+    @State private var wide = false
+    private static let maxSamples = 24
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let speed = link.system?.network { speedTile(speed, active: link.network?.counting) }
                     if let network = link.network {
                         if let share = network.share { shareTile(share) }
-                        ForEach(network.records, id: \.kind) { record in
-                            if let totals = record.periods.first(where: { $0.period == period }) {
-                                usageTile(record.kind, totals, counting: network.counting == record.kind)
+                        let cards: [(kind: MobileNetwork.Kind, totals: MobileNetwork.Totals)] = network.records.compactMap { record in
+                            record.periods.first(where: { $0.period == period }).map { (record.kind, $0) }
+                        }
+                        if wide && cards.count > 1 {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(cards, id: \.kind) { card in
+                                    usageTile(card.kind, card.totals, counting: network.counting == card.kind)
+                                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                                }
+                            }
+                        } else {
+                            ForEach(cards, id: \.kind) { card in
+                                usageTile(card.kind, card.totals, counting: network.counting == card.kind)
                             }
                         }
                     }
@@ -25,12 +39,76 @@ struct NetworkView: View {
                 }
                 .tabPage()
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= TwoColumns.width } action: { wide = $0 }
             .background { ScreenWash() }
             .navigationTitle(L("네트워크", "Network"))
             .navigationBarTitleDisplayMode(.inline)
             .settingsButton(link: link)
-            .refreshable { await link.refreshNetwork() }
+            .refreshable {
+                await link.refreshNetwork()
+                if link.status?.features?.system == true { await link.refreshSystem() }
+            }
+            .task {
+                while !Task.isCancelled {
+                    if link.status?.features?.system == true { await link.refreshSystem() }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+            .onChange(of: link.system?.sampledAt, initial: true) { _, _ in
+                guard let net = link.system?.network else { return }
+                samples.append((down: net.downloadBytesPerSec, up: net.uploadBytesPerSec))
+                if samples.count > Self.maxSamples { samples.removeFirst(samples.count - Self.maxSamples) }
+            }
         }
+    }
+
+    private func speedTile(_ speed: MobileSystem.NetworkRate, active: MobileNetwork.Kind?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(L("실시간 속도", "Speed now")).labelText()
+                Spacer(minLength: 6)
+                if let active {
+                    Label(Self.title(active), systemImage: active == .wifi ? "wifi" : "personalhotspot")
+                        .supportText()
+                }
+            }
+            HStack(alignment: .top, spacing: 14) {
+                ratePanel(speed.downloadBytesPerSec, name: L("다운로드", "Download"), symbol: "arrow.down",
+                          tint: IconPalette.lamp, values: samples.map(\.down))
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(width: 1)
+                    .padding(.vertical, 2)
+                ratePanel(speed.uploadBytesPerSec, name: L("업로드", "Upload"), symbol: "arrow.up",
+                          tint: StatePalette.done, values: samples.map(\.up))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .tilePadding()
+        .tile()
+    }
+
+    private func ratePanel(_ bytesPerSecond: Double, name: String, symbol: String, tint: Color, values: [Double]) -> some View {
+        let text = SystemFormat.rate(bytesPerSecond)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.caption2.weight(.bold)).foregroundStyle(tint)
+                Text(name).supportText()
+            }
+            Text(text)
+                .font(TextStep.figure)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
+                .animation(.smooth, value: text)
+            SpeedSparkline(values: values, tint: tint)
+                .frame(height: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(text)
     }
 
     /// As the notch's SKT 공유 데이터 card: what is left, of how much, in a bar that turns red
@@ -186,5 +264,69 @@ private struct AppCell: View {
                 .supportText()
                 .layoutPriority(1)
         }
+    }
+}
+
+/// Independent sparkline for one direction (download or upload), auto-scaled to its own peak.
+private struct SpeedSparkline: View {
+    let values: [Double]
+    let tint: Color
+
+    private var peak: Double {
+        max(values.max() ?? 0, 1024)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Canvas { context, size in
+                guard size.width > 4, size.height > 4 else { return }
+                let bottom = size.height - 2
+                let top: CGFloat = 6
+                let span = max(bottom - top, 1)
+
+                var base = Path()
+                base.move(to: CGPoint(x: 0, y: bottom))
+                base.addLine(to: CGPoint(x: size.width, y: bottom))
+                context.stroke(base, with: .color(.primary.opacity(0.08)), lineWidth: 1)
+
+                let series = values.count >= 2 ? values : Array(repeating: values.last ?? 0, count: 2)
+                let scale = peak * 1.1
+                let step = size.width / CGFloat(max(series.count - 1, 1))
+                let points = series.enumerated().map { idx, value -> CGPoint in
+                    let normalized = min(max(value / scale, 0), 1)
+                    return CGPoint(x: CGFloat(idx) * step, y: bottom - CGFloat(normalized) * span)
+                }
+
+                var line = Path()
+                if let first = points.first {
+                    line.move(to: first)
+                    for index in 1..<points.count {
+                        let prev = points[index - 1], curr = points[index]
+                        let midX = (prev.x + curr.x) / 2
+                        line.addCurve(to: curr,
+                                      control1: CGPoint(x: midX, y: prev.y),
+                                      control2: CGPoint(x: midX, y: curr.y))
+                    }
+                }
+
+                var area = line
+                if let last = points.last, let first = points.first {
+                    area.addLine(to: CGPoint(x: last.x, y: bottom))
+                    area.addLine(to: CGPoint(x: first.x, y: bottom))
+                    area.closeSubpath()
+                }
+                context.fill(area, with: .linearGradient(
+                    Gradient(colors: [tint.opacity(0.24), tint.opacity(0.0)]),
+                    startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: bottom)
+                ))
+                context.stroke(line, with: .color(tint),
+                               style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            }
+            Text(SystemFormat.rate(peak))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Color.support)
+                .padding(.top, 1)
+        }
+        .accessibilityHidden(true)
     }
 }

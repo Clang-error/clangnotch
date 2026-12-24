@@ -22,9 +22,14 @@ struct DashboardView: View {
                     layout {
                         cards(status)
                         below {
-                            if !status.usage.isEmpty {
-                                OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
-                                    if status.usage.contains(where: { $0.agent == agent && !$0.windows.isEmpty }) { limits = agent }
+                            VStack(spacing: Self.gap) {
+                                if !status.usage.isEmpty {
+                                    OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                                        if status.usage.contains(where: { $0.agent == agent && !$0.windows.isEmpty }) { limits = agent }
+                                    }
+                                }
+                                if status.features?.system == true, let system = link.system {
+                                    DashboardSystemCard(system: system)
                                 }
                             }
                             let entries = HistoryEntry.all(link)
@@ -66,7 +71,10 @@ struct DashboardView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-        .refreshable { await link.refresh() }
+        .refreshable {
+            await link.refresh()
+            if link.status?.features?.system == true { await link.refreshSystem() }
+        }
         .sheet(isPresented: Binding { limits != nil } set: { if !$0 { limits = nil } }) {
             if let usage = link.status?.usage.first(where: { $0.agent == limits }) { LimitsSheet(usage: usage) }
         }
@@ -74,6 +82,12 @@ struct DashboardView: View {
             while !Task.isCancelled {
                 await link.refreshActivity()
                 try? await Task.sleep(for: .seconds(link.activity?.reading == true ? 5 : 60))
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                if link.status?.features?.system == true { await link.refreshSystem() }
+                try? await Task.sleep(for: .seconds(5))
             }
         }
     }
@@ -283,6 +297,120 @@ private struct RecentActivity: View {
             }
             .tilePadding()
             .tile()
+        }
+    }
+}
+
+private struct DashboardSystemCard: View {
+    let system: MobileSystem
+
+    var body: some View {
+        DesignSection(title: L("시스템", "System")) {
+            if let alert = system.alerts.first {
+                Spacer(minLength: 6)
+                Label(alert.title, systemImage: "exclamationmark.triangle.fill")
+                    .font(TextStep.toggle)
+                    .foregroundStyle(alert.severe ? StateInk.danger : StateInk.waiting)
+                    .lineLimit(1)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    metric(symbol: "cpu", label: "CPU", value: "\(Int(system.cpu.usedPercent.rounded()))%",
+                           fraction: system.cpu.usedPercent / 100, color: cpuColor)
+                    metric(symbol: "memorychip", label: L("메모리", "Memory"),
+                           value: SystemFormat.memory(system.memory.usedBytes),
+                           fraction: SystemFormat.fraction(system.memory.usedBytes, of: system.memory.totalBytes),
+                           color: memoryColor)
+                }
+                Hairline()
+                HStack(spacing: 14) {
+                    metric(symbol: "internaldrive", label: L("디스크 여유", "Disk free"),
+                           value: system.disk.totalBytes > 0 ? SystemFormat.storage(system.disk.freeBytes) : "-",
+                           fraction: diskUsed, color: diskColor)
+                    thermalMetric
+                }
+            }
+            .monospacedDigit()
+            .tilePadding()
+            .tile()
+        }
+    }
+
+    private func metric(symbol: String, label: String, value: String, fraction: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                Text(label)
+            }
+            .supportText()
+            .lineLimit(1)
+            Text(value)
+                .font(TextStep.title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .contentTransition(.numericText())
+            LimitBar(fraction: fraction, color: color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var thermalMetric: some View {
+        let (word, color, level): (String, Color, Int) = switch system.thermal {
+        case .nominal: (L("정상", "Normal"), Color.primary.opacity(0.9), 1)
+        case .fair: (L("보통", "Fair"), Color.primary.opacity(0.9), 2)
+        case .serious: (L("높음", "High"), StatePalette.waiting, 3)
+        case .critical: (L("심각", "Critical"), StatePalette.danger, 4)
+        }
+        let parts = [
+            system.temperatureCelsius.map { "\(Int($0.rounded()))°C" },
+            system.powerWatts.map { String(format: "%.1fW", $0) },
+        ].compactMap { $0 }
+        let value = parts.isEmpty ? word : parts.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: "thermometer.medium")
+                Text(L("열 · 전력", "Heat · Power"))
+            }
+            .supportText()
+            .lineLimit(1)
+            Text(value)
+                .font(TextStep.title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .contentTransition(.numericText())
+            HStack(spacing: 3) {
+                ForEach(1..<5) { step in
+                    LimitBar(fraction: step <= level ? 1 : 0, color: color)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var cpuColor: Color {
+        system.cpu.usedPercent >= 95 ? StatePalette.danger
+            : system.cpu.usedPercent >= 80 ? StatePalette.waiting : Color.primary.opacity(0.9)
+    }
+
+    private var memoryColor: Color {
+        switch system.memory.pressure {
+        case .nominal: Color.primary.opacity(0.9)
+        case .warning: StatePalette.waiting
+        case .critical: StatePalette.danger
+        }
+    }
+
+    private var diskUsed: Double {
+        let disk = system.disk
+        return SystemFormat.fraction(disk.totalBytes - min(disk.freeBytes, disk.totalBytes), of: disk.totalBytes)
+    }
+
+    private var diskColor: Color {
+        switch system.alerts.first(where: { $0.kind == "disk" })?.severe {
+        case nil: Color.primary.opacity(0.9)
+        case false?: StatePalette.waiting
+        case true?: StatePalette.danger
         }
     }
 }

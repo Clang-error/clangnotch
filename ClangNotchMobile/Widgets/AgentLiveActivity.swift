@@ -318,9 +318,9 @@ struct CompactLeading: View {
 
     var body: some View {
         switch stage {
-        case .done(let agent), .limit(let agent, _): AgentGlyph(agent: agent, size: Compact.glyph)
+        case .done(let agent): AgentGlyph(agent: agent, size: Compact.glyph)
         case .asking, .working: WorkingGlyphs(agents: state.busyAgents)
-        case .silent, .idle: RestMark()
+        case .silent, .limit, .idle: RestMark()
         }
     }
 }
@@ -353,12 +353,7 @@ struct CompactTrailing: View {
                     .font(.system(size: 14, weight: .semibold))
                     .monospacedDigit()
             }
-        case .limit:
-            Text("100%")
-                .font(.system(size: 14, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(StatePalette.danger)
-        case .idle:
+        case .limit, .idle:
             HStack(spacing: 2) {
                 ForEach(UsageReading.shown(state), id: \.agent) {
                     UsageRing(reading: $0, size: Compact.height, line: 1.8, glyph: 10, showsForecast: false)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// What of 기록 is asked for: a day ("yyyy-MM-dd" by this device's clock), or a session's all.
-enum HistoryPlace: Hashable {
+enum HistoryPlace: Hashable, Codable {
     case day(String)
     case session(String)
 
@@ -14,7 +14,7 @@ enum HistoryPlace: Hashable {
 }
 
 /// `POST /history` read page after page, down to where the Mac has no more.
-struct HistoryRead: Equatable {
+struct HistoryRead: Equatable, Codable {
     /// Newest first.
     private(set) var events: [MobileEvent] = []
     /// To ask for the next page with.
