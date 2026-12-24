@@ -1546,28 +1546,15 @@ final class ClaudeCodeManager: ObservableObject {
 
     // MARK: - Remote (SSH) Sessions
 
-    @Published private(set) var contextWindowSizes: [String: Int] = [:]
+    @Published private var contextWindows = ClaudeContextWindows(
+        byModel: UserDefaults.standard.dictionary(forKey: ClaudeCodeManager.windowByModelKey) as? [String: Int] ?? [:])
 
-    func receiveStatusline(sessionId: String, contextWindowSize: Int, model: String?) {
-        if let model {
-            let key = Self.baseModel(model)
-            if Self.windowByModel[key] != contextWindowSize {
-                var known = Self.windowByModel
-                known[key] = contextWindowSize
-                UserDefaults.standard.set(known, forKey: Self.windowByModelKey)
-            }
-        }
-        guard contextWindowSizes[sessionId] != contextWindowSize else { return }
-        contextWindowSizes[sessionId] = contextWindowSize
-    }
-
-    /// The session's own status line's window, else the last one a status line reported for its
-    /// model (the Claude app runs no status line), else 200k until usage passes it.
-    func contextWindow(for sessionId: String, used: Int) -> Int {
-        if let size = contextWindowSizes[sessionId] { return size }
-        if let model = sessionStates[sessionId]?.model, !model.isEmpty,
-           let size = Self.windowByModel[Self.baseModel(model)], size >= used { return size }
-        return used > 200_000 ? 1_000_000 : 200_000
+    func receiveStatusline(conversation: String, contextWindowSize: Int, model: String?) {
+        var windows = contextWindows
+        windows.note(contextWindowSize, conversation: conversation, model: model)
+        guard windows != contextWindows else { return }
+        if windows.byModel != contextWindows.byModel { UserDefaults.standard.set(windows.byModel, forKey: Self.windowByModelKey) }
+        contextWindows = windows
     }
 
     func contextUse(for sessionId: String) -> (used: Int, limit: Int)? {
@@ -1577,19 +1564,13 @@ final class ClaudeCodeManager: ObservableObject {
         guard used > 0 else { return nil }
         // Measured against the auto-compact window. Past it, the session runs with a window this
         // can't read (CLAUDE_CODE_AUTO_COMPACT_WINDOW, a project's settings): the model's whole one then.
-        let window = contextWindow(for: sessionId, used: used)
+        let window = contextWindows.window(conversation: availableSessions.first { $0.id == sessionId }?.conversation,
+                                           model: sessionStates[sessionId]?.model, used: used)
         let compact = ClaudeAutoCompact.window(model: sessionStates[sessionId]?.model, contextWindow: window)
         return (used, used > compact ? window : compact)
     }
 
     private static let windowByModelKey = "claudeContextWindowByModel"
-    private static var windowByModel: [String: Int] {
-        UserDefaults.standard.dictionary(forKey: windowByModelKey) as? [String: Int] ?? [:]
-    }
-
-    private static func baseModel(_ id: String) -> String {
-        String(id.prefix { $0 != "[" }).lowercased()
-    }
 
     /// A request can outlive its answer: the desktop app copies an SSH session's transcript here
     /// only when a turn ends, and a missed tool_result leaves a question up for good.

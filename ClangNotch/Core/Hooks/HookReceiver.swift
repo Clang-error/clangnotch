@@ -127,7 +127,7 @@ final class HookReceiver {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let sessionId = json["session_id"] as? String,
            let size = (json["context_window"] as? [String: Any])?["context_window_size"] as? Int {
-            ClaudeCodeManager.shared.receiveStatusline(sessionId: sessionId, contextWindowSize: size,
+            ClaudeCodeManager.shared.receiveStatusline(conversation: sessionId, contextWindowSize: size,
                                                        model: (json["model"] as? [String: Any])?["id"] as? String)
             if let rateLimits = json["rate_limits"] as? [String: Any] {
                 ClaudeUsageManager.shared.applyStatuslineRateLimits(rateLimits)

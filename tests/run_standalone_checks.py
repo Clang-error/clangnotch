@@ -134,6 +134,8 @@ checks = [
     ("SessionFileTailChecks", ["ClangNotch/Shared/Models/SessionFileTail.swift", "ClangNotch/Shared/Models/JSONLLineBuffer.swift"], ""),
     ("ToolTextChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("ClaudeSessionChecks", ["ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
+    ("ClaudeContextWindowChecks", ["ClangNotch/Core/ClaudeCode/ClaudeContextWindows.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
+                                   "ClangNotch/Shared/Models/ClaudeCodeModels.swift"], L),
     ("TutorialLaunchChecks", ["ClangNotch/Core/Tutorial/TutorialLaunch.swift"], ""),
     ("SessionWaitChecks", ["ClangNotch/Views/ClaudeCode/SessionWait.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                            "ClangNotch/Shared/Models/CodexModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
