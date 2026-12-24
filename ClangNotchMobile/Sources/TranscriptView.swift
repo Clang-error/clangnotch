@@ -404,23 +404,35 @@ struct TranscriptView: View {
     @ViewBuilder
     private var waiting: some View {
         ForEach(queue?.items ?? []) { item in
-            MessageBubble(text: item.text, state: acting.contains(item.id) ? .sending : .waiting, note: refusals[item.id]) {
-                if prompt?.waitsOnly != true {
+            let state = item.state.flatMap(MobileQueue.Item.State.init(rawValue:))
+            MessageBubble(text: item.text, state: acting.contains(item.id) ? .sending : state == .doubt ? .unknown : .waiting,
+                          note: refusals[item.id] ?? Self.label(state)) {
+                if state == .held || state == nil && prompt?.waitsOnly != true {
                     Button(L("바로 보내기", "Send Now"), systemImage: "bolt.fill") { sendNow(item) }
                 }
-                if queue?.together == false {
+                if queue?.together == false, state != .doubt {
                     Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                         link.edit(item, in: sessionID)
                         writing = true
                     }
                 }
                 copy(item.text)
-                if queue?.together == false {
+                if state == .doubt {
+                    Button(L("삭제", "Delete"), systemImage: "trash", role: .destructive) { act(.dismiss, on: [item]) }
+                } else if queue?.together == false {
                     Button(L("전송 취소", "Cancel Sending"), systemImage: "xmark", role: .destructive) { act(.cancel, on: [item]) }
                 }
             }
         }
         ForEach(link.draft(sessionID).outgoing.filter { !$0.stays }) { bubble($0) }
+    }
+
+    private static func label(_ state: MobileQueue.Item.State?) -> String? {
+        switch state {
+        case .held: L("보류됨", "On Hold")
+        case .doubt: L("전송 불확실", "Not Confirmed")
+        case nil: nil
+        }
     }
 
     private func bubble(_ message: PromptDraft.Outgoing) -> some View {
