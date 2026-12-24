@@ -6,6 +6,17 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# What the checks that read whole files look at: with --all this tree, else the commit's own
+# content, as the tree can hold another session's edits or a file left out of the commit.
+tree=.
+if [ "${1:-}" != "--all" ]; then
+    export_folder=$(cd "$(mktemp -d)" && pwd -P)
+    trap 'rm -rf "$export_folder"' EXIT
+    tree=$export_folder/tree
+    git ls-files -z -- ClangNotch ClangNotchMobile/Sources tests tools \
+        | git checkout-index -z --stdin --prefix="$tree/" || { echo "error: the staged files could not be read" >&2; exit 1; }
+fi
+
 # file:line:text for every line to look at: the whole tree with --all, else the lines the
 # staged diff adds. The pattern is matched against the text alone.
 if [ "${1:-}" = "--all" ]; then
@@ -55,7 +66,7 @@ else
     caption_files=$(git diff --cached --name-only --diff-filter=AM -- $SETTINGS_TEXT | grep '\.swift$')
 fi
 report error 'Settings text: end a description with a period, in both languages ("… 표시.", "… shows.").' \
-    "$([ -n "$caption_files" ] && perl -0777 -ne '
+    "$([ -n "$caption_files" ] && cd "$tree" && perl -0777 -ne '
         my $L = qr/L\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)/;
         my ($s, @hits) = ($_);
         while (/SettingToggle\(\s*$L\s*,\s*(?:[^,]*?\?\s*)?$L/g) { push @hits, [$-[3], $3, $4] }
@@ -88,11 +99,11 @@ report error 'Scripts: kill the one instance by its pid (pgrep -f "^/Application
 report error 'Scripts: "| grep -q" fails under pipefail when the writer is still writing (SIGPIPE). Read the output into a variable and test it, or use grep without -q.' \
     "$(lines "tools" '\|[[:space:]]*grep[[:space:]]+(-[a-zA-Z]*q|--quiet)' | grep -v -e '^[^:]*:[0-9]*:[[:space:]]*#' -e '^tools/check.sh:')"
 
-# Checked over the whole tree, by file.
+# Checked by whole files.
 report error 'Accessibility: check it with AccessibilityAccess.isGranted, not AXIsProcessTrusted(): from macOS 27.3 that is also true when only some apps are allowed, and the event taps then fail.' \
-    "$(grep -rn --include='*.swift' 'AXIsProcessTrusted()' ClangNotch | grep -v 'ClangNotch/Core/KeyboardLock/AccessibilityAccess.swift')"
+    "$(cd "$tree" && grep -rn --include='*.swift' 'AXIsProcessTrusted()' ClangNotch | grep -v 'ClangNotch/Core/KeyboardLock/AccessibilityAccess.swift')"
 report error 'Event taps: an active tap handles .tapDisabledByTimeout / .tapDisabledByUserInput with EventTapRecovery.tapWasDisabled(tap), not CGEvent.tapEnable(…, enable: true): re-enabled without Accessibility it freezes the keyboard and mouse.' \
-    "$(grep -rl --include='*.swift' 'tapDisabledByTimeout' ClangNotch | xargs grep -l '\.defaultTap' 2>/dev/null | xargs grep -L 'EventTapRecovery.tapWasDisabled' 2>/dev/null)"
+    "$(cd "$tree" && grep -rl --include='*.swift' 'tapDisabledByTimeout' ClangNotch | xargs grep -l '\.defaultTap' 2>/dev/null | xargs grep -L 'EventTapRecovery.tapWasDisabled' 2>/dev/null)"
 
 report error 'AudioObjectRemovePropertyListenerBlock never matches a Swift closure (each pass bridges a new block), so the listener stays. Use AudioObjectAddPropertyListener / RemovePropertyListener with a static AudioObjectPropertyListenerProc.' \
     "$(lines "ClangNotch ClangNotchMobile" 'AudioObjectRemovePropertyListenerBlock')"
@@ -113,7 +124,7 @@ report warning 'print(: app logging goes through debugLog() so release builds st
 report error 'Process: start a program by a path that is not a literal /usr/bin, /bin, /usr/sbin or /sbin one through DisclaimedLaunch.configure, so it does not get this app'"'"'s privacy grants (Accessibility, Input Monitoring, Location).' \
     "$(lines "ClangNotch" 'executableURL = (URL\(fileURLWithPath: [a-z]|[a-z][A-Za-z]*URL$|[a-z][A-Za-z]*$)' | grep -v 'Core/Update/UpdateInstaller.swift:.*fileURLWithPath: executable)' | grep -v 'Core/Helpers/DisclaimedLaunch.swift' | grep -v 'Core/Media/NowPlayingMonitor.swift:.*executableURL = perl$')"
 report error 'posix_spawn: call DisclaimedLaunch.disclaim(&attributes) before it and start nothing when it fails, so the child does not get this app'"'"'s privacy grants.' \
-    "$(grep -rl --include='*.swift' 'posix_spawnp\{0,1\}(' ClangNotch | xargs grep -L 'disclaim(&attributes)' 2>/dev/null)"
+    "$(cd "$tree" && grep -rl --include='*.swift' 'posix_spawnp\{0,1\}(' ClangNotch | xargs grep -L 'disclaim(&attributes)' 2>/dev/null)"
 report error 'ClangNotch/Shared is compiled into the Windows app too: import Foundation only, and no Darwin-only calls (autoreleasepool, memmem, gmtime_r, timegm, makeFileSystemObjectSource). Mac-only code stays outside Shared.' \
     "$(lines "ClangNotch/Shared" '^import [A-Za-z]|autoreleasepool|memmem\(|gmtime_r\(|timegm\(|makeFileSystemObjectSource' | grep -v ':import Foundation$')"
 report error 'sqlite3: pass "-init", "/dev/null" first; the sqlite3 shell runs ~/.sqliterc otherwise.' \
@@ -123,10 +134,10 @@ report error 'Hooks reach the app on HookSocket (a Unix socket), not a 127.0.0.1
 report error 'An SSH tunnel (-R) ends at HookSocket.remotePath: on HookSocket.path a host'"'"'s request looks like one from this Mac (an approval it never asked for).' \
     "$(lines "ClangNotch" '"-R".*HookSocket\.path')"
 
-# Checked over the whole tree: the sidebar search lists rows by id (SettingsIndex.swift); a row
+# Checked by whole files: the sidebar search lists rows by id (SettingsIndex.swift); a row
 # whose mark was dropped, or an index entry for a row that is gone, finds nothing.
 report error 'Settings search: every .settingsRow("id") needs a SettingsItem with that id in Core/Settings/SettingsIndex.swift, and every SettingsItem a row marked with it (tab rows: "tab." + mode).' \
-    "$(python3 - <<'PY'
+    "$(cd "$tree" && python3 - <<'PY'
 import re, glob
 rows = set()
 for f in glob.glob("ClangNotch/Views/**/*.swift", recursive=True):
@@ -142,9 +153,14 @@ PY
 
 # Staged files only: --all is followed by the checks themselves (tools/release.sh).
 if [ "${1:-}" != "--all" ]; then
-    staged=$(git diff --cached --name-only --diff-filter=AM -- 'ClangNotch/*.swift' 'tests/*.swift' tests/run_standalone_checks.py)
-    report error 'A stand-alone check no longer compiles with this change: bring tests/ along (python3 tests/run_standalone_checks.py runs them).' \
-        "$([ -n "$staged" ] && python3 tests/run_standalone_checks.py --typecheck $staged)"
+    typecheck() {
+        python3 "$tree/tests/run_standalone_checks.py" --typecheck "$@" 2>"$export_folder/stderr" \
+            || echo "tests/run_standalone_checks.py: $(tail -1 "$export_folder/stderr")"
+    }
+    staged=$(git diff --cached --name-only --no-renames --diff-filter=AMD -- 'ClangNotch/*.swift' 'ClangNotchMobile/Sources/*.swift' \
+        'tests/*.swift' tests/run_standalone_checks.py)
+    report error 'A stand-alone check no longer compiles with this change: bring tests/ along, and commit every file they use (python3 tests/run_standalone_checks.py runs them).' \
+        "$([ -n "$staged" ] && typecheck $staged | sed "s|$tree/||g")"
 fi
 
 exit $((errors > 0))
