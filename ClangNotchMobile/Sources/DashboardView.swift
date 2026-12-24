@@ -120,6 +120,7 @@ struct DashboardView: View {
                 }
             }
             .animation(.smooth, value: sessions.map(\.id))
+            .animation(.smooth, value: link.finishing)
         }
     }
 }
@@ -190,7 +191,8 @@ private struct DashboardCard: View {
         .tilePadding()
         .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
         .background {
-            if asking {
+            if asking || done {
+                let tint = asking ? tint : StatePalette.done
                 LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
@@ -201,6 +203,8 @@ private struct DashboardCard: View {
             if asking {
                 RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                     .strokeBorder(tint.opacity(0.7), lineWidth: 1.5)
+            } else if done {
+                DoneRim(cornerRadius: Self.radius)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))

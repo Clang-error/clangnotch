@@ -283,10 +283,15 @@ struct SessionGroups: View {
         group(L("작업 중", "Working"), sessions.count) {
             if wide { splitLink(sessions.filter(\.hasTranscript)) }
         } _: {
+            let working = sessions.filter { !link.finishing.contains($0.id) }
             tile(sessions)
                 .overlay {
-                    GlowOutline(cornerRadius: Self.radius, colors: MobileAgent.allCases.filter { agent in sessions.contains { $0.agent == agent } }.map(\.color),
-                                since: sessions.compactMap(\.since).min())
+                    if working.isEmpty {
+                        DoneRim(cornerRadius: Self.radius)
+                    } else {
+                        GlowOutline(cornerRadius: Self.radius, colors: MobileAgent.allCases.filter { agent in working.contains { $0.agent == agent } }.map(\.color),
+                                    since: working.compactMap(\.since).min())
+                    }
                 }
         }
     }
@@ -318,6 +323,7 @@ struct SessionGroups: View {
                 row(session)
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         .tile(cornerRadius: Self.radius)
     }
 
@@ -337,6 +343,11 @@ struct SessionGroups: View {
                     .padding(.leading, 71)
                     .padding(.trailing, 16)
                     .padding(.bottom, 13)
+            }
+        }
+        .background {
+            if link.finishing.contains(session.id) {
+                LinearGradient(colors: [StatePalette.done.opacity(0.24), StatePalette.done.opacity(0.03)], startPoint: .leading, endPoint: .trailing)
             }
         }
     }
@@ -503,6 +514,16 @@ private struct AgentSquare: View {
             .frame(width: side, height: side)
             .background(shape.fill(Color.primary.opacity(0.07)))
             .overlay { shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
+    }
+}
+
+/// Around a card for a moment, once its work is done.
+struct DoneRim: View {
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .strokeBorder(StatePalette.done.opacity(0.7), lineWidth: 1.5)
     }
 }
 

@@ -61,6 +61,8 @@ final class MacLink {
     private(set) var finishing: Set<String> = []
     /// The pill at the top for the latest finishes.
     private(set) var finishNotice: FinishNotice?
+    /// The session whose history the 에이전트 tab opens next.
+    var openHistory: String?
     /// The `ETag` of `status`: the Mac answers 304, no body, while nothing changed. nil once the phone
     /// turned a feature off in `status` itself, which a 304 would leave off.
     private var statusTag: String?

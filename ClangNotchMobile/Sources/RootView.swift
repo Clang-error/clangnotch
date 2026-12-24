@@ -96,7 +96,13 @@ struct RootView: View {
         }
         .overlay(alignment: .top) {
             if let notice = link.finishNotice {
-                FinishPill(notice: notice) { link.dismissFinishNotice(notice) }
+                FinishPill(notice: notice) {
+                    link.dismissFinishNotice(notice)
+                } open: {
+                    link.dismissFinishNotice(notice)
+                    tab = .agents
+                    link.openHistory = notice.sessions[0].id
+                }
                     .id(notice.id)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -206,10 +212,11 @@ private struct BottomTabBar: View {
     }
 }
 
-/// "작업 완료" at the top, on every tab, for a moment; a tap puts it away.
+/// "작업 완료" at the top, on every tab, for a moment; a tap opens the session's history.
 private struct FinishPill: View {
     let notice: MacLink.FinishNotice
     let dismiss: () -> Void
+    let open: () -> Void
 
     var body: some View {
         let first = notice.sessions[0]
@@ -234,7 +241,9 @@ private struct FinishPill: View {
         .padding(.horizontal, 24)
         .padding(.top, 4)
         .contentShape(Capsule())
-        .onTapGesture(perform: dismiss)
+        .onTapGesture(perform: open)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .task {
             try? await Task.sleep(for: .seconds(4))
             dismiss()

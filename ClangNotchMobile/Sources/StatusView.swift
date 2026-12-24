@@ -69,6 +69,11 @@ struct StatusView: View {
         }
         .modifier(CopiedToast(count: link.copiedID))
         .onChange(of: path.isEmpty, initial: true) { hidesTabBar.wrappedValue = !path.isEmpty }
+        .onChange(of: link.openHistory, initial: true) {
+            guard let session = link.openHistory else { return }
+            link.openHistory = nil
+            go(to: .history(session))
+        }
     }
 
     private var name: String { link.status?.macName ?? link.mac?.name ?? "Mac" }
@@ -208,9 +213,10 @@ struct StatusView: View {
         }
     }
 
-    /// Back to a conversation that is open below, else on to it.
-    private func open(_ session: String) {
-        let route = AgentsRoute.conversation(session)
+    private func open(_ session: String) { go(to: .conversation(session)) }
+
+    /// Back to a page that is open below, else on to it.
+    private func go(to route: AgentsRoute) {
         if let index = path.firstIndex(of: route) { path.removeSubrange((index + 1)...) } else { path.append(route) }
     }
 
