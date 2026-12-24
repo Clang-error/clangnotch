@@ -58,7 +58,7 @@ final class BatteryManager: ObservableObject {
     /// 재장전을 21%처럼 임계값 바로 위로 잡으면 20↔21을 오가며 알림이 폭주한다.
     private let alertThreshold = 20
     private let rearmThreshold = 30
-    private var armed: [String: Bool] = [:]
+    private var lowNotices = LowBatteryNotices()
 
     private let idleInterval: TimeInterval = 300
     private let activeInterval: TimeInterval = 60
@@ -551,16 +551,14 @@ final class BatteryManager: ObservableObject {
             // 다시 장전하는 건 충전 중인 유닛까지 넣은 잔량으로 본다: 부족한 유닛을 케이스에 잠깐
             // 넣었다 꺼내면 또 울렸을 것이다.
             if device.displayLevel >= rearmThreshold {
-                armed[device.id] = true
+                lowNotices.rearm(device.id)
                 lowCardStage[device.id] = nil
                 continue
             }
             guard let level = alertLevel(device) else { continue }
             dropLowBatteryCard(device, level: level)
-            guard level <= alertThreshold, !device.charging,
-                  armed[device.id] ?? true else { continue }
+            guard level <= alertThreshold, !device.charging, lowNotices.take(device.id) else { continue }
 
-            armed[device.id] = false
             let settings = AppSettings.shared
             if device.isHeadphones, !settings.airPodsLowBatteryNotification { continue }
             notify(device)
