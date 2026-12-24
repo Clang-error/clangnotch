@@ -308,6 +308,12 @@ struct MobileAgentControlChecks {
         TerminalLink.refusals = 1
         TerminalLink.onRefusal = { GeminiTerminals.open["g"]?.isAtRest = true }
         await expect("gemini:g", "not_working")
+        // That agy went to another conversation between two tries.
+        GeminiTerminals.open["g"] = .init(pid: getpid())
+        TerminalLink.refusals = 1
+        TerminalLink.onRefusal = { GeminiTerminals.open["g"] = nil }
+        await expect("gemini:g", "unavailable")
+        GeminiTerminals.open["g"] = .init(pid: getpid())
         TerminalLink.onRefusal = {}
         GeminiTerminals.open["g"]?.isAtRest = false
         TerminalLink.onWrite = { GeminiTerminals.open["g"]?.isAtRest = true }

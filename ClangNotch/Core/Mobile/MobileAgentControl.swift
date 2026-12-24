@@ -145,7 +145,7 @@ final class MobileAgentControl {
             guard let link else { return .helper }
             let began = gemini.sessionStates[id]?.turnStartTime
             let refusal = await Task.detached(priority: .userInitiated) {
-                await Self.pressEscape(link) { await Self.geminiRefusal(id) }
+                await Self.pressEscape(link) { await Self.geminiRefusal(id, in: terminal?.pid) }
             }.value
             if let refusal { return refusal }
             // An Esc shows in its status line within a second or so, and in agy's log, which is read every 3.
@@ -158,8 +158,10 @@ final class MobileAgentControl {
         }
     }
 
-    private static func geminiRefusal(_ id: String) -> Refusal? {
+    /// `pid`: the agy the stop is for. It may have gone to another conversation since.
+    private static func geminiRefusal(_ id: String, in pid: pid_t?) -> Refusal? {
         let state = GeminiManager.shared.sessionStates[id], terminal = GeminiTerminals.of(id)
+        if let pid, terminal?.pid != pid { return .unavailable }
         if state?.pendingInputRequest != nil || terminal?.toolConfirmationPending == true { return .asking }
         return state?.isTurnInProgress == true && terminal?.isAtRest != true ? nil : .notWorking
     }
