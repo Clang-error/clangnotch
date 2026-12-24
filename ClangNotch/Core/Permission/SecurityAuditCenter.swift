@@ -861,7 +861,8 @@ final class SecurityAuditCenter: ObservableObject {
 
     func timeOut(id: String) {
         guard let held = preExecutionReplies[id] else { return }
-        resolvePreExecution(id: id, decision: held.runsOnTimeout ? .allow(hasReadToEnd: true) : .block, timedOut: true,
+        let mayRun = held.runsOnTimeout && UICoordinator.shared.isVisible
+        resolvePreExecution(id: id, decision: mayRun ? .allow(hasReadToEnd: true) : .block, timedOut: true,
                             reason: "ClangNotch: blocked after security review timed out.")
     }
 

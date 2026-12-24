@@ -371,6 +371,11 @@ struct SecurityAuditCenterChecks {
             center.timeOut(id: id)
             precondition(held.bodies.count == 1 && (visible ? held.bodies[0] == nil : held.text.contains(#""deny""#)), held.text)
         }
+        let covered = hook(codex: true, tool: "exec_command", command: shell)
+        hidden.isVisible = false
+        center.timeOut(id: center.alerts.first { $0.isPreExecution }!.id)
+        hidden.isVisible = true
+        precondition(covered.text.contains(#""deny""#), "in sight at first, hidden when the time ran out: \(covered.text)")
         center.withUISettingChange { AppSettings.shared.preToolGuardTimeoutAllows = false }
         center.clearAll()
 
