@@ -126,6 +126,9 @@ checks = [
                       "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift",
                       "ClangNotch/Shared/Hooks/HookSocket.swift", "ClangNotch/Shared/Hooks/HookRequest.swift"], "import SwiftUI\nimport AppKit\n" + L + GLOW_TONE
      + "enum MobileAgent { case claude, codex, gemini }\nenum NotchPalette { static let waiting = Color.yellow }\n"),
+    ("GeminiQuestionChecks", ["ClangNotch/Core/Gemini/GeminiQuestions.swift", "ClangNotch/Shared/Gemini/GeminiHooks.swift",
+                              "ClangNotch/Shared/Hooks/HookSocket.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
+                              "ClangNotch/Shared/Models/ClaudeCodeModels.swift", "ClangNotch/Shared/Models/AgentInputModels.swift"], L),
     ("AgentHookRemovalChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift",
                                 "ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift",
                                 "ClangNotch/Shared/Claude/StatuslineBridge.swift", "ClangNotch/Shared/Hooks/StatuslineWrap.swift",

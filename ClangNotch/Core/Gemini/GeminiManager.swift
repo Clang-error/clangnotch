@@ -38,12 +38,8 @@ final class GeminiManager: ObservableObject {
         didSet {
             if turns.states != sessionStates { sessionStates = turns.states }
             if turns.workingSubagents != workingSubagents { workingSubagents = turns.workingSubagents }
-            if !typableQuestions.isEmpty || !typedQuestions.isEmpty {
-                let asked = Set(turns.states.values.compactMap { $0.pendingInputRequest?.id })
-                if !typableQuestions.isSubset(of: asked) { typableQuestions.formIntersection(asked) }
-                if !asked.isSuperset(of: typedQuestions.keys) { typedQuestions = typedQuestions.filter { asked.contains($0.key) } }
-            }
-            for (id, held) in heldQuestions where turns.states[id]?.pendingInputRequest?.id != held.request { releaseQuestion(id) }
+            var open = questions
+            if open.keep(asked: turns.states.compactMapValues { $0.pendingInputRequest?.id }) { questions = open }
         }
     }
 
@@ -75,19 +71,8 @@ final class GeminiManager: ObservableObject {
     private var scanning = false
     private var graceRedraw: Task<Void, Never>?
 
-    private struct HeldQuestion {
-        let request: String
-        let reply: HookReply
-        let timeout: Task<Void, Never>
-    }
-
-    /// The Antigravity app's questions whose hook waits on the notch, by conversation.
-    @Published private var heldQuestions: [String: HeldQuestion] = [:]
-    /// Questions agy's terminal got an answer for; false where it didn't go in whole, and the rest is the
-    /// person's there.
-    @Published private var typedQuestions: [String: Bool] = [:]
-    /// Those whose list stands in a terminal that can be typed into.
-    @Published private(set) var typableQuestions: Set<String> = []
+    @Published private var questions = GeminiQuestions()
+    var typableQuestions: Set<String> { questions.typable }
     /// What is installed, as of the last look: the hooks follow it.
     private var programs: [String: Date]?
     private var versionMisses = 0
@@ -451,41 +436,35 @@ final class GeminiManager: ObservableObject {
             reply.send(allow)
             return
         }
-        releaseQuestion(id)
-        let timeout = Task { [weak self] in
+        let hold = questions.hold(request.id, in: id) { reply.send($0) }
+        Task { [weak self] in
             try? await Task.sleep(for: .seconds(GeminiHooks.questionHold))
-            guard !Task.isCancelled else { return }
-            self?.releaseQuestion(id)
+            self?.releaseQuestion(id, hold: hold)
         }
-        heldQuestions[id] = HeldQuestion(request: request.id, reply: reply, timeout: timeout)
         reply.setOnClose { [weak self] in
-            Task { @MainActor in
-                if self?.heldQuestions[id]?.reply === reply { self?.releaseQuestion(id) }
-            }
+            Task { @MainActor in self?.releaseQuestion(id, hold: hold) }
         }
     }
 
-    /// The app shows its own card.
+    private func releaseQuestion(_ sessionId: String, hold: Int) {
+        if questions.isHeld(hold, in: sessionId) { questions.release(sessionId) }
+    }
+
     func releaseQuestion(_ sessionId: String) {
-        guard let held = heldQuestions.removeValue(forKey: sessionId) else { return }
-        held.timeout.cancel()
-        held.reply.send(Data(GeminiHooks.allow.utf8))
+        if questions.isHolding(sessionId) { questions.release(sessionId) }
     }
 
-    func isHeld(_ request: GeminiInputRequest) -> Bool { heldQuestions.values.contains { $0.request == request.id } }
+    func isHeld(_ request: GeminiInputRequest) -> Bool { questions.isHeld(request.id) }
 
-    /// Its answer is on its way: another one sends nothing.
-    func isAnswered(_ request: GeminiInputRequest) -> Bool { typedQuestions[request.id] == true }
+    func isAnswered(_ request: GeminiInputRequest) -> Bool { questions.isAnswered(request.id) }
 
-    func canAnswer(_ request: GeminiInputRequest, sessionId: String) -> Bool {
-        isHeld(request) || typableQuestions.contains(request.id) && typedQuestions[request.id] == nil
-    }
+    func canAnswer(_ request: GeminiInputRequest, sessionId: String) -> Bool { questions.canAnswer(request.id, in: sessionId) }
 
     private func findTerminal(for request: GeminiInputRequest, in sessionId: String) {
         guard request.hasKeys else { return }
         Task {
             let found = await Task.detached(priority: .userInitiated) { Self.questionTerminal(sessionId) != nil }.value
-            if found, turns.states[sessionId]?.pendingInputRequest?.id == request.id { typableQuestions.insert(request.id) }
+            if found, turns.states[sessionId]?.pendingInputRequest?.id == request.id { questions.canType(request.id) }
         }
     }
 
@@ -501,15 +480,12 @@ final class GeminiManager: ObservableObject {
     /// `answers`: each question's text to the picked label, to several, or to words of one's own.
     func answerInputRequest(_ request: GeminiInputRequest, sessionId: String, answers: [String: Any]) {
         guard canAnswer(request, sessionId: sessionId) else { return }
-        if let held = heldQuestions[sessionId] {
-            guard let body = GeminiHooks.answered(request.questions, answers) else { return }
-            held.timeout.cancel()
-            heldQuestions[sessionId] = nil
-            // Refused, the tool doesn't run: no hook tells its end.
-            if held.reply.send(body) { dismissInputRequest(id: request.id) }
-            return
+        switch questions.answer(request, in: sessionId, with: answers) {
+        case .nothing: return
+        // Refused, the tool doesn't run: no hook tells its end.
+        case .replied: return dismissInputRequest(id: request.id)
+        case .type: break
         }
-        typedQuestions[request.id] = true
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.questionTerminal(sessionId).flatMap { TerminalLink.to(pid: $0.pid) }.map { HelperPrompt($0).answerAgy(request.questions, answers) } ?? .refused
@@ -517,7 +493,7 @@ final class GeminiManager: ObservableObject {
             TerminalDiagnostics.note("question", ["outcome": "\(outcome)"])
             // Its `PostToolUse` ends the question; what is left of it stands in the terminal.
             guard outcome != .answered else { return }
-            typedQuestions[request.id] = false
+            questions.typingFailed(request.id)
             focusApp(for: sessionId)
         }
     }
