@@ -185,8 +185,12 @@ checks = [
                                    "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
                                    "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
                                    "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
+    ("PreRunDecisionChecks", ["ClangNotch/Core/Permission/PreRunDecision.swift", "ClangNotch/Shared/Hooks/TranscriptAudit.swift",
+                              "ClangNotch/Shared/Hooks/PermissionRisk.swift", "ClangNotch/Shared/Hooks/ShellSyntax.swift",
+                              "ClangNotch/Shared/Hooks/PermissionText.swift"], L),
     # Defines the app's other singletons itself; as the demo, so its log is a temporary one.
     ("SecurityAuditCenterChecks", ["ClangNotch/Core/Permission/SecurityAuditCenter.swift", "ClangNotch/Core/Permission/HoldReasons.swift",
+                                   "ClangNotch/Core/Permission/PreRunDecision.swift",
                                    "ClangNotch/Core/Permission/PermissionRequestCenter.swift", "ClangNotch/Core/Permission/AuditLogStore.swift",
                                    "ClangNotch/Core/Permission/HiddenSessions.swift", "ClangNotch/Core/Permission/ExitWatch.swift",
                                    "ClangNotch/Core/Permission/SensitiveFileWatch.swift", "ClangNotch/Core/Permission/AgentProcessWatch.swift",

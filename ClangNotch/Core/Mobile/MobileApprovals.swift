@@ -44,6 +44,7 @@ final class MobileApprovals {
         .flatMap { try? MobileWire.decoder.decode([MobileApprovalRecord].self, from: $0) } ?? []
 
     var isOn: Bool { AppSettings.shared.experimentalMobileLink && AppSettings.shared.mobileApprovals }
+    var canAnswer: Bool { isOn && !MobileLink.shared.devices.isEmpty }
 
     // MARK: From the centers
 

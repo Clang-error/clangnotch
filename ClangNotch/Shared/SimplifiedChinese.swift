@@ -373,7 +373,7 @@ enum SimplifiedChinese {
         "High Power": "高电量",
         "History": "历史记录",
         "Hold pre-run confirmation calls even in sessions that skip permission prompts.": "即使在跳过权限提示的会话中，也会暂停需要执行前确认的命令。",
-        "Holds risky commands from skip-permissions sessions and Codex in the notch before they run. In regular Claude sessions, permission requests show the risk.": "跳过权限确认的会话和 Codex 中的危险命令，会在执行前暂停并等待刘海中的确认。在普通 Claude 会话中，权限请求会标明风险。",
+        "Holds risky commands from skip-permissions sessions and Codex in the notch before they run. If the notch can't show them, Claude asks in its own window and Codex blocks them. In regular Claude sessions, permission requests show the risk.": "跳过权限确认的会话和 Codex 中的危险命令，会在执行前暂停并等待刘海中的确认。刘海无法显示时，Claude 会在自己的窗口中询问，Codex 则会阻止。在普通 Claude 会话中，权限请求会标明风险。",
         "Home": "主目录",
         "Host key to confirm — press Reconnect": "需要确认主机密钥 — 请点按“重新连接”",
         "Host's ~/.claude/settings.json isn't plain JSON; left untouched": "主机的 ~/.claude/settings.json 不是纯 JSON，未作改动",

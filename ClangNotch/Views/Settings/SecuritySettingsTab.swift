@@ -18,8 +18,8 @@ struct SecuritySettingsTab: View {
                               ))
                     .settingsRow("securityAudit")
                 SettingToggle(L("위험 명령 실행 전 확인", "Confirm dangerous actions before execution"),
-                              L("권한 건너뛰기 세션과 Codex의 위험 명령을 실행 전에 노치에서 보류. Claude 일반 세션은 승인 요청에 위험 표시.",
-                                "Holds risky commands from skip-permissions sessions and Codex in the notch before they run. In regular Claude sessions, permission requests show the risk."),
+                              L("권한 건너뛰기 세션과 Codex의 위험 명령을 실행 전에 노치에서 보류. 노치에 표시할 수 없으면 Claude는 자체 승인 창에서 확인, Codex는 차단. Claude 일반 세션은 승인 요청에 위험 표시.",
+                                "Holds risky commands from skip-permissions sessions and Codex in the notch before they run. If the notch can't show them, Claude asks in its own window and Codex blocks them. In regular Claude sessions, permission requests show the risk."),
                               isOn: Binding(
                                   get: { settings.enablePreToolSecurityGuard },
                                   set: { val in auditCenter.withUISettingChange { settings.enablePreToolSecurityGuard = val } }
