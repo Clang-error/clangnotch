@@ -88,8 +88,17 @@ final class SystemControlOSD: ObservableObject {
         show(reading, on: NSScreen.main, pollsSystem: true)
     }
 
-    func showSoftwareVolume(level: Double, muted: Bool) {
-        show(Self.volumeReading(fraction: level, muted: muted), on: NSScreen.main)
+    func showSoftwareVolume(level: Double, muted: Bool, fault: VolumeFault?) {
+        show(Self.volumeReading(fraction: level, muted: muted, fault: fault), on: NSScreen.main)
+    }
+
+    /// Only for a 조절창 already up: a tap that fails with no key pressed puts none up.
+    func softwareVolumeFailed(level: Double, muted: Bool, fault: VolumeFault) {
+        guard shown, let reading, reading.kind != .brightness else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+            self.reading = Self.volumeReading(fraction: level, muted: muted, fault: fault)
+        }
+        scheduleHide()
     }
 
     func showBrightness(on screen: NSScreen?) {
@@ -344,9 +353,9 @@ final class SystemControlOSD: ObservableObject {
 
     // MARK: - Readings
 
-    private static func volumeReading(fraction: Double, muted: Bool) -> SystemControlReading {
+    private static func volumeReading(fraction: Double, muted: Bool, fault: VolumeFault? = nil) -> SystemControlReading {
         let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-        let title = device.flatMap { AudioMixerManager.strProp($0, kAudioObjectPropertyName) } ?? L("사운드", "Sound")
+        let title = fault?.title ?? device.flatMap { AudioMixerManager.strProp($0, kAudioObjectPropertyName) } ?? L("사운드", "Sound")
         return SystemControlReading(kind: muted ? .mute : .volume, title: title, fraction: fraction,
                                     badge: muted ? L("음소거", "Muted") : "\(Int((fraction * 100).rounded()))%",
                                     battery: device.flatMap(bluetoothBattery),

@@ -184,6 +184,9 @@ final class AudioMixerManager: ObservableObject {
     /// "그래도 조절" for this call: volumes work as usual, at the risk of the call's microphone.
     @Published private(set) var callOverride = false
 
+    /// Kept while the tab shows: an app turned down or muted here still plays as before.
+    @Published private(set) var fault: VolumeFault?
+
     /// A call over Bluetooth: an app is either on or muted.
     var callMode: Bool { micHolder != nil && !callOverride }
 
@@ -191,6 +194,7 @@ final class AudioMixerManager: ObservableObject {
     private var pendingCreations: Set<pid_t> = []
     private var muteTaps: [pid_t: MuteTap] = [:]
     private var pendingMutes: Set<pid_t> = []
+    private var failedTaps: Set<pid_t> = []
     private var deviceWatch: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerProc)] = []
     private var timer: Timer?
 
@@ -226,11 +230,14 @@ final class AudioMixerManager: ObservableObject {
 
     /// Every 2 s while the Volume tab shows; every 10 s while a saved volume below 100% may
     /// need a new tap (an app starting to play) or taps are running; not at all otherwise.
+    private var refreshInterval: TimeInterval? {
+        tabVisible ? 2 : (!savedGains.isEmpty || !sessions.isEmpty || !muteTaps.isEmpty) ? 10 : nil
+    }
+
     private func scheduleRefresh() {
         timer?.invalidate()
         timer = nil
-        let interval: TimeInterval? = tabVisible ? 2 : (!savedGains.isEmpty || !sessions.isEmpty || !muteTaps.isEmpty) ? 10 : nil
-        guard running, let interval else { return }
+        guard running, let interval = refreshInterval else { return }
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.running else { return }
@@ -248,6 +255,9 @@ final class AudioMixerManager: ObservableObject {
     func stop() {
         running = false
         timer?.invalidate(); timer = nil
+        lastLook?.cancel(); lastLook = nil
+        failedTaps = []
+        fault = nil
         unwatchDevices()
         // Tearing a tap down waits on the audio server: off the main thread, as everywhere else.
         let ending = (Array(sessions.values), Array(muteTaps.values))
@@ -271,6 +281,10 @@ final class AudioMixerManager: ObservableObject {
         watch(system, kAudioHardwarePropertyDefaultOutputDevice, Self.deviceChanged)
         if let input = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice) {
             watch(input, kAudioDevicePropertyDeviceIsRunningSomewhere, Self.inputChanged)
+        }
+        watch(system, kAudioHardwarePropertyProcessObjectList, Self.soundMayHaveStarted)
+        if let output = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) {
+            watch(output, kAudioDevicePropertyDeviceIsRunningSomewhere, Self.soundMayHaveStarted)
         }
     }
 
@@ -301,7 +315,43 @@ final class AudioMixerManager: ObservableObject {
         return noErr
     }
 
-    /// A new default input needs a listener of its own.
+    /// An app turned down plays at 100% until a look finds it, so a sign that one started brings
+    /// the look forward. The signs miss some starts (an app already listed, beside another that
+    /// plays): the timer stays.
+    private static let soundMayHaveStarted: AudioObjectPropertyListenerProc = { _, _, _, _ in
+        DispatchQueue.main.async { MainActor.assumeIsolated { AudioMixerManager.shared.lookSoon() } }
+        return noErr
+    }
+
+    /// Not over Bluetooth: there a call's own sounds would bring a copy up just as its microphone opens.
+    nonisolated static func looksSoon(watching: Bool, overBluetooth: Bool) -> Bool { watching && !overBluetooth }
+
+    private var lastLook: DispatchWorkItem?
+
+    /// Once now and once a second after the last sign: an app is listed before its sound runs.
+    private func lookSoon() {
+        guard running, Self.looksSoon(watching: refreshInterval != nil, overBluetooth: Self.outputIsBluetooth) else { return }
+        if lastLook == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { AudioMixerManager.shared.look() } }
+        lastLook?.cancel()
+        let last = DispatchWorkItem {
+            AudioMixerManager.shared.lastLook = nil
+            AudioMixerManager.shared.look()
+        }
+        lastLook = last
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: last)
+    }
+
+    private func look() {
+        guard running, Self.looksSoon(watching: refreshInterval != nil, overBluetooth: Self.outputIsBluetooth) else { return }
+        refresh()
+    }
+
+    private static var outputIsBluetooth: Bool {
+        defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+            .map { [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transportType($0)) } ?? false
+    }
+
+    /// A new default device needs a listener of its own.
     private static let deviceChanged: AudioObjectPropertyListenerProc = { _, _, _, _ in
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
@@ -326,9 +376,7 @@ final class AudioMixerManager: ObservableObject {
     }
 
     private func updateMicWarning() {
-        let outBT = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-            .map { [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(Self.transportType($0)) } ?? false
-        let holder = outBT ? Self.micCapturingAppName() : nil
+        let holder = Self.outputIsBluetooth ? Self.micCapturingAppName() : nil
         // Unchanged values still publish and rebuild the whole notch every 2s.
         guard micHolder != holder else { return }
         if micHolder == nil {
@@ -364,6 +412,15 @@ final class AudioMixerManager: ObservableObject {
             applyGain(call ? 1 : app.gain, pid: app.pid, processObjectID: app.processObjectID)
             if mute, muteTaps[app.pid] == nil { startMuteTap(app) }
         }
+        updateFault()
+    }
+
+    private func updateFault() {
+        guard tabVisible else { return }
+        let changed = apps.filter { callMode ? callMuted.contains($0.bundleID) : $0.gain < 0.99 }.map(\.pid)
+        let now = changed.isEmpty ? nil : VolumeFault.of(denied: AudioCapturePermission.isDenied,
+                                                         failed: !failedTaps.isDisjoint(with: changed))
+        if fault != now { fault = now }
     }
 
     private func startMuteTap(_ app: AudioApp) {
@@ -375,6 +432,7 @@ final class AudioMixerManager: ObservableObject {
             await MainActor.run {
                 let manager = AudioMixerManager.shared
                 manager.pendingMutes.remove(pid)
+                manager.noteTap(pid, made: tap != nil)
                 guard let tap else { return }
                 // The tab may have been turned off, the call ended, or the app turned back on, meanwhile.
                 guard manager.running, manager.callMode, manager.callMuted.contains(bundleID),
@@ -386,6 +444,11 @@ final class AudioMixerManager: ObservableObject {
                 SoftwareVolume.shared.apply()
             }
         }
+    }
+
+    private func noteTap(_ pid: pid_t, made: Bool) {
+        if made { failedTaps.remove(pid) } else { failedTaps.insert(pid) }
+        updateFault()
     }
 
     func setGain(_ gain: Float, for app: AudioApp) {
@@ -401,6 +464,7 @@ final class AudioMixerManager: ObservableObject {
         if !tabVisible { scheduleRefresh() }
         applyGain(callMode ? 1 : gain, pid: app.pid, processObjectID: app.processObjectID)
         if let i = apps.firstIndex(where: { $0.pid == app.pid }) { apps[i].gain = gain }
+        updateFault()
     }
 
     /// `TapSession` creation and teardown call blocking CoreAudio HAL APIs (and can wait on the
@@ -423,6 +487,7 @@ final class AudioMixerManager: ObservableObject {
             guard let self else { session?.stop(); return }
             await MainActor.run {
                 self.pendingCreations.remove(pid)
+                self.noteTap(pid, made: session != nil)
                 guard let session else { return }
                 guard let app = self.apps.first(where: { $0.pid == pid }) else {
                     Task.detached(priority: .userInitiated) { session.stop() }
@@ -473,6 +538,7 @@ final class AudioMixerManager: ObservableObject {
             Task.detached(priority: .userInitiated) { m.stop() }
             SoftwareVolume.shared.apply()
         }
+        failedTaps.formIntersection(livePids)
         let sorted = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if sorted != apps { apps = sorted }
         reconcile()

@@ -16,6 +16,7 @@ struct AudioMixerView: View {
             } else {
                 channels
             }
+            if let fault = manager.fault { faultRow(fault) }
             if let holder = manager.micHolder { micWarning(holder) }
         }
         .padding(.horizontal, 1)
@@ -47,6 +48,29 @@ struct AudioMixerView: View {
     private func fader(_ app: AudioApp) -> AppFader {
         AppFader(app: app, manager: manager, call: manager.callMode,
                  callMuted: manager.callMuted.contains(app.bundleID))
+    }
+
+    private func faultRow(_ fault: VolumeFault) -> some View {
+        HStack(spacing: 10) {
+            Label(fault.title, systemImage: "speaker.slash.fill")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(warning)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if fault == .noAccess {
+                Button { AppPermissions.shared.openSystemSettings(.audioCapture) } label: {
+                    Text(L("설정 열기", "Open Settings"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .notchActionPill(prominent: false)
+                }
+                .buttonStyle(NotchPressButtonStyle())
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: compact ? 40 : 48)
+        .notchTile()
     }
 
     /// An app holds the mic while output is Bluetooth: a turned-down app's copy breaks the call's

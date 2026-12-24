@@ -84,8 +84,9 @@ final class CodexShellManager {
 checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift", "ClangNotch/Core/Network/TWorldSilentLogin.swift"],
      L + "enum TWorldLoginWindow { static let profileID = UUID() }\n"),
-    ("AudioMixerChecks", ["ClangNotch/Core/AudioTap/AudioMixerManager.swift", "ClangNotch/Core/AudioTap/AudioTap.swift"],
-     DEMO + "@MainActor final class SoftwareVolume { static let shared = SoftwareVolume(); let multiplier: Float = 1; func apply() {} }\n"),
+    ("AudioMixerChecks", ["ClangNotch/Core/AudioTap/AudioMixerManager.swift", "ClangNotch/Core/AudioTap/AudioTap.swift",
+                          "ClangNotch/Core/AudioTap/VolumeFault.swift", "ClangNotch/Core/AudioTap/AudioCapturePermission.swift"],
+     L + DEMO + "@MainActor final class SoftwareVolume { static let shared = SoftwareVolume(); let multiplier: Float = 1; func apply() {} }\n"),
     ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("BatteryChecks", ["ClangNotch/Core/Battery/MacEnergyMode.swift", "ClangNotch/Core/Battery/SMCReader.swift",

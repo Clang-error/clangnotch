@@ -81,6 +81,15 @@ struct AudioMixerChecks {
         precondition(AudioMixerManager.appInfo(bundleID: python, helper: nil).0 == "python3.12")
         let webKit = AudioMixerManager.identity(bundleIDs: [""], path: "/tmp/WebKit.helper/player")
         precondition(AudioMixerManager.appInfo(bundleID: webKit, helper: nil).0 == "player", "A path is not a helper's bundle id")
+
+        precondition(AudioMixerManager.looksSoon(watching: true, overBluetooth: false))
+        precondition(!AudioMixerManager.looksSoon(watching: false, overBluetooth: false), "No app is turned down: nothing to look for")
+        precondition(!AudioMixerManager.looksSoon(watching: true, overBluetooth: true),
+                     "A copy started by a Bluetooth call's own sounds breaks its microphone")
+
+        precondition(VolumeFault.of(denied: false, failed: false) == nil)
+        precondition(VolumeFault.of(denied: true, failed: false) == .noAccess, "A silent tap counts as made")
+        precondition(VolumeFault.of(denied: true, failed: true) == .noAccess && VolumeFault.of(denied: false, failed: true) == .failed)
         print("AudioMixerChecks passed")
     }
 }

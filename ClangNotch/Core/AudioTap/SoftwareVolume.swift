@@ -100,7 +100,13 @@ final class SoftwareVolume {
             muted.toggle()
         }
         apply()
-        SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted)
+        SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted, fault: fault)
+    }
+
+    /// The tap takes a moment, so a first failure is known only after the 조절창 is up (`apply`).
+    private var fault: VolumeFault? {
+        guard keyTarget != nil, multiplier < 0.99 else { return nil }
+        return .of(denied: AudioCapturePermission.isDenied, failed: session == nil && !building)
     }
 
     /// The output this sets: nil while it has its own volume or 모니터 소리 줄이기 is off.
@@ -252,6 +258,9 @@ final class SoftwareVolume {
                     if let old { Task.detached(priority: .userInitiated) { old.stop() } }
                 }
                 shared.apply()
+                if fresh == nil, let fault = shared.fault, let uid = shared.keyTarget {
+                    SystemControlOSD.shared.softwareVolumeFailed(level: shared.levels[uid] ?? 1, muted: shared.muted, fault: fault)
+                }
             }
         }
     }
