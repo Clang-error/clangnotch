@@ -149,7 +149,10 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
         loadRecentHistoryForSession(from: session.jsonlFile, sessionId: session.id)
     }
     func stopWatchingSession(id: String) { sessionWatchers.removeValue(forKey: id); sessionStates.removeValue(forKey: id) }
-    func isRemote(_ sessionId: String) -> Bool { false }
+    var remoteIds: Set<String> = []
+    var endedCheckTimes: [String: Date] = [:]
+    let silenceTimeout: TimeInterval = 300
+    func isRemote(_ sessionId: String) -> Bool { remoteIds.contains(sessionId) }
     func auditCodexRecord(_ record: CodexRecord, sessionId: String) {}
     // The app reads off the main thread; the checks read in place, one pass at a time.
     func scanForSessions() { applyScan(CodexScan.read(scanInput())) }
@@ -163,7 +166,7 @@ swift += '}\nfinal class CodexFixture {\n' + common + '''
         if let effects = read(record, into: &sessionState, sessionId: sessionId) { handle(effects, sessionId: sessionId) }
     }
 '''
-for name in ['markUsageLimitExceeded','mergeRateLimits','scanInput','applyScan','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle']:
+for name in ['markUsageLimitExceeded','mergeRateLimits','scanInput','applyScan','parseJSONLLine','applyRecord','apply','read','handle','applyRecords','loadRecentHistoryForSession','markAllSessionsIdle','sessionsToCheck','clearEnded','hasOpenTurn']:
     swift += method(codex, name) + '\n'
 swift += '''}
 @main struct Checks {
@@ -859,6 +862,37 @@ swift += '''}
         xs.isTurnInProgress = true; xs.lastUpdateTime = Date(timeIntervalSinceNow: -301)
         x.sessionStates["s"] = xs; x.markAllSessionsIdle()
         precondition(!x.state.isActive)
+
+        // A turn `task_started` opened outlasts any silence while its rollout is held open.
+        do {
+            func thinking(for seconds: TimeInterval, remote: Bool = false) -> CodexFixture {
+                let long = CodexFixture()
+                if remote { long.remoteIds = ["s"] }
+                long.availableSessions = [CodexSession(id: "s", cwd: "/tmp", timestamp: Date(), jsonlFile: URL(fileURLWithPath: "/tmp/rollout-s.jsonl"))]
+                var state = CodexState()
+                long.parseEventMsg(["type":"task_started"], sessionState:&state, sessionId:"s", rateLimitTimestamp:Date())
+                long.parseResponseItem(["type":"reasoning"], sessionState:&state, sessionId:"s", eventTimestamp:Date())
+                state.lastUpdateTime = Date(timeIntervalSinceNow: -seconds)
+                long.sessionStates["s"] = state
+                long.markAllSessionsIdle()
+                return long
+            }
+            let long = thinking(for: 900)
+            precondition(long.state.isActive && long.state.isThinking, "Fifteen silent minutes of an open turn are still work")
+            precondition(long.sessionsToCheck(at: Date()).map(\\.id) == ["s"], "...and its writer is looked for")
+            long.endedCheckTimes["s"] = Date()
+            precondition(long.sessionsToCheck(at: Date()).isEmpty, "...once a minute")
+            long.clearEnded("s")
+            precondition(!long.state.isActive && long.sessionStates["s"]?.turnStartTime == nil, "A Codex that crashed ends its turn")
+            long.endedCheckTimes = [:]
+            precondition(long.sessionsToCheck(at: Date()).isEmpty, "An ended one isn't looked for again")
+            precondition(thinking(for: 200).sessionsToCheck(at: Date()).isEmpty, "No look before the timeout")
+            let wrote = thinking(for: 5)
+            wrote.clearEnded("s")
+            precondition(wrote.sessionStates["s"]?.isActive == true, "One that wrote during the look goes on")
+            let far = thinking(for: 301, remote: true)
+            precondition(!far.state.isActive, "A host's rollout has no writer here: the timeout ends it")
+        }
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

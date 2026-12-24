@@ -219,6 +219,8 @@ struct CodexTurnReader {
     /// What `task_started` or a turn's end last said, and when: only `task_started` opens a turn
     /// from then on. nil in an older rollout, which has none: there any work opens one.
     private var turnMark: (isOpen: Bool, at: Date)?
+    /// `task_started` was read, and no end of it yet.
+    var isTurnOpen: Bool { turnMark?.isOpen == true }
     private var countedTotal: Int?
     /// Shells the rollout calls running, by when it first said so. One whose Codex died is never
     /// said to have ended, so the process table has the last word (`forgetShells`).

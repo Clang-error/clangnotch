@@ -267,6 +267,7 @@ final class CodexManager: ObservableObject {
 
     private var idleCheckTimer: Timer?
     private let idleCheckDelay: TimeInterval = 3.0
+    private let silenceTimeout: TimeInterval = 300
 
     // MARK: - Date Formatters
 
@@ -425,17 +426,11 @@ final class CodexManager: ObservableObject {
         sessionWatchers.keys.filter { !listed.contains($0) }.forEach { stopWatchingSession(id: $0) }
     }
 
-    /// Clears a running tool or open question left by a Codex process that has exited: those
-    /// states are exempt from the silence timeout and their output will never arrive.
+    /// Clears a running tool, open question or open turn left by a Codex process that has exited: those
+    /// states are exempt from the silence timeout and their end will never arrive.
     private func clearEndedSessions() {
         let now = Date()
-        let quiet = availableSessions.filter { session in
-            guard let state = sessionStates[session.id],
-                  !state.activeTools.isEmpty || state.pendingInputRequest != nil,
-                  now.timeIntervalSince(state.lastUpdateTime ?? .distantPast) > 60,
-                  now.timeIntervalSince(endedCheckTimes[session.id] ?? .distantPast) > 60 else { return false }
-            return true
-        }
+        let quiet = sessionsToCheck(at: now)
         guard !quiet.isEmpty else { return }
         for session in quiet { endedCheckTimes[session.id] = now }
         // A mirrored file has no writer on this Mac: its host says whether Codex still runs there.
@@ -448,22 +443,41 @@ final class CodexManager: ObservableObject {
                     return !SessionAppResolver.isOpenByCodex(session.jsonlFile)
                 }
             }.value
-            for session in ended {
-                // Skip a session that wrote again while lsof ran.
-                guard var sessionState = sessionStates[session.id],
-                      Date().timeIntervalSince(sessionState.lastUpdateTime ?? .distantPast) > 60 else { continue }
-                debugLog("[Codex] Session \(session.id.prefix(8))... has no live writer; clearing its working state")
-                sessionState.activeTools.removeAll()
-                sessionState.isThinking = false
-                sessionState.isTurnInProgress = false
-                sessionState.turnStartTime = nil
-                if sessionState.pendingInputRequest?.isAsync != true {
-                    sessionState.pendingInputRequest = nil
-                }
-                sessionStates[session.id] = sessionState
-                if selectedSession?.id == session.id { state = sessionState }
-            }
+            for session in ended { clearEnded(session.id) }
         }
+    }
+
+    /// Those quiet for long enough to ask whether their Codex is still there.
+    private func sessionsToCheck(at now: Date) -> [CodexSession] {
+        availableSessions.filter { session in
+            guard let state = sessionStates[session.id],
+                  now.timeIntervalSince(endedCheckTimes[session.id] ?? .distantPast) > 60 else { return false }
+            let silence = now.timeIntervalSince(state.lastUpdateTime ?? .distantPast)
+            if !state.activeTools.isEmpty || state.pendingInputRequest != nil { return silence > 60 }
+            return state.isActive && hasOpenTurn(session.id) && silence >= silenceTimeout
+        }
+    }
+
+    private func clearEnded(_ sessionId: String) {
+        // Skip a session that wrote again while lsof ran.
+        guard var sessionState = sessionStates[sessionId],
+              Date().timeIntervalSince(sessionState.lastUpdateTime ?? .distantPast) > 60 else { return }
+        debugLog("[Codex] Session \(sessionId.prefix(8))... has no live writer; clearing its working state")
+        sessionState.activeTools.removeAll()
+        sessionState.isThinking = false
+        sessionState.isTurnInProgress = false
+        sessionState.turnStartTime = nil
+        if sessionState.pendingInputRequest?.isAsync != true {
+            sessionState.pendingInputRequest = nil
+        }
+        sessionStates[sessionId] = sessionState
+        if selectedSession?.id == sessionId { state = sessionState }
+    }
+
+    /// Codex can think for longer than the silence timeout; the process that writes the rollout says
+    /// whether it still does. A mirrored rollout has none on this Mac.
+    private func hasOpenTurn(_ sessionId: String) -> Bool {
+        turnReaders[sessionId]?.isTurnOpen == true && !isRemote(sessionId)
     }
 
     private func isRemote(_ sessionId: String) -> Bool {
@@ -1059,8 +1073,9 @@ final class CodexManager: ObservableObject {
         objectWillChange.send()
         for sessionId in sessionStates.keys {
             guard var sessionState = sessionStates[sessionId], sessionState.isActive,
-                  sessionState.activeTools.isEmpty, sessionState.pendingInputRequest == nil else { continue }
-            let remaining = 300 - now.timeIntervalSince(sessionState.lastUpdateTime ?? .distantPast)
+                  sessionState.activeTools.isEmpty, sessionState.pendingInputRequest == nil,
+                  !hasOpenTurn(sessionId) else { continue }
+            let remaining = silenceTimeout - now.timeIntervalSince(sessionState.lastUpdateTime ?? .distantPast)
             if remaining > 0 {
                 nextCheck = min(nextCheck ?? remaining, remaining)
                 continue
