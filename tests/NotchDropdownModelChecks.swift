@@ -38,7 +38,7 @@ struct S: Hashable {
     var openChats: Set<String> = []  // came down, and neither answered nor closed by you
     var testRunning = false
     var showSpeed = false
-    var pendingStale = false   // the waiting Done is over 60 s old
+    var pendingStale = false   // the waiting Done is over 60 s old, not counting its time behind another
     var hovered = false        // notchHovered
     var doneClock = false      // the Done's time to fold is running
     var mediaClock = false
@@ -565,7 +565,7 @@ func step(_ s0: S, _ e: E) -> S? {
         guard s.notch == .peeking, s.sized == .speed else { return nil }
         collapse(&s)
     case .pendingDoneAges:
-        guard s.pendingDone, !s.pendingStale else { return nil }
+        guard s.pendingDone, !s.pendingStale, !s.done else { return nil }
         s.pendingStale = true
     }
     if !s.media { s.volumeRow = false }

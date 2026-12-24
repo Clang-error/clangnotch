@@ -15,7 +15,7 @@ struct DoneQueueChecks {
         let start = Date(timeIntervalSince1970: 0)
         var queue = DoneQueue<Finish>()
         for source in ["a", "b", "c"] { queue.add(.init(source: source)) }
-        precondition(queue.next(now: start)?.source == "a" && order(queue) == "b c", "one at a time, in order")
+        precondition(queue.next()?.source == "a" && order(queue) == "b c", "one at a time, in order")
         queue.add(.init(source: "b"))
         precondition(order(queue) == "c b", "a session waits once, with its newest finish")
 
@@ -34,8 +34,24 @@ struct DoneQueueChecks {
         queue.drop { $0.source == "c" }
         precondition(order(queue) == "e! f!", "an opened session's finish goes")
         queue.add(.init(source: "g", at: start.addingTimeInterval(30)))
-        precondition(queue.next(now: start.addingTimeInterval(60))?.source == "g" && queue.isEmpty, "old ones are skipped")
-        precondition(queue.next(now: start) == nil)
+        queue.dropExpired(now: start.addingTimeInterval(60))
+        precondition(queue.next()?.source == "g" && queue.isEmpty, "old ones go")
+        precondition(queue.next() == nil)
+
+        queue.add(.init(source: "a"))
+        queue.doneIsDown(true, now: start.addingTimeInterval(20))
+        queue.add(.init(source: "b", at: start.addingTimeInterval(50)))
+        queue.dropExpired(now: start.addingTimeInterval(500))
+        precondition(order(queue) == "a b", "nothing expires behind a Done")
+        queue.doneIsDown(false, now: start.addingTimeInterval(500))
+        queue.dropExpired(now: start.addingTimeInterval(539))
+        precondition(order(queue) == "a b", "nor does the time behind it count after")
+        queue.dropExpired(now: start.addingTimeInterval(540))
+        precondition(order(queue) == "b", "only the time before and since")
+        queue.doneIsDown(true, now: start.addingTimeInterval(541))
+        queue.doneIsDown(true, now: start.addingTimeInterval(700))
+        queue.dropExpired(now: start.addingTimeInterval(800))
+        precondition(order(queue) == "b", "the next Done holds it too")
         print("PASS: finishes waiting for the Done dropdown")
     }
 }

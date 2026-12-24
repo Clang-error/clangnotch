@@ -1005,7 +1005,7 @@ struct ClangNotchContentView: View {
                     songNoticeTask?.cancel()
                     songNotice = nil
                     doneNoticeTask?.cancel()
-                    doneNotice = nil
+                    setDoneNotice(nil)
                     mediaNoticeTask?.cancel()
                     housingWatch?.cancel()
                     mediaNotice = nil
@@ -4379,7 +4379,7 @@ struct ClangNotchContentView: View {
 
     private func showScriptOutput(path: String) {
         doneNoticeTask?.cancel()
-        doneNotice = nil
+        setDoneNotice(nil)
         doneQueue.drop { $0.source == path }
         resetFileDrop()
         trayManager.selected = path
@@ -4497,6 +4497,7 @@ struct ClangNotchContentView: View {
             }
         case .pendingDone:
             dropOpenedFinishes()
+            doneQueue.dropExpired()
             if let next = doneQueue.next() { showDoneNotice(next) } else { restorePeek() }
         case .answer:
             peekAnswerNotice()
@@ -4615,13 +4616,18 @@ struct ClangNotchContentView: View {
         doneFlash = nil
         // It takes the 트레이 드롭다운's place (a run shown there ends in this one).
         if fileDropShown { resetFileDrop() }
-        doneNotice = notice
+        setDoneNotice(notice)
         if dropdownNotices.isInFront(.done) {
             resetClosedJellyReveal()
             notchVM.peek(duration: nil, additionalHeight: peekHeight(for: doneDropdown(notice), width: permissionNotchWidth),
                          width: permissionNotchWidth)
         }
         startDoneClock()
+    }
+
+    private func setDoneNotice(_ notice: DoneNotice?) {
+        doneNotice = notice
+        doneQueue.doneIsDown(notice != nil)
     }
 
     /// Under the cursor it is being read: its time to fold starts when the cursor leaves.
@@ -4657,11 +4663,11 @@ struct ClangNotchContentView: View {
         guard let notice = doneNotice else { return }
         switch dropdownExit(.done) {
         case .foldThenClear:
-            foldPeek { if doneNotice == notice { doneNotice = nil } }
+            foldPeek { if doneNotice == notice { setDoneNotice(nil) } }
         case .clear:
-            doneNotice = nil
+            setDoneNotice(nil)
         case .clearThenRestore:
-            doneNotice = nil
+            setDoneNotice(nil)
             restorePeek()
         }
     }
