@@ -324,6 +324,7 @@ struct ClangNotchContentView: View {
     private var claudeAwaitingSessions: [ClaudeSession] { shown(claudeCodeManager.sessionsAwaitingInput) }
 
     private var claudeQuestions: [ClaudeInputRequest] {
+        guard settings.showSourceClaudeCode else { return [] }
         let hiding = Set(claudeCodeManager.sessionStates.filter { hiddenSessions.contains($0.key) }
             .flatMap { $0.value.pendingInputRequests.map(\.id) })
         return hiding.isEmpty ? claudeCodeManager.pendingInputRequests : claudeCodeManager.pendingInputRequests.filter { !hiding.contains($0.id) }
