@@ -16,12 +16,33 @@ final class AppUsageStore: @unchecked Sendable {
             Day(apps: apps.merging(other.apps) { $0.bytes >= $1.bytes ? $0 : $1 },
                 interface: [interface, other.interface].compactMap { $0 }.max())
         }
+
+        func adding(_ later: Day) -> Day {
+            Day(apps: apps.merging(later.apps) { App(id: $1.id, name: $1.name, bundlePath: $1.bundlePath, bytes: $0.bytes + $1.bytes) },
+                interface: interface == nil && later.interface == nil ? nil : (interface ?? 0) + (later.interface ?? 0))
+        }
     }
 
     struct Loaded {
+        /// Whole days only: one whose file couldn't be read isn't here.
         var days: [Network: [String: Day]] = [:]
         /// Read, but not safely in a file of their own yet.
         var unsaved: [Network: Set<String>] = [:]
+    }
+
+    struct Saved {
+        var failed: [Network: Set<String>] = [:]
+        /// What was counted earlier on the days saved as not whole.
+        var earlier: [Network: [String: Day]] = [:]
+    }
+
+    static let keptDays = TetherAppUsage.Period.month.days
+
+    /// The days to keep, by count and not by date, since the clock can be wrong: a reading on a
+    /// wrong day takes the place of one day at most.
+    static func kept(_ days: Set<String>, today: String) -> Set<String> {
+        let days = days.sorted()
+        return Set(days.filter { $0 <= today }.suffix(keptDays) + days.filter { $0 > today }.prefix(keptDays))
     }
 
     static var defaultFolder: URL {
@@ -32,6 +53,8 @@ final class AppUsageStore: @unchecked Sendable {
     let queue = DispatchQueue(label: "com.clangerror.ClangNotch.app-usage", qos: .utility)
     private let folder: URL
     private let defaults: UserDefaults
+    /// What the files had before this run, for days it began to count without knowing that.
+    private var earlier: [Network: [String: Day]] = [:]
 
     init(folder: URL = AppUsageStore.defaultFolder, defaults: UserDefaults = .standard) {
         self.folder = folder
@@ -86,39 +109,56 @@ final class AppUsageStore: @unchecked Sendable {
             readKeys.append(network.interfaceKey)
         }
         var unsaved: Set<String> = []
+        var isMoved = true
         for (day, record) in old {
+            // Its file may have more: this copy waits in its key until that can be read.
+            if days[day] == nil, !Self.isMissing(file(network, day)) {
+                isMoved = false
+                continue
+            }
             let merged = days[day].map { $0.merged(with: record) } ?? record
             if !write(merged, network, day) { unsaved.insert(day) }
             days[day] = merged
         }
-        if unsaved.isEmpty { readKeys.forEach(defaults.removeObject) }
+        if isMoved, unsaved.isEmpty { readKeys.forEach(defaults.removeObject) }
         return unsaved
     }
 
     // MARK: Writing
 
-    /// Returns the days that couldn't be written. Files of days before `oldest` go.
-    func save(_ changed: [Network: [String: Day]], oldest: String) -> [Network: Set<String>] {
+    /// `partial`: days in `changed` that lack what their files already had.
+    func save(_ changed: [Network: [String: Day]], partial: [Network: Set<String>] = [:], today: String) -> Saved {
         dispatchPrecondition(condition: .onQueue(queue))
-        var failed: [Network: Set<String>] = [:]
+        var saved = Saved()
         for (network, days) in changed {
-            for (day, record) in days where !write(record, network, day) { failed[network, default: []].insert(day) }
-            let folder = folder(of: network)
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-            where name.contains(".json") && name.prefix(oldest.count) < oldest {
-                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            for (day, record) in days {
+                let isPartial = partial[network]?.contains(day) == true
+                if !write(record, network, day, isPartial: isPartial) { saved.failed[network, default: []].insert(day) }
+                if isPartial { saved.earlier[network, default: [:]][day] = earlier[network]?[day] }
+            }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(of: network).path)) ?? []
+            let onDisk = Set(names.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(".json".count)) })
+            for day in onDisk.subtracting(Self.kept(onDisk, today: today)) {
+                try? FileManager.default.removeItem(at: file(network, day))
+                earlier[network]?[day] = nil
             }
         }
-        return failed
+        return saved
     }
 
     /// Whether the day reads back from its file. What the file has already is never lost: one that
-    /// can't be read isn't written over, and one that couldn't at launch is merged.
-    private func write(_ record: Day, _ network: Network, _ day: String) -> Bool {
+    /// can't be read isn't written over.
+    private func write(_ record: Day, _ network: Network, _ day: String, isPartial: Bool = false) -> Bool {
         let file = file(network, day)
         var record = record
-        if FileManager.default.fileExists(atPath: file.path) {
-            guard let there = Self.read(file) else { return false }
+        let there = Self.read(file)
+        guard there != nil || Self.isMissing(file) else { return false }
+        if isPartial {
+            let before = earlier[network]?[day] ?? there ?? Day()
+            earlier[network, default: [:]][day] = before
+            record = before.adding(record)
+        }
+        if let there {
             record = there.merged(with: record)
             if record == there { return true }
         }
@@ -130,6 +170,12 @@ final class AppUsageStore: @unchecked Sendable {
             return false
         }
         return Self.read(file) == record
+    }
+
+    /// Known not to be there, not merely out of reach.
+    private static func isMissing(_ file: URL) -> Bool {
+        var info = stat()
+        return lstat(file.path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
 
     private static func read(_ file: URL) -> Day? { (try? Data(contentsOf: file)).flatMap(decode) }
