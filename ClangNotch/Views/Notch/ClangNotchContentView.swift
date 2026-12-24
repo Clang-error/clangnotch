@@ -1275,14 +1275,14 @@ struct ClangNotchContentView: View {
         }
         // Nag again while something keeps waiting: every N minutes, the attention sound for
         // the first waiting session that isn't muted. Next-step boxes don't count; they linger.
-        .task(id: "\(waitingSessionIDs)-\(settings.attentionReminderMinutes)") {
+        .task(id: "\(remindedSessionIDs)-\(settings.attentionReminderMinutes)") {
             let minutes = settings.attentionReminderMinutes
-            guard minutes > 0, !waitingSessionIDs.isEmpty else { return }
+            guard minutes > 0, !remindedSessionIDs.isEmpty else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(minutes * 60))
                 guard !Task.isCancelled else { return }
                 if notchVM.notchState != .open,
-                   let id = waitingSessionIDs.first(where: { !NotchSounds.isMuted($0) }) {
+                   let id = remindedSessionIDs.first(where: { !NotchSounds.isMuted($0) }) {
                     NotchSounds.playAttention(for: id)
                 }
             }
@@ -2070,23 +2070,9 @@ struct ClangNotchContentView: View {
             + securityAlerts.count
     }
 
-    private var waitingSessionIDs: [String] {
-        var ids: [String] = []
-        if settings.showSourceClaudeCode {
-            if settings.showPermissionIndicator {
-                ids += claudePermissionSessions.map(\.id)
-            }
-            ids += claudeSessions
-                .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
-                .map(\.id)
-        }
-        if settings.showSourceCodex {
-            ids += codexStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
-        }
-        if settings.showSourceGemini {
-            ids += geminiStates.filter { $0.value.pendingInputRequest != nil }.map(\.key).sorted()
-        }
-        return ids
+    /// What the reminder chimes for: a held approval ends before the first reminder is due.
+    private var remindedSessionIDs: [String] {
+        waitingStops(queued: [], claudePermissions: settings.showPermissionIndicator).map { WaitingSessionStops.session(of: $0).id }
     }
 
     private var overviewHasActivity: Bool {
@@ -4737,13 +4723,19 @@ struct ClangNotchContentView: View {
         return destination.bundleIdentifiers.contains(front)
     }
 
-    /// The waiting-session shortcut's stops (`WaitingSessionStops`); questions are real ones, not a
-    /// next-step box. Approvals count with 권한 대기 표시 off: that switch is about the wing.
+    /// The waiting-session shortcut's stops. Approvals count with 권한 대기 표시 off: that switch is
+    /// about the wing.
     private var jumpStops: [String] {
+        waitingStops(queued: permissionCenter.queue.compactMap { item in item.sessionId.map { ("\(item.agent)", $0) } },
+                     claudePermissions: true)
+    }
+
+    /// Questions are real ones, not a next-step box.
+    private func waitingStops(queued: [(agent: String, sessionId: String)], claudePermissions: Bool) -> [String] {
         let claude = settings.showSourceClaudeCode, codex = settings.showSourceCodex
         return WaitingSessionStops.stops(
-            queued: permissionCenter.queue.compactMap { item in item.sessionId.map { ("\(item.agent)", $0) } },
-            claudePermissions: claude ? claudePermissionSessions.map(\.id) : [],
+            queued: queued,
+            claudePermissions: claude && claudePermissions ? claudePermissionSessions.map(\.id) : [],
             claudeQuestions: claude ? claudeSessions
                 .filter { claudeStates[$0.id]?.pendingInputRequests.contains { !$0.isWrapUp } == true }
                 .map(\.id) : [],
