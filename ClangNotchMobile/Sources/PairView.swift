@@ -6,6 +6,8 @@ struct PairView: View {
     /// From outside the app: it asks first.
     @Binding var openedLink: URL?
     @State private var scanning = false
+    /// Until its closing animation is over.
+    @State private var scannerStands = false
     @State private var asking = false
 
     var body: some View {
@@ -35,8 +37,11 @@ struct PairView: View {
 
                 Section {
                     if QRScanner.isAvailable {
-                        Button(L("카메라 열기", "Open Camera")) { scanning = true }
-                            .disabled(link.isPairing)
+                        Button(L("카메라 열기", "Open Camera")) {
+                            scannerStands = true
+                            scanning = true
+                        }
+                        .disabled(link.isPairing)
                     }
                     Button {
                         paste()
@@ -75,17 +80,19 @@ struct PairView: View {
             .navigationTitle("ClangNotch")
             .navigationBarTitleDisplayMode(.inline)
             // An alert can't show over the scanner: it closes first.
-            .sheet(isPresented: $scanning, onDismiss: { asking = openedLink != nil }) { scanner }
+            .sheet(isPresented: $scanning, onDismiss: {
+                scannerStands = false
+                asking = openedLink != nil
+            }) { scanner }
             .onChange(of: openedLink, initial: true) { _, url in
                 guard url != nil else { return }
-                if scanning { scanning = false } else { asking = true }
+                if scannerStands { scanning = false } else { asking = true }
             }
+            // However it went away, the next link can ask.
+            .onChange(of: asking) { _, asks in if !asks { openedLink = nil } }
             .alert(L("이 맥과 연결할까요?", "Pair with this Mac?"), isPresented: $asking, presenting: openedLink) { url in
-                Button(L("연결", "Pair")) {
-                    openedLink = nil
-                    Task { await link.pair(with: url) }
-                }
-                Button(L("취소", "Cancel"), role: .cancel) { openedLink = nil }
+                Button(L("연결", "Pair")) { Task { await link.pair(with: url) } }
+                Button(L("취소", "Cancel"), role: .cancel) {}
             } message: { url in
                 if let address = MobileWire.parsePairLink(url)?.host {
                     Text(L("Tailscale 주소: \(address)", "Tailscale address: \(address)"))
