@@ -148,7 +148,7 @@ final class MobilePrompts: ObservableObject {
         guard isOn else { return .init(.refused, .unavailable) }
         return await ledger.submit(request, from: device) {
             guard let photos = MobilePhotos.files(request.photos ?? [], from: device) else { return .init(.refused, .photo) }
-            guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
+            guard let route = await self.route(request.session), self.isOn, self.isPaired(device) else { return .init(.refused, .unavailable) }
             let secret = self.secret
             switch route {
             case .geminiApp(let conversation, let transcript, let now) where request.delivery != nil:
@@ -172,7 +172,7 @@ final class MobilePrompts: ObservableObject {
         let entry = MobilePromptRequest(session: request.session, text: request.text ?? "", requestID: request.requestID,
                                         target: ([request.action] + request.items).joined(separator: " "), delivery: request.action)
         return await ledger.submit(entry, from: device) {
-            guard let route = await self.route(request.session), self.isOn else { return .init(.refused, .unavailable) }
+            guard let route = await self.route(request.session), self.isOn, self.isPaired(device) else { return .init(.refused, .unavailable) }
             switch route {
             case .geminiCLI(let conversation, _, _, _), .geminiApp(let conversation, _, _), .geminiClosed(let conversation, _):
                 return await self.actOnWaiting(request, for: conversation, on: route)
@@ -181,6 +181,9 @@ final class MobilePrompts: ObservableObject {
             return await Task.detached(priority: .userInitiated) { Self.act(request, on: route) }.value
         }
     }
+
+    /// It may have been removed while the route was looked up.
+    private func isPaired(_ device: UUID) -> Bool { MobileLink.shared.devices.contains { $0.id == device } }
 
     private func route(_ id: String) async -> Route? {
         guard isOn else { return nil }
