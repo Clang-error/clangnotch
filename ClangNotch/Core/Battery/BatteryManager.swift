@@ -359,9 +359,8 @@ final class BatteryManager: ObservableObject {
     /// Frames come several a second: the next one is compared with what this reads.
     func levelsCompared() {
         guard isMonitoring else { return }
-        let wasCompared = disconnected.isCompared()
         disconnected.compared()
-        if !wasCompared, disconnected.isDue(looking: true) { refresh() }
+        if disconnected.isAwaited { readDisconnectedIfDue() }
     }
 
     func isOverdue(_ device: BatteryDevice) -> Bool {
@@ -370,7 +369,7 @@ final class BatteryManager: ObservableObject {
 
     /// While another collection runs this does nothing; its end asks again.
     private func readDisconnectedIfDue() {
-        if disconnected.isDue(looking: looking) { refresh() }
+        if disconnected.isDue(looking: looking || disconnected.isAwaited) { refresh() }
     }
 
     /// The case opened by the Mac: its card shows levels, so they are read again. `read` is called

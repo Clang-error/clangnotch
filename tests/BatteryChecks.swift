@@ -65,7 +65,14 @@ struct BatteryChecks {
         precondition(!levels.isOverdue(seenAt: start + 7190, at: start + 7200), "it was connected a moment ago")
 
         precondition(!levels.isCompared(at: start), "an unused pair in the list is no reason to read")
-        levels.compared(at: start)
+        levels.compared(at: start + 30)
+        precondition(!levels.isAwaited, "fresh levels are enough to compare with")
+        var idle = DisconnectedLevels()
+        idle.compared(at: start)
+        idle.compared(at: start + 1)
+        precondition(idle.isAwaited, "asked for while another collection runs: still owed at its end")
+        idle.tried(answered: false, at: start + 5)
+        precondition(!idle.isAwaited, "a failed run must not start one after another")
         precondition(levels.isCompared(at: start + 600) && !levels.isCompared(at: start + 1000))
     }
 

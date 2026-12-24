@@ -14,6 +14,8 @@ struct DisconnectedLevels {
     private(set) var readAt: Date?
     private var triedAt: Date?
     private var comparedAt: Date?
+    /// A comparison met old levels and waits for the next run.
+    private(set) var isAwaited = false
 
     /// A collection without it doesn't count: the tab opening right after one still asks.
     func isDue(looking: Bool, at now: Date = Date()) -> Bool {
@@ -22,6 +24,7 @@ struct DisconnectedLevels {
 
     mutating func tried(answered: Bool, at now: Date = Date()) {
         triedAt = now
+        isAwaited = false
         if answered { readAt = now }
     }
 
@@ -32,7 +35,10 @@ struct DisconnectedLevels {
 
     /// An advertisement had to be told by its levels (`AirPodsLidWatcher.matches`), so they are
     /// kept fresh for a while with nobody looking.
-    mutating func compared(at now: Date = Date()) { comparedAt = now }
+    mutating func compared(at now: Date = Date()) {
+        if !isCompared(at: now), isDue(looking: true, at: now) { isAwaited = true }
+        comparedAt = now
+    }
     func isCompared(at now: Date = Date()) -> Bool { Self.within(Self.comparedFor, comparedAt, now) }
 
     mutating func forget() { self = DisconnectedLevels() }
