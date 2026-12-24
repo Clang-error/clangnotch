@@ -163,6 +163,7 @@ final class MobileLink: ObservableObject {
         Self.saveDevices(devices)
         guard devices.isEmpty else { return }
         syncEventsFile()
+        MobilePhotos.forgetAll()
         // Only a phone undoes these.
         MobileMacControl.shared.stopCaffeinate()
         DisplayBrightness.shared.undim()

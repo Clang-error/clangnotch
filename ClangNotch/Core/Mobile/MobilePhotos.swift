@@ -32,6 +32,11 @@ enum MobilePhotos {
         return id
     }
 
+    static func forgetAll() {
+        owners = [:]
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     /// Their files, in order; nil unless each came from this device.
     static func files(_ ids: [String], from device: UUID) -> [String]? {
         guard ids.count <= MobilePhoto.most, ids.allSatisfy({ owners[$0] == device }) else { return nil }
