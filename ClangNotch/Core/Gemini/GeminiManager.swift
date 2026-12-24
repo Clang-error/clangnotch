@@ -698,8 +698,9 @@ final class GeminiManager: ObservableObject {
 
     /// Only agy: the app has no terminal, and one process for all its conversations.
     func canInterrupt(sessionId: String) -> Bool {
-        host(of: sessionId) == .cli && turns.states[sessionId]?.isTurnInProgress == true
-            && MobileAgentControl.shared.reaches(GeminiTerminals.of(sessionId)?.pid ?? pids[sessionId])
+        guard host(of: sessionId) == .cli, turns.states[sessionId]?.isTurnInProgress == true else { return false }
+        let terminal = GeminiTerminals.of(sessionId)
+        return terminal?.isAtRest != true && MobileAgentControl.shared.reaches(terminal?.pid ?? pids[sessionId])
     }
 
     private static func extractGeminiAuditContent(args: [String: Any]) -> String? {

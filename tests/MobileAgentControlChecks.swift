@@ -257,7 +257,13 @@ struct MobileAgentControlChecks {
         TerminalLink.isTaken = true
         await expect(id, "covered")
         TerminalLink.isTaken = false
-        // Someone typed at the Mac in between: looked at again.
+        // An Esc at the Mac in between ended the turn: no second one.
+        TerminalLink.refusals = 1
+        TerminalLink.onRefusal = { try! record("c", pid: getpid(), status: "idle", home) }
+        await expect(id, "not_working")
+        TerminalLink.onRefusal = {}
+        // Any other key: looked at again.
+        try record("c", pid: getpid(), status: "busy", home)
         TerminalLink.refusals = 1
         await expect(id, "ok", keys: [esc])
         try record("c", pid: getpid(), status: "busy", home)
@@ -294,6 +300,18 @@ struct MobileAgentControlChecks {
         TerminalLink.onWrite = { Task { @MainActor in GeminiManager.shared.sessionStates["g"]?.isTurnInProgress = false } }
         await expect("gemini:g", "ok", keys: [esc])
         await expect("gemini:g", "not_working")
+        // The turn still counts as open: an Esc at the Mac not read yet, or subagents.
+        gemini.sessionStates["g"]?.isTurnInProgress = true
+        GeminiTerminals.open["g"] = .init(pid: getpid(), isAtRest: true)
+        await expect("gemini:g", "not_working")
+        GeminiTerminals.open["g"] = .init(pid: getpid())
+        TerminalLink.refusals = 1
+        TerminalLink.onRefusal = { GeminiTerminals.open["g"]?.isAtRest = true }
+        await expect("gemini:g", "not_working")
+        TerminalLink.onRefusal = {}
+        GeminiTerminals.open["g"]?.isAtRest = false
+        TerminalLink.onWrite = { GeminiTerminals.open["g"]?.isAtRest = true }
+        await expect("gemini:g", "ok", keys: [esc])
     }
 }
 
@@ -344,7 +362,7 @@ struct StandInState {
     var sessionStates: [String: StandInState] = [:]
 }
 
-struct GeminiTerminal: Sendable { var pid: pid_t; var toolConfirmationPending = false }
+struct GeminiTerminal: Sendable { var pid: pid_t; var toolConfirmationPending = false; var isAtRest = false }
 enum GeminiTerminals {
     nonisolated(unsafe) static var open: [String: GeminiTerminal] = [:]
     static func of(_ conversation: String) -> GeminiTerminal? { open[conversation] }
@@ -358,11 +376,13 @@ final class TerminalLink: @unchecked Sendable {
     nonisolated(unsafe) static var isTaken = false
     nonisolated(unsafe) static var refusals = 0
     nonisolated(unsafe) static var onWrite: () -> Void = {}
+    nonisolated(unsafe) static var onRefusal: () -> Void = {}
     static func to(pid: pid_t) -> TerminalLink? { held.contains(pid) ? TerminalLink() : nil }
     func screen() -> Screen? { Screen(input: 1, isTaken: Self.isTaken) }
     func write(_ text: String, after input: Int, holdsKeyboard: Bool) -> Answer {
         if Self.refusals > 0 {
             Self.refusals -= 1
+            Self.onRefusal()
             return .refused("input")
         }
         Self.typed.append(text)

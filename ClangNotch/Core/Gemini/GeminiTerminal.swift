@@ -25,6 +25,10 @@ struct GeminiTerminal: Codable, Equatable, Sendable {
         updatedAt = now
     }
 
+    /// Its prompt waits, while the turn can still count as open: an Esc reaches the log late, and
+    /// subagents hold it.
+    var isAtRest: Bool { agentState == "idle" }
+
     var isRunning: Bool { TerminalHelper.started(pid).map { abs($0 - born) < 0.001 } == true }
 
     /// Its screen and keys are the ones known here.

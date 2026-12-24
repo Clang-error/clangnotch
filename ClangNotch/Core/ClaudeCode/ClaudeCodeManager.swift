@@ -1512,7 +1512,7 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     func canInterrupt(sessionId: String) -> Bool {
-        sessionStates[sessionId]?.isActive == true && MobileAgentControl.shared.reaches(cachedLiveProcessPid(for: sessionId))
+        sessionStates[sessionId]?.isTurnInProgress == true && MobileAgentControl.shared.reaches(cachedLiveProcessPid(for: sessionId))
     }
 
     private func cachedLiveProcessPid(for sessionId: String) -> pid_t? {

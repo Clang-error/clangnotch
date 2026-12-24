@@ -335,8 +335,11 @@ struct ClaudeCodeState: Equatable {
     var hasActiveTools: Bool { !activeTools.isEmpty }
     var currentToolName: String? { activeTools.first?.toolName }
 
+    /// The prompt is taken up by a turn, not only held open by subagents or shells after one.
+    var isTurnInProgress: Bool { turnStartTime != nil || isThinking || hasActiveTools }
+
     var isActive: Bool {
-        turnStartTime != nil || isThinking || hasActiveTools || !subagents.isEmpty || shellWaitSince != nil
+        isTurnInProgress || !subagents.isEmpty || shellWaitSince != nil
     }
 
     /// Whether the background shells hold the Done of a turn ending at `now`. The wait is timed

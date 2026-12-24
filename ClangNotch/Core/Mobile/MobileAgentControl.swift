@@ -118,9 +118,12 @@ final class MobileAgentControl {
                 // The Claude app, an editor's extension, `claude -p`: no prompt in a terminal.
                 guard let claude = ClaudeProcess.running(conversation), claude.isInTerminal else { return .unsupported }
                 guard isOn, let link = TerminalLink.to(pid: claude.pid) else { return .helper }
-                guard claude.status != "waiting" else { return .asking }
-                guard claude.isWorking else { return .notWorking }
-                if let refusal = Self.pressEscape(link) { return refusal }
+                let refusal = await Self.pressEscape(link) {
+                    guard let claude = ClaudeProcess.running(conversation) else { return .unavailable }
+                    guard claude.status != "waiting" else { return .asking }
+                    return claude.isWorking ? nil : .notWorking
+                }
+                if let refusal { return refusal }
                 for _ in 0..<30 {
                     if ClaudeProcess.running(conversation)?.isWorking != true { return nil }
                     try? await Task.sleep(for: .milliseconds(100))
@@ -140,30 +143,40 @@ final class MobileAgentControl {
                 (terminal?.pid ?? SessionAppResolver.geminiProcess(conversationId: id, host: .cli)).flatMap(TerminalLink.to(pid:))
             }.value
             guard let link else { return .helper }
-            let state = gemini.sessionStates[id]
-            if state?.pendingInputRequest != nil || terminal?.toolConfirmationPending == true { return .asking }
-            guard let state, state.isTurnInProgress else { return .notWorking }
-            if let refusal = await Task.detached(priority: .userInitiated, operation: { Self.pressEscape(link) }).value { return refusal }
-            // An Esc shows only in agy's log, which is read every 3 seconds.
+            let began = gemini.sessionStates[id]?.turnStartTime
+            let refusal = await Task.detached(priority: .userInitiated) {
+                await Self.pressEscape(link) { await Self.geminiRefusal(id) }
+            }.value
+            if let refusal { return refusal }
+            // An Esc shows in its status line within a second or so, and in agy's log, which is read every 3.
             for _ in 0..<50 {
                 let now = gemini.sessionStates[id]
-                if now?.isTurnInProgress != true || now?.turnStartTime != state.turnStartTime { return nil }
+                if now?.isTurnInProgress != true || now?.turnStartTime != began || GeminiTerminals.of(id)?.isAtRest == true { return nil }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             return .unconfirmed
         }
     }
 
+    private static func geminiRefusal(_ id: String) -> Refusal? {
+        let state = GeminiManager.shared.sessionStates[id], terminal = GeminiTerminals.of(id)
+        if state?.pendingInputRequest != nil || terminal?.toolConfirmationPending == true { return .asking }
+        return state?.isTurnInProgress == true && terminal?.isAtRest != true ? nil : .notWorking
+    }
+
     /// Once: with the turn over, a second Esc opens a menu of its own. In a dialog it only declines.
-    private nonisolated static func pressEscape(_ link: TerminalLink) -> Refusal? {
+    /// `refusal` is asked after each look at the screen, so a key pressed since then stops the write.
+    private nonisolated static func pressEscape(_ link: TerminalLink, unless refusal: @Sendable () async -> Refusal?) async -> Refusal? {
         for _ in 0..<5 {
             guard let screen = link.screen() else { return .unavailable }
+            if let refusal = await refusal() { return refusal }
             guard !screen.isTaken else { return .covered }
             switch link.write("\u{1B}", after: screen.input, holdsKeyboard: false) {
             case .wrote: return nil
             case .lost: return .unconfirmed
-            // A key was pressed at the Mac since that look.
-            case .refused: continue
+            // A key was pressed at the Mac since that look. If it ended the turn, the agent says so
+            // about a second later.
+            case .refused: try? await Task.sleep(for: .milliseconds(1200))
             }
         }
         return .unavailable

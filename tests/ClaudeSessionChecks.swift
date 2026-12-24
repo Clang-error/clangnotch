@@ -21,6 +21,12 @@ struct ClaudeSessionChecks {
 
         precondition(ClaudeSession(ideName: "Terminal", folder: "/Users/foo/한글 폴더", conversation: "x").projectKey == "-Users-foo------",
                      "every character but an ASCII letter, digit or dash becomes a dash, as Claude Code names the folder")
+        var state = ClaudeCodeState()
+        state.shellWaitSince = Date()
+        precondition(state.isActive && !state.isTurnInProgress, "held by a background shell, no turn is there to stop")
+        state.turnStartTime = Date()
+        precondition(state.isTurnInProgress)
+
         print("ClaudeSessionChecks: all passed")
     }
 }
