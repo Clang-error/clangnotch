@@ -13,7 +13,7 @@ if [ "${1:-}" != "--all" ]; then
     export_folder=$(cd "$(mktemp -d)" && pwd -P)
     trap 'rm -rf "$export_folder"' EXIT
     tree=$export_folder/tree
-    git ls-files -z -- ClangNotch ClangNotchMobile/Sources tests tools \
+    git ls-files -z -- ClangNotch ClangNotchMobile tests tools \
         | git checkout-index -z --stdin --prefix="$tree/" || { echo "error: the staged files could not be read" >&2; exit 1; }
 fi
 
@@ -163,7 +163,7 @@ if [ "${1:-}" != "--all" ]; then
         python3 "$tree/tests/run_standalone_checks.py" --typecheck "$@" 2>"$export_folder/stderr" \
             || echo "tests/run_standalone_checks.py: $(tail -1 "$export_folder/stderr")"
     }
-    staged=$(git diff --cached --name-only --no-renames --diff-filter=AMD -- 'ClangNotch/*.swift' 'ClangNotchMobile/Sources/*.swift' \
+    staged=$(git diff --cached --name-only --no-renames --diff-filter=AMD -- 'ClangNotch/*.swift' 'ClangNotchMobile/*.swift' \
         'tests/*.swift' tests/run_standalone_checks.py)
     report error 'A stand-alone check no longer compiles with this change: bring tests/ along, and commit every file they use (python3 tests/run_standalone_checks.py runs them).' \
         "$([ -n "$staged" ] && typecheck $staged | sed "s|$tree/||g")"
