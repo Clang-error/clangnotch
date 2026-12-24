@@ -63,10 +63,9 @@ enum SessionAppResolver {
         executable.contains("/acp-agents/codex-acp/")
     }
 
-    /// A live session keeps its rollout open, so false means its writer has exited.
-    static func isOpenByCodex(_ file: URL) -> Bool {
-        !output("/usr/sbin/lsof", ["-a", "-c", "codex", "-t", "--", file.path])
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// A live session keeps its rollout open, so none means its writer has exited.
+    static func codexWriters(of file: URL) -> [Date] {
+        codexOwners(of: file).compactMap(startDate(pid:))
     }
 
     // MARK: - Antigravity CLI and app

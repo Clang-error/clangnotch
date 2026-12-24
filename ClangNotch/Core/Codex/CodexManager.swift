@@ -422,8 +422,11 @@ final class CodexManager: ObservableObject {
         }
 
         let listed = Set(sessions.map(\.id))
-        sessions.filter { sessionWatchers[$0.id] == nil }.forEach(startWatchingSession)
+        let unwatched = sessions.filter { sessionWatchers[$0.id] == nil }
+        unwatched.forEach(startWatchingSession)
         sessionWatchers.keys.filter { !listed.contains($0) }.forEach { stopWatchingSession(id: $0) }
+        // Not at the next scan: a turn left open by a crash must not show as working until then.
+        if !unwatched.isEmpty { clearEndedSessions() }
     }
 
     /// Clears a running tool, open question or open turn left by a Codex process that has exited: those
@@ -433,6 +436,7 @@ final class CodexManager: ObservableObject {
         let quiet = sessionsToCheck(at: now)
         guard !quiet.isEmpty else { return }
         for session in quiet { endedCheckTimes[session.id] = now }
+        let turnStarts = turnReaders.compactMapValues(\.openTurnStart)
         // A mirrored file has no writer on this Mac: its host says whether Codex still runs there.
         let hostsWithCodex = Set(quiet.compactMap(\.remoteHost).filter(RemoteCodexManager.shared.codexRunning(on:)))
 
@@ -440,7 +444,7 @@ final class CodexManager: ObservableObject {
             let ended = await Task.detached(priority: .utility) {
                 quiet.filter { session in
                     if let host = session.remoteHost { return !hostsWithCodex.contains(host) }
-                    return !SessionAppResolver.isOpenByCodex(session.jsonlFile)
+                    return !CodexTurnReader.isWritten(by: SessionAppResolver.codexWriters(of: session.jsonlFile), turnStart: turnStarts[session.id])
                 }
             }.value
             for session in ended { clearEnded(session.id) }
@@ -477,7 +481,7 @@ final class CodexManager: ObservableObject {
     /// Codex can think for longer than the silence timeout; the process that writes the rollout says
     /// whether it still does. A mirrored rollout has none on this Mac.
     private func hasOpenTurn(_ sessionId: String) -> Bool {
-        turnReaders[sessionId]?.isTurnOpen == true && !isRemote(sessionId)
+        turnReaders[sessionId]?.openTurnStart != nil && !isRemote(sessionId)
     }
 
     private func isRemote(_ sessionId: String) -> Bool {
@@ -990,18 +994,26 @@ final class CodexManager: ObservableObject {
         func listsShells(_ line: String) -> Bool {
             if case .shells(_, full: true)? = CodexRecord.shells(line: line)?.kind { true } else { false }
         }
+        func marksTurn(_ line: String) -> Bool {
+            ["\"task_started\"", "\"task_complete\"", "\"turn_aborted\""].contains(where: line.contains)
+        }
         // One long output or a run of side records can fill the first window, and the list of
-        // running shells is often further back.
+        // running shells or the turn's start is often further back.
         var recent = history.lines
         var sawWork = recent.contains(where: showsWork)
         var sawShells = isRemote(sessionId) || recent.contains(where: listsShells)
-        for (read, bytes) in zip(windows, windows.dropFirst()) where end ?? .max > read && !(sawWork && sawShells) {
+        var sawTurn = isRemote(sessionId) || recent.contains(where: marksTurn)
+        for (read, bytes) in zip(windows, windows.dropFirst()) where end ?? .max > read && !(sawWork && sawShells && sawTurn) {
             guard let wider = SessionFileTail.lastLines(of: file, before: end, bytes: bytes, keep: .max) else { break }
             history = wider
             sawShells = sawShells || wider.lines.contains(where: listsShells)
-            if !sawWork {
-                recent = wider.lines
-                sawWork = recent.contains(where: showsWork)
+            if !sawWork || !sawTurn {
+                let hasTurn = wider.lines.contains(where: marksTurn)
+                if !sawWork || hasTurn {
+                    recent = wider.lines
+                    sawWork = recent.contains(where: showsWork)
+                }
+                sawTurn = sawTurn || hasTurn
             }
         }
         isLoadingHistoryBySession[sessionId] = true
@@ -1018,7 +1030,7 @@ final class CodexManager: ObservableObject {
             let isLive = modified.map { Date().timeIntervalSince($0) < 300 } == true
                 && sessionState.lastUpdateTime.map { Date().timeIntervalSince($0) < 300 } == true
             EventLog.note("codex", "\(EventLog.session(sessionId)) watched, \(isLive ? "live" : "old") history")
-            if !isLive {
+            if !isLive, !hasOpenTurn(sessionId) {
                 sessionState.activeTools.removeAll()
                 sessionState.isTurnInProgress = false
                 sessionState.isThinking = false

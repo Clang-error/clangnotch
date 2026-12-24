@@ -219,8 +219,14 @@ struct CodexTurnReader {
     /// What `task_started` or a turn's end last said, and when: only `task_started` opens a turn
     /// from then on. nil in an older rollout, which has none: there any work opens one.
     private var turnMark: (isOpen: Bool, at: Date)?
-    /// `task_started` was read, and no end of it yet.
-    var isTurnOpen: Bool { turnMark?.isOpen == true }
+    /// When the turn whose `task_started` was read, and no end of it yet, began.
+    var openTurnStart: Date? { turnMark.flatMap { $0.isOpen ? $0.at : nil } }
+
+    /// `writers`: when each process that holds the rollout started. One that resumed the thread after a
+    /// crash holds it too, but doesn't go on with the turn that was running.
+    static func isWritten(by writers: [Date], turnStart: Date?) -> Bool {
+        writers.contains { writer in turnStart.map { writer <= $0 } ?? true }
+    }
     private var countedTotal: Int?
     /// Shells the rollout calls running, by when it first said so. One whose Codex died is never
     /// said to have ended, so the process table has the last word (`forgetShells`).

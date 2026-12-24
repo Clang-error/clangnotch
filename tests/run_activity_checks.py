@@ -890,6 +890,36 @@ swift += '''}
             let wrote = thinking(for: 5)
             wrote.clearEnded("s")
             precondition(wrote.sessionStates["s"]?.isActive == true, "One that wrote during the look goes on")
+            let start = Date()
+            let (before, after) = (start.addingTimeInterval(-60), start.addingTimeInterval(60))
+            precondition(CodexTurnReader.isWritten(by: [before], turnStart: start) && !CodexTurnReader.isWritten(by: [], turnStart: nil))
+            precondition(!CodexTurnReader.isWritten(by: [after], turnStart: start), "One that resumed the thread after a crash doesn't run the dead turn")
+            precondition(CodexTurnReader.isWritten(by: [after, before], turnStart: start) && CodexTurnReader.isWritten(by: [after], turnStart: nil))
+
+            // Read at launch, ten minutes into a silence.
+            func launched(padding: Int, ended: Bool = false, remote: Bool = false) throws -> CodexFixture {
+                func line(_ minutes: Double, _ payload: String, _ type: String = "event_msg") -> String {
+                    #"{"timestamp":""# + ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -minutes * 60)) + #"","type":""# + type + #"","payload":"# + payload + "}\\n"
+                }
+                var text = line(12, #"{"type":"task_started"}"#)
+                for _ in 0..<padding { text += line(11, #"{"type":"token_count","note":""# + String(repeating: "x", count: 1000) + #""}"#) }
+                text += line(10, #"{"type":"reasoning"}"#, "response_item")
+                if ended { text += line(10, #"{"type":"task_complete"}"#) }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("rollout-" + UUID().uuidString + ".jsonl")
+                try Data(text.utf8).write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let fixture = CodexFixture()
+                if remote { fixture.remoteIds = ["s"] }
+                fixture.loadRecentHistoryForSession(from: file, sessionId: "s")
+                return fixture
+            }
+            for padding in [0, 90, 600] {
+                let open = try launched(padding: padding)
+                precondition(open.state.isActive && open.turnReaders["s"]?.openTurnStart != nil, "An open turn is kept at launch, \\(padding) KB after its start")
+            }
+            let (ended, hosted) = (try launched(padding: 0, ended: true), try launched(padding: 0, remote: true))
+            precondition(!ended.state.isActive && !hosted.state.isActive,
+                         "One that ended, or a host's, isn't")
             let far = thinking(for: 301, remote: true)
             precondition(!far.state.isActive, "A host's rollout has no writer here: the timeout ends it")
         }
@@ -1013,12 +1043,15 @@ swift += '''}
         discovery.scanForSessions()
         precondition(discovery.availableSessions.contains { $0.id == "opened-old" }, "A longer keep time lists a session that went quiet an hour ago")
         UserDefaults.standard.removeObject(forKey: SessionRetention.minutesKey)
+        // Its turn never ended: it goes once no Codex is found to hold it.
+        discovery.clearEnded("opened-old")
         discovery.scanForSessions()
         precondition(!discovery.availableSessions.contains { $0.id == "opened-old" }, "The default five minutes drops it again")
         UserDefaults.standard.set("Terminal:/x#y\\nopened-old", forKey: SessionRetention.pinnedKey)
         discovery.scanForSessions()
         precondition(discovery.availableSessions.contains { $0.id == "opened-old" }, "A pinned session stays whatever the time")
         UserDefaults.standard.removeObject(forKey: SessionRetention.pinnedKey)
+        discovery.clearEnded("opened-old")
         discovery.scanForSessions()
         precondition(!discovery.availableSessions.contains { $0.id == "opened-old" }, "Unpinned, it goes")
         let retained = discovery.availableSessions.first { $0.id == "real" }!
