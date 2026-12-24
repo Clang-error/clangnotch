@@ -228,6 +228,8 @@ enum SimplifiedChinese {
         "Copy dropdown shape": "复制下拉面板形状",
         "Copy output": "复制输出",
         "Copy the command that resumes it": "复制恢复会话的命令",
+        "Couldn't change the energy mode": "无法更改能耗模式",
+        "Couldn't change the volume": "无法更改音量",
         "Couldn't check. Check your connection.": "无法检查更新。请检查网络连接。",
         "Couldn't confirm the disconnect. Try again.": "无法确认是否已断开连接。请重试。",
         "Couldn't connect to the iPad. Check its power and Wi-Fi, then try again.": "无法连接到 iPad。请检查其电源和 Wi-Fi，然后重试。",
