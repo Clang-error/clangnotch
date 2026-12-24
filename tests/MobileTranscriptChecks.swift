@@ -127,8 +127,14 @@ struct MobileTranscriptChecks {
         precondition(whole.items[0].changes?.count == MobileFileChanges.maxFiles && whole.items[0].changes?.last?.addedLines == 80, "the last ones keep their counts")
         precondition(try! MobileWire.encoder.encode(whole).count < 1 << 20, "under the phone's reply, escapes and all")
 
-        let many = page((0..<400).map { use("Write", ["file_path": "/work/app/f\($0)", "content": huge], id: "t\($0)") })
+        // Each edit just past what is sent of one: the page fills up long before `scanLimit`.
+        let full = String(repeating: String(repeating: "가", count: MobileFileChanges.maxLineLength + 1) + "\n", count: MobileFileChanges.maxLines + 1)
+        let many = page((0..<100).map { use("Write", ["file_path": "/work/app/f\($0)", "content": full], id: "t\($0)") })
         let size = try! MobileWire.encoder.encode(many).count
-        precondition(many.before != nil && size < 700_000 && !many.items.isEmpty, "a page of many edits stops in time: \(size)")
+        precondition(many.before != nil && size < 700_000 && many.items.count > 2, "a page of many edits stops in time: \(size)")
+
+        // 15 MB each, so the second one passes `scanLimit`. Every run writes this file: keep it to two.
+        let long = page((0..<2).map { use("Write", ["file_path": "/work/app/f\($0)", "content": huge], id: "t\($0)") })
+        precondition(long.before != nil && long.items.count == 1, "a page of huge edits stops reading: \(long.items.count)")
     }
 }
