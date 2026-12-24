@@ -16,7 +16,12 @@ struct ClaudeContextWindowChecks {
 
         let app = ClaudeSession(ideName: "Terminal", folder: "/w", conversation: "app")
         precondition(window(app) == 1_000_000 && windows.byModel == ["claude-opus-5-6": 1_000_000], "one without a status line goes by its model")
+        let before = windows
         windows.note(200_000, conversation: "small", model: "claude-opus-5-6")
+        windows.note(1_000_000, conversation: "large", model: "Claude-Opus-5-6[1m]")
+        precondition(windows == before, "two sessions repeating their own windows change nothing")
+        windows.note(200_000, conversation: "large", model: "claude-opus-5-6")
+        precondition(window(large) == 200_000 && window(app) == 200_000, "a model changed in a session counts")
         precondition(window(app, used: 300_000) == 1_000_000, "not by a window it has outgrown")
         precondition(window(app, used: 10, model: "") == 200_000, "nothing known")
         print("ClaudeContextWindowChecks: all passed")
