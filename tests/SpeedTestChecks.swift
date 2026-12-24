@@ -63,8 +63,6 @@ struct SpeedTestChecks {
 
         let most = metered.downloadBytes + SpeedTestBudget.uploadProbeBytes + metered.uploadBytes(probedMbps: 10_000)
         precondition(most < 40_000_000, "a test on a hotspot may take \(most) bytes")
-        precondition(Double(metered.downloadBytes) * 8 / 600_000_000 > SpeedProbe.shortestDownload,
-                     "a 600 Mbps hotspot would end the download too soon to measure")
         precondition(metered.uploadBytes(probedMbps: 0.1) == SpeedTestBudget.uploadProbeBytes)
         precondition(SpeedTestBudget.full.uploadBytes(probedMbps: 40) == 30_000_000)
     }
@@ -81,6 +79,10 @@ struct SpeedTestChecks {
         precondition(whole ?? 0 > 0)
         let cut = await download(status: 200, chunks: 100, cap: 3)
         precondition(cut ?? 0 > 0, "The time cap is a download's normal end")
+        let short = await download(status: 200, chunks: 2)
+        precondition(short ?? 0 > 0, "A whole body counts however fast it came")
+        let cutShort = await download(status: 200, chunks: 100, cap: 0.25)
+        precondition(cutShort == nil, "A moment of a longer one is no measurement")
         let refused = await download(status: 403)
         precondition(refused == nil)
         print("SpeedTestChecks passed")

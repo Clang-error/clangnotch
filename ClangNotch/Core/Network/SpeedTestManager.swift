@@ -16,8 +16,7 @@ struct SpeedTestBudget: Equatable {
 
     /// `__down` rejects a byte count of 100 MB or more with a 403, so this asks for just under it.
     static let full = SpeedTestBudget(downloadBytes: 99_000_000, downloadCap: 8, uploadSeconds: 6, uploadMaxBytes: 64 * 1024 * 1024)
-    /// For a data allowance. A download shorter than `SpeedProbe.shortestDownload` is no
-    /// measurement, so its bytes still have to last that long on a fast 5G link.
+    /// For a data allowance.
     static let metered = SpeedTestBudget(downloadBytes: 25_000_000, downloadCap: 4, uploadSeconds: 3, uploadMaxBytes: 10 * 1024 * 1024)
 
     static func pick(hotspot: Bool, expensive: Bool) -> SpeedTestBudget { hotspot || expensive ? .metered : .full }
@@ -224,7 +223,8 @@ final class SpeedTestManager: ObservableObject {
 /// One timed transfer. The counters are only touched on URLSession's single-width delegate
 /// queue; the lock guards what `stop()` reaches from the cancelling side.
 final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    static let shortestDownload: TimeInterval = 0.3
+    /// For a transfer cut off on the way; one whose whole body came is measured however short.
+    private static let shortestCut: TimeInterval = 0.3
     private let onProgress: @Sendable (Double) -> Void
     private let lock = NSLock()
     private var session: URLSession!
@@ -341,7 +341,7 @@ final class SpeedProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let elapsed = (endsAtCompletion ? CFAbsoluteTimeGetCurrent() : lastByteAt) - startedAt
         let accepted = (task.response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
         let usable = accepted && startedAt > 0 && bytes > 0
-            && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > Self.shortestDownload)
+            && (endsAtCompletion ? (error == nil && elapsed > 0) : elapsed > (error == nil ? 0 : Self.shortestCut))
         let result: Double? = usable ? Double(bytes) * 8 / elapsed / 1_000_000 : nil
 
         let cont = continuation
