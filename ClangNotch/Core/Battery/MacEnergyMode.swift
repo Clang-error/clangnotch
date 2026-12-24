@@ -37,6 +37,11 @@ enum MacEnergyMode: Equatable {
         return nil
     }
 
+    /// A refusal counts only while the Mac isn't in the asked mode; `now` is nil when it couldn't be read.
+    static func changeFailed(to wanted: MacEnergyMode, accepted: Bool, now: MacEnergyMode?) -> Bool {
+        !accepted && now != wanted
+    }
+
     /// Runs `pmset -g` (about 10 ms): call it off the main thread.
     static func read() -> MacEnergyMode? {
         let process = Process()

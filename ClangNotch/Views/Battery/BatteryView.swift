@@ -471,6 +471,12 @@ private struct MacEnergyRow: View {
             }
             .font(.system(size: 11.5))
             .lineLimit(1)
+            if manager.macEnergyChangeFailed {
+                Text(L("에너지 모드를 바꾸지 못함", "Couldn't change the energy mode"))
+                    .font(.system(size: 11))
+                    .foregroundColor(NotchPalette.danger)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             if manager.macEnergyCapabilities != nil, manager.energyHelper != .installed {
                 Button { manager.installEnergyHelper() } label: {
                     Text(manager.energyHelper == .needsApproval

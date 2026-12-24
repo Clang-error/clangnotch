@@ -41,6 +41,7 @@ final class BatteryManager: ObservableObject {
     @Published private(set) var macEnergyCapabilities: MacEnergyMode.Capabilities?
     @Published private(set) var macPower: MacPower?
     @Published private(set) var macEnergyChanging: MacEnergyMode?
+    @Published private(set) var macEnergyChangeFailed = false
     @Published private(set) var energyHelper: EnergyHelper.State = .notInstalled
     private var powerInTimer: Timer?
     private var smc: SMCReader?
@@ -256,7 +257,10 @@ final class BatteryManager: ObservableObject {
             let mode = MacEnergyMode.read()
             let watts = (IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any])?[kIOPSPowerAdapterWattsKey] as? Int
             await MainActor.run {
-                if self.macEnergyMode != mode { self.macEnergyMode = mode }
+                if self.macEnergyMode != mode {
+                    self.macEnergyMode = mode
+                    self.macEnergyChangeFailed = false
+                }
                 if self.macAdapterWatts != watts { self.macAdapterWatts = watts }
             }
         }
@@ -283,6 +287,7 @@ final class BatteryManager: ObservableObject {
         powerInTimer?.invalidate()
         powerInTimer = nil
         smc = nil
+        macEnergyChangeFailed = false
         guard on, !DemoMode.isActive, let smc = SMCReader() else { macPower = nil; return }
         self.smc = smc
         energyHelper = EnergyHelper.state
@@ -319,11 +324,15 @@ final class BatteryManager: ObservableObject {
         guard energyHelper == .installed, macEnergyChanging == nil, mode != macEnergyMode,
               let capabilities = macEnergyCapabilities else { return }
         macEnergyChanging = mode
+        macEnergyChangeFailed = false
         Task.detached(priority: .userInitiated) {
-            _ = EnergyHelper.set(mode, capabilities)
+            let accepted = EnergyHelper.set(mode, capabilities)
             let now = MacEnergyMode.read()
+            let helper = EnergyHelper.state
             await MainActor.run {
                 self.macEnergyChanging = nil
+                self.macEnergyChangeFailed = MacEnergyMode.changeFailed(to: mode, accepted: accepted, now: now)
+                if self.energyHelper != helper { self.energyHelper = helper }
                 if self.macEnergyMode != now { self.macEnergyMode = now }
             }
         }
