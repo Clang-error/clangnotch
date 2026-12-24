@@ -178,6 +178,26 @@ struct GeminiInjectionChecks {
         expect(waiting.next(for: "A", at: .agy(here, isFree: true), now: now) == .nothing && waiting.messages(of: "A").count == 1, "one in doubt is shown, never typed again")
         expect(waiting.next(for: "B", at: .agy(here, isFree: true), now: now) == .nothing, "none waits")
 
+        // Photos are kept for a day, and one can wait longer.
+        for (taker, reach) in [(GeminiWaiting.Taker.agy(here), GeminiWaiting.Reach.agy), (.app(turn: now), .app(turn: nil)), (.app(turn: now), .app(turn: now))] {
+            var aged = GeminiWaiting()
+            _ = aged.add(.init(id: "1", text: "see /p/1.jpg", photos: ["/p/1.jpg"], taker: taker), to: "A")
+            aged.observe("A", at: .closed)
+            let sendNow = MobileQueueRequest(session: "gemini:A", requestID: "r", action: "now", items: ["1"], text: nil)
+            expect(aged.act(sendNow, of: "A", reach: reach, photoExists: { _ in false }) == .reply(.init(.refused, .photo)), "\(reach): refused before any of it goes")
+            expect(aged.messages(of: "A").map(\.state) == [.held], "\(reach): and still there")
+            _ = aged.change("1", of: "A", to: "without it")
+            let isNeeded = if case .agy = reach { true } else { false }
+            expect((aged.act(sendNow, of: "A", reach: reach, photoExists: { _ in false }) == .reply(.init(.refused, .photo))) == isNeeded, "\(reach): the app needs only those its text names")
+        }
+        var dated = GeminiWaiting()
+        _ = dated.add(.init(id: "1", text: "x", photos: ["/p/1.jpg"], taker: .agy(here)), to: "A")
+        expect(dated.next(for: "A", at: .agy(here, isFree: false), now: now, photoExists: { _ in false }) == .later && dated.messages(of: "A").map(\.state) == [nil], "agy works")
+        expect(dated.next(for: "A", at: .agy(here, isFree: true), now: now, photoExists: { _ in false }) == .later && dated.conversationsForAgy.isEmpty, "held, never half-typed")
+
+        let day: TimeInterval = 86_400
+        expect(dated.listingTime(of: "A", keep: 300) == day && dated.listingTime(of: "A", keep: 2 * day) == 2 * day && dated.listingTime(of: "B", keep: 300) == 300, "listed for a day, not for ever")
+
         // Refused over and over, a draft in the box: further apart each time, up to a minute.
         var refused = queue("1"), at = now, gaps: [TimeInterval] = []
         for _ in 0..<7 {

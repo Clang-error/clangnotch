@@ -830,9 +830,8 @@ final class GeminiManager: ObservableObject {
                 guard let modified = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 else { continue }
                 let working = turns.states[id]?.isTurnInProgress == true
-                // The phone takes a waiting message back from its session.
-                let isAwaited = MobilePrompts.shared.waitingTranscript("gemini:" + id) != nil
-                guard working || isAwaited || pinned.contains(id) || now.timeIntervalSince(modified) < keep else { continue }
+                guard working || pinned.contains(id)
+                        || now.timeIntervalSince(modified) < MobilePrompts.shared.listingTime(ofGemini: id, keep: keep) else { continue }
                 candidates.append(Candidate(id: id, host: host, transcript: transcript, modified: modified))
             }
         }

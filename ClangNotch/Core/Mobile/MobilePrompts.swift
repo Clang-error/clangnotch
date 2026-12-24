@@ -83,6 +83,11 @@ final class MobilePrompts: ObservableObject {
         session.hasPrefix("gemini:") ? geminiWaiting.transcript(of: String(session.dropFirst("gemini:".count))) : nil
     }
 
+    /// How long the notch keeps a Gemini conversation listed, where `keep` is the setting's time.
+    func listingTime(ofGemini conversation: String, keep: TimeInterval) -> TimeInterval {
+        geminiWaiting.listingTime(of: conversation, keep: keep)
+    }
+
     private enum Route: Sendable {
         case claude(conversation: String, transcript: URL)
         case codex(thread: String, screen: SessionAppResolver.CodexScreen, untied: [String])
@@ -269,8 +274,7 @@ final class MobilePrompts: ObservableObject {
         if !raw.isEmpty, let refusal = PromptText.refusal(raw) { return .init(.refused, refusal) }
         guard Self.session(of: request.target) == itself else { return .init(.refused, .changed) }
         let text = inlinePhotos ? Self.withPhotos(raw, photos: photos) : raw
-        let keptPhotos = inlinePhotos ? [] : photos
-        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: keptPhotos, device: device, transcript: transcript, taker: taker), to: conversation) else { return .init(.refused, .busy) }
+        guard geminiWaiting.add(.init(id: request.requestID, text: text, photos: photos, device: device, transcript: transcript, taker: taker), to: conversation) else { return .init(.refused, .busy) }
         typeWaiting()
         return .init(.queued)
     }
@@ -657,7 +661,7 @@ final class MobilePrompts: ObservableObject {
         var stop: [String: Any] = [:]
         let reply = AgyPromptTyper(
             standing: {
-                guard let now = GeminiTerminals.of(conversation), now.pid == terminal.pid, now.born == terminal.born else { return .blocked(.unavailable) }
+                guard let now = GeminiTerminals.of(conversation), now.opening == terminal.opening else { return .blocked(.unavailable) }
                 guard !now.toolConfirmationPending else { return .blocked(.asking) }
                 return .ready(delivery == nil ? place(conversation, now, after: lastStep(transcript), secret: secret)
                               : itself(conversation, now, secret: secret))

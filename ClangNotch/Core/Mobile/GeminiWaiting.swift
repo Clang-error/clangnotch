@@ -7,6 +7,7 @@ struct GeminiWaiting {
     struct Message: Equatable {
         let id: String
         var text: String
+        /// Files kept for a day. The app's are named in the text as well.
         var photos: [String] = []
         var device: UUID?
         /// Finds the conversation again once no list has it.
@@ -23,6 +24,12 @@ struct GeminiWaiting {
 
         var state: MobileQueue.Item.State? { handed?.isInDoubt == true ? .doubt : handed == nil && isHeld ? .held : nil }
         fileprivate var goesByItself: Bool { handed == nil && !isHeld }
+
+        /// False when a file it needs is gone; one edited out of the app's text isn't needed.
+        func hasPhotos(_ exists: (String) -> Bool) -> Bool {
+            let isInText = if case .app = taker { true } else { false }
+            return photos.allSatisfy { exists($0) || isInText && !text.contains($0) }
+        }
     }
 
     enum Taker: Equatable {
@@ -53,6 +60,12 @@ struct GeminiWaiting {
     }
 
     func transcript(of conversation: String) -> URL? { messages(of: conversation).lazy.compactMap(\.transcript).first }
+
+    /// The phone takes a message back from its session, so the notch lists that for a day at least. Later
+    /// the phone still finds it by `transcript(of:)`.
+    func listingTime(of conversation: String, keep: TimeInterval) -> TimeInterval {
+        messages(of: conversation).isEmpty ? keep : max(keep, 24 * 60 * 60)
+    }
 
     func messages(of conversation: String) -> [Message] { messages[conversation] ?? [] }
 
@@ -96,6 +109,11 @@ struct GeminiWaiting {
             guard let message = messages[conversation]?[index], message.handed == nil else { continue }
             if message.taker == nil || message.taker != taker { messages[conversation]?[index].isHeld = true }
         }
+    }
+
+    mutating func hold(_ id: String, of conversation: String) {
+        guard let index = waiting(id, in: conversation) else { return }
+        messages[conversation]?[index].isHeld = true
     }
 
     /// The person sends it into the turn that runs.

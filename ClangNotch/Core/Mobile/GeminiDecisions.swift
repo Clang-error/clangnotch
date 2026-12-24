@@ -21,7 +21,8 @@ extension GeminiWaiting {
     enum Reach { case agy, app(turn: Date?), nothing }
 
     /// The phone's word on one of them.
-    mutating func act(_ request: MobileQueueRequest, of conversation: String, reach: Reach) -> Act {
+    mutating func act(_ request: MobileQueueRequest, of conversation: String, reach: Reach,
+                      photoExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> Act {
         guard request.items.count == 1, let item = request.items.first,
               let action = MobileQueueRequest.Action(rawValue: request.action) else { return .reply(.init(.refused, .unavailable)) }
         guard let message = messages(of: conversation).first(where: { $0.id == item }) else { return .reply(.init(.refused, .gone)) }
@@ -43,6 +44,7 @@ extension GeminiWaiting {
             return .reply(change(item, of: conversation, to: text) ? .init(.done) : .init(.refused, .gone))
         case .now:
             guard message.handed == nil else { return .reply(.init(.refused, .gone)) }
+            guard message.hasPhotos(photoExists) else { return .reply(.init(.refused, .photo)) }
             switch reach {
             case .agy: return .send(item)
             case .app(turn: nil) where message.isHeld: return .send(item)
@@ -75,11 +77,18 @@ extension GeminiWaiting {
     enum Next: Equatable { case nothing, later, type(String) }
 
     /// What to do for a conversation at one of the looks that go on while a message waits for its agy.
-    mutating func next(for conversation: String, at place: Place, now: Date) -> Next {
+    /// One whose photos are gone is held: Send Now says why.
+    mutating func next(for conversation: String, at place: Place, now: Date,
+                       photoExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> Next {
         observe(conversation, at: place)
         guard case .agy(_, let isFree) = place,
               let first = messages(of: conversation).first(where: { $0.handed == nil && !$0.isHeld }) else { return .nothing }
-        return isFree && first.notBefore <= now ? .type(first.id) : .later
+        guard isFree, first.notBefore <= now else { return .later }
+        guard first.hasPhotos(photoExists) else {
+            hold(first.id, of: conversation)
+            return .later
+        }
+        return .type(first.id)
     }
 
     /// What sending one came to. `step`: the transcript's last before it. `isTold`: the phone hears the
