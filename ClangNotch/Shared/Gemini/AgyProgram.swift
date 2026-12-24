@@ -22,6 +22,11 @@ enum AgyProgram {
         processNames.contains((path as NSString).lastPathComponent) && !path.contains(".app/")
     }
 
+    /// `name` counts only without a path, and is never enough to end a process.
+    static func isCLI(executable path: String?, name: String?) -> Bool {
+        path.map(isCLI(executable:)) ?? name.map(processNames.contains) ?? false
+    }
+
     /// One ClangNotch started to read the limits: no one else's agy writes to that log.
     static func isFetch(executable path: String, arguments: [String], log: String) -> Bool {
         isCLI(executable: path) && zip(arguments, arguments.dropFirst()).contains { $0 == "--log-file" && $1 == log }

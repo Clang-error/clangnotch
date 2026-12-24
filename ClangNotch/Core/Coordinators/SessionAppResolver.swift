@@ -82,9 +82,9 @@ enum SessionAppResolver {
     /// app's, so for the app it only says whether the app is still open.
     private static func lsofName(_ host: GeminiHost) -> String { host == .cli ? AgyProgram.lsofName : "language_server" }
 
-    /// Every agy that runs.
+    /// Every agy that runs, to list. By name for one with no path left: it replaced its own file.
     static func agyProcessIDs() -> [pid_t] {
-        processIDs { executablePath(pid: $0).map(AgyProgram.isCLI(executable:)) == true }
+        processIDs { AgyProgram.isCLI(executable: executablePath(pid: $0), name: processName(pid: $0)) }
     }
 
     /// The process running a conversation holds `presence/<conversation id>.lock` open while it
@@ -581,10 +581,12 @@ enum SessionAppResolver {
     }
 
     static func processIDs(named name: String) -> [pid_t] {
-        processIDs { pid in
-            var buffer = [CChar](repeating: 0, count: 64)
-            return proc_name(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == name
-        }
+        processIDs { processName(pid: $0) == name }
+    }
+
+    private static func processName(pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 64)
+        return proc_name(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
     }
 
     private static func processIDs(where isWanted: (pid_t) -> Bool) -> [pid_t] {

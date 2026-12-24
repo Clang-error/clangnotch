@@ -395,6 +395,10 @@ struct GeminiChecks {
                      "\(app)/Resources/bin/antigravity", "\(app)/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper", "/bin/bash"] {
             precondition(!AgyProgram.isCLI(executable: path), "\(path) is not the CLI")
         }
+        for (path, name, isCLI) in [(nil, "agy", true), (nil, "antigravity", true), (nil, "Antigravity", false), (nil, "agy-desktop-helper", false),
+                                    (nil, nil, false), ("\(app)/Resources/bin/antigravity", "antigravity", false), (cask, nil, true)] as [(String?, String?, Bool)] {
+            precondition(AgyProgram.isCLI(executable: path, name: name) == isCLI, "\(path ?? "no path"), named \(name ?? "nothing")")
+        }
         let ours = ["agy"] + GeminiStatusLine.fetchArguments(socket: "/s", log: "/c/agy.log")
         func fetch(_ path: String, _ arguments: [String]) -> Bool { AgyProgram.isFetch(executable: path, arguments: arguments, log: "/c/agy.log") }
         precondition(fetch(cask, ours) && fetch("/Users/me/.local/bin/agy", ours), "Our own fetch, either way it was installed")
