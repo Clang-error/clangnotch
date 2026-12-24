@@ -151,6 +151,12 @@ for i in sorted(items - rows): print("no row marked: " + i)
 PY
 )"
 
+if [ "${1:-}" != "--all" ]; then
+    # Nothing without a log, which a Claude Code hook writes (tools/session-edits.py).
+    report error 'Another Claude session edited these files and has not committed them. Commit only what is yours, or, when its edits belong in this commit too: ALLOW_OTHER_EDITS=1 git commit …' \
+        "$(python3 tools/session-edits.py check)"
+fi
+
 # Staged files only: --all is followed by the checks themselves (tools/release.sh).
 if [ "${1:-}" != "--all" ]; then
     typecheck() {
