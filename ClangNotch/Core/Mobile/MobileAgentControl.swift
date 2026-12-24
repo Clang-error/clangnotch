@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 
 /// What a phone does to the agents on this Mac beyond messages: the terminals open without a session
-/// row, a turn stopped, a background shell read and stopped. Everything is looked up here by the ids
-/// the phone was given: no path, pid or key comes from it.
+/// row, a turn stopped (a security alert's 세션 중단 too), a background shell read and stopped.
+/// Everything is looked up here by the ids the phone was given: no path, pid or key comes from it.
 @MainActor
 final class MobileAgentControl {
     static let shared = MobileAgentControl()
@@ -92,8 +92,19 @@ final class MobileAgentControl {
     /// One Esc into the agent's own terminal, and `ok` only once its turn is seen to be over. Never a
     /// Ctrl+C or a signal: those can end the agent itself.
     func stopTurn(sessionID: String) async -> MobileStopSessionReply {
-        let refusal = await stop(sessionID)
+        // Asked again meanwhile, it is the same stop: another Esc after the turn opens a menu.
+        let stopping = stops[sessionID] ?? Task { await stop(sessionID) }
+        stops[sessionID] = stopping
+        let refusal = await stopping.value
+        stops[sessionID] = nil
         return MobileStopSessionReply(ok: refusal == nil, reason: refusal?.rawValue)
+    }
+
+    private var stops: [String: Task<Refusal?, Never>] = [:]
+
+    /// Whether an agent's process runs in a terminal its keys can reach.
+    func reaches(_ pid: pid_t?) -> Bool {
+        MobilePrompts.shared.isOn && pid.map { TerminalHelper.record(ofPID: $0) != nil } == true
     }
 
     private func stop(_ sessionID: String) async -> Refusal? {

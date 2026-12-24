@@ -696,26 +696,10 @@ final class GeminiManager: ObservableObject {
         resolveTerminal(sessionId, host: host(of: sessionId), thenOpen: true)
     }
 
-    /// Only Gemini CLI (`agy`) owns a dedicated process per conversation; the IDE app shares
-    /// `language_server` across sessions so it must never be interrupted via SIGINT.
+    /// Only agy: the app has no terminal, and one process for all its conversations.
     func canInterrupt(sessionId: String) -> Bool {
-        guard host(of: sessionId) == .cli, let pid = pids[sessionId], pid > 1 else { return false }
-        return kill(pid, 0) == 0
-    }
-
-    @discardableResult
-    func interruptSession(id sessionId: String) async -> Bool {
-        guard canInterrupt(sessionId: sessionId), let pid = pids[sessionId] else { return false }
-        guard TerminalHelper.record(ofPID: pid) == nil else {
-            let ok = await Task.detached(priority: .userInitiated) {
-                TerminalLink.to(pid: pid).map { HelperPrompt($0).interruptAgy() } ?? false
-            }.value
-            debugLog("Sent Esc to Gemini CLI session \(sessionId) pid=\(pid) ok=\(ok)")
-            return ok
-        }
-        let ok = kill(pid, SIGINT) == 0
-        debugLog("Sent SIGINT to Gemini CLI session \(sessionId) pid=\(pid) ok=\(ok)")
-        return ok
+        host(of: sessionId) == .cli && turns.states[sessionId]?.isTurnInProgress == true
+            && MobileAgentControl.shared.reaches(GeminiTerminals.of(sessionId)?.pid ?? pids[sessionId])
     }
 
     private static func extractGeminiAuditContent(args: [String: Any]) -> String? {

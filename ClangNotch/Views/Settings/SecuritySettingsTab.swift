@@ -291,7 +291,7 @@ private struct SecuritySupportMatrixView: View {
             columns: [L("사후 감시", "Audit"), L("서브에이전트", "Subagent"), L("실행 전 확인", "Pre-run"), L("세션 중단", "Stop")],
             rows: [
                 .init(name: "Claude Code CLI", marks: [true, true, true, true]),
-                .init(name: L("Claude Code 앱", "Claude Code app"), marks: [true, true, true, true]),
+                .init(name: L("Claude Code 앱", "Claude Code app"), marks: [true, true, true, false]),
                 .init(name: "Codex CLI", marks: [true, false, true, false]),
                 .init(name: L("Codex 앱", "Codex app"), marks: [true, false, true, false]),
                 .init(name: "Gemini CLI (agy)", marks: [true, true, false, true]),

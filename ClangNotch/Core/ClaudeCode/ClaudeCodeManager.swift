@@ -1512,15 +1512,7 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     func canInterrupt(sessionId: String) -> Bool {
-        cachedLiveProcessPid(for: sessionId) != nil
-    }
-
-    @discardableResult
-    func interruptSession(id sessionId: String) -> Bool {
-        guard let pid = cachedLiveProcessPid(for: sessionId) ?? liveProcessPid(for: sessionId) else { return false }
-        let ok = kill(pid, SIGINT) == 0
-        debugLog("Sent SIGINT to Claude session \(sessionId) pid=\(pid) ok=\(ok)")
-        return ok
+        sessionStates[sessionId]?.isActive == true && MobileAgentControl.shared.reaches(cachedLiveProcessPid(for: sessionId))
     }
 
     private func cachedLiveProcessPid(for sessionId: String) -> pid_t? {
@@ -1532,16 +1524,6 @@ final class ClaudeCodeManager: ObservableObject {
             return nil
         }
         return pid
-    }
-
-    private func liveProcessPid(for sessionId: String) -> pid_t? {
-        guard availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil else { return nil }
-        let conversation = sessionJSONLPaths[sessionId].map {
-            URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
-        } ?? sessionId
-        guard let record = liveSessionRecords()?[conversation], record.processPid > 1,
-              isProcessRunning(pid: record.processPid) else { return nil }
-        return pid_t(record.processPid)
     }
 
     // MARK: - Remote (SSH) Sessions

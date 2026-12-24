@@ -3904,11 +3904,11 @@ struct ClangNotchContentView: View {
         }
     }
 
+    /// Not seen to end, the session comes forward and the alert stays.
     private func interruptSecuritySession(_ alert: SecurityAuditCenter.Alert) {
-        switch alert.agent {
-        case .claude: if claudeCodeManager.interruptSession(id: alert.sessionId) { securitySessionInterrupted(alert) }
-        case .gemini: Task { if await geminiManager.interruptSession(id: alert.sessionId) { securitySessionInterrupted(alert) } }
-        case .codex: break
+        Task {
+            let reply = await MobileAgentControl.shared.stopTurn(sessionID: "\(mobileAgent(for: alert.agent).rawValue):\(alert.sessionId)")
+            if reply.ok { securitySessionInterrupted(alert) } else { focusSession(DoneFlash.Source(alert.agent), alert.sessionId) }
         }
     }
 

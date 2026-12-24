@@ -56,18 +56,6 @@ final class HelperPrompt: @unchecked Sendable {
         }, key: { self.write($0, holdsKeyboard: true) }, paste: paste).answer(questions, answers)
     }
 
-    /// Esc, which ends agy's turn. A Ctrl+C can end agy itself.
-    func interruptAgy() -> Bool {
-        // Refused after a key at the Mac: that one is counted by the next look.
-        for _ in 0..<3 {
-            guard let screen = link.screen() else { return false }
-            input = screen.input
-            if write("\u{1B}", holdsKeyboard: false) { return true }
-            if refusal == "lost" { return false }
-        }
-        return false
-    }
-
     func type(_ text: String) -> Bool { write(text, holdsKeyboard: true) }
 
     /// Nothing in `text` can end it: `PromptText` lets no escape through.

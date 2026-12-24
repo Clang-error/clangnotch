@@ -264,6 +264,21 @@ struct MobileAgentControlChecks {
         TerminalLink.onWrite = {}
         await expect(id, "unconfirmed", keys: [esc])
 
+        // Pressed twice, on the phone or on a security alert: one Esc.
+        TerminalLink.typed = []
+        TerminalLink.onWrite = { try! record("c", pid: getpid(), status: "idle", home) }
+        async let first = stop(id), second = stop(id)
+        let both = await [first, second]
+        precondition(both == ["ok", "ok"] && TerminalLink.typed == [esc], "\(both), \(TerminalLink.typed)")
+
+        let helper = home.appendingPathComponent("Library/Application Support/ClangNotch/Terminal/a.rec")
+        precondition(!control.reaches(getpid()) && !control.reaches(nil), "no helper, no stop button")
+        try write("kid=\(getpid())\nborn=\(TerminalHelper.started(getpid())!)\nowner=1\n", to: helper)
+        precondition(control.reaches(getpid()))
+        MobilePrompts.shared.isOn = false
+        precondition(!control.reaches(getpid()))
+        MobilePrompts.shared.isOn = true
+
         CodexManager.shared.availableSessions = [.init(id: "t", cwd: "/w")]
         await expect("codex:t", "unsupported")
 
