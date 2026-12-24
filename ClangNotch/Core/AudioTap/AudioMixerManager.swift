@@ -80,7 +80,12 @@ final class TapSession {
             return nil
         }
         leaveInputsClosed()
-        AudioDeviceStart(aggID, procID)
+        let started = AudioDeviceStart(aggID, procID)
+        guard started == noErr else {
+            AudioTap.log.error("ClangNotchMix: didn't start (\(started))")
+            stop()
+            return nil
+        }
     }
 
     /// On the realtime thread. The aggregate lists the output device's own inputs (an audio
@@ -330,7 +335,8 @@ final class AudioMixerManager: ObservableObject {
 
     /// Once now and once a second after the last sign: an app is listed before its sound runs.
     private func lookSoon() {
-        guard running, Self.looksSoon(watching: refreshInterval != nil, overBluetooth: Self.outputIsBluetooth) else { return }
+        // A tap that keeps failing may be a sign itself: those wait for the timer.
+        guard running, failedTaps.isEmpty, Self.looksSoon(watching: refreshInterval != nil, overBluetooth: Self.outputIsBluetooth) else { return }
         if lastLook == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { AudioMixerManager.shared.look() } }
         lastLook?.cancel()
         let last = DispatchWorkItem {
@@ -347,8 +353,20 @@ final class AudioMixerManager: ObservableObject {
     }
 
     private static var outputIsBluetooth: Bool {
-        defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-            .map { [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transportType($0)) } ?? false
+        defaultDevice(kAudioHardwarePropertyDefaultOutputDevice).map(isBluetooth) ?? false
+    }
+
+    nonisolated static func isBluetooth(_ device: AudioObjectID) -> Bool {
+        isBluetooth(transport: transportType(device)) {
+            AudioTap.objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList).map(transportType)
+        }
+    }
+
+    /// A Multi-Output Device is an aggregate: it is Bluetooth when a device in it is.
+    nonisolated static func isBluetooth(transport: UInt32, parts: () -> [UInt32]) -> Bool {
+        let bluetooth = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE]
+        return bluetooth.contains(transport)
+            || transport == kAudioDeviceTransportTypeAggregate && parts().contains(where: bluetooth.contains)
     }
 
     /// A new default device needs a listener of its own.
@@ -418,7 +436,7 @@ final class AudioMixerManager: ObservableObject {
     private func updateFault() {
         guard tabVisible else { return }
         let changed = apps.filter { callMode ? callMuted.contains($0.bundleID) : $0.gain < 0.99 }.map(\.pid)
-        let now = changed.isEmpty ? nil : VolumeFault.of(denied: AudioCapturePermission.isDenied,
+        let now = changed.isEmpty ? nil : VolumeFault.of(denied: AudioCapturePermission.isDeniedLately,
                                                          failed: !failedTaps.isDisjoint(with: changed))
         if fault != now { fault = now }
     }
@@ -489,6 +507,12 @@ final class AudioMixerManager: ObservableObject {
                 self.pendingCreations.remove(pid)
                 self.noteTap(pid, made: session != nil)
                 guard let session else { return }
+                guard uid == Self.defaultOutputUID() else {
+                    Task.detached(priority: .userInitiated) { session.stop() }
+                    // Over Bluetooth the timer's look makes the new one.
+                    if self.running, !Self.outputIsBluetooth { self.refresh() }
+                    return
+                }
                 guard let app = self.apps.first(where: { $0.pid == pid }) else {
                     Task.detached(priority: .userInitiated) { session.stop() }
                     return

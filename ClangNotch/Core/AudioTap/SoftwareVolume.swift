@@ -23,7 +23,7 @@ final class SoftwareVolume {
     /// What `session` was built for; a change means a new tap.
     private var sessionKey: String?
     private var building = false
-    /// A tap that couldn't be made isn't retried for the same setup.
+    /// A tap that couldn't be made isn't retried for the same setup until a volume key is pressed.
     private var failedKey: String?
     /// A C callback, not a listener block: a Swift closure is bridged to a new block on every
     /// call, so removing it matched nothing and each start added two more listeners.
@@ -99,14 +99,15 @@ final class SoftwareVolume {
         default:
             muted.toggle()
         }
+        failedKey = nil
         apply()
-        SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted, fault: fault)
+        SystemControlOSD.shared.showSoftwareVolume(level: level, muted: muted)
     }
 
-    /// The tap takes a moment, so a first failure is known only after the 조절창 is up (`apply`).
-    private var fault: VolumeFault? {
+    /// The tap takes a moment, so a failure is known only after the volume is on show (`apply`).
+    var fault: VolumeFault? {
         guard keyTarget != nil, multiplier < 0.99 else { return nil }
-        return .of(denied: AudioCapturePermission.isDenied, failed: session == nil && !building)
+        return .of(denied: AudioCapturePermission.isDeniedLately, failed: session == nil && !building)
     }
 
     /// The output this sets: nil while it has its own volume or 모니터 소리 줄이기 is off.
@@ -258,9 +259,7 @@ final class SoftwareVolume {
                     if let old { Task.detached(priority: .userInitiated) { old.stop() } }
                 }
                 shared.apply()
-                if fresh == nil, let fault = shared.fault, let uid = shared.keyTarget {
-                    SystemControlOSD.shared.softwareVolumeFailed(level: shared.levels[uid] ?? 1, muted: shared.muted, fault: fault)
-                }
+                SystemControlOSD.shared.softwareVolumeSettled()
             }
         }
     }

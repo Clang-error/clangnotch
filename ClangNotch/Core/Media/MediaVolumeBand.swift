@@ -59,6 +59,12 @@ final class MediaVolumeBand: ObservableObject {
         return true
     }
 
+    /// `SoftwareVolume`'s tap was made or not: the row on show takes that over.
+    func settled(_ new: SystemControlReading) {
+        guard let reading, reading.fault != new.fault else { return }
+        show(new, scheduling: !dragging)
+    }
+
     func hover(_ inside: Bool) {
         guard inside != hovering else { return }
         hovering = inside

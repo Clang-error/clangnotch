@@ -11,6 +11,15 @@ enum AudioCapturePermission {
     /// Turned down, as against not asked yet (2), which a tap would ask.
     static var isDenied: Bool { status == 1 }
 
+    /// `isDenied`, asked at most every 2 s: a slider being dragged wants it on every step.
+    @MainActor static var isDeniedLately: Bool {
+        if let lately, Date().timeIntervalSince(lately.at) < 2 { return lately.denied }
+        let denied = isDenied
+        lately = (denied, Date())
+        return denied
+    }
+    @MainActor private static var lately: (denied: Bool, at: Date)?
+
     /// 0 allowed, 1 turned down, 2 not asked yet; nil without the symbol.
     static var status: Int? { preflight?("kTCCServiceAudioCapture" as CFString, nil) }
 

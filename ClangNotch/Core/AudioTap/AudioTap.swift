@@ -84,9 +84,7 @@ final class AudioTap {
     /// Bluetooth and an app holds the microphone.
     @MainActor static var isSafe: Bool {
         guard let output = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return true }
-        let transport = AudioMixerManager.transportType(output)
-        let bluetooth = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
-        return !bluetooth || AudioMixerManager.micCapturingAppName() == nil
+        return !AudioMixerManager.isBluetooth(output) || AudioMixerManager.micCapturingAppName() == nil
     }
 
     static func property<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T,

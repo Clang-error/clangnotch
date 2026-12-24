@@ -730,10 +730,17 @@ struct MediaVolumeRow: View {
                         band.endDrag()
                     })
             }
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.system(size: 12, weight: .medium))
-                .symbolEffect(.bounce, value: band.maxBounce)
-                .frame(width: 22)
+            if let fault = reading.fault {
+                Text(fault.title)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(NotchPalette.danger)
+                    .fixedSize()
+            } else {
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .symbolEffect(.bounce, value: band.maxBounce)
+                    .frame(width: 22)
+            }
         }
         .foregroundStyle(.secondary)
         .animation(.easeOut(duration: 0.12), value: band.dragging)

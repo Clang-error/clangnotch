@@ -87,6 +87,12 @@ struct AudioMixerChecks {
         precondition(!AudioMixerManager.looksSoon(watching: true, overBluetooth: true),
                      "A copy started by a Bluetooth call's own sounds breaks its microphone")
 
+        let bluetooth = kAudioDeviceTransportTypeBluetooth, hdmi = kAudioDeviceTransportTypeHDMI
+        precondition(AudioMixerManager.isBluetooth(transport: bluetooth) { [] })
+        precondition(AudioMixerManager.isBluetooth(transport: kAudioDeviceTransportTypeAggregate) { [hdmi, bluetooth] }, "AirPods in a Multi-Output Device")
+        precondition(!AudioMixerManager.isBluetooth(transport: kAudioDeviceTransportTypeAggregate) { [hdmi] })
+        precondition(!AudioMixerManager.isBluetooth(transport: hdmi) { preconditionFailure("only an aggregate is asked for its parts") })
+
         precondition(VolumeFault.of(denied: false, failed: false) == nil)
         precondition(VolumeFault.of(denied: true, failed: false) == .noAccess, "A silent tap counts as made")
         precondition(VolumeFault.of(denied: true, failed: true) == .noAccess && VolumeFault.of(denied: false, failed: true) == .failed)

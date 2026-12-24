@@ -56,7 +56,7 @@ struct SystemControlOSDView: View {
         let icons = icons(for: reading.kind)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(reading.title)
+                Text(reading.fault?.title ?? reading.title)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 badge(reading)

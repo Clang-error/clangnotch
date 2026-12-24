@@ -12,6 +12,8 @@ struct SystemControlReading: Equatable {
     /// Battery of the Bluetooth headphones the sound goes to.
     var battery: Int? = nil
     var device: String? = nil
+    /// The output's own volume never has one, only `SoftwareVolume`'s.
+    var fault: VolumeFault? = nil
 }
 
 /// ClangNotch's own volume/brightness HUD ("조절창"), drawn below the menu bar in place of
@@ -88,16 +90,17 @@ final class SystemControlOSD: ObservableObject {
         show(reading, on: NSScreen.main, pollsSystem: true)
     }
 
-    func showSoftwareVolume(level: Double, muted: Bool, fault: VolumeFault?) {
-        show(Self.volumeReading(fraction: level, muted: muted, fault: fault), on: NSScreen.main)
+    func showSoftwareVolume(level: Double, muted: Bool) {
+        show(Self.softwareReading(level: level, muted: muted), on: NSScreen.main)
     }
 
-    /// Only for a 조절창 already up: a tap that fails with no key pressed puts none up.
-    func softwareVolumeFailed(level: Double, muted: Bool, fault: VolumeFault) {
-        guard shown, let reading, reading.kind != .brightness else { return }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-            self.reading = Self.volumeReading(fraction: level, muted: muted, fault: fault)
-        }
+    /// The tap was made or not: only a volume already on show changes, none comes up.
+    func softwareVolumeSettled() {
+        guard let software = SoftwareVolume.shared.current else { return }
+        let new = Self.softwareReading(level: software.level, muted: software.muted)
+        MediaVolumeBand.shared.settled(new)
+        guard shown, let reading, reading.kind != .brightness, reading.fault != new.fault else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { self.reading = new }
         scheduleHide()
     }
 
@@ -183,7 +186,7 @@ final class SystemControlOSD: ObservableObject {
             return Self.currentVolumeReading()
         }
         guard let level = SoftwareVolume.shared.setLevel(fraction) else { return nil }
-        return Self.volumeReading(fraction: level, muted: false)
+        return Self.softwareReading(level: level, muted: false)
     }
 
     /// Returns the reading after it; nil when neither the device nor `SoftwareVolume` can mute this output.
@@ -195,7 +198,7 @@ final class SystemControlOSD: ObservableObject {
             return Self.currentVolumeReading()
         }
         guard let level = SoftwareVolume.shared.setMuted(on) else { return nil }
-        return Self.volumeReading(fraction: level, muted: on)
+        return Self.softwareReading(level: level, muted: on)
     }
 
     static func outputVolumeReading() -> SystemControlReading? {
@@ -204,7 +207,7 @@ final class SystemControlOSD: ObservableObject {
             return currentVolumeReading()
         }
         guard let software = SoftwareVolume.shared.current else { return nil }
-        return volumeReading(fraction: software.level, muted: software.muted)
+        return softwareReading(level: software.level, muted: software.muted)
     }
 
     private static func stepped(_ value: Double, by step: Double) -> Double {
@@ -353,9 +356,15 @@ final class SystemControlOSD: ObservableObject {
 
     // MARK: - Readings
 
-    private static func volumeReading(fraction: Double, muted: Bool, fault: VolumeFault? = nil) -> SystemControlReading {
+    private static func softwareReading(level: Double, muted: Bool) -> SystemControlReading {
+        var reading = volumeReading(fraction: level, muted: muted)
+        reading.fault = SoftwareVolume.shared.fault
+        return reading
+    }
+
+    private static func volumeReading(fraction: Double, muted: Bool) -> SystemControlReading {
         let device = AudioMixerManager.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-        let title = fault?.title ?? device.flatMap { AudioMixerManager.strProp($0, kAudioObjectPropertyName) } ?? L("사운드", "Sound")
+        let title = device.flatMap { AudioMixerManager.strProp($0, kAudioObjectPropertyName) } ?? L("사운드", "Sound")
         return SystemControlReading(kind: muted ? .mute : .volume, title: title, fraction: fraction,
                                     badge: muted ? L("음소거", "Muted") : "\(Int((fraction * 100).rounded()))%",
                                     battery: device.flatMap(bluetoothBattery),
