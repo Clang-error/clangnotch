@@ -327,6 +327,7 @@ checks = [
                                *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                  for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + DOCUMENT_LINK),
+    ("MobilePhotosChecks", ["ClangNotch/Core/Mobile/MobilePhotos.swift", "ClangNotch/Core/Mobile/MobileWire.swift"], L),
     ("OfflinePageChecks", [], OFFLINE_PAGE),
     ("MobileSystemMonitorChecks", ["ClangNotch/Core/Mobile/MobileSystemMonitor.swift", "ClangNotch/Core/Mobile/MobileMacControl.swift",
                                    "ClangNotch/Core/Mobile/DisplayBrightness.swift",

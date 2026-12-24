@@ -97,6 +97,7 @@ final class MobileLink: ObservableObject {
         monitor.start(queue: .global(qos: .utility))
         pathMonitor = monitor
         syncEventsFile()
+        MobilePhotos.sweep()
         listen()
         MobileLiveActivity.shared.start()
         MobilePrompts.shared.syncWithSettings()
@@ -123,6 +124,7 @@ final class MobileLink: ObservableObject {
         pathMonitor?.cancel()
         pathMonitor = nil
         syncEventsFile()
+        MobilePhotos.sweep()
         server.stop()
         address = nil
         pairing = nil
@@ -163,7 +165,7 @@ final class MobileLink: ObservableObject {
         Self.saveDevices(devices)
         guard devices.isEmpty else { return }
         syncEventsFile()
-        MobilePhotos.forgetAll()
+        MobilePhotos.sweepLater()
         // Only a phone undoes these.
         MobileMacControl.shared.stopCaffeinate()
         DisplayBrightness.shared.undim()

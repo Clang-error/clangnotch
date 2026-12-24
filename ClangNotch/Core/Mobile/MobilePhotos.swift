@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 enum MobilePhotos {
     private static let folder = URL.applicationSupportDirectory.appending(path: "ClangNotch/Photos", directoryHint: .isDirectory)
-    private static let kept: TimeInterval = 24 * 60 * 60
+    static let kept: TimeInterval = 24 * 60 * 60
     private static let widest = 4096
     private static var owners: [String: UUID] = [:]
 
@@ -20,21 +20,31 @@ enum MobilePhotos {
               (1...widest).contains(width), (1...widest).contains(height) else { return nil }
         let manager = FileManager.default
         try? manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for old in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-            let date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            guard date < Date(timeIntervalSinceNow: -kept) else { continue }
-            try? manager.removeItem(at: old)
-            owners[old.deletingPathExtension().lastPathComponent] = nil
-        }
+        sweep()
         let id = UUID().uuidString, file = folder.appending(path: id + ".jpg")
         guard manager.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return nil }
         owners[id] = device
         return id
     }
 
-    static func forgetAll() {
-        owners = [:]
-        try? FileManager.default.removeItem(at: folder)
+    /// Drops those past their day.
+    static func sweep(_ folder: URL = folder, now: Date = Date()) {
+        let manager = FileManager.default
+        for old in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            guard date < now.addingTimeInterval(-kept) else { continue }
+            try? manager.removeItem(at: old)
+            owners[old.deletingPathExtension().lastPathComponent] = nil
+        }
+    }
+
+    /// With no phone left to send another, nothing else would drop the last ones.
+    static func sweepLater() {
+        sweep()
+        Task {
+            try? await Task.sleep(for: .seconds(kept + 60))
+            sweep()
+        }
     }
 
     /// Their files, in order; nil unless each came from this device.
