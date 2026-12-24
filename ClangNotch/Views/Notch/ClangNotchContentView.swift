@@ -430,7 +430,7 @@ struct ClangNotchContentView: View {
         let tethering = tetherMonitor.activePlaceName != nil
         guard NotchControlGroup.width <= room else { return .rows }
         for compact in [false, true] {
-            let left = overviewWidth(compact: compact) + (tethering ? 10 + TetherHeaderChip.width(compact: compact) : 0)
+            let left = agentOverview(compact: compact).width + (tethering ? 10 + TetherHeaderChip.width(compact: compact) : 0)
             if left <= room { return .band(compact: compact) }
         }
         return .rows
@@ -1994,78 +1994,9 @@ struct ClangNotchContentView: View {
             : working > 0 ? L("작업 중 \(working)", "Working \(working)") : L("작업 중", "Working")
     }
 
-    private func overviewWidth(compact: Bool) -> CGFloat {
-        func text(_ string: String) -> CGFloat {
-            ceil((string as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)]).width)
-        }
-        // The dot at rest; at work the working agents' icons, 12 pt with 2 between.
-        let working = overviewWorkingAgents.count
-        let lead = working == 0 ? StatusDot.side : CGFloat(working) * 12 + CGFloat(working - 1) * 2
-        var parts: [CGFloat] = [compact ? 6 + lead + 6 : 10 + lead + 6 + text(overviewStatusText) + 10]
-        for (_, count) in overviewSessionCounts { parts.append(12 + 4 + text("\(count)")) }
-        // The bubble's symbol is about 15 pt wide at this size.
-        if attentionCount > 0 { parts.append(10 + 15 + 6 + text(compact ? "\(attentionCount)" : overviewAskingText) + 10) }
-        return parts.reduce(0, +) + CGFloat(parts.count - 1) * 8
-    }
-
-    /// The header's left side (2026-12-06, draft C, like the dock's picked tab): at rest an
-    /// outlined capsule with a grey dot and 대기 중; at work a capsule filled with the ink, the
-    /// working agents' icons and 작업 중 N; then each agent's icon and session count, bare; answers
-    /// and approvals waiting, an amber capsule.
-    private func agentOverview(compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            let agents = overviewWorkingAgents
-            HStack(spacing: 6) {
-                if agents.isEmpty {
-                    StatusDot()
-                } else {
-                    HStack(spacing: 2) {
-                        ForEach(agents, id: \.self) { agent in
-                            overviewAgentIcon(agent, onFill: true).frame(width: 12, height: 12)
-                        }
-                    }
-                }
-                if !compact {
-                    Text(overviewStatusText)
-                        .foregroundStyle(agents.isEmpty ? NotchPalette.ink.opacity(0.6) : NotchPalette.inkInverse)
-                }
-            }
-            .padding(.horizontal, compact ? 6 : 10)
-            .frame(height: HeaderChipMetrics.height)
-            .background { if !agents.isEmpty { Capsule().fill(NotchPalette.ink.opacity(0.92)) } }
-            .overlay { if agents.isEmpty { Capsule().strokeBorder(NotchPalette.ink.opacity(0.18), lineWidth: 1) } }
-            // Compact, the words are only here.
-            .help(overviewStatusText)
-            ForEach(overviewSessionCounts, id: \.agent) { agent, count in
-                HStack(spacing: 4) {
-                    overviewAgentIcon(agent, onFill: false).frame(width: 12, height: 12)
-                    Text("\(count)")
-                }
-                .help(L("\(agent.rawValue.capitalized) 세션 \(count)", "\(agent.rawValue.capitalized) sessions: \(count)"))
-            }
-            if attentionCount > 0 {
-                Button { showAsking() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bubble.left.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(compact ? "\(attentionCount)" : overviewAskingText)
-                    }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10)
-                    .frame(height: HeaderChipMetrics.height)
-                    .background(Capsule().fill(NotchPalette.waiting.opacity(0.85)))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(NotchPressButtonStyle())
-                .modifier(Breathing(active: true))
-                .help(L("응답 대기", "Waiting for your response"))
-            }
-        }
-        .font(.system(size: 12, weight: .semibold))
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: attentionCount > 0 ? .contain : .combine)
+    private func agentOverview(compact: Bool) -> AgentOverview {
+        AgentOverview(compact: compact, workingAgents: overviewWorkingAgents, statusText: overviewStatusText,
+                      sessionCounts: overviewSessionCounts, attentionCount: attentionCount, showAsking: { showAsking() })
     }
 
     /// To what waits on the user, at the top of 세션.
@@ -2076,8 +2007,6 @@ struct ClangNotchContentView: View {
             agentsTab = .sessions
         }
     }
-
-    private var overviewAskingText: String { L("응답 대기 \(attentionCount)", "\(attentionCount) waiting") }
 
     /// The agents at work, in the wings' order.
     private var overviewWorkingAgents: [MobileAgent] {
@@ -2094,16 +2023,6 @@ struct ClangNotchContentView: View {
          (.codex, settings.showSourceCodex ? codexManager.availableSessions.count : 0),
          (.gemini, settings.showSourceGemini ? geminiManager.availableSessions.count : 0)]
             .filter { $0.1 > 0 }
-    }
-
-    /// `onFill`: on the ink-filled capsule, where Codex's template icon takes the inverse ink.
-    @ViewBuilder
-    private func overviewAgentIcon(_ agent: MobileAgent, onFill: Bool) -> some View {
-        switch agent {
-        case .claude: Image("ClaudeIcon").resizable()
-        case .codex: Image("ChatGPTIcon").resizable().foregroundColor(onFill ? NotchPalette.inkInverse : NotchPalette.ink)
-        case .gemini: Image("GeminiIcon").resizable()
-        }
     }
 
     /// Only shown when two or more agents are enabled; with one agent, 전체 and that agent are identical.
@@ -2246,132 +2165,131 @@ struct ClangNotchContentView: View {
         .notchTabScroll()
     }
 
-    /// NEEDS YOU, over the session rows: every agent's, whichever 에이전트 고르기 has.
-    @ViewBuilder
     private var askingCards: some View {
-        if let item = permissionCenter.queue.first {
-            NotchSection(title: "NEEDS YOU", agent: mobileAgent(for: item.agent), rail: NotchPalette.waiting,
-                         onDismiss: { permissionCenter.decide(item.id, .terminal) }) {
-                permissionDropdown(item)
-            }
+        AskingCards(permission: askingPermission, securityAlert: askingSecurityAlert, codexQuestion: askingCodexQuestion,
+                    geminiQuestion: askingGeminiQuestion, claudePermission: askingClaudePermission,
+                    claudeQuestion: askingClaudeQuestion, chatQuestion: askingChatQuestion)
+    }
+
+    private var askingPermission: AskingPermission<some View>? {
+        permissionCenter.queue.first.map { item in
+            AskingPermission(agent: mobileAgent(for: item.agent), dropdown: permissionDropdown(item),
+                             onDismiss: { permissionCenter.decide(item.id, .terminal) })
         }
-        if let alert = securityAlerts.first {
-            let src = DoneFlash.Source(alert.agent)
-            NotchSection(title: "SECURITY ALERT", agent: mobileAgent(for: alert.agent), rail: securityAccent(alert),
-                         onDismiss: { securityAuditCenter.dismiss(id: alert.id) }) {
-                SecurityAlertCardView(
-                    alert: alert,
-                    projectName: sessionLabel(src, alert.sessionId),
-                    accent: securityAccent(alert),
-                    openTitle: openTitle(src, alert.sessionId),
-                    openIcon: openIcon(src, alert.sessionId),
-                    onOpen: { goToSecurityAlertSession(alert) },
-                    onInterrupt: canInterruptSecuritySession(alert) ? { interruptSecuritySession(alert) } : nil,
-                    onBlock: alert.isPreExecution ? { securityAuditCenter.resolvePreExecution(id: alert.id, decision: .block) } : nil,
-                    onAllowOnce: alert.isPreExecution ? { readToEnd in securityAuditCenter.resolvePreExecution(id: alert.id, decision: .allow(hasReadToEnd: readToEnd)) } : nil,
-                    onHandOffToTerminal: alert.isPreExecution && alert.canHandOffToTerminal ? { handOffSecurityAlertToTerminal(alert) } : nil,
-                    onIgnoreForProject: ignoreAction(for: alert)
-                )
-                .id(alert.id)
-            }
-        }
-        if settings.showSourceCodex, let request = codexQuestions.first {
-            let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
-            NotchSection(title: "NEEDS YOU", agent: .codex, rail: NotchPalette.waiting, onDismiss: { codexManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
-                                    questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
-                                    onSubmit: codexQuestionAnswer(for: request),
-                                    openTitle: sessionId.map { openTitle(.codex, $0) },
-                                    onOpen: sessionId.map { id in {
-                                        if acknowledgesOnly(.codex, id) {
-                                            codexManager.dismissInputRequest(id: request.id)
-                                        } else {
-                                            focusSession(.codex, id)
-                                            closeNotch()
-                                        }
-                                    } })
-                    .id(request.id)
-            }
-        }
-        if let request = geminiQuestions.first {
-            let sessionId = geminiSessionId(asking: request)
-            NotchSection(title: "NEEDS YOU", agent: .gemini, rail: NotchPalette.waiting, onDismiss: { geminiManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
-                                    questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
-                                    onSubmit: geminiQuestionAnswer(for: request),
-                                    openTitle: sessionId.map { geminiOpenTitle(request, $0) },
-                                    onOpen: sessionId.map { id in {
-                                        geminiManager.releaseQuestion(id)
-                                        focusSession(.gemini, id)
-                                        closeNotch()
-                                    } },
-                                    allowsCustom: geminiTakesOwnAnswer(request))
-                    .id(request.id)
-            }
-        }
-        if settings.showSourceClaudeCode && settings.showPermissionIndicator && !claudeMarkedSessions.isEmpty {
-            NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: {
+    }
+
+    private var askingSecurityAlert: AskingSecurityAlert? {
+        guard let alert = securityAlerts.first else { return nil }
+        let src = DoneFlash.Source(alert.agent)
+        return AskingSecurityAlert(
+            agent: mobileAgent(for: alert.agent),
+            card: SecurityAlertCardView(
+                alert: alert,
+                projectName: sessionLabel(src, alert.sessionId),
+                accent: securityAccent(alert),
+                openTitle: openTitle(src, alert.sessionId),
+                openIcon: openIcon(src, alert.sessionId),
+                onOpen: { goToSecurityAlertSession(alert) },
+                onInterrupt: canInterruptSecuritySession(alert) ? { interruptSecuritySession(alert) } : nil,
+                onBlock: alert.isPreExecution ? { securityAuditCenter.resolvePreExecution(id: alert.id, decision: .block) } : nil,
+                onAllowOnce: alert.isPreExecution ? { readToEnd in securityAuditCenter.resolvePreExecution(id: alert.id, decision: .allow(hasReadToEnd: readToEnd)) } : nil,
+                onHandOffToTerminal: alert.isPreExecution && alert.canHandOffToTerminal ? { handOffSecurityAlertToTerminal(alert) } : nil,
+                onIgnoreForProject: ignoreAction(for: alert)
+            ),
+            onDismiss: { securityAuditCenter.dismiss(id: alert.id) })
+    }
+
+    private var askingCodexQuestion: AskingQuestion? {
+        guard settings.showSourceCodex, let request = codexQuestions.first else { return nil }
+        let sessionId = codexStates.first { $0.value.pendingInputRequest?.id == request.id }?.key
+        return AskingQuestion(
+            agent: .codex, id: request.id, draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
+            questions: request.questions, sourceName: "Codex",
+            onSubmit: codexQuestionAnswer(for: request),
+            openTitle: sessionId.map { openTitle(.codex, $0) },
+            onOpen: sessionId.map { id in {
+                if acknowledgesOnly(.codex, id) {
+                    codexManager.dismissInputRequest(id: request.id)
+                } else {
+                    focusSession(.codex, id)
+                    closeNotch()
+                }
+            } },
+            onDismiss: { codexManager.dismissInputRequest(id: request.id) })
+    }
+
+    private var askingGeminiQuestion: AskingQuestion? {
+        guard let request = geminiQuestions.first else { return nil }
+        let sessionId = geminiSessionId(asking: request)
+        return AskingQuestion(
+            agent: .gemini, id: request.id, draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
+            questions: request.questions, sourceName: "Gemini",
+            onSubmit: geminiQuestionAnswer(for: request),
+            openTitle: sessionId.map { geminiOpenTitle(request, $0) },
+            onOpen: sessionId.map { id in {
+                geminiManager.releaseQuestion(id)
+                focusSession(.gemini, id)
+                closeNotch()
+            } },
+            allowsCustom: geminiTakesOwnAnswer(request),
+            onDismiss: { geminiManager.dismissInputRequest(id: request.id) })
+    }
+
+    private var askingClaudePermission: AskingClaudePermission? {
+        guard settings.showSourceClaudeCode, settings.showPermissionIndicator, let session = claudeMarkedSessions.first else { return nil }
+        return AskingClaudePermission(
+            title: openTitle(.claude, session.id),
+            icon: acknowledgesOnly(.claude, session.id) ? "checkmark" : "arrow.up.forward.app",
+            onOpen: {
+                if acknowledgesOnly(.claude, session.id) {
+                    claudeCodeManager.dismissPermission(sessionId: session.id)
+                } else {
+                    focusSession(.claude, session.id)
+                    closeNotch()
+                }
+            },
+            onDismiss: {
                 if let session = claudeMarkedSessions.first {
                     claudeCodeManager.dismissPermission(sessionId: session.id)
                 }
-            }) {
-                let permissionSession = claudeMarkedSessions.first
-                Button {
-                    if let permissionSession {
-                        if acknowledgesOnly(.claude, permissionSession.id) {
-                            claudeCodeManager.dismissPermission(sessionId: permissionSession.id)
-                        } else {
-                            focusSession(.claude, permissionSession.id)
-                            closeNotch()
-                        }
-                    }
-                } label: {
-                    Label(permissionSession.map { openTitle(.claude, $0.id) } ?? L("에디터에서 권한 확인", "Review permission in your editor"),
-                          systemImage: permissionSession.map { acknowledgesOnly(.claude, $0.id) } == true ? "checkmark" : "arrow.up.forward.app")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(NotchPalette.waiting)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
+            })
+    }
+
+    private var askingClaudeQuestion: AskingQuestion? {
+        guard settings.showSourceClaudeCode, let request = claudeQuestions.first else { return nil }
+        let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
+        return AskingQuestion(
+            agent: .claude, id: request.id, draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
+            questions: request.questions, sourceName: "Claude",
+            onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
+                : claudeQuestionAnswer(for: request),
+            openTitle: sessionId.map { openTitle(.claude, $0) },
+            onOpen: sessionId.map { id in {
+                if acknowledgesOnly(.claude, id) {
+                    acknowledgeClaude(request.id, sessionId: id)
+                } else {
+                    focusSession(.claude, id)
+                    closeNotch()
                 }
-                .buttonStyle(NotchHoverButtonStyle())
-            }
-        }
-        if settings.showSourceClaudeCode, let request = claudeQuestions.first {
-            let sessionId = claudeStates.first { $0.value.pendingInputRequests.contains { $0.id == request.id } }?.key
-            NotchSection(title: "NEEDS YOU", agent: .claude, rail: NotchPalette.waiting, onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) }) {
-                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
-                                    questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
-                                    onSubmit: request.isWrapUp ? nextStepSubmit(for: request, sessionId: sessionId)
-                                        : claudeQuestionAnswer(for: request),
-                                    openTitle: sessionId.map { openTitle(.claude, $0) },
-                                    onOpen: sessionId.map { id in {
-                                        if acknowledgesOnly(.claude, id) {
-                                            acknowledgeClaude(request.id, sessionId: id)
-                                        } else {
-                                            focusSession(.claude, id)
-                                            closeNotch()
-                                        }
-                                    } },
-                                    allowsCustom: !request.isWrapUp)
-                    .id(request.id)
-            }
-        }
-        if let item = chatQuestions.first {
-            let src = DoneFlash.Source(item.agent)
-            NotchSection(title: "NEEDS YOU", agent: mobileAgent(for: item.agent), rail: NotchPalette.waiting,
-                         onDismiss: { chatQuestionCenter.dismiss(id: item.id) }) {
-                ChatQuestionCardView(
-                    item: item,
-                    projectName: sessionLabel(src, item.sessionId),
-                    accent: NotchPalette.waiting,
-                    openTitle: openTitle(src, item.sessionId),
-                    openIcon: openIcon(src, item.sessionId),
-                    onOpen: { goToChatQuestionSession(item) }
-                )
-                .id(item.id)
-            }
-        }
+            } },
+            allowsCustom: !request.isWrapUp,
+            onDismiss: { claudeCodeManager.dismissInputRequest(id: request.id) })
+    }
+
+    private var askingChatQuestion: AskingChatQuestion? {
+        guard let item = chatQuestions.first else { return nil }
+        let src = DoneFlash.Source(item.agent)
+        return AskingChatQuestion(
+            agent: mobileAgent(for: item.agent),
+            card: ChatQuestionCardView(
+                item: item,
+                projectName: sessionLabel(src, item.sessionId),
+                accent: NotchPalette.waiting,
+                openTitle: openTitle(src, item.sessionId),
+                openIcon: openIcon(src, item.sessionId),
+                onOpen: { goToChatQuestionSession(item) }
+            ),
+            onDismiss: { chatQuestionCenter.dismiss(id: item.id) })
     }
 
     @ViewBuilder

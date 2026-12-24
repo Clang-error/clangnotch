@@ -115,7 +115,7 @@ struct GlowTone: Equatable {
 }
 
 struct StatusDot: View {
-    /// What `overviewWidth` allows for it.
+    /// What `AgentOverview.width` allows for it.
     static let side: CGFloat = 19
 
     var body: some View {
