@@ -473,6 +473,12 @@ final class AirPodsDropdown: ObservableObject {
         _ = AirPodsArt.device(for: productID, color: knownColors[address])
         _ = AirPodsArt.chargingCase
         let device = BatteryManager.shared.devices.first { $0.id == address }
+        if drops, device?.live != true {
+            BatteryManager.shared.caseOpened { [weak self] in
+                guard let self, let said = self.frameSaid, said.address == address else { return }
+                said.again()
+            }
+        }
         let known = Self.card(address: address, productID: productID, device: device)
         let sideLevel = side.flatMap { s in device?.parts.first { $0.label == s }?.percent }
         var new = Card(address: address, productID: productID, name: known.name,

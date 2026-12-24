@@ -89,7 +89,7 @@ checks = [
     ("ClipboardChecks", ["ClangNotch/Core/Clipboard/ClipboardManager.swift", "ClangNotch/Models/ClipboardModels.swift"],
      L + DEMO + "@MainActor final class AppSettings { static let shared = AppSettings(); let enableClipboardHistory = false }\n"),
     ("BatteryChecks", ["ClangNotch/Core/Battery/MacEnergyMode.swift", "ClangNotch/Core/Battery/SMCReader.swift",
-                       "ClangNotch/Core/Battery/LowBatteryNotices.swift"], L),
+                       "ClangNotch/Core/Battery/LowBatteryNotices.swift", "ClangNotch/Core/Battery/DisconnectedLevels.swift"], L),
     ("SpeedTestChecks", ["ClangNotch/Core/Network/SpeedTestManager.swift"], L + DEMO),
     ("TetherChecks", ["ClangNotch/Core/Network/TetherAppUsage.swift", "ClangNotch/Core/Network/AppUsageStore.swift",
                       "ClangNotch/Core/Network/TetherPlaceMonitor.swift"], TETHER),

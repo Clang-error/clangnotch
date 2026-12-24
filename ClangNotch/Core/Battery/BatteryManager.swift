@@ -63,6 +63,10 @@ final class BatteryManager: ObservableObject {
     private let idleInterval: TimeInterval = 300
     private let activeInterval: TimeInterval = 60
 
+    private var disconnected = DisconnectedLevels()
+    private var caseLook: (() -> Void)?
+    private var looking: Bool { tabVisible || phoneWatching || caseLook != nil }
+
     private var timer: Timer?
     private var interval: TimeInterval = 0
 
@@ -140,6 +144,8 @@ final class BatteryManager: ObservableObject {
         }
         watchDisplays(false)
         lastUpdated = nil
+        disconnected.forget()
+        caseLook = nil
         devices = []
     }
 
@@ -344,6 +350,20 @@ final class BatteryManager: ObservableObject {
         guard isMonitoring, !DemoMode.isActive else { return }
         let lowIOS = closedNotchLowBattery?.kindKey == "ios"
         setPolling(tabVisible || phoneWatching || lowIOS ? activeInterval : idleInterval)
+        readDisconnectedIfDue()
+    }
+
+    /// While another collection runs this does nothing; its end asks again.
+    private func readDisconnectedIfDue() {
+        if disconnected.isDue(looking: looking) { refresh() }
+    }
+
+    /// The case opened by the Mac: its card shows levels, so they are read again. `read` is called
+    /// once they are, unless they were fresh already.
+    func caseOpened(_ read: @escaping () -> Void) {
+        guard isMonitoring, disconnected.isDue(looking: true) else { return }
+        caseLook = read
+        readDisconnectedIfDue()
     }
 
     private func setPolling(_ seconds: TimeInterval) {
@@ -362,18 +382,25 @@ final class BatteryManager: ObservableObject {
     func refresh() {
         guard isMonitoring, !isRefreshing else { return }
         isRefreshing = true
+        let withProfiler = looking || AirPodsLidWatcher.shared.tellsByLevels
 
         // ⚠️ 전부 메인 밖에서 돌려야 한다. IOBluetooth의 첫 호출이 코디네이터를 초기화하는데 그게
         // 메인 큐로 보낸 블록을 세마포어로 기다려서, 메인에서 부르면 그대로 데드락이 난다(실측).
         Task.detached(priority: .utility) {
-            let bluetooth = Collector.bluetooth()
+            let bluetooth = Collector.bluetooth(connectedOnly: !withProfiler)
             let found = bluetooth + Collector.accessories(skipping: bluetooth) + Collector.macAndIOS()
             await MainActor.run {
                 guard self.isMonitoring else { self.isRefreshing = false; return }
+                self.disconnected.collected(withProfiler: withProfiler)
                 self.merge(found)
                 self.lastUpdated = Date()
                 self.isRefreshing = false
                 self.registerBluetoothEventsIfNeeded()
+                if withProfiler, let read = self.caseLook {
+                    self.caseLook = nil
+                    read()
+                }
+                self.readDisconnectedIfDue()
             }
         }
     }

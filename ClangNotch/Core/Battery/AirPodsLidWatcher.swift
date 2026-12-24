@@ -564,6 +564,15 @@ final class AirPodsLidWatcher: NSObject, CBCentralManagerDelegate {
         return maxCharging[address]
     }
 
+    /// Some pair's tail hasn't read lately, so `matches` tells it and needs its levels kept fresh
+    /// in the case too.
+    var tellsByLevels: Bool {
+        candidates.contains { pair in
+            AirPodsArt.kind(for: pair.productID) != .headphones
+                && (readAt[pair.address].map { Date().timeIntervalSince($0) > Self.readLapse } ?? true)
+        }
+    }
+
     /// Plain tenths against BatteryManager's last levels, a tenth either way. 0xF means unknown.
     private func matches(_ address: String, _ left: Int, _ right: Int, _ caseTenths: Int) -> Bool {
         guard let device = BatteryManager.shared.devices.first(where: { $0.id == address }) else { return true }

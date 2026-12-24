@@ -26,7 +26,21 @@ struct BatteryChecks {
         precondition(relaunched.take("buds") && !relaunched.take("keyboard"), "charging one brings back its notice alone")
     }
 
+    static func disconnectedLevels() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var levels = DisconnectedLevels()
+        precondition(!levels.isDue(looking: false, at: start), "nobody looks: no process")
+        precondition(levels.isDue(looking: true, at: start))
+
+        levels.collected(withProfiler: false, at: start)
+        precondition(levels.isDue(looking: true, at: start + 1), "opening the tab right after a collection without it must still ask")
+        levels.collected(withProfiler: true, at: start + 2)
+        precondition(!levels.isDue(looking: true, at: start + 30), "opening and closing the notch must not start one each time")
+        precondition(levels.isDue(looking: true, at: start + 63) && !levels.isDue(looking: false, at: start + 63))
+    }
+
     static func main() {
+        disconnectedLevels()
         energyMode()
         lowNotices()
         print("BatteryChecks passed")
