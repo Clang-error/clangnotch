@@ -17,6 +17,12 @@ struct ClaudeUsageCadence: Equatable {
     }
 
     mutating func wake() { stillAsks = 0 }
+
+    /// Open sessions' status lines keep the 5-hour and weekly limits current by themselves. The
+    /// per-model caps come only from the endpoint, so it is still asked every half hour.
+    static func skipsPoll(liveAt: Date, askedAt: Date, failed: Bool, now: Date) -> Bool {
+        !failed && now.timeIntervalSince(liveAt) < 300 && now.timeIntervalSince(askedAt) < 1800
+    }
 }
 
 // MARK: - Errors

@@ -38,6 +38,70 @@ struct ClaudeUsageChecks {
         for _ in 0..<25 { pace.note(3) }
         pace.wake()
         precondition(!pace.resting, "a refresh by hand speeds it up")
+        statusLines()
+        polls()
         print("ClaudeUsageChecks: all passed")
+    }
+
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static func statusLines() {
+        typealias Limit = ClaudeUsageData.LimitData
+        func line(_ five: Double?, in hours: Double? = 2, week: Double? = nil) -> [String: Any] {
+            func window(_ used: Double, _ hours: Double?) -> [String: Any] {
+                ["used_percentage": used, "resets_at": hours.map { now.timeIntervalSince1970 + $0 * 3600 } as Any? ?? NSNull()]
+            }
+            var line: [String: Any] = [:]
+            if let five { line["five_hour"] = window(five, hours) }
+            if let week { line["seven_day"] = window(week, 50) }
+            return line
+        }
+        func answer(_ five: Double, in hours: Double? = 2) -> ClaudeUsageData {
+            ClaudeUsageData(fiveHour: Limit(percentage: five, resetsAt: hours.map { now.addingTimeInterval($0 * 3600) }),
+                            sevenDay: Limit(percentage: 30, resetsAt: now.addingTimeInterval(50 * 3600)),
+                            opus: Limit(percentage: 12, resetsAt: nil), sonnet: nil, fable: nil)
+        }
+        func expect(_ readings: inout ClaudeUsageReadings, _ raw: [String: Any], _ five: Double, current: Bool, _ why: String) {
+            let isCurrent = readings.take(statusLine: raw, at: now)
+            precondition(readings.data.fiveHour?.percentage == five && isCurrent == current, "\(why): \(readings.data), \(isCurrent)")
+        }
+
+        var readings = ClaudeUsageReadings()
+        expect(&readings, line(20), 20, current: true, "the first reading is taken")
+        readings.take(answer: answer(40))
+        expect(&readings, line(43, week: 31), 43, current: true, "a session that used more moves it on")
+        precondition(readings.data.sevenDay?.percentage == 31 && readings.data.opus?.percentage == 12, "the week moves on, the model caps stay")
+        let before = readings
+        expect(&readings, line(25), 43, current: false, "a session left open doesn't bring its old percent back")
+        expect(&readings, line(97, in: -1), 43, current: false, "a window that has reset is over")
+        expect(&readings, line(97, in: 1), 43, current: false, "nor does one that resets before the known one count")
+        expect(&readings, line(43, in: 2.005), 43, current: true, "the same window with its reset a few seconds off")
+        precondition(readings == before, "and nothing changed")
+        expect(&readings, ["five_hour": ["used_percentage": true]], 43, current: false, "a changed format is not read")
+        expect(&readings, line(1, in: 6), 1, current: true, "a new window starts low")
+
+        readings = ClaudeUsageReadings()
+        readings.take(answer: answer(50))
+        readings.take(answer: answer(40))
+        precondition(readings.data.fiveHour?.percentage == 40, "the endpoint can lower a limit")
+        expect(&readings, line(50), 40, current: false, "a session still at the old percent doesn't undo it")
+        readings.take(answer: answer(41))
+        expect(&readings, line(50), 41, current: false, "nor after the next answer")
+        expect(&readings, line(52), 52, current: true, "one past it does count")
+
+        readings = ClaudeUsageReadings()
+        readings.take(answer: answer(98, in: -0.1))
+        expect(&readings, line(0, in: nil), 0, current: true, "a reset window gives way to one not begun")
+        expect(&readings, line(2, in: 5), 2, current: true, "and that to the one that begins")
+    }
+
+    static func polls() {
+        func skips(live: TimeInterval, asked: TimeInterval, failed: Bool = false) -> Bool {
+            ClaudeUsageCadence.skipsPoll(liveAt: now.addingTimeInterval(-live), askedAt: now.addingTimeInterval(-asked), failed: failed, now: now)
+        }
+        precondition(skips(live: 20, asked: 300), "a session just told the limits")
+        precondition(!skips(live: 400, asked: 700), "none has for a while")
+        precondition(!skips(live: 20, asked: 1800), "the model caps come only from the endpoint")
+        precondition(!skips(live: 20, asked: 300, failed: true), "a failed ask is made again")
     }
 }

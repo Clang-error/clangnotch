@@ -15,6 +15,11 @@ final class ClaudeUsageManager: ObservableObject {
     // MARK: - Published Properties
 
     @Published private(set) var usageData: ClaudeUsageData = .empty
+    private var readings = ClaudeUsageReadings() {
+        didSet { if readings.data != usageData { usageData = readings.data } }
+    }
+    /// When a status line last said what is known or newer.
+    private var liveAt = Date.distantPast
     @Published private(set) var isLoading: Bool = false
     @Published private(set) var lastError: ClaudeUsageError? {
         didSet { if lastError != nil { failedAt = Date() } }
@@ -79,9 +84,13 @@ final class ClaudeUsageManager: ObservableObject {
     }
     private(set) var lastUpdated: Date? {
         didSet {
-            if let lastUpdated { UserDefaults.standard.set(lastUpdated.timeIntervalSince1970, forKey: lastUpdatedKey) }
+            // Status lines move it on with every reading.
+            guard let lastUpdated, abs(lastUpdated.timeIntervalSince(lastUpdatedSaved)) >= 60 else { return }
+            lastUpdatedSaved = lastUpdated
+            UserDefaults.standard.set(lastUpdated.timeIntervalSince1970, forKey: lastUpdatedKey)
         }
     }
+    private var lastUpdatedSaved = Date.distantPast
     private let lastUpdatedKey = "claudeUsageLastUpdated"
     private let lastRequestKey = "claudeUsageLastRequest"
     private let lastResponseKey = "claudeUsageLastResponse"
@@ -328,43 +337,24 @@ final class ClaudeUsageManager: ObservableObject {
     }
 
     private func apply(_ response: Data) throws {
-        usageData = try ClaudeUsageData(response: response)
+        readings.take(answer: try ClaudeUsageData(response: response))
     }
 
     /// Live rate-limit percentages from Claude Code's own status line JSON (`rate_limits.five_hour`,
     /// `rate_limits.seven_day`): keeps the display honest even while `/api/oauth/usage` is 429-backed-off.
     func applyStatuslineRateLimits(_ raw: [String: Any]) {
         guard Self.isWanted else { return }
-        func parseWindow(_ key: String) -> ClaudeUsageData.LimitData? {
-            guard let fields = raw[key] as? [String: Any],
-                  let num = fields["used_percentage"] as? NSNumber,
-                  String(cString: num.objCType) != "c" else { return nil }
-            let resets: Date?
-            if let epoch = fields["resets_at"] as? NSNumber, String(cString: epoch.objCType) != "c" {
-                let value = epoch.doubleValue
-                resets = value > 0 ? Date(timeIntervalSince1970: value > 1e12 ? value / 1000 : value) : nil
-            } else {
-                resets = nil
-            }
-            return ClaudeUsageData.LimitData(percentage: num.doubleValue, resetsAt: resets)
-        }
-        let five = parseWindow("five_hour")
-        let seven = parseWindow("seven_day")
-        guard five != nil || seven != nil else { return }
-        usageData = ClaudeUsageData(
-            fiveHour: five ?? usageData.fiveHour,
-            sevenDay: seven ?? usageData.sevenDay,
-            opus: usageData.opus,
-            sonnet: usageData.sonnet,
-            fable: usageData.fable
-        )
-        persistStatuslineUpdate(fiveHour: five, sevenDay: seven)
-        lastUpdated = Date()
+        let before = usageData, now = Date()
+        let isLive = readings.take(statusLine: raw, at: now)
+        if usageData != before { saveWindows() }
+        guard isLive else { return }
+        liveAt = now
+        lastUpdated = now
         if case .rateLimited = lastError { lastError = nil }
-        if AppSettings.shared.claudeUsageRefreshMode == "smart", let five { cadence.note(five.percentage) }
     }
 
-    private func persistStatuslineUpdate(fiveHour: ClaudeUsageData.LimitData?, sevenDay: ClaudeUsageData.LimitData?) {
+    /// Into the endpoint's last answer, which a launch shows first.
+    private func saveWindows() {
         var top = (UserDefaults.standard.data(forKey: lastResponseKey)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
         let iso = ISO8601DateFormatter()
@@ -373,8 +363,8 @@ final class ClaudeUsageManager: ObservableObject {
             dict["resets_at"] = limit.resetsAt.map { iso.string(from: $0) } ?? NSNull()
             return dict
         }
-        if let fiveHour { top["five_hour"] = encode(fiveHour) }
-        if let sevenDay { top["seven_day"] = encode(sevenDay) }
+        if let fiveHour = usageData.fiveHour { top["five_hour"] = encode(fiveHour) }
+        if let sevenDay = usageData.sevenDay { top["seven_day"] = encode(sevenDay) }
         if let data = try? JSONSerialization.data(withJSONObject: top) {
             UserDefaults.standard.set(data, forKey: lastResponseKey)
         }
@@ -386,7 +376,9 @@ final class ClaudeUsageManager: ObservableObject {
         nextRefreshAt = Date().addingTimeInterval(interval)
         refreshTimer = .scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.fetchUsage(interactive: false)
+                if let self, !ClaudeUsageCadence.skipsPoll(liveAt: self.liveAt, askedAt: self.lastRequest, failed: self.lastError != nil, now: Date()) {
+                    await self.fetchUsage(interactive: false)
+                }
                 // Turned off while the answer was on its way.
                 guard let self, self.refreshTimer != nil else { return }
                 self.scheduleNextRefresh()

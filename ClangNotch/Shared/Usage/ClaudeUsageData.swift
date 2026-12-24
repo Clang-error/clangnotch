@@ -110,3 +110,69 @@ extension ClaudeUsageData {
     }()
     nonisolated(unsafe) private static let withoutFraction = ISO8601DateFormatter()
 }
+
+/// The account's limits from two sources: the usage endpoint, whose answer stands, and the status
+/// lines of open sessions, each of which repeats what its own last request was told.
+struct ClaudeUsageReadings: Equatable {
+    private(set) var data = ClaudeUsageData.empty
+    /// A window the endpoint lowered, as it stood before: a session that still says so is behind.
+    private var loweredFiveHour: ClaudeUsageData.LimitData?
+    private var loweredSevenDay: ClaudeUsageData.LimitData?
+
+    mutating func take(answer: ClaudeUsageData) {
+        func lowered(_ new: ClaudeUsageData.LimitData?, _ old: ClaudeUsageData.LimitData?,
+                     _ before: ClaudeUsageData.LimitData?) -> ClaudeUsageData.LimitData? {
+            guard let new else { return nil }
+            return [old, before].compactMap { $0 }.filter { $0.isSameWindow(as: new) && $0.percentage > new.percentage }
+                .max { $0.percentage < $1.percentage }
+        }
+        loweredFiveHour = lowered(answer.fiveHour, data.fiveHour, loweredFiveHour)
+        loweredSevenDay = lowered(answer.sevenDay, data.sevenDay, loweredSevenDay)
+        data = answer
+    }
+
+    /// A status line's `rate_limits`. True when it is as new as what is known; false for a session
+    /// that is behind, or with nothing readable.
+    mutating func take(statusLine raw: [String: Any], at now: Date) -> Bool {
+        let five = Self.window(raw["five_hour"]), seven = Self.window(raw["seven_day"])
+        guard five != nil || seven != nil else { return false }
+        let (fiveHour, fiveIsCurrent) = Self.merge(five, into: data.fiveHour, lowered: loweredFiveHour, at: now)
+        let (sevenDay, sevenIsCurrent) = Self.merge(seven, into: data.sevenDay, lowered: loweredSevenDay, at: now)
+        data = ClaudeUsageData(fiveHour: fiveHour, sevenDay: sevenDay, opus: data.opus, sonnet: data.sonnet, fable: data.fable)
+        return fiveIsCurrent && sevenIsCurrent
+    }
+
+    private static func merge(_ new: ClaudeUsageData.LimitData?, into known: ClaudeUsageData.LimitData?,
+                              lowered: ClaudeUsageData.LimitData?, at now: Date) -> (ClaudeUsageData.LimitData?, isCurrent: Bool) {
+        guard let new else { return (known, true) }
+        if let resetsAt = new.resetsAt, resetsAt <= now { return (known, false) }
+        guard let known, known.resetsAt.map({ $0 > now }) ?? true else { return (new, true) }
+        guard let knownReset = known.resetsAt else {
+            return new.resetsAt != nil || new.percentage > known.percentage ? (new, true) : (known, new.percentage == known.percentage)
+        }
+        guard let newReset = new.resetsAt else { return (known, false) }
+        guard new.isSameWindow(as: known) else { return newReset > knownReset ? (new, true) : (known, false) }
+        let isLowered = lowered.map { $0.isSameWindow(as: new) && new.percentage <= $0.percentage } ?? false
+        // The two sources round differently: less than a point apart, they agree.
+        guard new.percentage > known.percentage, !isLowered else { return (known, abs(new.percentage - known.percentage) < 1) }
+        return (ClaudeUsageData.LimitData(percentage: new.percentage, resetsAt: knownReset), true)
+    }
+
+    private static func window(_ value: Any?) -> ClaudeUsageData.LimitData? {
+        func number(_ value: Any?) -> Double? {
+            guard let value = value as? NSNumber, String(cString: value.objCType) != "c" else { return nil }
+            return value.doubleValue
+        }
+        guard let fields = value as? [String: Any], let used = number(fields["used_percentage"]) else { return nil }
+        let reset = number(fields["resets_at"]).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 > 1e12 ? $0 / 1000 : $0) : nil }
+        return ClaudeUsageData.LimitData(percentage: used, resetsAt: reset)
+    }
+}
+
+private extension ClaudeUsageData.LimitData {
+    /// A window's reset moves by a few seconds between readings.
+    func isSameWindow(as other: Self) -> Bool {
+        guard let resetsAt, let reset = other.resetsAt else { return false }
+        return abs(resetsAt.timeIntervalSince(reset)) < 60
+    }
+}
