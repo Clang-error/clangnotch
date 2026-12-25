@@ -50,8 +50,8 @@ struct MobileSettingsTab: View {
                         .settingsRow("mobileDiagnostics")
                     }
                     SettingToggle(L("모바일 앱에서 새 세션 시작", "New sessions from the mobile app"),
-                                  L("연결된 기기에서 프로젝트를 골라 맥 터미널에 Claude Code, Codex 세션 시작.",
-                                    "Starts Claude Code and Codex sessions in the Mac's terminal, in a project picked on a paired device."),
+                                  L("연결된 기기에서 프로젝트를 골라 맥 터미널에 Claude Code, Codex, Gemini 세션 시작.",
+                                    "Starts Claude Code, Codex, and Gemini sessions in the Mac's terminal, in a project picked on a paired device."),
                                   isOn: $settings.allowMobileSessionLaunch)
                         .settingsRow("mobileSessionLaunch")
                     SettingToggle(L("모바일 앱에서 명령 승인", "Command approval in the mobile app"),

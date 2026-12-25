@@ -14,6 +14,7 @@ enum SessionLaunch {
     static let permissionModes = ["acceptEdits", "auto", "plan"]
     static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
     static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+    static let geminiEfforts = ["low", "medium", "high", "xhigh", "max"]
 
     /// Model IDs must start with an ASCII letter/digit and contain only safe identifier characters.
     static func isSafeModelID(_ raw: String) -> Bool {
@@ -62,6 +63,20 @@ enum SessionLaunch {
                 arguments += ["-c", "model_reasoning_effort=\(effort)"]
             }
             return .success(Command(folder: folder, arguments: arguments + ["--", prompt]))
+        case MobileAgent.gemini.rawValue:
+            var arguments = ["agy"]
+            if let chosenModel { arguments += ["--model", chosenModel] }
+            if let effort = request.effort {
+                guard geminiEfforts.contains(effort) else { return .failure(.init(.unavailable)) }
+                arguments += ["--effort", effort]
+            }
+            if let mode = request.permissionMode {
+                guard permissionModes.contains(mode) else { return .failure(.init(.unavailable)) }
+                let agyMode = mode == "acceptEdits" ? "accept-edits" : mode
+                arguments += ["--mode", agyMode]
+            }
+            // Inline `=` keeps a prompt beginning with `-` from being parsed as another flag.
+            return .success(Command(folder: folder, arguments: arguments + ["--prompt-interactive=\(prompt)"]))
         default:
             return .failure(.init(.unavailable))
         }
@@ -75,12 +90,29 @@ enum SessionLaunch {
         MobileModelChoice(id: "haiku", name: "Haiku (최신)", efforts: claudeEfforts),
     ]
 
-    /// Model choices offered by this Mac for Claude Code and Codex.
-    static func models(home: String) -> [String: [MobileModelChoice]] {
-        [
+    /// Model choices offered by this Mac for Claude Code, Codex and Gemini.
+    static func models(home: String, gemini: [MobileModelChoice] = []) -> [String: [MobileModelChoice]] {
+        var result: [String: [MobileModelChoice]] = [
             MobileAgent.claude.rawValue: claudeModels(home: home),
             MobileAgent.codex.rawValue: codexModels(home: home),
         ]
+        if !gemini.isEmpty { result[MobileAgent.gemini.rawValue] = gemini }
+        return result
+    }
+
+    /// Parses tab-separated `<id>\t<display name>` lines from `agy models`.
+    static func parseAgyModels(_ output: String) -> [MobileModelChoice] {
+        var seen = Set<String>()
+        var list: [MobileModelChoice] = []
+        for raw in output.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let tab = line.firstIndex(of: "\t") else { continue }
+            let id = String(line[..<tab]).trimmingCharacters(in: .whitespaces)
+            let name = String(line[line.index(after: tab)...]).trimmingCharacters(in: .whitespaces)
+            guard isSafeModelID(id), !name.isEmpty, seen.insert(id.lowercased()).inserted else { continue }
+            list.append(MobileModelChoice(id: id, name: name, efforts: geminiEfforts))
+        }
+        return list
     }
 
     static func claudeModels(home: String) -> [MobileModelChoice] {
@@ -272,6 +304,19 @@ enum SessionLaunch {
         }
     }
 
+    /// Antigravity CLI's folders: keys of `~/.gemini/antigravity-cli/cache/last_conversations.json`,
+    /// dated by their conversation or brain folder.
+    static func geminiFolders(home: String) -> [(path: String, at: Date)] {
+        let base = home + "/.gemini/antigravity-cli"
+        guard let data = FileManager.default.contents(atPath: base + "/cache/last_conversations.json"),
+              let map = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [] }
+        return map.map { path, id in
+            let pb = (try? FileManager.default.attributesOfItem(atPath: "\(base)/conversations/\(id).pb"))?[.modificationDate] as? Date
+            let brain = (try? FileManager.default.attributesOfItem(atPath: "\(base)/brain/\(id)"))?[.modificationDate] as? Date
+            return (path, pb ?? brain ?? .distantPast)
+        }
+    }
+
     // MARK: - A terminal without a command line of its own
 
     /// A file the terminal app opens. The arguments lie beside it, apart from what the shell reads.
@@ -298,7 +343,7 @@ enum SessionLaunch {
     /bin/rm -f -- "$ticket/arguments" "$ticket/ClangNotch.command"
     /bin/rmdir -- "$ticket"
     [[ -n "$launch[1]" ]] && cd -- "$launch[1]" || exit 1
-    path+=("$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin)
+    path+=("$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin "$HOME/.gemini/bin")
     (( $#launch > 1 )) && "${(@)launch[2,-1]}"
     exec /bin/zsh -il
 

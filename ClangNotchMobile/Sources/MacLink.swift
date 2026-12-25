@@ -591,7 +591,7 @@ final class MacLink {
     private static let demoProjects = MobileProjects(recentProjects: [
         ("lumen-web", "~/code/lumen-web"), ("orbit-api", "~/code/orbit-api"), ("dotfiles", "~/dotfiles"),
         ("pixel-forge", "~/code/games/pixel-forge"), ("trail-notes", "~/code/trail-notes"),
-    ].map { MobileProject(name: $0.0, path: $0.1) }, agents: [.claude, .codex], models: [
+    ].map { MobileProject(name: $0.0, path: $0.1) }, agents: [.claude, .codex, .gemini], models: [
         "claude": [
             MobileModelChoice(id: "opus", name: "Opus (최신)", efforts: ["low", "medium", "high", "xhigh", "max"]),
             MobileModelChoice(id: "sonnet", name: "Sonnet (최신)", efforts: ["low", "medium", "high", "xhigh", "max"]),
@@ -604,11 +604,19 @@ final class MacLink {
             MobileModelChoice(id: "gpt-6.2-astra", name: "GPT-6.2-Astra", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
             MobileModelChoice(id: "gpt-6.2-sol", name: "GPT-6.2-Sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
         ],
-    ])
+        "gemini": [
+            MobileModelChoice(id: "gemini-4-neon-high", name: "Gemini Neon (High)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "gemini-4-carbon-medium", name: "Gemini Carbon (Medium)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+        ],
+    ], terminals: [
+        MobileTerminalChoice(id: "com.apple.Terminal", name: L("터미널", "Terminal")),
+        MobileTerminalChoice(id: "com.superlogical.rex", name: "Rex"),
+        MobileTerminalChoice(id: "com.mitchellh.ghostty", name: "Ghostty"),
+    ], defaultTerminal: "com.superlogical.rex")
 
     private func demoStart(_ request: MobileLaunchRequest, in project: MobileProject) {
         guard let agent = MobileAgent(rawValue: request.agent) else { return }
-        let id = agent == .claude ? "claude:demo#\(request.requestID.lowercased())" : "codex:\(request.requestID)"
+        let id = agent == .claude ? "claude:demo#\(request.requestID.lowercased())" : "\(agent.rawValue):\(request.requestID)"
         status?.sessions.insert(MobileSession(id: id, agent: agent, project: project.name, title: nil, state: .working, since: Date(),
                                               model: agent == .claude ? "Opus 5.5" : nil, environment: "Terminal", terminalName: "Ghostty"), at: 0)
         demoStarted[id] = MobileTranscript(items: [.init(id: request.requestID, kind: .prompt, text: request.prompt, at: Date())])

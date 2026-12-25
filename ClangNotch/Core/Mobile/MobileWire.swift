@@ -440,6 +440,15 @@ struct MobileProjects: Codable, Equatable {
     var agents: [MobileAgent]
     /// Model choices offered by this Mac, keyed by `MobileAgent.rawValue`. nil from an older Mac.
     var models: [String: [MobileModelChoice]]?
+    /// Installed terminals on this Mac (`id` is the bundle identifier). nil from an older Mac.
+    var terminals: [MobileTerminalChoice]? = nil
+    /// Bundle identifier of the Mac's default terminal (`KnownTerminals.preferred`). nil from an older Mac.
+    var defaultTerminal: String? = nil
+}
+
+struct MobileTerminalChoice: Codable, Equatable, Hashable, Identifiable {
+    var id: String
+    var name: String
 }
 
 struct MobileModelChoice: Codable, Equatable, Hashable, Identifiable {
@@ -459,17 +468,19 @@ struct MobileProject: Codable, Equatable, Identifiable {
 
 /// `POST /session/launch`: a new session in the Mac's terminal. Answered with a `MobilePromptReply`.
 struct MobileLaunchRequest: Codable, Equatable {
-    /// A `MobileAgent`: claude or codex.
+    /// A `MobileAgent`: claude, codex or gemini.
     var agent: String
     /// `MobileProject.path`, one the Mac listed.
     var projectPath: String
     var prompt: String
-    /// Claude Code's "acceptEdits", "auto" or "plan"; nil for the Mac's own default.
+    /// "acceptEdits", "auto" or "plan" (Claude Code and Gemini); nil for the Mac's own default.
     var permissionMode: String?
     /// One of the `MobileModelChoice.id` values or a safe model ID; nil for the Mac's own default.
     var model: String?
     /// Reasoning effort level (low, medium, high, xhigh, max, ...); nil for the Mac's own default.
     var effort: String? = nil
+    /// Terminal app bundle identifier from `MobileProjects.terminals`; nil for the Mac's own default.
+    var terminal: String? = nil
     /// A UUID, and the new conversation's id with Claude Code. The same id again gets the first
     /// one's reply; nothing starts twice.
     var requestID: String

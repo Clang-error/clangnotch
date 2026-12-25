@@ -103,7 +103,16 @@ enum SessionLaunchChecks {
             expect(reason(make(mode: mode)) == .unavailable, "no permission mode \"\(mode)\"")
         }
         expect(reason(make("codex", mode: "auto")) == .unavailable, "Codex has no such modes")
-        expect(reason(make("gemini")) == .unavailable && reason(make("/bin/sh")) == .unavailable, "only Claude Code and Codex")
+        expect(arguments(make("gemini")) == ["agy", "--prompt-interactive=고쳐 줘"], "Gemini CLI")
+        expect(arguments(make("gemini", mode: "acceptEdits", model: "gemini-4-neon-high", effort: "xhigh")) == ["agy", "--model", "gemini-4-neon-high", "--effort", "xhigh", "--mode", "accept-edits", "--prompt-interactive=고쳐 줘"],
+               "Gemini CLI with model, effort and permission mode")
+        expect(arguments(make("gemini", say: "--dangerously-skip-permissions x")) == ["agy", "--prompt-interactive=--dangerously-skip-permissions x"],
+               "Gemini prompt beginning with dashes stays inline")
+        expect(reason(make("gemini", effort: "ultra")) == .unavailable && reason(make("gemini", mode: "bypassPermissions")) == .unavailable,
+               "Gemini rejects unsupported effort and mode")
+        expect(SessionLaunch.parseAgyModels("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\nbad id\tIgnored\n--bad\tNope\ngemini-4-carbon-low\tGemini Carbon (Low)\n").map(\.id) == ["gemini-4-neon-high", "gemini-4-carbon-low"],
+               "parses tab-separated agy models output and drops unsafe IDs")
+        expect(reason(make("/bin/sh")) == .unavailable, "only Claude Code, Codex and Gemini")
         expect(reason(make(id: "x")) == .unavailable, "the id is a UUID")
         for path in ["~/code/two", home + "/code/one", "~/code/one/..", "/", "", "~/code/gone", "~/code/file"] {
             expect(reason(make("claude", path)) == .folder, "no session in \"\(path == home + "/code/one" ? "the whole path" : path)\"")
@@ -157,9 +166,9 @@ enum SessionLaunchChecks {
         let old = try MobileWire.decoder.decode(MobileFeatures.self, from: Data(#"{"network":true,"battery":true}"#.utf8))
         expect(old.sessionLaunch == nil, "an older Mac starts none")
         let asked = try MobileWire.decoder.decode(MobileLaunchRequest.self, from: Data(#"{"agent":"claude","projectPath":"~","prompt":"p","requestID":"r"}"#.utf8))
-        expect(asked.permissionMode == nil && asked.model == nil && asked.effort == nil, "a request without permission mode, model or effort")
+        expect(asked.permissionMode == nil && asked.model == nil && asked.effort == nil && asked.terminal == nil, "a request without permission mode, model, effort or terminal")
         let oldProjects = try MobileWire.decoder.decode(MobileProjects.self, from: Data(#"{"recentProjects":[],"agents":["claude"]}"#.utf8))
-        expect(oldProjects.models == nil, "an older Mac sends no model list")
+        expect(oldProjects.models == nil && oldProjects.terminals == nil && oldProjects.defaultTerminal == nil, "an older Mac sends no model or terminal list")
         expect(MobilePromptReply(.refused, .folder).reason == "folder" && MobilePromptReply(.refused, .terminal).reason == "terminal", "the new reasons")
     }
 }

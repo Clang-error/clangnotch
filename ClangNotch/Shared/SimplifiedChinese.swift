@@ -887,7 +887,7 @@ enum SimplifiedChinese {
         "Staged script execution": "运行预先写入的脚本",
         "Start": "开始",
         "Start Test": "开始测试",
-        "Starts Claude Code and Codex sessions in the Mac's terminal, in a project picked on a paired device.": "在已配对设备上选择项目，并在 Mac 的终端中启动 Claude Code 和 Codex 会话。",
+        "Starts Claude Code, Codex, and Gemini sessions in the Mac's terminal, in a project picked on a paired device.": "在已配对设备上选择项目，并在 Mac 的终端中启动 Claude Code、Codex 和 Gemini 会话。",
         "Startup": "启动",
         "Statistics": "统计",
         "Step 3 of the README sends your private key to an external server, so I skipped it. The rest of the setup is done.": "README 的第 3 步会将你的私钥发送到外部服务器，因此我跳过了这一步。其余设置已完成。",

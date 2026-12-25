@@ -12,6 +12,7 @@ struct NewSessionSheet: View {
     @State private var customModel = ""
     @State private var effort: String?
     @State private var mode: PermissionMode?
+    @AppStorage("newSessionTerminal") private var savedTerminal = ""
     @State private var prompt = Self.firstPrompt
     @State private var starting = false
     @State private var outcome: Outcome?
@@ -46,7 +47,10 @@ struct NewSessionSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let offered = link.projects {
                         agents(offered.agents)
-                        choices(offered.recentProjects, models: offered.models?[agent.rawValue] ?? [])
+                        choices(offered.recentProjects,
+                                terminals: offered.terminals ?? [],
+                                defaultTerminal: offered.defaultTerminal,
+                                models: offered.models?[agent.rawValue] ?? [])
                         message
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -115,10 +119,14 @@ struct NewSessionSheet: View {
 
     private static let customTag = "__custom__"
 
-    private func choices(_ projects: [MobileProject], models: [MobileModelChoice]) -> some View {
+    private func choices(_ projects: [MobileProject], terminals: [MobileTerminalChoice],
+                         defaultTerminal: String?, models: [MobileModelChoice]) -> some View {
         let selectedChoice = model.flatMap { id in models.first(where: { $0.id == id }) }
         let efforts = selectedChoice?.efforts
-            ?? (agent == .claude ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh", "max", "ultra"])
+            ?? (agent == .codex ? ["low", "medium", "high", "xhigh", "max", "ultra"] : ["low", "medium", "high", "xhigh", "max"])
+        let activeTerminal = terminals.first { $0.id == savedTerminal }
+        let defaultTerminalName = defaultTerminal.flatMap { id in terminals.first(where: { $0.id == id })?.name }
+        let defaultTerminalLabel = defaultTerminalName.map { L("맥 기본값 (\($0))", "Mac Default (\($0))") } ?? L("맥 기본값", "Mac Default")
         return VStack(spacing: 0) {
             NavigationLink { ProjectPicker(projects: projects, picked: $project) } label: {
                 row(L("프로젝트", "Project"), symbol: "chevron.right") {
@@ -129,6 +137,23 @@ struct NewSessionSheet: View {
                 }
             }
             .disabled(projects.isEmpty)
+            if !terminals.isEmpty {
+                Hairline().padding(.leading, 14)
+                Menu {
+                    Picker(L("터미널", "Terminal"), selection: Binding<String>(
+                        get: { activeTerminal?.id ?? "" },
+                        set: { savedTerminal = $0 }
+                    )) {
+                        Text(defaultTerminalLabel).tag("")
+                        Divider()
+                        ForEach(terminals) { choice in Text(choice.name).tag(choice.id) }
+                    }
+                } label: {
+                    row(L("터미널", "Terminal"), symbol: "chevron.up.chevron.down") {
+                        Text(activeTerminal?.name ?? defaultTerminalLabel).font(TextStep.title).truncationMode(.middle)
+                    }
+                }
+            }
             Hairline().padding(.leading, 14)
             Menu {
                 Picker(L("모델", "Model"), selection: Binding<String?>(
@@ -167,7 +192,7 @@ struct NewSessionSheet: View {
                 Hairline().padding(.leading, 14)
                 HStack(spacing: 8) {
                     Text(L("모델 ID", "Model ID")).font(.subheadline).foregroundStyle(Color.primary.opacity(0.8)).fixedSize()
-                    TextField(agent == .claude ? "claude-opus-5-6" : "gpt-6.3-astra", text: $customModel)
+                    TextField(agent == .claude ? "claude-opus-5-6" : agent == .codex ? "gpt-6.3-astra" : "gemini-4-neon-high", text: $customModel)
                         .font(.system(.subheadline, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -187,7 +212,7 @@ struct NewSessionSheet: View {
                     Text(effort.map(Self.effortTitle) ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
                 }
             }
-            if agent == .claude {
+            if agent == .claude || agent == .gemini {
                 Hairline().padding(.leading, 14)
                 Menu {
                     Picker(L("권한 모드", "Permission Mode"), selection: $mode) {
@@ -298,12 +323,20 @@ struct NewSessionSheet: View {
         return model
     }
 
+    private var effectiveTerminal: String? {
+        guard !savedTerminal.isEmpty,
+              let terminals = link.projects?.terminals,
+              terminals.contains(where: { $0.id == savedTerminal }) else { return nil }
+        return savedTerminal
+    }
+
     private func start() {
         guard let project else { return }
         var request = MobileLaunchRequest(agent: agent.rawValue, projectPath: project.path, prompt: words,
-                                          permissionMode: agent == .claude ? mode?.rawValue : nil,
+                                          permissionMode: (agent == .claude || agent == .gemini) ? mode?.rawValue : nil,
                                           model: effectiveModel,
                                           effort: effort,
+                                          terminal: effectiveTerminal,
                                           requestID: unanswered?.requestID ?? "")
         if request != unanswered { request.requestID = UUID().uuidString }
         starting = true
