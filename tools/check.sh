@@ -117,6 +117,13 @@ report warning 'notchVM.fold(): a dropdown that ends goes through restorePeek() 
 report warning 'notchVM.close(): close the open notch with closeNotch(), which lets its notices go; one left set held back every later Done.' \
     "$(lines "ClangNotch/Views" 'notchVM\.close\(\)')"
 
+report error 'layoutPriority() before a padding or frame: the wrapper hides it from the stack, which then squeezed the folder and branch names to one letter. Put it last.' \
+    "$(candidates "ClangNotch ClangNotchMobile" | awk '
+        { i = index($0, ":"); rest = substr($0, i + 1); j = index(rest, ":"); text = substr(rest, j + 1) }
+        text ~ /^[[:space:]]*\.(padding|frame)\(/ && before { print }
+        text ~ /layoutPriority\(.*\)\.(padding|frame)\(/ { print }
+        { before = text ~ /\.layoutPriority\([^)]*\)[[:space:]]*$/ }')"
+
 # A line marked allow-print is one that must print: debugLog itself, or a script embedded in a string.
 report warning 'print(: app logging goes through debugLog() so release builds stay quiet. A print that must stay (debugLog itself, a script in a string) gets an allow-print comment on its line.' \
     "$(lines "ClangNotch" '^[[:space:]]*print\(' | grep -v 'allow-print')"

@@ -561,8 +561,8 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     }
                                 }
                                 .foregroundStyle(NotchPalette.ink.opacity(0.58))
-                                .layoutPriority(2)
                                 .padding(.trailing, subtitle == nil ? 0 : 3)
+                                .layoutPriority(2)
                             }
                             if let head = branches.heads[group.path] {
                                 WidthCap(cap: 150) {
@@ -575,9 +575,9 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     }
                                 }
                                 .foregroundStyle(NotchPalette.ink.opacity(0.58))
-                                .layoutPriority(2)
                                 .padding(.trailing, 3)
                                 .help(head.isWorktree ? L("worktree: \(head.name)", "Worktree: \(head.name)") : head.name)
+                                .layoutPriority(2)
                             }
                             if let mark {
                                 HStack(spacing: 4) {
