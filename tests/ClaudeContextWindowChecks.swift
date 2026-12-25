@@ -3,6 +3,13 @@ import Foundation
 @main
 struct ClaudeContextWindowChecks {
     static func main() {
+        let hook: [String: Any] = ["session_id": "app", "model": "claude-opus-5-6[1m]", "context_window": ["context_window_size": 1_000_000]]
+        let told = ClaudeContextWindows.told(byHook: hook)
+        precondition(told?.conversation == "app" && told?.size == 1_000_000 && told?.model == "claude-opus-5-6[1m]")
+        precondition(ClaudeContextWindows.told(byHook: hook.merging(["agent_id": "a"]) { mine, _ in mine }) == nil,
+                     "A subagent's window must not become its session's")
+        precondition(ClaudeContextWindows.told(byHook: ["session_id": "app"]) == nil)
+
         var windows = ClaudeContextWindows(byModel: ["claude-opus-5-6": 200_000])
         let small = ClaudeSession(ideName: "Terminal", folder: "/w", conversation: "small")
         let large = ClaudeSession(ideName: "Terminal", folder: "/w", conversation: "large")

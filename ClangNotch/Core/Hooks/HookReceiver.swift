@@ -78,12 +78,14 @@ final class HookReceiver {
             if let reply = request.reply {
                 EventLog.note("hook", "permission")
                 if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+                    noteWindow(json)
                     ClaudeCodeManager.shared.notePermissionPrompt(json)
                 }
                 PermissionRequestCenter.shared.receive(request.body, reply: reply)
             }
         case .nextStepHook:
             if let reply = request.reply {
+                if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] { noteWindow(json) }
                 PermissionRequestCenter.shared.receiveNextStep(request.body, reply: reply)
             }
         case .sessionOfferHook:
@@ -96,6 +98,7 @@ final class HookReceiver {
             }
         case .securityGuardHook:
             if let reply = request.reply {
+                if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] { noteWindow(json) }
                 SecurityAuditCenter.shared.receivePreToolGuard(request.body, reply: reply)
             }
         case .other:
@@ -123,6 +126,11 @@ final class HookReceiver {
         }
     }
 
+    private func noteWindow(_ json: [String: Any]) {
+        guard let told = ClaudeContextWindows.told(byHook: json) else { return }
+        ClaudeCodeManager.shared.receiveStatusline(conversation: told.conversation, contextWindowSize: told.size, model: told.model)
+    }
+
     private func handleClaudeHook(_ data: Data) {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let sessionId = json["session_id"] as? String,
@@ -134,6 +142,7 @@ final class HookReceiver {
             }
             return
         }
+        noteWindow(json)
         if json["tool_name"] as? String == "AskUserQuestion" {
             EventLog.note("hook", "claude question")
             ClaudeCodeManager.shared.handleLocalQuestionHook(json: json)

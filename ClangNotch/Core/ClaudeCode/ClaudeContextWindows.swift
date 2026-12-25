@@ -1,7 +1,7 @@
 import Foundation
 
-/// The context windows status lines report: a session's own, and each model's last one for a
-/// session without a status line (the Claude app runs none).
+/// The context windows status lines and hooks report: a session's own, and each model's last one for a
+/// session that has told none yet (the Claude app runs no status line).
 struct ClaudeContextWindows: Equatable {
     private struct Report: Equatable {
         let size: Int
@@ -21,6 +21,13 @@ struct ClaudeContextWindows: Equatable {
         guard byConversation[conversation] != report else { return }
         byConversation[conversation] = report
         if let model { byModel[Self.base(model)] = size }
+    }
+
+    /// What a hook tells of its session (Claude Code 2.1.345); one inside a subagent tells of the subagent's model.
+    static func told(byHook json: [String: Any]) -> (conversation: String, size: Int, model: String?)? {
+        guard json["agent_id"] == nil, let conversation = json["session_id"] as? String,
+              let size = (json["context_window"] as? [String: Any])?["context_window_size"] as? Int, size > 0 else { return nil }
+        return (conversation, size, json["model"] as? String)
     }
 
     /// 200k with nothing reported, until usage passes it.
