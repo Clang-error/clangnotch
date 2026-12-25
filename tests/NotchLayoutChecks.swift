@@ -83,7 +83,7 @@ struct NotchLayoutChecks {
         check(model.notchState == .open && model.notchSize.width == 600)
         model.close()
         model.peek(duration: 0.04)
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<100 where model.notchState != .closed { try await Task.sleep(for: .milliseconds(20)) }
         check(model.notchState == .closed && model.notchSize == closed)
 
         let questions = CodexQuestionLayoutFixture(notchVM: NotchViewModel())
