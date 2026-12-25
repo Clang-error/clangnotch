@@ -28,7 +28,7 @@ struct RootView: View {
             switch self {
             case .agents: "sparkles"
             case .network: "arrow.up.arrow.down"
-            case .system: "cpu"
+            case .system: "macbook"
             case .battery: "battery.100"
             case .volume: "speaker.wave.2.fill"
             case .scripts: "applescript.fill"
