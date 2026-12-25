@@ -93,6 +93,8 @@ struct ClangNotchContentView: View, DropdownStage {
     @State private var songNoticeTask: Task<Void, Never>?
     @State private var airPodsWingContent: ClosedAirPodsWings?
     @State private var notchHovered = false
+    @ObservedObject private var marks = SessionMarks.shared
+    @State private var unseenWatch: Task<Void, Never>?
     /// Handed down from here: a reading observed further down came in a render or two later,
     /// the row about 0.7 s after the notch had grown for it.
     @State private var mediaVolumeReading: SystemControlReading?
@@ -988,6 +990,9 @@ struct ClangNotchContentView: View, DropdownStage {
                     guard let turn, settings.showSourceGemini else { return }
                     recordTurn(turn, .gemini)
                     handleCompletedTurn(turn, .gemini)
+                }
+                .onChange(of: marks.news) { _, news in
+                    if let news { handleNews(news) }
                 }
                 .onChange(of: geminiManager.shellFailure) { _, failure in
                     guard let failure, settings.showSourceGemini else { return }
@@ -2336,11 +2341,18 @@ struct ClangNotchContentView: View, DropdownStage {
                                label: end.failed ? L("스크립트 실패", "Script failed") : L("스크립트 완료", "Script done")) {
                     dismissDoneNotice()
                 }
+            } else if case .overlap = doneNotice?.content {
+                DonePeekHeader(agent: nil, icon: "doc.on.doc", elapsed: nil, accent: NotchPalette.waiting, side: wingSide,
+                               label: L("같은 파일 수정", "Same file edited")) {
+                    dismissDoneNotice()
+                }
             } else if let done = doneNotice?.agent {
                 DonePeekHeader(agent: done.source.agent,
                                elapsed: done.turn.elapsed,
-                               accent: done.failure == nil ? NotchPalette.done : Self.shellFailureRed, side: wingSide,
-                               label: done.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
+                               accent: done.failure == nil && done.stop == nil ? NotchPalette.done : Self.shellFailureRed, side: wingSide,
+                               label: done.stop != nil ? L("오류로 멈춤", "Stopped by an error")
+                                   : done.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
+                    sawSession(done.source, done.turn.sessionId)
                     dismissDoneNotice()
                 }
             } else if let answerNotice {
@@ -3172,6 +3184,7 @@ struct ClangNotchContentView: View, DropdownStage {
         let src = DoneFlash.Source(item.agent)
         return ChatQuestionDropdownView(
             item: item,
+            replyKey: DoneNotice.source(src, item.sessionId),
             projectName: sessionLabel(src, item.sessionId),
             accent: NotchPalette.waiting,
             openTitle: openTitle(src, item.sessionId),
@@ -3697,13 +3710,31 @@ struct ClangNotchContentView: View, DropdownStage {
         switch notice.content {
         case .script(let end):
             TrayDoneDropdownView(end: end, onShow: { showScriptOutput(end) }, onDismiss: { dismissDoneNotice() })
+        case .overlap(let overlap):
+            FileOverlapDropdownView(overlap: overlap, sides: overlapSides(overlap), onDismiss: { dismissDoneNotice() })
         case .agent(let done):
             DoneDropdownView(
                 projectName: done.projectName, turn: done.turn,
-                accent: done.failure == nil ? NotchPalette.done : Self.shellFailureRed,
+                accent: done.failure == nil && done.stop == nil ? NotchPalette.done : Self.shellFailureRed,
                 openTitle: openTitle(done.source, done.turn.sessionId),
-                openIcon: openIcon(done.source, done.turn.sessionId), failure: done.failure,
-                onDismiss: acknowledgesOnly(done.source, done.turn.sessionId) ? nil : { dismissDoneNotice() }
+                openIcon: openIcon(done.source, done.turn.sessionId), failure: done.failure, stop: done.stop,
+                replyKey: done.failure == nil ? DoneNotice.source(done.source, done.turn.sessionId) : nil,
+                onTyping: { typing in
+                    if typing {
+                        doneNoticeTask?.cancel()
+                        doneNoticeTask = nil
+                    } else {
+                        startDoneClock()
+                    }
+                },
+                onSent: {
+                    dropFinishes(done.source, done.turn.sessionId)
+                    dismissDoneNotice()
+                },
+                onDismiss: acknowledgesOnly(done.source, done.turn.sessionId) ? nil : {
+                    sawSession(done.source, done.turn.sessionId)
+                    dismissDoneNotice()
+                }
             ) {
                 let opens = !acknowledgesOnly(done.source, done.turn.sessionId)
                 if opens { dropFinishes(done.source, done.turn.sessionId) }
@@ -3716,6 +3747,30 @@ struct ClangNotchContentView: View, DropdownStage {
                 }
             }
         }
+    }
+
+    private func overlapSides(_ overlap: FileOverlap) -> [FileOverlapDropdownView.Side] {
+        let sessions = [overlap.latest, overlap.earlier].compactMap { edit in
+            DoneNotice.session(of: edit.session).map { (source: $0.source, id: $0.id, at: edit.at) }
+        }
+        let sameAgent = Set(sessions.map(\.source)).count < sessions.count
+        return sessions.map { session in
+            let label = sessionLabel(session.source, session.id)
+            let name = label.title ?? label.folder
+            let opened = sameAgent ? name : mobileAgent(for: session.source.agent).notchName
+            return .init(agent: mobileAgent(for: session.source.agent), name: name, at: session.at,
+                         openTitle: L("\(opened) 열기", "Open \(opened)"), openIcon: openIcon(session.source, session.id)) {
+                dismissDoneNotice()
+                Task {
+                    try? await Task.sleep(for: .seconds(dropdownFoldDuration))
+                    await MainActor.run { focusSession(session.source, session.id) }
+                }
+            }
+        }
+    }
+
+    private func sawSession(_ source: DoneFlash.Source, _ sessionId: String) {
+        marks.seen(DoneNotice.source(source, sessionId))
     }
 
     /// 결과 보기, or a click on the dropdown's top row: the notch opens on 트레이 with the output.
@@ -3909,6 +3964,13 @@ struct ClangNotchContentView: View, DropdownStage {
             }
             return
         }
+        if !HiddenSessions.contains(turn.sessionId), !isSessionAppFrontmost(source, turn.sessionId),
+           sessionDetail.map({ DoneFlash.Source($0.agent) == source && $0.sessionId == turn.sessionId }) != true {
+            marks.finished(DoneNotice.source(source, turn.sessionId))
+            watchUnseen()
+        } else {
+            sawSession(source, turn.sessionId)
+        }
         guard notchVM.notchState != .open, !HiddenSessions.contains(turn.sessionId) else { return }
         NotchSounds.playDone(for: turn.sessionId)
         if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {
@@ -3925,6 +3987,57 @@ struct ClangNotchContentView: View, DropdownStage {
         } else {
             showDoneNotice(notice)
         }
+    }
+
+    /// Until each has been looked at. An app that doesn't say which session it shows counts only
+    /// when it has a single unseen one.
+    private func watchUnseen() {
+        guard unseenWatch == nil else { return }
+        unseenWatch = Task {
+            while !marks.unseen.isEmpty, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                for key in marks.unseen.keys where DoneNotice.session(of: key).map({ isInTurn($0.source, $0.id) }) == true { marks.seen(key) }
+                let front = marks.unseen.keys.filter { key in
+                    DoneNotice.session(of: key).map { isSessionAppFrontmost($0.source, $0.id) } == true
+                }
+                let told = front.filter { key in
+                    DoneNotice.session(of: key).flatMap { sessionTerminal($0.source, $0.id)?.rexPane } != nil
+                }
+                for key in told { marks.seen(key) }
+                if told.isEmpty, front.count == 1, let key = front.first { marks.seen(key) }
+            }
+            unseenWatch = nil
+        }
+    }
+
+    private func isInTurn(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
+        switch source {
+        case .claude: claudeStates[sessionId]?.isTurnInProgress == true
+        case .codex: codexStates[sessionId]?.isTurnInProgress == true
+        case .gemini: geminiStates[sessionId]?.isTurnInProgress == true
+        }
+    }
+
+    private func handleNews(_ news: SessionMarks.News) {
+        let notice: DoneNotice
+        let sessions: [(source: DoneFlash.Source, id: String)]
+        switch news {
+        case .failed(let failure, let source):
+            guard showsSource(source.agent), !isSessionAppFrontmost(source, failure.sessionId) else { return }
+            sessions = [(source, failure.sessionId)]
+            notice = DoneNotice(content: .agent(.init(source: source, turn: CompletedTurn(sessionId: failure.sessionId, answer: "", elapsed: nil),
+                                                      projectName: sessionLabel(source, failure.sessionId), stop: failure)))
+        case .overlap(let overlap):
+            sessions = [overlap.latest, overlap.earlier].compactMap { DoneNotice.session(of: $0.session) }
+            guard sessions.allSatisfy({ showsSource($0.source.agent) }) else { return }
+            notice = DoneNotice(content: .overlap(overlap))
+        }
+        guard notchVM.notchState != .open, !sessions.contains(where: { HiddenSessions.contains($0.id) }) else { return }
+        NotchSounds.playAttention(for: sessions.first?.id)
+        if settings.doneHapticsEnabled, sessions.first.map({ NotchSounds.isMuted($0.id) }) != true {
+            TrackpadHaptics.tap(strength: settings.notchHapticStrength)
+        }
+        if holdsDoneBack { doneQueue.add(notice) } else { showDoneNotice(notice) }
     }
 
     private func handleShellFailure(_ failure: ShellFailure, _ source: DoneFlash.Source) {
@@ -3960,13 +4073,14 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private func setDoneNotice(_ notice: DoneNotice?) {
+        if let old = doneNotice?.source, old != notice?.source, SessionReplies.shared.open == old { SessionReplies.shared.close() }
         doneNotice = notice
         doneQueue.doneIsInFront(dropdownNotices.next == .done)
     }
 
     /// Under the cursor it is being read: its time to fold starts when the cursor leaves.
     private func startDoneClock() {
-        guard !notchHovered else {
+        guard !notchHovered, SessionReplies.shared.open == nil || SessionReplies.shared.open != doneNotice?.source else {
             doneNoticeTask?.cancel()
             doneNoticeTask = nil
             return
@@ -4116,6 +4230,7 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private func focusSession(_ source: DoneFlash.Source, _ sessionId: String) {
+        sawSession(source, sessionId)
         dropFinishes(source, sessionId)
         chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: sessionId)
         switch source {
@@ -4138,6 +4253,7 @@ struct ClangNotchContentView: View, DropdownStage {
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
         if let target {
             let source = DoneFlash.Source(target.agent)
+            sawSession(source, target.sessionId)
             dropFinishes(source, target.sessionId)
             chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: target.sessionId)
         }

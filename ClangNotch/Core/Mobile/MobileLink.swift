@@ -241,6 +241,7 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
             guard let source = openTranscript(asked.session) else { return .status(404) }
+            SessionMarks.shared.seen(asked.session)
             // Before the page: what it lets the phone send to is never newer than what it shows.
             let reading = asked.before == nil ? await MobilePrompts.shared.state(asked.session, within: .seconds(1.5)) : nil
             let read = await Task.detached(priority: .userInitiated) {

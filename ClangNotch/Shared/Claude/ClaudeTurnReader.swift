@@ -23,6 +23,9 @@ struct ClaudeTurnReader {
         var nextStepWaitsForHook = false
         /// The registry says a prompt is open right now.
         var promptOpen = false
+        /// The line is Claude Code's own report that the request failed.
+        var failure: TurnFailure.Reason? = nil
+        var failureCode: Int? = nil
     }
 
     enum Effect {
@@ -34,6 +37,7 @@ struct ClaudeTurnReader {
         /// The turn's answer is out. Whether it is announced now or waits on subagents and shells
         /// is the manager's to say: it can see them.
         case ended(CompletedTurn)
+        case failed(TurnFailure)
     }
 
     private var announced: String?
@@ -54,6 +58,7 @@ struct ClaudeTurnReader {
             // Dated by the line, so an old line read again neither stretches the idle time nor
             // starts a turn of its own.
             state.lastUpdateTime = at
+            state.failure = nil
             state.isThinking = true
             state.turnStartTime = state.turnStartTime ?? at
         }
@@ -101,6 +106,13 @@ struct ClaudeTurnReader {
 
         if let stop = message["stop_reason"] as? String {
             end(stop, blocks: blocks, id: message["id"] as? String, in: &state, context, &effects)
+        }
+        // Reported in the middle of a turn that goes on, it stops on `tool_use`.
+        if let reason = context.failure, message["stop_reason"] as? String != "tool_use" {
+            let failure = TurnFailure(sessionId: context.session, reason: reason, code: context.failureCode, at: at)
+            state.dropTurn()
+            state.failure = failure
+            if !context.replaying { effects.append(.failed(failure)) }
         }
         state.remember(from: message)
         return effects

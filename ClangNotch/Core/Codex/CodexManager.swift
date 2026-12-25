@@ -1196,7 +1196,12 @@ final class CodexManager: ObservableObject {
                 heldDone[sessionId] = turn
             case .dropHeld: heldDone[sessionId] = nil
             case .tokens(let count, let model): AgentActivityLog.shared.addTokens(count, model: model)
-            case .change(let change): AgentActivityLog.shared.addChange(change)
+            case .change(let change):
+                AgentActivityLog.shared.addChange(change)
+                if let session = availableSessions.first(where: { $0.id == sessionId }), session.remoteHost == nil {
+                    SessionMarks.shared.edited(change, in: session.cwd, by: DoneNotice.source(.codex, sessionId))
+                }
+            case .failed(let failure): SessionMarks.shared.failed(failure, .codex)
             case .limits(let limits, let at): mergeRateLimits(limits, at: at)
             case .outOfUsage(let at): markUsageLimitExceeded(at: at)
             case .answered(let requests): CodexSleepHolds.shared.answered(sessionId: sessionId, requestIds: requests)

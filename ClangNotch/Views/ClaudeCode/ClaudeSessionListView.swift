@@ -18,6 +18,16 @@ private struct UnifiedWorkspaceGroup: Identifiable {
             + gemini.map { UnifiedWorkspaceGroup(path: path, gemini: [$0]) }
     }
 
+    var keys: [String] {
+        claude.map { DoneNotice.source(.claude, $0.id) } + codex.map { DoneNotice.source(.codex, $0.id) }
+            + gemini.map { DoneNotice.source(.gemini, $0.id) }
+    }
+
+    @MainActor var failure: TurnFailure? {
+        claude.compactMap { ClaudeCodeManager.shared.sessionStates[$0.id]?.failure }.first
+            ?? codex.compactMap { CodexManager.shared.sessionStates[$0.id]?.failure }.first
+    }
+
     /// What any of the sessions waits on the user for, an answer before a permission.
     @MainActor
     func wait(claudeManager: ClaudeCodeManager, codexManager: CodexManager) -> SessionWait? {
@@ -36,6 +46,7 @@ private struct UnifiedWorkspaceGroup: Identifiable {
 }
 
 struct ClaudeSessionListView: View {
+    @ObservedObject private var marks = SessionMarks.shared
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
@@ -55,7 +66,10 @@ struct ClaudeSessionListView: View {
         content
             .task(id: shownAgents) {
                 while !Task.isCancelled {
+                    async let branches: Void = SessionBranches.shared.refresh(branchFolders)
                     await OpenTerminalSessions.shared.refresh(shownAgents)
+                    await branches
+                    SessionMarks.shared.expireOverlaps()
                     try? await Task.sleep(for: .seconds(5))
                 }
             }
@@ -67,9 +81,16 @@ struct ClaudeSessionListView: View {
                     settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
     }
 
+    /// A remote session's folder is on another machine.
+    private var branchFolders: Set<String> {
+        Set(sessionRows.filter { $0.claude.allSatisfy { $0.remoteHost == nil } && $0.codex.allSatisfy { $0.remoteHost == nil } }.map(\.path))
+    }
+
     @ViewBuilder
     private var content: some View {
         let rows = sessionRows
+        let unseen = rows.filter { !isActive($0) && !needsYou($0) && $0.keys.contains { marks.unseen[$0] != nil } }
+        let others = rows.filter { row in !unseen.contains { $0.rowID == row.rowID } }
         let idle = OpenTerminalSession.unlisted(terminals.sessions, listed: listedKeys(rows),
                                                 codexFolders: Set(rows.flatMap { $0.codex.map(\.cwd) }))
             .filter { only == nil || $0.agent == only }
@@ -77,7 +98,12 @@ struct ClaudeSessionListView: View {
             if rows.isEmpty, idle.isEmpty {
                 NoSessionsTile(agent: only)
             } else {
-                rowList(rows)
+                if !unseen.isEmpty {
+                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done) {
+                        rowList(unseen)
+                    }
+                }
+                rowList(others)
                 if !idle.isEmpty { OpenTerminalList(sessions: idle) }
             }
         }
@@ -192,7 +218,11 @@ struct ClaudeSessionListView: View {
         }
     }
 
-    private var sessionRows: [UnifiedWorkspaceGroup] { unifiedGroups.flatMap(\.rows) }
+    private var sessionRows: [UnifiedWorkspaceGroup] {
+        let rows = unifiedGroups.flatMap(\.rows)
+        let failed = rows.filter { $0.failure != nil }
+        return failed + rows.filter { $0.failure == nil }
+    }
 
     private func normalizedPath(_ path: String) -> String {
         guard !path.isEmpty else { return L("알 수 없음", "Unknown") }
@@ -253,6 +283,8 @@ private struct UnifiedWorkspaceSessionRow: View {
     @ObservedObject private var chatQuestionCenter = ChatQuestionCenter.shared
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var terminals = OpenTerminalSessions.shared
+    @ObservedObject private var marks = SessionMarks.shared
+    @ObservedObject private var branches = SessionBranches.shared
     @State private var hovering = false
     /// Bumped when the session reaches the hard hat, to redraw the row.
     @State private var hatClock = 0
@@ -353,6 +385,27 @@ private struct UnifiedWorkspaceSessionRow: View {
                ContextCompaction.isNear(.codex, used: usage.contextTokens, limit: usage.modelContextWindow) {
                 return ("Codex", ContextCompaction.note(used: usage.contextTokens, limit: usage.modelContextWindow))
             }
+        }
+        return nil
+    }
+
+    /// In place of the preview: the session stopped on an error, shares a file with another one,
+    /// or finished unseen.
+    private var mark: (icon: String?, text: String, color: Color)? {
+        if wait != nil { return nil }
+        if let failure = group.failure {
+            return ("exclamationmark.octagon.fill", L("오류로 멈춤, \(failure.text)", "Stopped: \(failure.text)"), NotchPalette.danger)
+        }
+        if let overlap = group.keys.compactMap(marks.overlap).first {
+            let file = URL(fileURLWithPath: overlap.file).lastPathComponent
+            return ("exclamationmark.triangle.fill", L("\(file) 같이 수정 중", "\(file) edited by two"), NotchPalette.waiting)
+        }
+        if activeOutline == nil, let at = group.keys.compactMap({ marks.unseen[$0] }).max() {
+            let minutes = Int(Date().timeIntervalSince(at) / 60)
+            let text = minutes < 1 ? L("방금 완료", "Finished just now")
+                : minutes < 60 ? L("\(minutes)분 전 완료", "Finished \(minutes)m ago")
+                : L("\(minutes / 60)시간 전 완료", "Finished \(minutes / 60)h ago")
+            return (nil, text, NotchPalette.ink.opacity(0.86))
         }
         return nil
     }
@@ -494,7 +547,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                                     subagentCount == 1 ? "Running 1 subagent" : "Running \(subagentCount) subagents"))
                         }
                     }
-                    if sessionTitle != nil || subtitle != nil {
+                    if sessionTitle != nil || subtitle != nil || mark != nil || branches.heads[group.path] != nil {
                         HStack(spacing: 5) {
                             if sessionTitle != nil {
                                 // Laid out before the prompt, so a long prompt can't squeeze it to one letter;
@@ -511,7 +564,33 @@ private struct UnifiedWorkspaceSessionRow: View {
                                 .layoutPriority(2)
                                 .padding(.trailing, subtitle == nil ? 0 : 3)
                             }
-                            if let subtitle {
+                            if let head = branches.heads[group.path] {
+                                WidthCap(cap: 150) {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: head.isWorktree ? "square.on.square" : head.isMain ? "house"
+                                              : "point.topleft.down.to.point.bottomright.curvepath")
+                                            .font(.system(size: 9.5))
+                                            .accessibilityHidden(true)
+                                        Text(head.name)
+                                    }
+                                }
+                                .foregroundStyle(NotchPalette.ink.opacity(0.58))
+                                .layoutPriority(2)
+                                .padding(.trailing, 3)
+                                .help(head.isWorktree ? L("worktree: \(head.name)", "Worktree: \(head.name)") : head.name)
+                            }
+                            if let mark {
+                                HStack(spacing: 4) {
+                                    if let icon = mark.icon {
+                                        Image(systemName: icon)
+                                            .font(.system(size: 10))
+                                            .accessibilityHidden(true)
+                                    }
+                                    Text(mark.text)
+                                }
+                                .foregroundStyle(mark.color)
+                                .layoutPriority(1)
+                            } else if let subtitle {
                                 if let dot = activeOutline?.first {
                                     Circle()
                                         .fill(dot)

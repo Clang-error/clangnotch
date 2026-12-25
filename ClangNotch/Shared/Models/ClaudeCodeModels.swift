@@ -335,6 +335,9 @@ struct ClaudeCodeState: Equatable {
 
     var isThinking: Bool = false
 
+    /// The last turn stopped on it and nothing was written since.
+    var failure: TurnFailure?
+
     /// nil = no turn in progress. Keeps the active indicator alive across silent thinking gaps
     /// where no JSONL is written.
     var turnStartTime: Date?

@@ -1117,7 +1117,7 @@ final class ClaudeCodeManager: ObservableObject {
             sessionStates[sessionId]?.todos[index].taskId = link.task
         }
         if let message = line.message {
-            parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate, source: line.source, toolResult: line.toolResult)
+            parseMessageForSession(message, sessionId: sessionId, lineDate: lineDate, source: line.source, toolResult: line.toolResult, json: line.json)
         }
         trackBackgroundShells(line.json, sessionId: sessionId, lineDate: lineDate)
     }
@@ -1188,16 +1188,21 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// `toolResult`: the line's `toolUseResult`, which holds an Edit's or Write's real diff.
     private func parseMessageForSession(_ message: [String: Any], sessionId: String, lineDate: Date? = nil,
-                                        source: ClaudeUserLineSource = .person, toolResult: Any? = nil) {
+                                        source: ClaudeUserLineSource = .person, toolResult: Any? = nil,
+                                        json: [String: Any]? = nil) {
         guard var sessionState = sessionStates[sessionId] else { return }
         var reader = turnReaders[sessionId] ?? ClaudeTurnReader()
         let now = Date()
+        let status = json?["apiErrorStatus"] as? Int
+        let failure = json?["isApiErrorMessage"] as? Bool == true ? TurnFailure.Reason(
+            claude: json?["error"] as? String, status: status) : nil
         let effects = reader.read(message: message, into: &sessionState, ClaudeTurnReader.Context(
             session: sessionId, now: now, at: lineDate, replaying: isLoadingHistoryBySession[sessionId] == true,
             source: source, toolResult: toolResult, answeredByHook: completedQuestionHookIDs[sessionId] ?? [],
             dismissed: dismissedInputRequestIDs,
             nextStepWaitsForHook: AppSettings.shared.experimentalClaudeNextStepAnswers,
-            promptOpen: sessionState.needsPermission && registryRecord(of: sessionId)?.isWaiting == true))
+            promptOpen: sessionState.needsPermission && registryRecord(of: sessionId)?.isWaiting == true,
+            failure: failure, failureCode: status))
         turnReaders[sessionId] = reader
         var permissionRefreshes = 0
         for effect in effects {
@@ -1206,6 +1211,12 @@ final class ClaudeCodeManager: ObservableObject {
                 AgentActivityLog.shared.addTokens(count, model: model)
             case .change(let change):
                 AgentActivityLog.shared.addChange(change)
+                if availableSessions.first(where: { $0.id == sessionId })?.remoteHost == nil {
+                    SessionMarks.shared.edited(change, in: sessionState.cwd, by: DoneNotice.source(.claude, sessionId))
+                }
+            case .failed(let failure):
+                heldCompletions[sessionId] = nil
+                SessionMarks.shared.failed(failure, .claude)
             case .permissionAnswered(let wasAsking):
                 if wasAsking { objectWillChange.send() }
                 permissionRefreshes += 1

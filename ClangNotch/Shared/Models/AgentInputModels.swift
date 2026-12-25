@@ -36,6 +36,47 @@ struct CompletedTurn: Equatable {
     }
 }
 
+/// A turn the agent gave up on because its own service failed it, not the work.
+struct TurnFailure: Equatable {
+    enum Reason: Equatable { case overloaded, server, offline, limit, signIn, model, other }
+
+    let sessionId: String
+    let reason: Reason
+    var code: Int?
+    let at: Date
+
+    /// The same message can go through a moment later.
+    var canRetry: Bool { [.overloaded, .server, .offline].contains(reason) }
+}
+
+extension TurnFailure.Reason {
+    /// Claude Code's `error` on a line it marks `isApiErrorMessage`.
+    init(claude error: String?, status: Int?) {
+        switch error {
+        case "rate_limit": self = .limit
+        case "authentication_failed", "oauth_org_not_allowed": self = .signIn
+        case "model_not_found": self = .model
+        case "server_error" where status == 529: self = .overloaded
+        // No answer came at all, or it broke off.
+        case "server_error" where status == nil: self = .offline
+        case "server_error": self = .server
+        default: self = .other
+        }
+    }
+
+    /// Codex's `codex_error_info`: a word, or an object with one key.
+    init(codex info: Any?) {
+        switch info as? String ?? (info as? [String: Any])?.keys.first {
+        case "usage_limit_exceeded": self = .limit
+        case "server_overloaded": self = .overloaded
+        case "unauthorized": self = .signIn
+        case "http_connection_failed", "response_stream_connection_failed", "response_stream_disconnected": self = .offline
+        case "internal_server_error", "response_too_many_failed_attempts": self = .server
+        default: self = .other
+        }
+    }
+}
+
 struct ToolChange: Equatable {
     enum Kind { case removed, added }
 
@@ -49,6 +90,8 @@ struct ToolChange: Equatable {
     /// Counted before `lines` was capped.
     let added: Int
     let removed: Int
+    /// A patch can change several; `lines` holds them all.
+    var otherFiles: [String] = []
 
     init(file: String, lines: [Line], added: Int? = nil, removed: Int? = nil) {
         self.file = file
@@ -96,12 +139,12 @@ struct ToolChange: Equatable {
 
     static func patch(_ text: String) -> ToolChange? {
         guard let body = patchBody(text) else { return nil }
-        var file = ""
+        var files: [String] = []
         var lines: [Line] = []
         for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
             for prefix in ["*** Add File: ", "*** Update File: ", "*** Delete File: "] where line.hasPrefix(prefix) {
-                if file.isEmpty { file = String(line.dropFirst(prefix.count)) }
+                files.append(String(line.dropFirst(prefix.count)))
             }
             if line.hasPrefix("+"), !line.hasPrefix("+++") {
                 lines.append(Line(kind: .added, text: String(line.dropFirst())))
@@ -109,7 +152,9 @@ struct ToolChange: Equatable {
                 lines.append(Line(kind: .removed, text: String(line.dropFirst())))
             }
         }
-        return make(file: file, lines: lines)
+        var change = make(file: files.first ?? "", lines: lines)
+        change?.otherFiles = Array(files.dropFirst())
+        return change
     }
 
     /// Claude quotes unchanged lines around a change to place it: they are left out, so only the

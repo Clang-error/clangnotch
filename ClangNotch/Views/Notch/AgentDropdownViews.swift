@@ -394,6 +394,7 @@ struct WrapUpDropdownView: View {
 /// 확인 필요 드롭다운: shown when a turn ends with a question in plain chat without a formal hook.
 struct ChatQuestionDropdownView: View {
     let item: ChatQuestionCenter.Item
+    let replyKey: String
     let projectName: SessionLabel
     let accent: Color
     let openTitle: String
@@ -403,7 +404,7 @@ struct ChatQuestionDropdownView: View {
     let onCollapse: () -> Void
     /// 알림도 지우기: drops the notice as well.
     let onClear: () -> Void
-    /// The question 확인 was pressed for: the open button narrows and the two ways to close take
+    /// The question 닫기 was pressed for: the open button narrows and the two ways to close take
     /// its place. Another question can come in the same place.
     @State private var confirmingID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -445,23 +446,22 @@ struct ChatQuestionDropdownView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .popIn()
 
-            HStack(spacing: 8) {
-                PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                    .newHighlight(delay: 0.25)
+            ReplyRow(key: replyKey, openTitle: openTitle, openIcon: openIcon, hidesReply: confirmingID == item.id,
+                     onOpen: onOpen, onTyping: { _ in }, onSent: onClear) {
                 if confirmingID == item.id {
                     HStack(spacing: 8) {
-                        PeekBarButton(title: L("알림도 지우기", "Clear notice too"), style: .ghost, action: onClear)
-                        PeekBarButton(title: L("창만 닫기", "Close only"), style: .ghost, action: onCollapse)
+                        PeekBarButton(title: L("알림도 지우기", "Clear notice too"), style: .ghost, height: 34, action: onClear)
+                        PeekBarButton(title: L("창만 닫기", "Close only"), style: .ghost, height: 34, action: onCollapse)
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    // Folds back to 확인 when the cursor leaves without a choice, as the 닫기 알약.
+                    // Folds back to 닫기 when the cursor leaves without a choice, as the 닫기 알약.
                     .onHover { inside in
                         guard !inside else { return }
                         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchCloseAnimation) { confirmingID = nil }
                     }
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                 } else {
-                    PeekBarButton(title: L("확인", "OK"), style: .ghost) {
+                    PeekBarButton(title: L("닫기", "Close"), style: .ghost, height: 34) {
                         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : notchOpenSpring) { confirmingID = item.id }
                     }
                     .frame(minWidth: 96)
@@ -1158,16 +1158,21 @@ struct DoneDropdownView: View {
     var openIcon = "terminal"
     /// 셸 실패 드롭다운: a failed background shell rides this dropdown.
     var failure: ShellFailure? = nil
-    /// 확인: folds the dropdown without opening anything; nil when opening only acknowledges.
+    /// 오류로 멈춤: a turn its agent's service failed.
+    var stop: TurnFailure? = nil
+    /// nil where no reply goes.
+    var replyKey: String? = nil
+    var onTyping: (Bool) -> Void = { _ in }
+    var onSent: () -> Void = {}
+    /// 닫기: folds the dropdown without opening anything; nil when opening only acknowledges.
     var onDismiss: (() -> Void)? = nil
     let onOpen: () -> Void
-
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                if failure != nil {
-                    Image(systemName: "xmark.octagon.fill")
+                if failure != nil || stop != nil {
+                    Image(systemName: stop == nil ? "xmark.octagon.fill" : "exclamationmark.octagon.fill")
                         .font(.system(size: 30))
                         .foregroundColor(accent)
                         .frame(width: 34, height: 34)
@@ -1180,7 +1185,7 @@ struct DoneDropdownView: View {
                         Text(failure.map { failure in
                             failure.count > 1 ? L("\(failure.title) 외 \(failure.count - 1)개", "\(failure.title) and \(failure.count - 1) more")
                                 : failure.title
-                        } ?? turn.headline ?? L("작업 완료", "Finished"))
+                        } ?? stop?.text ?? turn.headline ?? L("작업 완료", "Finished"))
                             .font(.system(size: 11.5))
                             .foregroundColor(NotchPalette.ink.opacity(0.8))
                             .lineLimit(2)
@@ -1195,13 +1200,16 @@ struct DoneDropdownView: View {
                 Spacer(minLength: 0)
             }
             .popIn()
-            HStack(spacing: 8) {
-                PeekBarButton(title: openTitle, icon: openIcon, glass: true, action: onOpen)
-                    .newHighlight(delay: 0.25)
-                if let onDismiss {
-                    PeekBarButton(title: L("확인", "OK"), style: .ghost, action: onDismiss)
-                        .frame(minWidth: 96)
-                        .fixedSize(horizontal: true, vertical: false)
+            Group {
+                if let replyKey {
+                    ReplyRow(key: replyKey, openTitle: openTitle, openIcon: openIcon, retries: stop != nil,
+                             hidesReply: stop?.canRetry == false, onOpen: onOpen, onTyping: onTyping, onSent: onSent) { close }
+                } else {
+                    HStack(spacing: 8) {
+                        PeekBarButton(title: openTitle, icon: openIcon, height: 34, glass: true, action: onOpen)
+                            .newHighlight(delay: 0.25)
+                        close
+                    }
                 }
             }
             .popIn(delay: 0.07)
@@ -1209,8 +1217,82 @@ struct DoneDropdownView: View {
         .padding(.top, 10)
         .id(turn.id)
     }
+
+    @ViewBuilder
+    private var close: some View {
+        if let onDismiss {
+            PeekBarButton(title: L("닫기", "Close"), style: .ghost, height: 34, action: onDismiss)
+                .frame(minWidth: 96)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
 }
 
+
+/// 같은 파일 드롭다운: two sessions changed one file within `FileEditWatch.window`.
+struct FileOverlapDropdownView: View {
+    struct Side {
+        let agent: MobileAgent
+        let name: String
+        let at: Date
+        let openTitle: String
+        let openIcon: String
+        let onOpen: () -> Void
+    }
+
+    let overlap: FileOverlap
+    let sides: [Side]
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.on.doc.fill")
+                    .font(.system(size: 28))
+                    .foregroundColor(NotchPalette.waiting)
+                    .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(URL(fileURLWithPath: overlap.file).lastPathComponent)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(NotchPalette.ink)
+                        .lineLimit(1)
+                        .help(overlap.file)
+                    ForEach(sides.indices, id: \.self) { index in
+                        HStack(spacing: 6) {
+                            AgentMark(agent: sides[index].agent)
+                            Text(sides[index].name)
+                                .foregroundColor(NotchPalette.ink.opacity(0.86))
+                            Text(edited(sides[index].at))
+                                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                                .fixedSize()
+                        }
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .popIn()
+            HStack(spacing: 8) {
+                ForEach(sides.indices, id: \.self) { index in
+                    PeekBarButton(title: sides[index].openTitle, icon: sides[index].openIcon, height: 34, glass: true,
+                                  action: sides[index].onOpen)
+                }
+                PeekBarButton(title: L("닫기", "Close"), style: .ghost, height: 34, action: onDismiss)
+                    .frame(minWidth: 96)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .popIn(delay: 0.07)
+        }
+        .padding(.top, 10)
+        .id(overlap.id)
+    }
+
+    private func edited(_ at: Date) -> String {
+        let minutes = Int(overlap.latest.at.timeIntervalSince(at) / 60)
+        return minutes < 1 ? L("방금 수정", "Edited just now") : L("\(minutes)분 전 수정", "Edited \(minutes)m ago")
+    }
+}
 
 // MARK: - Wing header layout (2026-11-18, the user's pick: Claude draft 1, Done from Gemini draft 3)
 
@@ -1364,8 +1446,9 @@ struct AskPeekHeader: View {
 }
 
 struct DonePeekHeader: View {
-    /// nil: a 트레이 script's end, under the tray icon.
+    /// nil: under `icon`.
     let agent: PermissionRequestItem.Agent?
+    var icon = "tray.fill"
     let elapsed: TimeInterval?
     let accent: Color
     let side: CGFloat
@@ -1377,7 +1460,7 @@ struct DonePeekHeader: View {
             if let agent {
                 AgentIcon(agent: agent)
             } else {
-                Image(systemName: "tray.fill")
+                Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.8))
             }

@@ -182,8 +182,22 @@ final class MobilePrompts: ObservableObject {
         }
     }
 
+    /// The notch's own replies, beside the paired devices'.
+    private static let notch = UUID()
+
+    /// Into the session's next turn, or its queue while it works.
+    func reply(_ text: String, to session: String) async -> MobilePromptReply {
+        guard let state = await state(session)?.state else { return .init(.refused, .unavailable) }
+        guard let target = state.target ?? state.queue else {
+            return .init(.refused, state.blocked.flatMap(MobilePromptReply.Reason.init(rawValue:)) ?? .unavailable)
+        }
+        return await submit(MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString, target: target,
+                                                delivery: state.target == nil ? MobilePromptRequest.Delivery.queue.rawValue : nil),
+                            from: Self.notch)
+    }
+
     /// It may have been removed while the route was looked up.
-    private func isPaired(_ device: UUID) -> Bool { MobileLink.shared.devices.contains { $0.id == device } }
+    private func isPaired(_ device: UUID) -> Bool { device == Self.notch || MobileLink.shared.devices.contains { $0.id == device } }
 
     private func route(_ id: String) async -> Route? {
         guard isOn else { return nil }

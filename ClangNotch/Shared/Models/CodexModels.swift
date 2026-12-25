@@ -152,6 +152,9 @@ struct CodexState: Equatable {
 
     var lastUserPrompt: String?
 
+    /// The last turn ended on it.
+    var failure: TurnFailure?
+
     var backgroundShells: [ClaudeBackgroundShell] = []
     /// A turn ended with shells running: its Done waits for them (셸 기다리는 시간), as Claude's
     /// and Gemini's, released by the shell check (`CodexManager.releaseHeldDone`). Codex isn't

@@ -16,6 +16,7 @@ struct CodexRecord: Sendable {
         /// An `error` key of any value: a rejected turn, no Done.
         let failed: Bool
         let outOfUsage: Bool
+        let failure: TurnFailure.Reason?
         let answer: String
         let elapsed: TimeInterval?
     }
@@ -113,6 +114,7 @@ struct CodexRecord: Sendable {
                 aborted: type == "turn_aborted",
                 failed: error != nil,
                 outOfUsage: (error as? [String: Any])?["codex_error_info"] as? String == "usage_limit_exceeded",
+                failure: error.map { TurnFailure.Reason(codex: ($0 as? [String: Any])?["codex_error_info"]) },
                 answer: payload["last_agent_message"] as? String ?? "",
                 elapsed: began.flatMap { start in finished.map { $0 - start } }))
         case "token_count":
@@ -210,6 +212,7 @@ struct CodexTurnReader {
         case change(ToolChange)
         case limits(CodexRateLimits, at: Date)
         case outOfUsage(at: Date)
+        case failed(TurnFailure)
         /// Async questions a user message answered, by request id.
         case answered(Set<String>)
     }
@@ -331,6 +334,7 @@ struct CodexTurnReader {
         switch event {
         case .started:
             importing = false
+            state.failure = nil
             state.isThinking = true
             state.isTurnInProgress = true
             state.shellWaitSince = nil
@@ -338,6 +342,11 @@ struct CodexTurnReader {
         case .ended(let ending):
             state.settle(keepingAsyncQuestion: !ending.aborted)
             if ending.outOfUsage, !context.remote { effects.append(.outOfUsage(at: at)) }
+            if let reason = ending.failure, !ending.aborted {
+                let failure = TurnFailure(sessionId: context.session, reason: reason, at: at)
+                state.failure = failure
+                if !context.replaying { effects.append(.failed(failure)) }
+            }
             guard !ending.aborted, !ending.failed, !context.replaying else {
                 state.shellWaitSince = nil
                 effects.append(.dropHeld)

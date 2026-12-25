@@ -48,6 +48,9 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String = "Check fail
 func L(_ korean: String, _ english: String) -> String { korean }
 struct Selection { let id: String }
 final class AgentActivityLog { static let shared = AgentActivityLog(); func addTokens(_ count: Int, model: String?) {}; func addChange(_ change: ToolChange?) {} }
+final class SessionMarks { static let shared = SessionMarks(); func edited(_ change: ToolChange, in folder: String, by key: String) {}; func failed(_ failure: TurnFailure, _ source: DoneFlash.Source) {} }
+enum DoneFlash { enum Source { case claude, codex, gemini } }
+enum DoneNotice { static func source(_ agent: DoneFlash.Source, _ sessionId: String) -> String { sessionId } }
 final class CodexSleepHolds { static let shared = CodexSleepHolds(); var told: [(session: String, requests: Set<String>)] = []; func answered(sessionId: String, requestIds: Set<String>) { told.append((sessionId, requestIds)) } }
 final class AppSettings { static let shared = AppSettings(); var showClaudeBackgroundShells = true; var experimentalClaudeNextStepAnswers = false }
 enum AuditAgent { case claude, codex, gemini }

@@ -378,6 +378,10 @@ final class GeminiManager: ObservableObject {
                 isSubagent: turns.subagents.contains(id),
                 projectName: projectName
             )
+            if GeminiToolExecution.displayName(for: name) == "Edit", ((json["error"] as? String) ?? "").isEmpty, let file = filePaths.first {
+                SessionMarks.shared.edited(ToolChange(file: file, lines: []), in: json["cwd"] as? String ?? cwds[ownerId] ?? "/",
+                                           by: DoneNotice.source(.gemini, ownerId))
+            }
         }
         guard !turns.subagents.contains(id) else {
             finish(finishes, at: now)
