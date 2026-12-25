@@ -354,6 +354,10 @@ checks = [
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
+    ("ConversationRowsChecks", ["ClangNotch/Models/ConversationRows.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                                *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
+                                  for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
+                                *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
 ]
 
 typecheck = sys.argv[1:2] == ["--typecheck"]

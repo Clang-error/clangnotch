@@ -25,6 +25,7 @@ struct SessionDetailView: View {
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
     @ObservedObject private var settings = AppSettings.shared
+    let label: SessionLabel
     let onBack: () -> Void
     var openTitle = L("터미널 열기", "Open terminal")
     let onOpenTerminal: () -> Void
@@ -118,6 +119,21 @@ struct SessionDetailView: View {
         return manager.sessionStates[target.sessionId]?.recentMessages.last { $0.role == .assistant }?.text
     }
 
+    private var key: String { DoneNotice.source(DoneFlash.Source(target.agent), target.sessionId) }
+
+    /// For a 셸 줄 or 서브에이전트 줄, and a session whose transcript is on another machine.
+    private var showsSteps: Bool { target.step != nil || MobileLink.shared.transcriptSource(key) == nil }
+
+    private var folder: String { cwd.isEmpty ? L("알 수 없음", "Unknown") : URL(fileURLWithPath: cwd).lastPathComponent }
+
+    private var failure: TurnFailure? {
+        switch target.agent {
+        case .claude: manager.sessionStates[target.sessionId]?.failure
+        case .codex: codexManager.sessionStates[target.sessionId]?.failure
+        case .gemini: nil
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
@@ -128,12 +144,16 @@ struct SessionDetailView: View {
             } else if let modelName {
                 modelLabel(modelName).padding(.leading, 32)
             }
-            HStack(alignment: .top, spacing: 12) {
-                stepList
-                    .frame(width: 190)
-                detailPane
+            if !showsSteps {
+                SessionConversationView(key: key, isActive: isActive, failure: failure)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    stepList
+                        .frame(width: 190)
+                    detailPane
+                }
             }
-            if let lastAnswer {
+            if showsSteps, let lastAnswer {
                 Text(lastAnswer.split(whereSeparator: \.isNewline).first.map(String.init) ?? lastAnswer)
                     .font(.system(size: 11))
                     .foregroundColor(NotchPalette.ink.opacity(0.6))
@@ -166,11 +186,11 @@ struct SessionDetailView: View {
             .shadow(color: isActive ? workGlow.opacity(0.8) : .clear, radius: 4)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(cwd.isEmpty ? L("알 수 없음", "Unknown") : URL(fileURLWithPath: cwd).lastPathComponent)
+                Text(label.title ?? folder)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchPalette.ink)
                     .lineLimit(1)
-                Text(agentName)
+                Text(label.title == nil ? agentName : folder)
                     .font(.system(size: 10.5))
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }

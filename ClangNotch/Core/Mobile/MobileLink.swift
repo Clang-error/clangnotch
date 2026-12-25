@@ -586,7 +586,7 @@ final class MobileLink: ObservableObject {
 
     /// The file of a session `status()` lists (its open terminals too) or 기록 holds, by its `MobileSession.id`: a path never
     /// comes from the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
-    private func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
+    func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
         let settings = AppSettings.shared
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }

@@ -1899,6 +1899,7 @@ struct ClangNotchContentView: View, DropdownStage {
         } else if let sessionDetail {
             SessionDetailView(
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
+                label: sessionLabel(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
                 onBack: { showSessionDetail(nil) },
                 openTitle: openTitle(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
                 onOpenTerminal: {
