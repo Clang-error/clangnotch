@@ -64,7 +64,7 @@ fi
 echo "Signing as: $identity"
 
 for check in "$ROOT"/tests/run_*_checks.py; do
-    python3 "$check" >/dev/null || { echo "Check failed: $check" >&2; exit 1; }
+    CHINESE_REQUIRED=1 python3 "$check" >/dev/null || { echo "Check failed: $check" >&2; exit 1; }
 done
 "$ROOT"/tools/check.sh --all >/dev/null || { "$ROOT"/tools/check.sh --all >&2; exit 1; }
 # UI text that is new or rewritten since the last release goes out only once the user has
