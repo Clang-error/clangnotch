@@ -313,7 +313,7 @@ struct EnergyHelperRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("에너지 모드 변경 헬퍼", "Energy mode helper"))
                         Text(battery.energyHelper == .installed
-                             ? L("Battery 탭에서 에너지 모드 변경 가능.", "Lets the Battery tab change the energy mode.")
+                             ? L("에너지 모드 변경, 뚜껑을 닫아도 잠자기 방지 가능.", "Changes the energy mode and keeps the Mac awake with its lid closed.")
                              : L("시스템 설정 → 로그인 항목에서 허용 필요.", "Waiting to be allowed in System Settings → Login Items."))
                             .font(.caption)
                             .foregroundStyle(.secondary)

@@ -378,6 +378,9 @@ private struct ControlsSection: View {
             .lineLimit(1)
             if !apps.isEmpty { appsRow }
             ChoiceChips(options: Self.awakeOptions, selection: awake, fills: true)
+            if pickedAwake == nil, system.caffeinate.lidSleeps == true {
+                Text(L("뚜껑을 닫으면 잠자기, 맥에 헬퍼 설치 필요", "Sleeps with the lid closed, needs the helper on the Mac")).supportText()
+            }
             if mode == .timer { timer }
         }
         .animation(.smooth(duration: 0.25), value: mode)

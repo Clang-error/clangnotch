@@ -18,7 +18,7 @@ case $entitlements in
 esac
 
 target=/Applications/ClangNotch.app
-pid=$(pgrep -f "^$target/Contents/MacOS/ClangNotch" || true)
+pid=$(pgrep -f "^$target/Contents/MacOS/ClangNotch( |$)" || true)
 if [ -n "$pid" ]; then
     kill "$pid"
     for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
@@ -29,4 +29,4 @@ open "$target"
 rm -rf "$app"
 mdimport "$target"
 sleep 1
-echo "Installed $(defaults read "$target/Contents/Info.plist" CFBundleShortVersionString) (build $(defaults read "$target/Contents/Info.plist" CFBundleVersion)), pid $(pgrep -f "^$target/Contents/MacOS/ClangNotch" || echo '?')"
+echo "Installed $(defaults read "$target/Contents/Info.plist" CFBundleShortVersionString) (build $(defaults read "$target/Contents/Info.plist" CFBundleVersion)), pid $(pgrep -f "^$target/Contents/MacOS/ClangNotch( |\$)" || echo '?')"

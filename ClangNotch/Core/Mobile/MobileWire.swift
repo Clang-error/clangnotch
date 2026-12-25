@@ -80,6 +80,8 @@ struct MobilePower: Codable, Equatable {
     var percent: Int
     /// On the adapter, charging or held full.
     var pluggedIn: Bool
+    /// Taking charge; nil from an older Mac.
+    var charging: Bool?
 }
 
 struct MobileFeatures: Codable, Equatable {
@@ -1112,6 +1114,8 @@ struct MobileCaffeinate: Codable, Equatable {
     var expiresAt: Date?
     /// Other apps currently holding a macOS sleep assertion (e.g. Amphetamine, Xcode).
     var externalApps: [String]?
+    /// Closing the lid still puts the Mac to sleep: the helper that stops it isn't installed.
+    var lidSleeps: Bool?
 }
 
 struct MobileSystemAlert: Codable, Equatable, Identifiable {

@@ -31,7 +31,7 @@ final class MobileMacControl: ObservableObject {
         switch request.action {
         case .caffeinate:
             guard let mode = request.caffeinateMode else { return malformed }
-            return setCaffeinate(mode, seconds: request.durationSeconds) ? nil : L("잠자기 방지를 시작하지 못함", "Couldn't keep the Mac awake")
+            return await setCaffeinate(mode, seconds: request.durationSeconds) ? nil : L("잠자기 방지를 시작하지 못함", "Couldn't keep the Mac awake")
         case .energyMode:
             guard let mode = request.energyMode.flatMap(MacEnergyMode.init(wireName:)) else { return malformed }
             return await Self.setEnergyMode(mode)
@@ -62,7 +62,7 @@ final class MobileMacControl: ObservableObject {
 
     nonisolated static func timerSeconds(_ asked: Int?) -> Int { min(max(asked ?? 3600, 60), 86_400) }
 
-    private func setCaffeinate(_ mode: MobileCaffeinate.Mode, seconds: Int?) -> Bool {
+    private func setCaffeinate(_ mode: MobileCaffeinate.Mode, seconds: Int?) async -> Bool {
         guard mode != .off else { stopCaffeinate(); return true }
         guard startCaffeinateProcess() else { return false }
         caffeinateEnd?.cancel()
@@ -87,6 +87,9 @@ final class MobileMacControl: ObservableObject {
                 }
             }
         }
+        // caffeinate stops only the idle sleep, not the one a closed lid starts.
+        let coversLid = await EnergyHelper.LidAwake.shared.begin()
+        if caffeinate.mode != .off { caffeinate.lidSleeps = !coversLid }
         return true
     }
 
@@ -114,6 +117,7 @@ final class MobileMacControl: ObservableObject {
     func stopCaffeinate() {
         caffeinateEnd?.cancel()
         caffeinateEnd = nil
+        EnergyHelper.LidAwake.shared.end()
         let process = caffeinateProcess
         caffeinateProcess = nil
         if process?.isRunning == true { process?.terminate() }

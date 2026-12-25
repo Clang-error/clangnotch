@@ -67,6 +67,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
             AppSettings.shared.migrateDropGlass()
             AppSettings.shared.migrateNowPlayingPausedTime()
             NowPlayingMonitor.shared.pausedLimitChanged()
+            EnergyHelper.LidAwake.shared.recover()
             RemoteClaudeManager.shared.apply()
             RemoteCodexManager.shared.apply()
         }
