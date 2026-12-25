@@ -9,10 +9,10 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 
 def method(source, name):
-    prefix = next(p for p in ('    private func ', '    private static func ', '    func ') if p + name + '(' in source)
+    prefix = next(p for p in ('    private func ', '    private static func ', '    nonisolated static func ', '    func ') if p + name + '(' in source)
     start = source.index(prefix + name + '(')
     end = source.index('\n    }', start) + len('\n    }')
-    return source[start:end].replace('private ', '', 1)
+    return source[start:end].replace('private ', '', 1).replace('nonisolated ', '', 1)
 
 def formatter(source, name):
     start = source.index('    private static let ' + name + ':')
@@ -113,8 +113,8 @@ start = claude.index('    private static let historyTailBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
 start = claude.index('    private static let shellSearchBytes:')
 swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
-start = claude.index('    private static let cwdSearchBytes')
-swift += claude[start:claude.index('\n', start)].replace('private static let', 'static let', 1) + '\n'
+start = claude.index('    nonisolated private static let cwdSearchBytes')
+swift += claude[start:claude.index('\n', start)].replace('nonisolated private static let', 'static let', 1) + '\n'
 swift += method(claude, 'remoteChange') + '\n'
 swift += 'var remoteTranscriptTurns: [String: String] = [:]\nvar remoteTranscriptTools: [String: Set<String>] = [:]\n'
 for name in ['parseMessageForSession','parseJSONLLineForSession','applyLine','catchUp','catchUpAll','sessionId','syncStateIfSelected','clearPermissionCheckForSession','handleLocalQuestionHook','handleNotificationHook','handleRemoteHook','loadRecentHistoryForSession','readNewSessionDataForSession','markAllSessionsIdle','dismissInputRequest','dismissPermission','endContinuedSession','trackBackgroundShells','reportShellFailure','refreshBackgroundShells','refreshSubagents','settleSubagents','runningShells',
@@ -1219,10 +1219,10 @@ swift += '''}
             let file = folder.appendingPathComponent("cwd.jsonl")
             for size in Array((65_536 - 60)...65_536) + [10, 5_000_000] {
                 try Data((#"{"message":"\\#(String(repeating: "x", count: size))","cwd":"/Users/me/my-앱","x":1}"# + "\\n" + #"{"cwd":"/Users/me/later"}"#).utf8).write(to: file)
-                precondition(ClaudeFixture().extractCwd(from: file) == "/Users/me/my-앱", "cwd after \\(size) bytes")
+                precondition(ClaudeFixture.extractCwd(from: file) == "/Users/me/my-앱", "cwd after \\(size) bytes")
             }
             try Data(#"{"message":"no folder"}"#.utf8).write(to: file)
-            precondition(ClaudeFixture().extractCwd(from: file) == nil)
+            precondition(ClaudeFixture.extractCwd(from: file) == nil)
         }
 
         // Usage limits when the rollout's last 256 KB start inside a Korean character.
