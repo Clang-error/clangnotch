@@ -64,7 +64,7 @@ On the iPad, you can split the screen into up to 4 conversations.
 
 ## New sessions
 
-Pick a project, a model and options, write the first message, and Claude Code or Codex starts in the Mac's terminal. Turn on **New sessions from the mobile app** in the Mac's Settings → Mobile; it's off by default. Needs ClangNotch 2.3.0 or later on the Mac.
+Pick a project, a terminal, a model and options, write the first message, and Claude Code, Codex or Gemini CLI starts in the Mac's terminal. Turn on **New sessions from the mobile app** in the Mac's Settings → Mobile; it's off by default. Needs ClangNotch 2.3.0 or later on the Mac.
 
 ## Approvals
 
