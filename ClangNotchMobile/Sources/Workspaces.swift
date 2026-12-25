@@ -51,6 +51,11 @@ extension MacLink {
             ?? session.split(separator: ":", maxSplits: 1).first.flatMap { MobileAgent(rawValue: String($0)) }
     }
 
+    /// Of a session that only 기록 by day still has.
+    func historyTitle(of session: String) -> String? {
+        history.values.lazy.compactMap { $0.events.first { $0.session == session }?.title }.first
+    }
+
     /// The sessions of 기록 that open and are off the list, the one that finished last first.
     var pastSessions: [MobileFinish] {
         var seen = Set((status?.sessions ?? []).filter(\.hasTranscript).map(\.id))

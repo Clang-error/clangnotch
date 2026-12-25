@@ -107,7 +107,7 @@ struct TranscriptView: View {
     private var session: MobileSession? { link.status?.sessions.first { $0.id == sessionID } }
     /// Its name goes on after it left the list.
     @State private var lastName: String?
-    private var name: String? { listedName ?? lastName ?? finish?.title ?? terminal.map { $0.title ?? $0.folder } }
+    private var name: String? { listedName ?? lastName ?? finish?.title ?? terminal.map { $0.title ?? $0.folder } ?? link.historyTitle(of: sessionID) }
     private var listedName: String? { session.map { $0.title ?? $0.project } }
     /// Opened from 기록 after it left the list.
     private var finish: MobileFinish? { link.activity?.finished?.first { $0.session == sessionID } }

@@ -30,6 +30,8 @@ struct HistoryEntry: Identifiable {
     let type: HistoryType
     /// Of one that still waits for a decision.
     let approval: MobileApproval?
+    /// The Mac has its conversation, though the session is off every list.
+    var opens = false
 
     /// Newest first: what waits for a decision, what was decided, and the Mac's events.
     @MainActor
@@ -111,6 +113,7 @@ struct HistoryEntry: Identifiable {
         }
         self.init(id: event.id, session: event.session, agent: event.agent, title: event.title, line: line, symbol: symbol, tone: tone,
                   meaning: meaning, at: event.at, type: type)
+        opens = event.opens == true
     }
 
     private static func tests(_ event: MobileEvent) -> String {
@@ -520,7 +523,7 @@ private struct HistoryRow: View {
         if let approval = entry.approval {
             Button { link.openApproval = approval } label: { row(opens: true) }.buttonStyle(.plain)
         } else {
-            OpensSession(link: link, entry: entry) { row(opens: link.opens(entry.session)) }
+            OpensSession(link: link, entry: entry) { row(opens: entry.opens || link.opens(entry.session)) }
         }
     }
 
@@ -610,7 +613,7 @@ private struct OpensSession<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        if link.opens(entry.session) {
+        if entry.opens || link.opens(entry.session) {
             NavigationLink(value: AgentsRoute.conversation(entry.session)) { content }.buttonStyle(.plain)
         } else {
             content

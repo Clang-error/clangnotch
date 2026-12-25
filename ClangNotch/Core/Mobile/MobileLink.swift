@@ -240,6 +240,8 @@ final class MobileLink: ObservableObject {
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileTranscriptRequest.self, from: request.body) else { return .status(400) }
+            // A phone keeps 기록 over the Mac's relaunch.
+            if openTranscript(asked.session) == nil { await loadArchive() }
             guard let source = openTranscript(asked.session) else { return .status(404) }
             SessionMarks.shared.seen(asked.session)
             // Before the page: what it lets the phone send to is never newer than what it shows.
@@ -591,7 +593,7 @@ final class MobileLink: ObservableObject {
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }
         guard let file = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript.map({ URL(fileURLWithPath: $0) })
-                ?? MobileAgentControl.shared.transcript(ofOpen: id) ?? MobilePrompts.shared.waitingTranscript(id) else { return nil }
+                ?? MobileAgentControl.shared.transcript(ofOpen: id) ?? MobilePrompts.shared.waitingTranscript(id) ?? archived[id]?.file else { return nil }
         switch agent {
         case "claude" where settings.showSourceClaudeCode: return .claude(file)
         case "codex" where settings.showSourceCodex: return .codex(file)
@@ -887,6 +889,24 @@ final class MobileLink: ObservableObject {
         return result
     }
 
+    /// By `MobileSession.id`.
+    private var archived: [String: SessionArchive.Entry] = [:]
+
+    private func loadArchive() async {
+        let settings = AppSettings.shared
+        let agents = [(MobileAgent.claude, settings.showSourceClaudeCode), (.codex, settings.showSourceCodex), (.gemini, settings.showSourceGemini)]
+        let oldest = Date().addingTimeInterval(-ActivityEvents.historyKept)
+        let entries = await SessionArchive.shared.entries(Set(agents.filter(\.1).map(\.0)), since: max(oldest, AgentActivityLog.shared.clearedAt ?? oldest))
+        archived = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func title(_ entry: SessionArchive.Entry) -> String {
+        if let title = entry.title { return title }
+        guard entry.agent == .gemini else { return Self.folderName(entry.folder) }
+        let folder = GeminiManager.shared.workspace(for: Self.split(entry.id).session, host: GeminiHost.of(transcript: entry.file) ?? .cli)
+        return folder.isEmpty ? "Gemini" : Self.folderName(folder)
+    }
+
     /// Of the sessions `status()` lists and those that finished before. One with no file here
     /// (over SSH) has only its finishes.
     private func events(_ finished: [MobileFinish], only: String? = nil, history: Bool = false) async -> ActivityEvents.Reading {
@@ -895,6 +915,13 @@ final class MobileLink: ObservableObject {
         for (id, agent, title) in listed + finished.map({ ($0.session, $0.agent, $0.title) }) where seen.insert(id).inserted {
             guard !HiddenSessions.contains(Self.split(id).session), let source = transcriptSource(id) else { continue }
             sessions.append(.init(id: id, agent: agent, title: title, source: source))
+        }
+        if history {
+            await loadArchive()
+            for (id, entry) in archived where seen.insert(id).inserted {
+                guard !HiddenSessions.contains(Self.split(id).session), let source = transcriptSource(id) else { continue }
+                sessions.append(.init(id: id, agent: entry.agent, title: title(entry), source: source, endOnly: true))
+            }
         }
         var reading = await ActivityEvents.shared.read(sessions, only: only, history: history)
         let rest = finished.filter { finish in

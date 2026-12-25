@@ -903,7 +903,7 @@ final class GeminiManager: ObservableObject {
 
     /// `agy`'s prompt history names the folder of interactive conversations (not `-p` ones). The
     /// app keeps none.
-    private func workspace(for id: String, host: GeminiHost) -> String {
+    func workspace(for id: String, host: GeminiHost) -> String {
         guard host == .cli else { return "" }
         let file = host.root.appendingPathComponent("history.jsonl")
         let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate

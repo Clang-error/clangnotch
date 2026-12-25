@@ -96,6 +96,12 @@ final class AgentActivityLog: ObservableObject {
         didSet { defaults.set(lastTerminalApp, forKey: Self.terminalKey) }
     }
 
+    /// 초기화 clears ClangNotch Mobile's 기록 too, which is read from the conversation files.
+    private(set) var clearedAt: Date? {
+        didSet { defaults.set(clearedAt, forKey: Self.clearedKey) }
+    }
+
+    private static let clearedKey = "agentActivityClearedAt"
     private static let daysKey = "agentActivityDays"
     private static let earlierKey = "agentActivityEarlier"
     private static let terminalKey = "agentActivityLastTerminal"
@@ -134,6 +140,7 @@ final class AgentActivityLog: ObservableObject {
         // A key no longer used.
         defaults.removeObject(forKey: "agentActivityRecent")
         lastTerminalApp = defaults.string(forKey: Self.terminalKey)
+        clearedAt = defaults.object(forKey: Self.clearedKey) as? Date
         if foldOldDays() { save() }
     }
 
@@ -226,6 +233,7 @@ final class AgentActivityLog: ObservableObject {
         days = []
         earlier = Totals()
         finishes = []
+        clearedAt = now()
         save()
     }
 

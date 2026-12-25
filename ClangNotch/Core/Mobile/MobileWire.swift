@@ -808,6 +808,8 @@ struct MobileEvent: Codable, Equatable, Identifiable {
     var passed: Int?
     var failed: Int?
     var at: Date
+    /// As `MobileFinish.opens`.
+    var opens: Bool?
 }
 
 /// A session that finished its work (`AgentActivityLog.Finish`).

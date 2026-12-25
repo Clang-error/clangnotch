@@ -231,7 +231,7 @@ final class ClaudeCodeManager: ObservableObject {
                         if let cwd = cwdByFile[jsonlFile.path] {
                             session.cwd = cwd
                         } else if cwdMissByFile[jsonlFile.path] != modified {
-                            if let cwd = extractCwd(from: jsonlFile) {
+                            if let cwd = Self.extractCwd(from: jsonlFile) {
                                 cwdByFile[jsonlFile.path] = cwd
                                 cwdMissByFile[jsonlFile.path] = nil
                                 session.cwd = cwd
@@ -1016,8 +1016,8 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     /// The newest title line, read backwards from the end. Claude appends it again every
-    /// few turns, so it is usually within the last few lines; gives up after 4 MB.
-    private static func latestTitle(in file: URL) -> String? {
+    /// few turns, so it is usually within the last few lines; gives up after `within`.
+    nonisolated static func latestTitle(in file: URL, within: UInt64 = 4 << 20) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         let markers = [Data(#""type":"custom-title""#.utf8), Data(#""type":"ai-title""#.utf8)]
@@ -1025,7 +1025,7 @@ final class ClaudeCodeManager: ObservableObject {
         let chunkSize: UInt64 = 256 * 1024
         var position = end
         var head = Data()  // the start of a line cut by the chunk boundary
-        while position > 0, end - position < 4 * 1024 * 1024 {
+        while position > 0, end - position < within {
             let start = position > chunkSize ? position - chunkSize : 0
             handle.seek(toFileOffset: start)
             guard let data = try? handle.read(upToCount: Int(position - start)) else { return nil }
@@ -1848,14 +1848,14 @@ final class ClaudeCodeManager: ObservableObject {
         if needingPermission != sessionsNeedingPermission { sessionsNeedingPermission = needingPermission }
     }
 
-    private func extractCwd(from jsonlFile: URL) -> String? {
+    nonisolated static func extractCwd(from jsonlFile: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: jsonlFile) else { return nil }
         defer { try? handle.close() }
         // `cwd` comes after a line's message, and the first message can be a paste or a picture.
         let marker = Data(#""cwd":""#.utf8)
         var head = Data()
         var searched = 0
-        while head.count < Self.cwdSearchBytes, let chunk = try? handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+        while head.count < cwdSearchBytes, let chunk = try? handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
             head.append(chunk)
             guard let key = head.range(of: marker, in: searched..<head.count) else {
                 searched = max(0, head.count - marker.count)
@@ -1871,7 +1871,7 @@ final class ClaudeCodeManager: ObservableObject {
         return nil
     }
 
-    private static let cwdSearchBytes = 16 * 1024 * 1024
+    nonisolated private static let cwdSearchBytes = 16 * 1024 * 1024
 
     /// Where a local session's transcript is: its folder under ~/.claude/projects, named by its conversation.
     func transcript(of session: ClaudeSession) -> URL? {

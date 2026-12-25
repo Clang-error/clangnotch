@@ -329,23 +329,20 @@ final class CodexManager: ObservableObject {
         let key = "\(modified)|\(ids)"
         guard key != stateThreadNamesKey else { return }
         stateThreadNamesKey = key
-        guard !ids.isEmpty else { stateThreadNames = [:]; return }
+        stateThreadNames = Self.stateNames(of: ids, in: db)
+    }
 
+    nonisolated static func stateNames(of ids: [String], in db: URL) -> [String: String] {
+        guard !ids.isEmpty else { return [:] }
         var handle: OpaquePointer?
         defer { sqlite3_close(handle) }
-        guard sqlite3_open_v2(db.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            stateThreadNames = [:]
-            return
-        }
+        guard sqlite3_open_v2(db.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
         sqlite3_busy_timeout(handle, 100)
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
         let sql = "SELECT id, coalesce(nullif(name, ''), title) FROM threads WHERE id IN (\(placeholders))"
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else {
-            stateThreadNames = [:]
-            return
-        }
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return [:] }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (index, id) in ids.enumerated() {
             sqlite3_bind_text(statement, Int32(index + 1), id, -1, transient)
@@ -359,7 +356,7 @@ final class CodexManager: ObservableObject {
                 .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             if !name.isEmpty { names[String(cString: idText)] = name }
         }
-        stateThreadNames = names
+        return names
     }
 
     // MARK: - Public Methods

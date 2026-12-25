@@ -32,6 +32,8 @@ actor ActivityEvents {
         let agent: MobileAgent
         let title: String
         let source: MobileTranscriptReader.Source
+        /// Off the list for long: 기록 by day reads only its end, and the whole once it is asked for alone.
+        var endOnly = false
     }
 
     struct Reading: Sendable {
@@ -47,6 +49,7 @@ actor ActivityEvents {
     /// Of a file met for the first time.
     private static let firstRead: UInt64 = 20 << 20
     private static let historyRead: UInt64 = 256 << 20
+    private static let endRead: UInt64 = 256 << 10
     /// Held of a file at once, or its longest line.
     private static let chunk: UInt64 = 1 << 20
 
@@ -141,19 +144,23 @@ actor ActivityEvents {
     func read(_ sessions: [Session], only: String? = nil, history: Bool = false, now: Date = Date()) -> Reading {
         loadCacheIfNeeded()
         var reading = Reading()
-        let kept = history ? Self.historyKept : Self.kept, limit = history ? Self.historyRead : Self.firstRead
+        let kept = history ? Self.historyKept : Self.kept
         for session in sessions where only == nil || session.id == only {
+            let limit = !history ? Self.firstRead : session.endOnly && only == nil ? Self.endRead : Self.historyRead
             guard let log = advance(session.source, kept: kept, limit: limit, now: now, dirty: &unsaved) else { continue }
             reading.since[session.id] = max(log.since, log.reader.since)
             reading.events += log.reader.events.filter { now.timeIntervalSince($0.at) < kept }.map {
                 MobileEvent(id: "\(session.id)#\($0.id)", session: session.id, agent: session.agent, title: session.title,
-                            kind: $0.kind.rawValue, text: $0.text, ok: $0.check?.ok, passed: $0.check?.passed, failed: $0.check?.failed, at: $0.at)
+                            kind: $0.kind.rawValue, text: $0.text, ok: $0.check?.ok, passed: $0.check?.passed, failed: $0.check?.failed, at: $0.at, opens: true)
             }
         }
-        let files = Set(sessions.map { Self.file($0.source) })
-        let beforeCount = logs.count
-        logs = logs.filter { files.contains($0.key) }
-        if logs.count != beforeCount { unsaved = true }
+        // `/activity` hands over only the latest: the rest stays read for 기록 by day.
+        if history {
+            let files = Set(sessions.map { Self.file($0.source) })
+            let beforeCount = logs.count
+            logs = logs.filter { files.contains($0.key) }
+            if logs.count != beforeCount { unsaved = true }
+        }
         if isCostly || now.timeIntervalSince(savedAt) >= Self.saveGap { save(now: now) }
         isCostly = false
         reading.events.sort(by: Self.newer)

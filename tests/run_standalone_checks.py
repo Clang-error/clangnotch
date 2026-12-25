@@ -50,6 +50,7 @@ _motion = (root / "ClangNotch/Views/Notch/NotchMotion.swift").read_text()
 # Files a check takes a piece of, besides its sources.
 PIECES = {"GeminiChecks": ["ClangNotch/Views/Notch/NotchMotion.swift"],
           "CodexShellChecks": ["ClangNotch/Core/Codex/CodexManager.swift"],
+          "SessionArchiveChecks": ["ClangNotch/Core/Codex/CodexManager.swift", "ClangNotch/Core/ClaudeCode/ClaudeCodeManager.swift"],
           "ActivityMetricsChecks": ["ClangNotchMobile/Sources/Design.swift"],
           "MobileDocumentsChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"],
           "OfflinePageChecks": ["ClangNotchMobile/Sources/DocumentViewer.swift"]}
@@ -84,6 +85,20 @@ final class CodexShellManager {
     var selectedSession: (id: String, Void)?
     var state = CodexState()
 """ + _codex_method("applyBackgroundShells") + _codex_method("releaseHeldDone") + "}\n"
+
+
+def _method(source, name):
+    """One of a manager's `nonisolated static` functions, with the types and constants beside it."""
+    start = source.index(name)
+    return source[start:source.index("\n    }\n", start) + 7]
+
+
+_claude = (root / "ClangNotch/Core/ClaudeCode/ClaudeCodeManager.swift").read_text()
+SESSION_FILES = "import SQLite3\nenum ClaudeCodeManager {\n" + "".join(_method(_claude, name) for name in (
+    "    nonisolated static func latestTitle(", "    nonisolated static func extractCwd(", "    struct ProjectFolder:",
+    "    nonisolated static func projectFolders(", "    struct Transcript:", "    nonisolated private static func transcripts(",
+)).replace("nonisolated ", "") + "    private static let cwdSearchBytes = 16 << 20\n}\nenum CodexManager {\n" + _method(
+    _codex, "    nonisolated static func stateNames(").replace("nonisolated ", "") + "}\n"
 
 checks = [
     ("TWorldChecks", ["ClangNotch/Core/Network/TWorldClient.swift", "ClangNotch/Core/Network/TWorldSilentLogin.swift"],
@@ -320,6 +335,10 @@ checks = [
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
+    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+                                *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
+                                  for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
+                                *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + SESSION_FILES),
     ("MobileHistoryChecks", ["ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotch/Core/Mobile/MobileServer.swift", "ClangNotchMobile/Sources/HistoryRead.swift",
                              "ClangNotchMobile/Sources/MacHTTP.swift", "ClangNotchMobile/Sources/PassedAnswer.swift",
                              "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
