@@ -26,6 +26,7 @@ struct MobileTranscriptChecks {
         precondition(shown(note, entrypoint: "claude-desktop").isEmpty && shown(note, entrypoint: nil).isEmpty, "the desktop app's thinking stays out")
         precondition(shown(note, entrypoint: "cli", sidechain: true).isEmpty, "a subagent's stays out")
         claudeChanges()
+        skills()
         codexChanges()
         limits()
         print("MobileTranscriptChecks passed")
@@ -82,6 +83,16 @@ struct MobileTranscriptChecks {
         let long = items([use("Bash", ["command": (1...50).map { "echo \($0)" }.joined(separator: "\n")])])[0]
         precondition(long.command == "echo 1\necho 2\necho 3\necho 4\necho 5\necho 6…", "only a command's start")
         precondition(items([use("Bash", ["command": String(repeating: "x", count: 100_000)])])[0].command?.count == MobileFileChanges.commandLength + 1, "and of one long line")
+    }
+
+    static func skills() {
+        func ran(_ text: String, meta: Bool = false) -> [String: Any] {
+            ["type": "user", "isMeta": meta, "message": ["role": "user", "content": text]]
+        }
+        let shown = items([ran("<command-message>인수인계</command-message>\n<command-name>/인수인계</command-name>\n<command-args>다음은 노치</command-args>"),
+                           ran("Base directory for this skill: /x", meta: true),
+                           ran("<command-name>/clear</command-name>\n            <command-message>clear</command-message>")])
+        precondition(shown.map(\.text) == ["/인수인계 다음은 노치"] && shown[0].kind == .prompt, "a skill the person ran, as typed; Claude Code's own commands stay out")
     }
 
     static func codexChanges() {

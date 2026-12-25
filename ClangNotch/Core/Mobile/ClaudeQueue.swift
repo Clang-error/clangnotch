@@ -68,6 +68,10 @@ struct ClaudeQueue: Equatable {
 
     /// What a `user` line or a message delivered in the middle of a turn says.
     static func prompt(_ entry: [String: Any]) -> String? {
+        words(entry).map { text in PromptText.skill(in: text) ?? text }
+    }
+
+    private static func words(_ entry: [String: Any]) -> String? {
         let content: Any?
         switch entry["type"] as? String {
         case "user": content = (entry["message"] as? [String: Any])?["content"]

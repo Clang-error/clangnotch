@@ -42,7 +42,8 @@ enum PromptText {
         text.replacingOccurrences(of: #"^(\[Image #[0-9]+\] ?)+"#, with: "", options: .regularExpression)
     }
 
-    static func refusal(_ text: String) -> MobilePromptReply.Reason? {
+    /// `isSkill`: whether the agent has a skill of that name. The box runs it, and nothing else of that name.
+    static func refusal(_ text: String, isSkill: (String) -> Bool = { _ in false }) -> MobilePromptReply.Reason? {
         if text.isEmpty { return .empty }
         if text.count > MobilePromptRequest.maxCharacters { return .size }
         for scalar in text.unicodeScalars where scalar != "\n" && scalar != " " {
@@ -54,7 +55,8 @@ enum PromptText {
             }
         }
         // `/` starts a command, `!` a shell command, and these words close Claude Code.
-        if text.hasPrefix("/") || text.hasPrefix("!") || text == "?" { return .command }
+        if let command = command(text) { return isSkill(command.name) ? nil : .command }
+        if text.hasPrefix("!") || text == "?" { return .command }
         if ["exit", "quit", ":q", ":q!", ":wq", ":wq!"].contains(text.lowercased()) { return .command }
         return nil
     }
@@ -62,6 +64,65 @@ enum PromptText {
     /// The file list opens under it.
     static func endsInMention(_ text: String) -> Bool {
         text.split(whereSeparator: \.isWhitespace).last?.hasPrefix("@") == true
+    }
+
+    /// The file list opens under it, or the commands'.
+    static func opensList(_ text: String) -> Bool {
+        endsInMention(text) || text.hasPrefix("/") && !text.contains(where: \.isWhitespace)
+    }
+
+    /// `/name`, and what it is given.
+    private static func command(_ text: String) -> (name: String, given: String)? {
+        guard text.hasPrefix("/") else { return nil }
+        let name = text.dropFirst().prefix { !$0.isWhitespace }
+        return (String(name), text.dropFirst(1 + name.count).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// A text as Claude Code keeps it: of what stands between a skill's name and its words, one space.
+    static func kept(_ text: String) -> String {
+        guard let command = command(text) else { return text }
+        return "/" + command.name + (command.given.isEmpty ? "" : " " + command.given)
+    }
+
+    /// The skill a transcript's line says the person ran, as they typed it. A command of Claude Code's
+    /// own has its name before the message.
+    static func skill(in line: String) -> String? {
+        guard line.hasPrefix("<command-message>"),
+              let name = line.range(of: #"(?<=</command-message>\n<command-name>)/[^<\n]+(?=</command-name>)"#, options: .regularExpression) else { return nil }
+        let given = line.range(of: #"(?<=</command-name>\n<command-args>)[\s\S]*(?=</command-args>)"#, options: .regularExpression)
+        return kept(line[name] + " " + (given.map { line[$0] } ?? ""))
+    }
+}
+
+/// The skills on this Mac that the person can run in a Claude Code session.
+enum ClaudeSkills {
+    /// Claude Code takes a skill by its folder's name, before a command of its own.
+    static func has(_ name: String, cwd: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        ([home] + project(URL(fileURLWithPath: cwd))).contains { folder in
+            let skills = folder.appendingPathComponent(".claude/skills")
+            // By the listing: the disk itself finds `CLEAR` for `clear`.
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: skills.path),
+                  names.contains(name),
+                  let text = try? String(contentsOf: skills.appendingPathComponent(name + "/SKILL.md"), encoding: .utf8) else { return false }
+            return isForPerson(text)
+        }
+    }
+
+    /// The session's folder and those over it up to the repository's own; outside one, only the first.
+    private static func project(_ cwd: URL) -> [URL] {
+        var folders = [cwd.standardizedFileURL]
+        while !FileManager.default.fileExists(atPath: folders.last!.appendingPathComponent(".git").path) {
+            guard folders.last!.path != "/" else { return [folders[0]] }
+            folders.append(folders.last!.deletingLastPathComponent())
+        }
+        return folders
+    }
+
+    private static func isForPerson(_ text: String) -> Bool {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard lines.first == "---" else { return true }
+        return !lines.dropFirst().prefix { $0 != "---" }
+            .contains { $0.range(of: #"^user-invocable:\s*["']?false\b"#, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 }
 

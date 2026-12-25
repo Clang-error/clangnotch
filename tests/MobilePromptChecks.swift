@@ -69,6 +69,7 @@ final class Fake {
     var marks = true
     var log: [String] = []
     var pastes: [String] = []
+    var skills: Set<String> = []
     /// Runs before a step's result is given: "stand", "box", "type", "enter".
     var before: (Fake, String, Int) -> Void = { _, _, _ in }
     private var counts: [String: Int] = [:]
@@ -98,6 +99,7 @@ final class Fake {
                 self.pastes.append($0); self.screen.text = Self.mark($0); self.screen.footer = "  paste again to expand"; self.step("type"); return true
             },
             submit: { self.entered += 1; self.step("enter"); if self.records { self.log.append(photos.isEmpty ? self.pastes.last ?? self.screen.text : self.screen.text); self.screen.text = "" }; return true },
+            isSkill: { self.skills.contains($0) },
             recorded: { self.log.contains($0) ? self.becomes : nil }, pause: { _ in }
         ).send(text, photos: photos, target: target)
     }
@@ -111,6 +113,7 @@ struct MobilePromptChecks {
 
     static func main() async {
         text()
+        skills()
         composer()
         typer()
         narrow()
@@ -256,6 +259,47 @@ struct MobilePromptChecks {
         for fine in ["see @src and go", "a /model", "exit code 3", "?? why", "mail a@b.c", "see @src/main", "a\\"] { expect(PromptText.refusal(fine) == nil, fine) }
     }
 
+    static func skills() {
+        let known: (String) -> Bool = { ["인수인계", "lab-echo"].contains($0) }
+        for fine in ["/인수인계", "/인수인계 다음은 노치", "/lab-echo\n\n둘째 줄 /clear"] { expect(PromptText.refusal(fine, isSkill: known) == nil, fine) }
+        for bad in ["/", "/ 인수인계", "/clear", "/exit", "/model opus", "/lab-ech", "/lab-echo-two", "/LAB-ECHO", "/lab-echo/x", "/Users/a b", "//lab-echo", "!lab-echo", "exit"] {
+            expect(PromptText.refusal(bad, isSkill: known) == .command, bad)
+        }
+        expect(PromptText.kept("/a") == "/a" && PromptText.kept("/a\n\nb  c\nd") == "/a b  c\nd" && PromptText.kept("a\n/b") == "a\n/b", "As Claude Code keeps it")
+
+        func line(_ name: String, _ given: String? = nil) -> String {
+            "<command-message>\(name)</command-message>\n<command-name>/\(name)</command-name>" + (given.map { "\n<command-args>\($0)</command-args>" } ?? "")
+        }
+        expect(PromptText.skill(in: line("인수인계")) == "/인수인계", "Alone")
+        expect(PromptText.skill(in: line("a", "x < y & \"z\"\n</b> 둘")) == "/a x < y & \"z\"\n</b> 둘", "With what it is given")
+        expect(PromptText.skill(in: "<command-name>/clear</command-name>\n            <command-message>clear</command-message>") == nil, "Claude Code's own")
+        expect(PromptText.skill(in: "<command-message>a</command-message>\n<command-name>a</command-name>\n<skill-format>true</skill-format>") == nil, "Run by the agent")
+        expect(ClaudeQueue.prompt(["type": "user", "message": ["content": line("a", "b")]]) == "/a b", "The prompt it became")
+
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("skills-" + UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        func add(_ place: String, _ text: String = "---\nname: x\n---\nuser-invocable: false") {
+            let folder = root.appendingPathComponent(place)
+            try! files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try! text.write(to: folder.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        }
+        add("home/.claude/skills/인수인계")
+        add("home/.claude/skills/hidden", "---\nname: hidden\nuser-invocable: false\n---\n")
+        add("home/work/.claude/skills/outside")
+        add("home/work/app/.claude/skills/top")
+        add("home/work/app/sub/.claude/skills/near")
+        try! files.createDirectory(at: root.appendingPathComponent("home/work/app/.git"), withIntermediateDirectories: true)
+        try! files.createDirectory(at: root.appendingPathComponent("home/.claude/skills/empty"), withIntermediateDirectories: true)
+        func has(_ name: String, _ cwd: String = "home/work/app/sub") -> Bool {
+            ClaudeSkills.has(name, cwd: root.appendingPathComponent(cwd).path, home: root.appendingPathComponent("home"))
+        }
+        for name in ["인수인계", "top", "near"] { expect(has(name), name) }
+        for name in ["hidden", "empty", "outside", "TOP", "x", "", ".", "..", "../skills/top"] { expect(!has(name), "Not one: \(name)") }
+        expect(has("near", "home/work/app/sub") && !has("near", "home/work/app") && has("인수인계", "elsewhere"), "By where the session runs")
+        expect(has("outside", "home/work") && !has("outside", "home/work/other"), "Outside a repository, only its own folder")
+    }
+
     static func composer() {
         var screen = FakeScreen()
         expect(screen.box?.isEmpty == true, "Empty")
@@ -392,6 +436,25 @@ struct MobilePromptChecks {
         other.before = { fake, step, _ in if step == "type" { fake.screen.text += "Z" } }
         expect(other.send(huge) == .init(.typed) && other.entered == 0, "A key beside the paste")
         refused(.command, "/clear") { _ in }
+        refused(.command, "/clear") { $0.skills = ["lab-echo"] }
+        // The command list stands where the mode does, until a space.
+        let list: (Fake, String, Int) -> Void = { fake, step, _ in
+            if step == "type" { fake.screen.footer = fake.screen.text.contains(" ") ? FakeScreen().footer : "  ❯ /lab-echo-two   Another skill" }
+        }
+        for text in ["/lab-echo", "/lab-echo 인자 하나\n둘째"] {
+            let skill = Fake()
+            skill.skills = ["lab-echo"]
+            skill.before = list
+            expect(skill.send(text) == .init(.sent) && skill.entered == 1 && skill.log == [text], "A skill: \(text)")
+        }
+        let filled = Fake()
+        filled.skills = ["lab-echo"]
+        filled.before = { fake, step, n in list(fake, step, n); if step == "type" { fake.screen.text = "/lab-echo-two" } }
+        expect(filled.send("/lab-echo") == .init(.typed) && filled.entered == 0, "Another name in the box is not run")
+        refused(.size, "/lab-echo " + String(repeating: "x", count: 17_000)) { $0.skills = ["lab-echo"] }
+        let pictured = Fake()
+        pictured.skills = ["lab-echo"]
+        expect(pictured.send("/lab-echo", photos: ["/a.jpg"]) == .init(.refused, .command) && pictured.pastes.isEmpty, "Behind a photo it is no command")
         refused(.working) { $0.before = { fake, step, n in if step == "stand", n == 2 { fake.standing = .blocked(.working) } } }
 
         func left(_ what: String, _ change: @escaping (Fake, String, Int) -> Void) {

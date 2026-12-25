@@ -17,6 +17,7 @@ struct ClaudePromptTyper {
     var type: (String) -> Bool
     var paste: (String) -> Bool
     var submit: () -> Bool
+    var isSkill: (String) -> Bool = { _ in false }
     /// What the session's transcript says became of the message.
     var recorded: (String) -> MobilePromptReply.Outcome?
     /// Where it stopped before the whole message was seen in the box, without a word of it.
@@ -25,7 +26,7 @@ struct ClaudePromptTyper {
 
     /// `photos`: files whose pasted paths Claude Code turns into `[Image #n]` marks before the text.
     func send(_ words: String, photos: [String] = [], target: String) -> MobilePromptReply {
-        if let refusal = PromptText.refusal(words) { return .init(.refused, refusal) }
+        if let refusal = PromptText.refusal(words, isSkill: photos.isEmpty ? isSkill : { _ in false }) { return .init(.refused, refusal) }
         if let reason = moved(from: target) { return .init(.refused, reason) }
         guard let before = box(false) else { return .init(.refused, .covered) }
         guard before.isEmpty else { return .init(.refused, .draft) }
@@ -33,7 +34,8 @@ struct ClaudePromptTyper {
 
         // Claude Code marks a paste as one, so only what can't be typed goes in that way.
         var pieces = before.pieces(String(repeating: "[Image #1000] ", count: photos.count) + words)
-        guard photos.isEmpty || pieces != nil else { return .init(.refused, .size) }
+        // Pasted, a skill's name is only text.
+        guard photos.isEmpty && !words.hasPrefix("/") || pieces != nil else { return .init(.refused, .size) }
         var marks = ""
         for (index, photo) in photos.enumerated() {
             guard paste(photo) else {
@@ -56,7 +58,7 @@ struct ClaudePromptTyper {
         if !photos.isEmpty { pieces = pieces.map { [String($0[0].dropFirst("[Image #1000] ".count * photos.count))] + $0.dropFirst() } }
         let shows: (String) -> Bool = { done in
             // "paste again to expand" stands in the mode's place.
-            guard let box = box(pieces == nil || PromptText.endsInMention(done)) else { return false }
+            guard let box = box(pieces == nil || PromptText.opensList(done)) else { return false }
             return pieces == nil ? box.holdsPaste(of: done) : box.ends(done)
         }
         var done = marks

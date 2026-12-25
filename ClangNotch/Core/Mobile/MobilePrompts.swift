@@ -584,7 +584,11 @@ final class MobilePrompts: ObservableObject {
     private nonisolated static func send(_ request: MobilePromptRequest, photos: [String], to route: Route, secret: String) -> MobilePromptReply {
         let text = PromptText.prepared(request.text)
         if text.isEmpty, photos.isEmpty { return .init(.refused, .empty) }
-        if !text.isEmpty, let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
+        let isSkill: (String) -> Bool = { name in
+            guard case .claude(let conversation, _) = route, photos.isEmpty, let cwd = ClaudeProcess.running(conversation)?.cwd else { return false }
+            return ClaudeSkills.has(name, cwd: cwd)
+        }
+        if !text.isEmpty, let refusal = PromptText.refusal(text, isSkill: isSkill) { return .init(.refused, refusal) }
         let delivery = request.delivery.flatMap(MobilePromptRequest.Delivery.init(rawValue:))
         guard delivery != nil || request.delivery == nil else { return .init(.refused, .unavailable) }
         switch route {
@@ -605,7 +609,7 @@ final class MobilePrompts: ObservableObject {
                     return now.isWorking ? .ready(now.itself(secret: secret)) : standing
                 },
                 box: { terminal.box(listing: $0) }, type: terminal.type, paste: terminal.paste,
-                submit: delivery == .now ? terminal.sendNow : terminal.submit,
+                submit: delivery == .now ? terminal.sendNow : terminal.submit, isSkill: isSkill,
                 recorded: { text in
                     switch ClaudeProcess.took(text, transcript: transcript, after: UInt64(start)) {
                     case .queued where delivery == .now: nil
@@ -710,6 +714,7 @@ final class MobilePrompts: ObservableObject {
     private struct ClaudeProcess: Sendable {
         let pid: pid_t
         let conversation: String
+        let cwd: String
         let status: String
         let waitingFor: String?
         let changedAt: Double
@@ -734,10 +739,10 @@ final class MobilePrompts: ObservableObject {
             }
             guard records.count == 1, let record = records.first, record["kind"] as? String == "interactive",
                   record["entrypoint"] as? String == "cli", let pid = record["pid"] as? Int,
-                  let status = record["status"] as? String, let changed = record["statusUpdatedAt"] as? Double,
+                  let cwd = record["cwd"] as? String, let status = record["status"] as? String, let changed = record["statusUpdatedAt"] as? Double,
                   let version = record["version"] as? String,
                   version.compare(oldest, options: .numeric) != .orderedAscending else { return nil }
-            return ClaudeProcess(pid: pid_t(pid), conversation: conversation, status: status,
+            return ClaudeProcess(pid: pid_t(pid), conversation: conversation, cwd: cwd, status: status,
                                  waitingFor: record["waitingFor"] as? String, changedAt: changed,
                                  link: TerminalLink.to(pid: pid_t(pid)))
         }
@@ -766,10 +771,11 @@ final class MobilePrompts: ObservableObject {
             defer { try? file.close() }
             guard (try? file.seek(toOffset: offset)) != nil, let data = try? file.readToEnd() else { return nil }
             var outcome: MobilePromptReply.Outcome?
+            let kept = PromptText.kept(text)
             for line in data.split(separator: UInt8(ascii: "\n")) {
                 guard let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
                 // Sent along with others, it stands among them on lines of its own.
-                if let prompt = ClaudeQueue.prompt(entry), "\n\(prompt)\n".contains("\n\(text)\n") {
+                if let prompt = ClaudeQueue.prompt(entry), "\n\(prompt)\n".contains("\n\(kept)\n") {
                     switch ClaudeQueue.origin(entry) {
                     case "human": return .sent
                     case nil: return .unknown

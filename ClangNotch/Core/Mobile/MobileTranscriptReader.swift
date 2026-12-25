@@ -364,8 +364,9 @@ enum MobileTranscriptReader {
                 if done.count == 1, let edit = json["toolUseResult"] as? [String: Any], edit["structuredPatch"] != nil { results.edits[call] = edit }
             }
             guard done.isEmpty else { return [] }
-            let text = content as? String
+            let words = content as? String
                 ?? blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+            let text = PromptText.skill(in: words) ?? words
             return shownPrompt(id, text, shown: ClaudeTurnReader.shownPrompt(text),
                                pasted: blocks.filter { pastedBase64($0) != nil }.count, cwd: json["cwd"] as? String, at: at)
         case "assistant":
