@@ -1,7 +1,8 @@
 import AppKit
 
 /// One level for every display, set from a paired phone: the backlight where macOS can set it,
-/// a darker picture (the gamma table) on the others, such as an HDMI monitor or Sidecar.
+/// a darker picture (the gamma table) on the others, such as an HDMI monitor. Sidecar takes a
+/// gamma table without showing it, so a black window covers it instead.
 @MainActor
 final class DisplayBrightness {
     static let shared = DisplayBrightness()
@@ -14,6 +15,7 @@ final class DisplayBrightness {
     private var dimmed = 1.0
     /// Each dimmed display's table at full brightness.
     private var full: [CGDirectDisplayID: Table] = [:]
+    private var shades: [CGDirectDisplayID: NSPanel] = [:]
 
     private init() {
         // Both put the displays' own tables back.
@@ -36,9 +38,16 @@ final class DisplayBrightness {
     func set(_ level: Double) -> Bool {
         guard level.isFinite else { return false }
         let level = min(max(level, 0), 1)
-        dimmed = level
+        var displays = Self.online
+        let backlit = displays.filter(Self.hasBacklight)
+        if !backlit.isEmpty, Self.monitorControlFollows {
+            undim()
+            displays = backlit
+        } else {
+            dimmed = level
+        }
         var changed = false
-        for display in Self.online {
+        for display in displays {
             let done = Self.hasBacklight(display) ? Self.setBacklight(display, level) : dim(display)
             changed = changed || done
         }
@@ -51,11 +60,57 @@ final class DisplayBrightness {
         dimmed = 1
         full = [:]
         CGDisplayRestoreColorSyncSettings()
+        removeShades()
+    }
+
+    private func dim(_ display: CGDirectDisplayID) -> Bool {
+        guard let screen = Self.sidecar(display) else { return darken(display) }
+        shade(display, on: screen)
+        return true
+    }
+
+    // MARK: Sidecar
+
+    private func shade(_ display: CGDirectDisplayID, on screen: NSScreen) {
+        guard dimmed < 1 else {
+            shades.removeValue(forKey: display)?.close()
+            return
+        }
+        let shade = shades[display] ?? Self.makeShade()
+        shades[display] = shade
+        shade.setFrame(screen.frame, display: false)
+        shade.alphaValue = 1 - dimmed
+        shade.orderFrontRegardless()
+    }
+
+    private func removeShades() {
+        shades.values.forEach { $0.close() }
+        shades = [:]
+    }
+
+    private static func makeShade() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.backgroundColor = .black
+        panel.hasShadow = false
+        panel.animationBehavior = .none
+        panel.ignoresMouseEvents = true
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }
+
+    private static func sidecar(_ display: CGDirectDisplayID) -> NSScreen? {
+        NSScreen.screens.first {
+            $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == display
+                && $0.localizedName.contains("Sidecar")
+        }
     }
 
     // MARK: Gamma
 
-    private func dim(_ display: CGDirectDisplayID) -> Bool {
+    private func darken(_ display: CGDirectDisplayID) -> Bool {
         guard let table = full[display] ?? Self.table(display) else { return false }
         full[display] = table
         // Black at 0, as a backlight is.
@@ -68,6 +123,7 @@ final class DisplayBrightness {
         guard dimmed < 1 else { return }
         full = [:]
         CGDisplayRestoreColorSyncSettings()
+        removeShades()
         for display in Self.online where !Self.hasBacklight(display) { _ = dim(display) }
     }
 
@@ -82,6 +138,14 @@ final class DisplayBrightness {
     }
 
     // MARK: Displays
+
+    /// MonitorControl then gives the other displays the built-in one's level; dimming them here
+    /// too would darken them twice.
+    private static var monitorControlFollows: Bool {
+        let id = "app.monitorcontrol.MonitorControl"
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+            && CFPreferencesCopyAppValue("enableBrightnessSync" as CFString, id as CFString) as? Bool == true
+    }
 
     private static var online: [CGDirectDisplayID] {
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
