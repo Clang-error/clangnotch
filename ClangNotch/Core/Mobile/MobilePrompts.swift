@@ -113,6 +113,16 @@ final class MobilePrompts: ObservableObject {
         var queue: MobileQueue?
     }
 
+    /// How far a reading goes for its answer.
+    enum Look: Sendable {
+        /// What is known here already.
+        case known
+        /// Asks the Antigravity app's bridge too, without which nothing goes into a resting conversation.
+        case bridge
+        /// Reads the terminal's screen too.
+        case screen
+    }
+
     /// The same, or what is known without the terminal's screen when that takes longer: neither a
     /// conversation nor its send button waits on a slow terminal, and a message is checked again
     /// against the screen before it goes in.
@@ -127,16 +137,16 @@ final class MobilePrompts: ObservableObject {
             Task {
                 try? await Task.sleep(for: limit)
                 guard waiting != nil else { return }
-                answer(await state(id, looking: false))
+                answer(await state(id, look: .known))
             }
         }
     }
 
     /// nil where no message can go.
-    func state(_ id: String, looking: Bool = true) async -> Reading? {
+    func state(_ id: String, look: Look = .screen) async -> Reading? {
         guard let route = await route(id) else { return nil }
         let secret = secret
-        guard var reading = await Task.detached(priority: .userInitiated, operation: { Self.read(route, looking: looking, secret: secret) }).value else { return nil }
+        guard var reading = await Task.detached(priority: .userInitiated, operation: { Self.read(route, look: look, secret: secret) }).value else { return nil }
         // Until the session shows the message it took, or may have taken.
         if let target = reading.state.target ?? reading.state.queue, ledger.isSpent(target) {
             reading.state = MobilePromptState(blocked: MobilePromptState.Block.working.rawValue)
@@ -378,7 +388,7 @@ final class MobilePrompts: ObservableObject {
             .map { String(format: "%02x", $0) }.joined()
     }
 
-    private nonisolated static func read(_ route: Route, looking: Bool, secret: String) -> Reading? {
+    private nonisolated static func read(_ route: Route, look: Look, secret: String) -> Reading? {
         func blocked(_ block: MobilePromptState.Block, by place: String? = nil) -> MobilePromptState {
             .init(blocked: block.rawValue, queue: place)
         }
@@ -393,7 +403,7 @@ final class MobilePrompts: ObservableObject {
                 return reading
             }
             // No screen says nothing: what is on it is asked again before a message goes in.
-            if looking {
+            if look == .screen {
                 switch HelperPrompt(link).look(listing: false) {
                 case .covered:
                     reading.state = blocked(.covered)
@@ -444,7 +454,7 @@ final class MobilePrompts: ObservableObject {
                 reading.state = blocked(.asking)
                 return reading
             }
-            if looking {
+            if look == .screen {
                 switch HelperPrompt(link).lookAtAgy() {
                 case .covered:
                     reading.state = blocked(.covered)
@@ -470,7 +480,7 @@ final class MobilePrompts: ObservableObject {
             return Reading(state: .init(blocked: "resting", waitsOnly: true), queue: now.queue)
         case .geminiApp(let conversation, let transcript, let now):
             guard now.isWorking else {
-                if looking, let last = GeminiTranscript.lastStep(transcript), AntigravityBridge.isReady() {
+                if look != .known, let last = GeminiTranscript.lastStep(transcript), AntigravityBridge.isReady() {
                     return Reading(state: .init(target: target("gemini app", conversation, String(last), secret: secret)), queue: now.queue)
                 }
                 // Nothing goes into a resting one without the bridge. What was left waiting can still be taken back.

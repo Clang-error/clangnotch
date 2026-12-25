@@ -4,6 +4,12 @@ import Foundation
 /// real context window (`context_window_size`), which its JSONL never says.
 /// Without a status line nothing is installed — adding one would replace Claude's footer hints.
 enum StatuslineBridge {
+    /// The window's size in a status line's JSON. Hooks carry one too (Claude Code 2.1.345), and are none.
+    static func contextWindowSize(in json: [String: Any]) -> Int? {
+        guard json["tool_name"] == nil, json["notification_type"] == nil else { return nil }
+        return (json["context_window"] as? [String: Any])?["context_window_size"] as? Int
+    }
+
     static func install(in file: URL, socket: String) throws {
         guard let existing = FileManager.default.contents(atPath: file.path),
               var settings = try JSONSerialization.jsonObject(with: existing) as? [String: Any],

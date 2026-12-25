@@ -24,7 +24,7 @@ final class SessionReplies: ObservableObject {
     private init() {}
 
     func check(_ key: String) async {
-        let state = await MobilePrompts.shared.state(key, looking: false)?.state
+        let state = await MobilePrompts.shared.state(key, look: .bridge)?.state
         if state?.target != nil || state?.queue != nil { ready.insert(key) } else { ready.remove(key) }
     }
 

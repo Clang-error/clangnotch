@@ -3,6 +3,12 @@ import Foundation
 @main
 struct ClaudeQuestionHookChecks {
     static func main() throws {
+        let window = ["context_window_size": 1_000_000]
+        precondition(StatuslineBridge.contextWindowSize(in: ["session_id": "s", "context_window": window]) == 1_000_000)
+        for key in ["tool_name", "notification_type"] {
+            precondition(StatuslineBridge.contextWindowSize(in: [key: "any", "context_window": window]) == nil,
+                         "A hook with a context window must not be taken for the status line")
+        }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

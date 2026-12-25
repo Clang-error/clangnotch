@@ -121,7 +121,8 @@ checks = [
      L + DEMO + "enum MobileAgent: String { case claude, codex, gemini }\nfunc debugLog(_ message: @autoclosure () -> String) {}\n"
      + "@MainActor final class AppSettings { static let shared = AppSettings(); let preferredTerminal = \"\" }\n"
      + "@MainActor final class AgentActivityLog { static let shared = AgentActivityLog(); let lastTerminalApp: String? = nil }\n"),
-    ("ClaudeQuestionHookChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
+    ("ClaudeQuestionHookChecks", ["ClangNotch/Shared/Claude/ClaudeQuestionHooks.swift", "ClangNotch/Shared/Claude/StatuslineBridge.swift", "ClangNotch/Shared/Hooks/StatuslineWrap.swift",
+                                  "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("ClaudeNotificationHookChecks", ["ClangNotch/Shared/Claude/ClaudeNotificationHooks.swift", "ClangNotch/Shared/Hooks/NextStepHooks.swift", "ClangNotch/Shared/Hooks/HookSocket.swift"], ""),
     ("GeminiChecks", ["ClangNotch/Shared/Gemini/AgyProgram.swift", "ClangNotch/Shared/Gemini/GeminiHooks.swift", "ClangNotch/Shared/Gemini/GeminiTranscript.swift",
                       "ClangNotch/Shared/Gemini/GeminiTurns.swift", "ClangNotch/Shared/Gemini/GeminiStatusLine.swift",
