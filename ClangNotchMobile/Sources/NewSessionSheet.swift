@@ -384,7 +384,7 @@ private struct ProjectPicker: View {
         ScrollView {
             Group {
                 if found.isEmpty {
-                    Text(L("찾은 프로젝트 없음", "No matching projects")).foregroundStyle(.secondary).padding(.top, 20)
+                    Text(L("일치하는 프로젝트 없음", "No matching projects")).foregroundStyle(.secondary).padding(.top, 20)
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(found) { project in

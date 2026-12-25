@@ -252,7 +252,7 @@ final class MobileLiveActivity {
             L("앱이 꺼져 있을 때 잠금화면, 다이내믹 아일랜드, 알림을 바꾸는 건 Apple 푸시 서버만 할 수 있고, 앱 개발자의 서명이 필요합니다. 그래서 이 Mac이 보내는 알림은 중계 서버에서 서명된 뒤 Apple로 갑니다.",
               "With the app closed, only Apple's push service can change the Lock Screen, the Dynamic Island and alerts, and it needs the app developer's signature. So this Mac's pushes are signed by a relay on their way to Apple."),
             L("중계 서버: \(host) (Cloudflare)", "Relay: \(host) (Cloudflare)"),
-            L("지나가는 것: 아이폰의 푸시 토큰, Mac 이름과 배터리, 작업 중, 답 대기 세션 수, 작업 시작 시각, 셸, 서브에이전트 수, 한도 %와 사용량 추정, 초기화된 한도의 종류, 작업을 끝낸 에이전트의 종류, 오늘 완료 건수, 오늘 총 작업 시간, 마지막 완료 시각, 알림 언어. 폴더와 세션 이름, 질문, 코드는 지나가지 않습니다.",
+            L("전달되는 정보: 아이폰 푸시 토큰, Mac 이름과 배터리, 작업 중 및 응답 대기 세션 수, 작업 시작 시각, 셸과 서브에이전트 수, 한도 %와 사용량 예측, 초기화된 한도 종류, 작업을 마친 에이전트 종류, 오늘 완료 건수, 오늘 총 작업 시간, 마지막 완료 시각, 알림 언어. 폴더와 세션 이름, 질문, 코드는 전달되지 않음.",
               "What passes through: the iPhone's push token, the Mac's name and battery, counts of sessions at work and waiting, when the work began, counts of shells and subagents, limit percentages and usage forecasts, which limit reset, which agent just finished, how many tasks finished today, today's total working time, when the last task finished, and the language of the alerts. No folder or session names, questions or code."),
             L("받은 내용은 Apple로 넘기는 즉시 지우고, 요청 종류와 결과만 3일 동안 기록에 남습니다. 모든 전달은 암호화된 연결로 이루어지며, 데이터는 안전하게 처리됩니다.",
               "What it gets is deleted as soon as it goes to Apple; only each request's kind and result stay in its log, for 3 days. Everything travels over encrypted connections, and your data is handled safely."),
