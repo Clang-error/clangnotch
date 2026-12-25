@@ -101,6 +101,7 @@ final class MobileLink: ObservableObject {
         listen()
         MobileLiveActivity.shared.start()
         MobilePrompts.shared.syncWithSettings()
+        if !devices.isEmpty { Task { await MobileMacControl.shared.resumeCaffeinate() } }
     }
 
     func saveForQuit() {

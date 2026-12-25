@@ -13,6 +13,7 @@ final class MobileMacControl: ObservableObject {
     /// Kept until the process is gone, as its assertion outlives the call that ends it.
     private(set) var caffeinatePID: Int32?
     private var caffeinateEnd: Task<Void, Never>?
+    private static let keptKey = "mobileCaffeinateKept"
 
     private init() {}
 
@@ -87,10 +88,20 @@ final class MobileMacControl: ObservableObject {
                 }
             }
         }
+        UserDefaults.standard.set(try? JSONEncoder().encode(caffeinate), forKey: Self.keptKey)
         // caffeinate stops only the idle sleep, not the one a closed lid starts.
         let coversLid = await EnergyHelper.LidAwake.shared.begin()
         if caffeinate.mode != .off { caffeinate.lidSleeps = !coversLid }
         return true
+    }
+
+    /// What was on when the app last ended goes on: an update restarts it while the lid may be closed.
+    func resumeCaffeinate() async {
+        guard caffeinate.mode == .off, let data = UserDefaults.standard.data(forKey: Self.keptKey),
+              let kept = try? JSONDecoder().decode(MobileCaffeinate.self, from: data) else { return }
+        let left = kept.expiresAt?.timeIntervalSinceNow
+        if let left, left <= 0 { return stopCaffeinate() }
+        _ = await setCaffeinate(kept.mode, seconds: left.map { Int($0) })
     }
 
     private func startCaffeinateProcess() -> Bool {
@@ -114,7 +125,8 @@ final class MobileMacControl: ObservableObject {
         return true
     }
 
-    func stopCaffeinate() {
+    func stopCaffeinate(quitting: Bool = false) {
+        if !quitting { UserDefaults.standard.removeObject(forKey: Self.keptKey) }
         caffeinateEnd?.cancel()
         caffeinateEnd = nil
         EnergyHelper.LidAwake.shared.end()

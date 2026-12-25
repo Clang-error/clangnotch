@@ -238,6 +238,20 @@ struct MobileSystemMonitorChecks {
         control.stopCaffeinate()
         precondition(control.caffeinate.mode == .off)
         await waitUntilEnded()
+        await control.resumeCaffeinate()
+        precondition(control.caffeinate.mode == .off && running() == nil, "Turned off stays off after a restart")
+
+        for (mode, seconds) in [(.always, nil), (.whileWorking, nil), (.timer, 1800)] as [(MobileCaffeinate.Mode, Int?)] {
+            _ = await pick(mode, seconds: seconds)
+            let end = control.caffeinate.expiresAt
+            control.stopCaffeinate(quitting: true)
+            await waitUntilEnded()
+            await control.resumeCaffeinate()
+            precondition(control.caffeinate.mode == mode && running() == command, "\(mode) goes on after a restart")
+            precondition(abs((control.caffeinate.expiresAt ?? .distantPast).timeIntervalSince(end ?? .distantPast)) < 5, "A timer keeps its end")
+        }
+        control.stopCaffeinate()
+        await waitUntilEnded()
     }
 
     static func main() async {
