@@ -34,7 +34,7 @@ The last reading stays on the iPhone, so the app shows it at once when it opens 
 
 ## Conversations
 
-Tap a session to read its conversation: your prompts, the agent's replies, and each run of tools folded into one capsule you can open, with the files it changed. The Mac sends it only when you open the session; scroll to the top for earlier messages. Claude, Codex and Gemini sessions open this way, except Claude sessions over SSH. Needs ClangNotch 2.1.0 or later on the Mac.
+Tap a session to read its conversation: your prompts, the agent's replies, and each run of tools folded into one capsule you can open. The Mac sends it only when you open the session; scroll to the top for earlier messages. Claude, Codex and Gemini sessions open this way, except Claude sessions over SSH. Needs ClangNotch 2.1.0 or later on the Mac.
 
 When a session waits on a question that the notch could answer, pick an option on the iPhone. Codex questions need **Answer Codex questions from the notch** on in the Mac's Settings → Codex.
 
@@ -43,13 +43,9 @@ When a session waits on a question that the notch could answer, pick an option o
   <img src="assets/mobile/en-8-answer-1224.webp" width="30%" alt="A waiting question with changed files and options to pick">
 </p>
 
-## Documents, shells and terminals
-
-Open the Markdown and HTML files a conversation names, as a preview or as source. An HTML file can't use the network until you allow it. Tap a background shell to read the end of its output, or to stop it. Terminals open on the Mac with an agent at rest are listed too. Needs ClangNotch 2.3.0 or later on the Mac.
-
 ## Messages
 
-Type in a session's message box to send it to Claude Code, Codex or Gemini on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. If a Gemini session closes or moves on to other work meanwhile, the message stays **On Hold** until you tap Send Now. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code and Gemini CLI started in a new zsh tab after that take messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. With messages on, you can also stop what a Claude Code or Gemini CLI session is doing. Needs ClangNotch 2.3.0 or later on the Mac.
+Type in a session's message box to send it to Claude Code or Codex on the Mac, with up to 6 photos. A long message goes in whole. While the agent works, the message waits and goes in when it stops; **Send Now** puts it in at once. Turn on **Messages from the mobile app** in the Mac's Settings → Mobile, which adds one line to `~/.zshrc`: Claude Code started in a new zsh tab after that takes messages in any terminal, but not over SSH or inside tmux. Codex takes them in any terminal, tmux included, and in the Codex app. Needs ClangNotch 2.3.0 or later on the Mac.
 
 On the iPad, you can split the screen into up to 4 conversations.
 
@@ -61,10 +57,6 @@ On the iPad, you can split the screen into up to 4 conversations.
 <p align="center">
   <img src="assets/mobile/en-ipad-split-1224.webp" width="68%" alt="iPad mini: split view with three conversations side by side">
 </p>
-
-## New sessions
-
-Pick a project, a terminal, a model and options, write the first message, and Claude Code, Codex or Gemini CLI starts in the Mac's terminal. Turn on **New sessions from the mobile app** in the Mac's Settings → Mobile; it's off by default. Needs ClangNotch 2.3.0 or later on the Mac.
 
 ## Approvals
 
@@ -86,20 +78,15 @@ The Sessions tab lists sessions by what they need, past sessions by day, and sta
 | Claude Code app | ✓ | ✓ | – | ✓ |
 | Codex CLI | ✓ | ✓ | ✓ | ✓ |
 | Codex app | ✓ | ✓ | ✓ | ✓ |
-| Gemini CLI (agy) | ✓ | ✓ | ✓ | – |
-| Antigravity app | ✓ | ✓ | ✓ | – |
-| Claude Code (SSH) | – | ✓ | – | – |
-| Codex (SSH) | ✓ | – | – | – |
+| Gemini CLI (agy) | ✓ | – | – | – |
+| Antigravity app | ✓ | – | – | – |
+| SSH remote | – | ✓ | – | – |
 
-Claude Code and Gemini CLI (1.6.4 or later) take messages once started in a new zsh tab, except inside tmux. The Antigravity app takes messages while working, and while idle once **ClangNotch Bridge** is installed from Settings → Mobile and enabled in Antigravity's **Automations**.
-
-## System
-
-**System** shows the Mac's processor, memory, disk, heat and power, battery levels, and the processes using the most. With **Mac controls from the mobile app** on in the Mac's Settings → Mobile (off by default), you can keep the Mac awake, change its energy mode and display brightness, and end a process after Face ID or your passcode. Unpairing the last device ends the keep-awake and the dimming. Needs ClangNotch 2.3.0 or later on the Mac.
+Claude Code takes messages once started in a new zsh tab, except inside tmux.
 
 ## Network, Battery, Volume and Scripts
 
-**Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards; with the System tab, it is there instead of in a tab of its own. **Volume** sets each app's volume on the Mac and controls the Mac's media player. **Scripts** runs the Mac's Tray scripts.
+**Network** shows how much data each app on the Mac used, on Wi-Fi and on tethering, for today, 7 days or 30 days (when per-app data is on in ClangNotch). **Battery** shows the Mac and the devices ClangNotch sees: AirPods, iPad, keyboards. **Volume** sets each app's volume on the Mac and controls the Mac's media player. **Scripts** runs the Mac's Tray scripts.
 
 <p align="center">
   <img src="assets/mobile/en-4-network-1224.webp" width="30%" alt="Network: data by app on Wi-Fi">
