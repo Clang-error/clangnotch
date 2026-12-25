@@ -71,7 +71,7 @@ Tabs you can turn off individually in Settings.
 - Live status for Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app), read from `~/.claude/projects`, `~/.codex/sessions` and `~/.gemini`
 - The closed notch shows the running tool, then Done with a checkmark when a turn ends
 - When a turn ends, a dropdown comes down with the first line of the reply, how long it took, and Open terminal / Open app to jump to the session's terminal tab or app
-- Respond to permission requests, `AskUserQuestion` prompts, and questions at the end of an agent's reply right from the notch (Gemini included). Codex questions appear in the notch and are answered in Codex
+- Respond to permission requests, `AskUserQuestion` prompts, and questions at the end of an agent's reply right from the notch (Gemini included). To answer Codex questions from the notch, turn on **Settings → Codex → Advanced → Answer Codex questions from the notch**
 - Risky commands from Claude Code and Codex pause in the notch for review before running, even when permissions are skipped. Commands that already ran are checked too, and a reply that omits one is flagged
 - Sessions waiting on you alert you again every 3, 5, or 10 minutes. Done and waiting sounds are muted while the screen is locked
 - Sessions grouped by folder. Click one to open its session view with every step and file change, and jump straight to its terminal or app
@@ -122,10 +122,9 @@ When your Mac runs low on battery, the same dropdown comes down at 20% and again
 - Reorder or hide tabs in the floating tab bar
 - Configurable open delay, haptic feedback on open and completion, and an option to show over full-screen apps
 - Battery saver mode with reduced glow while on battery
-- Menu bar icon (session count, keyboard lock, settings)
 - Settings search and Check Now in Settings → About
 
-The app's interface follows your system language: Korean on a Korean system, English on any other. To pick one yourself, use **Settings → General → Display language**.
+The app's interface follows your system language: Korean on a Korean system, Simplified Chinese on a Simplified Chinese one, English on any other. To pick one yourself, use **Settings → General → Display language**.
 
 </details>
 
@@ -135,7 +134,7 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 
 | The check | Cases |
 |---|---|
-| Pauses before running | Sending secret files out, or commands that close ClangNotch or turn off the check (blocked if unanswered) |
+| Pauses before running | Sending secret files out, or commands that close ClangNotch or turn off the check (blocked if unanswered; when the notch can't show it, Claude Code asks in its own prompt or the command is blocked) |
 | Alerts after running | Reading secret files, writing login items or shell config files, `sudo`, or downloading and running right away. If the agent closes ClangNotch, it alerts on the next launch |
 | Restores | Removing or changing the check's hook in agent settings, turning off all hooks, or blocking the hook socket |
 | Misses | Doing the same through a script file or library call (`os.kill`, `urllib`), or using values computed at run time (process IDs, assembled names) |
@@ -151,7 +150,7 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 
 ## ClangNotch Mobile (beta)
 
-Your Mac's sessions, limits, and token usage on your iPhone and iPad, paired via QR code over Tailscale. Open a session to read its conversation, answer its questions, or send it a message with photos. Approve or deny commands without going back to your Mac. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations, 2.3.0 for messages and approvals).
+Your Mac's sessions, limits, and token usage on your iPhone and iPad, paired via QR code over Tailscale. Open a session to read its conversation, answer its questions, or send it a message with photos. Start a new session, approve or deny commands, and check your Mac's processor and memory without going back to it. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations, 2.3.0 for messages, approvals, new sessions and the Mac's status).
 
 <p align="center">
   <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="Sessions tab: limits, needs-you card, and active sessions">
