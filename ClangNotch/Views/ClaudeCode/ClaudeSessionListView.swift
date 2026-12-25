@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Corners inside corners: each is the one around it less the gap between them, or the gap pinches
+/// at the corner.
+private enum SessionCorner {
+    static let card: CGFloat = 18, inset: CGFloat = 4, row = card - inset
+    static let rowPadding: CGFloat = 8, badge = row - rowPadding
+}
+
 private struct UnifiedWorkspaceGroup: Identifiable {
     let path: String
     var claude: [ClaudeSession] = []
@@ -99,12 +106,12 @@ struct ClaudeSessionListView: View {
                 NoSessionsTile(agent: only)
             } else {
                 if !unseen.isEmpty {
-                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done, inset: 4) {
+                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done, inset: SessionCorner.inset) {
                         rowList(unseen)
                     }
                 }
                 if !others.isEmpty { NotchHeading(title: L("열림", "Open"), count: others.count) }
-                if !others.isEmpty { rowList(others).padding(4).notchTile() }
+                if !others.isEmpty { rowList(others).padding(SessionCorner.inset).notchTile(cornerRadius: SessionCorner.card) }
                 if !idle.isEmpty { OpenTerminalList(sessions: idle) }
             }
         }
@@ -515,7 +522,7 @@ private struct UnifiedWorkspaceSessionRow: View {
                     if !group.gemini.isEmpty { sourceIcon("GeminiIcon", glow: GlowTone.work(.gemini, colored: settings.agentGlowColors).glow, active: geminiActive) }
                 }
                 .frame(width: 28, height: 28)
-                .background(NotchPalette.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(NotchPalette.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: SessionCorner.badge, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -646,16 +653,15 @@ private struct UnifiedWorkspaceSessionRow: View {
                     .foregroundStyle(NotchPalette.ink.opacity(hovering ? 0.8 : 0.35))
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(SessionCorner.rowPadding)
             .frame(minHeight: 48)
             .background(NotchPalette.ink.opacity(isSelected ? (hovering ? 0.11 : 0.08) : (hovering ? 0.06 : 0)),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: SessionCorner.row, style: .continuous))
             .overlay {
                 if let activeOutline {
-                    TracingGlowOutline(cornerRadius: 10, colors: activeOutline, since: workStart)
+                    TracingGlowOutline(cornerRadius: SessionCorner.row, colors: activeOutline, since: workStart)
                 } else if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(NotchPalette.ink.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: SessionCorner.row, style: .continuous).stroke(NotchPalette.ink.opacity(0.3), lineWidth: 1)
                 }
             }
             .contentShape(Rectangle())
@@ -932,7 +938,7 @@ private struct NoSessionsTile: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
-        .notchTile()
+        .notchTile(cornerRadius: SessionCorner.card)
     }
 
     /// "오늘 세션 43개 · 마지막 작업 51분 전"
@@ -977,11 +983,11 @@ private struct OpenTerminalList: View {
                         .frame(height: 28)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+                    .buttonStyle(NotchHoverButtonStyle(cornerRadius: SessionCorner.card - 2))
                 }
             }
             .padding(2)
-            .notchTile()
+            .notchTile(cornerRadius: SessionCorner.card)
         }
     }
 }
@@ -1022,7 +1028,7 @@ private struct OpenTerminalRow: View {
             .frame(height: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(NotchHoverButtonStyle(cornerRadius: 12))
+        .buttonStyle(NotchHoverButtonStyle(cornerRadius: SessionCorner.card - 2))
         .onHover { hovering = $0 }
         .help(L("터미널로 이동", "Go to the terminal"))
     }

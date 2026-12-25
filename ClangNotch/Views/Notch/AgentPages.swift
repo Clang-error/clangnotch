@@ -222,7 +222,7 @@ struct OverviewLimitsCard: View {
         if usesGauges {
             gaugeRows
         } else {
-            barColumns.notchTile()
+            barColumns.notchTile(cornerRadius: 18)
         }
     }
 
@@ -238,7 +238,7 @@ struct OverviewLimitsCard: View {
                         .padding(12)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(NotchHoverButtonStyle(cornerRadius: 16))
+                .buttonStyle(NotchHoverButtonStyle(cornerRadius: 18))
                 .help(gauges.compactMap { gauge in gauge.pace.map { "\(gauge.label): " + [$0.text, gauge.forecast?.text].compactMap { $0 }.joined(separator: ", ") } }
                     .joined(separator: "\n"))
                 .accessibilityLabel(line.agent.notchName)

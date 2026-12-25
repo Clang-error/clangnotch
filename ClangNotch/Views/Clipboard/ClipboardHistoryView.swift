@@ -140,14 +140,14 @@ private struct ClipboardRow: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .frame(minHeight: 44)
-            .background(background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay {
                 if picked {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(NotchPalette.ink.opacity(0.22), lineWidth: 0.5)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(NotchPressButtonStyle())
         // Laid over the row, not nested in its button, so pin and delete never also copy the item.

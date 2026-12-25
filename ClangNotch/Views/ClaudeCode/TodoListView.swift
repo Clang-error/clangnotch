@@ -50,7 +50,7 @@ struct TodoCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .notchTile()
+        .notchTile(cornerRadius: 18)
     }
 
     private var title: String {

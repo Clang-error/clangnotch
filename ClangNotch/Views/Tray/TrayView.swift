@@ -76,7 +76,7 @@ private struct TrayFileGrid: View {
             .padding(.bottom, 4)
             Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5)
             if manager.files.isEmpty {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(NotchPalette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .overlay {
                         Image(systemName: "tray.and.arrow.down")
@@ -459,13 +459,13 @@ struct TrayScriptRow: View {
         .padding(.vertical, 6)
         .frame(minHeight: 44)
         .background(selected ? NotchPalette.ink.opacity(0.15) : NotchPalette.ink.opacity(hovering ? 0.08 : 0),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay {
             if selected {
-                RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(NotchPalette.ink.opacity(0.22), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(NotchPalette.ink.opacity(0.22), lineWidth: 0.5)
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .onTapGesture {
             if inDropdown {
                 guard !selected else { return }
