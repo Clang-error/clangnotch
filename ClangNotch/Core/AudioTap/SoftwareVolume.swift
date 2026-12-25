@@ -4,8 +4,9 @@ import CoreAudio
 
 /// Volume for outputs macOS can't turn down (HDMI/DisplayPort audio: the driver has no volume
 /// or mute control). A process tap mutes everything at the source and plays a scaled copy.
-/// At 100% there is no audio tap. Below that the tap stays up even through silence: starting
-/// it when sound begins would let the first buffers out at full volume.
+/// Below 100% the tap stays up even through silence: starting it when sound begins would let the
+/// first buffers out at full volume. Back at 100% it goes once nothing plays: taken down under
+/// playing sound, it cuts that sound off for a moment.
 @MainActor
 final class SoftwareVolume {
     static let shared = SoftwareVolume()
@@ -23,6 +24,8 @@ final class SoftwareVolume {
     /// What `session` was built for; a change means a new tap.
     private var sessionKey: String?
     private var building = false
+    /// At 100%, waits for the sound to end before the tap goes.
+    private var release: Task<Void, Never>?
     /// A tap that couldn't be made isn't retried for the same setup until a volume key is pressed.
     private var failedKey: String?
     /// A C callback, not a listener block: a Swift closure is bridged to a new block on every
@@ -213,7 +216,11 @@ final class SoftwareVolume {
         AudioMixerManager.shared.mainVolumeChanged()
         let gain = multiplier
         TypingSounds.shared.setGain(gain)
-        guard gain < 0.99, let uid = keyTarget, let me = Self.ownProcessObject() else {
+        let full = gain >= 0.99
+        let holds = full && session != nil && session?.outputUID == keyTarget
+            && !AudioMixerManager.outputtingProcesses().isEmpty
+        if holds { releaseWhenQuiet() } else { release?.cancel(); release = nil }
+        guard !full || holds, let uid = keyTarget, let me = Self.ownProcessObject() else {
             if let session {
                 // After a switch to another output, apps take a moment to move over, and
                 // whatever still reaches this device would come out at 100% without the tap.
@@ -260,6 +267,17 @@ final class SoftwareVolume {
                 }
                 shared.apply()
                 SystemControlOSD.shared.softwareVolumeSettled()
+            }
+        }
+    }
+
+    private func releaseWhenQuiet() {
+        guard release == nil else { return }
+        release = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                if AudioMixerManager.outputtingProcesses().isEmpty { apply() }
             }
         }
     }
