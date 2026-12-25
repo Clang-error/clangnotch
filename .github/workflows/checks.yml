@@ -1,0 +1,42 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.0.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run every check
+        run: |
+          failed=0
+          for check in tests/run_*_checks.py; do
+            [ "$check" = tests/run_layout_snapshot_checks.py ] && continue
+            echo "::group::$check"
+            python3 "$check" || { echo "::error::$check failed"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed
+      - name: Lay out the notch
+        if: ${{ !cancelled() }}
+        run: python3 tests/run_layout_snapshot_checks.py --out "$RUNNER_TEMP/layout"
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: layout
+          path: ${{ runner.temp }}/layout
+          if-no-files-found: ignore
