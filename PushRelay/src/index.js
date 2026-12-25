@@ -134,7 +134,7 @@ function activity(priority, aps) {
 
 function checkState(state, now) {
   if (typeof state !== "object" || state === null) throw new Error("BadState");
-  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "done", "todayDone", "todayMinutes", "lastDone"]);
+  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "macCharging", "done", "todayDone", "todayMinutes", "lastDone"]);
   for (const key of Object.keys(state)) if (!allowed.has(key)) throw new Error("BadStateKey");
   const out = {};
   for (const key of COUNTS) out[key] = int(state[key], 0, 10000, key);
@@ -148,9 +148,10 @@ function checkState(state, now) {
     for (const field of USAGE_FIELDS) if (usage[field] != null) out[key][field] = int(usage[field], 0, 10000, `${key}.${field}`);
   }
   if (state.macBattery != null) out.macBattery = int(state.macBattery, 0, 100, "macBattery");
-  if (state.macPlugged != null) {
-    if (typeof state.macPlugged !== "boolean") throw new Error("Bad macPlugged");
-    out.macPlugged = state.macPlugged;
+  for (const key of ["macPlugged", "macCharging"]) {
+    if (state[key] == null) continue;
+    if (typeof state[key] !== "boolean") throw new Error(`Bad ${key}`);
+    out[key] = state[key];
   }
   if (state.done != null) {
     if (!AGENTS.includes(state.done)) throw new Error("Bad done");

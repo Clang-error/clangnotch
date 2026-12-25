@@ -757,7 +757,7 @@ final class MobileLink: ObservableObject {
                                 scripts: settings.enableTray, volume: true, longPrompts: true, photos: true, history: true,
                                 sessionLaunch: MobileLauncher.shared.isOn, documents: true, system: true,
                                 macControl: settings.mobileMacControl, agentControl: MobilePrompts.shared.isOn),
-                            power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower) },
+                            power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower, charging: $0.charging) },
                             approvals: MobileApprovals.shared.list(), today: Self.today(),
                             openTerminals: openTerminals.isEmpty ? nil : openTerminals)
     }

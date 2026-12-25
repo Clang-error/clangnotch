@@ -411,7 +411,7 @@ private struct WaitingPill: View {
     }
 }
 
-/// A laptop, a green bolt on the adapter, the percent, red at 20% or less off the adapter.
+/// A laptop, a green bolt while charging or a plug while held on the adapter, the percent, red at 20% or less off the adapter.
 /// Nothing on a Mac without a battery.
 private struct MacBatteryLabel: View {
     let state: AgentActivityAttributes.ContentState
@@ -423,9 +423,10 @@ private struct MacBatteryLabel: View {
                 Image(systemName: "laptopcomputer")
                     .foregroundStyle(.secondary)
                 if plugged {
-                    Image(systemName: "bolt.fill")
+                    let charging = state.macCharging != false
+                    Image(systemName: charging ? "bolt.fill" : "powerplug.fill")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(StatePalette.done)
+                        .foregroundStyle(charging ? AnyShapeStyle(StatePalette.done) : AnyShapeStyle(.secondary))
                         .padding(.trailing, -2)
                 }
                 Text("\(percent)%")

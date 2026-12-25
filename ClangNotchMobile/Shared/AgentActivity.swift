@@ -22,6 +22,8 @@ struct AgentActivityAttributes: ActivityAttributes {
         /// or from an older Mac.
         var macBattery: Int?
         var macPlugged: Bool?
+        /// Taking charge; nil from an older Mac or push relay.
+        var macCharging: Bool?
         /// "claude", "codex" or "gemini" for a few seconds after that agent's session finished
         /// its work; nil otherwise and from an older Mac. Only the Mac's push sets it.
         var done: String?

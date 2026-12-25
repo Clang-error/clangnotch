@@ -33,9 +33,10 @@ final class MobileLiveActivity {
         var claudeUsage: Usage?
         var codexUsage: Usage?
         var geminiUsage: Usage?
-        /// The Mac's battery percent and whether it is on the adapter; nil on a Mac without one.
+        /// The Mac's battery percent, whether it is on the adapter and whether it takes charge; nil on a Mac without one.
         var macBattery: Int?
         var macPlugged: Bool?
+        var macCharging: Bool?
         /// The agent (`MobileAgent.rawValue`) whose session just finished its work normally, for
         /// `doneFor`: the island shows its icon and the notch's Done check. Which agent only.
         var done: String?
@@ -44,9 +45,11 @@ final class MobileLiveActivity {
         var todayMinutes: Int?
         var lastDone: Int?
 
-        /// For a `PushRelay` from before today's numbers, which refuses a state with a key it doesn't know.
-        var withoutToday: State {
+        static let newerKeys: Set = ["todayDone", "todayMinutes", "lastDone", "macCharging"]
+        /// For a `PushRelay` from before `newerKeys`, which refuses a state with a key it doesn't know.
+        var withoutNewer: State {
             var state = self
+            state.macCharging = nil
             state.todayDone = nil
             state.todayMinutes = nil
             state.lastDone = nil
@@ -156,7 +159,7 @@ final class MobileLiveActivity {
     private var doneEnd: Timer?
     private var tick: Timer?
     private var signer: Signer?
-    private var relayRefusedToday: Date?
+    private var relayRefusedNewer: Date?
     private var resets = MobileResetAlerts()
 
     func start() {
@@ -410,7 +413,7 @@ final class MobileLiveActivity {
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
-                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn,
+                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn, macCharging: status.power?.charging,
                      todayDone: status.today?.finished, todayMinutes: status.today.map { Int($0.seconds / 60) },
                      lastDone: status.today?.last.map { Int($0.timeIntervalSince1970) })
     }
@@ -468,8 +471,8 @@ final class MobileLiveActivity {
     }
 
     private func relayContent(_ state: State) -> Any {
-        let outdated = relayRefusedToday.map { Date().timeIntervalSince($0) < Self.relayOutdatedFor } ?? false
-        return Self.content(outdated ? state.withoutToday : state)
+        let outdated = relayRefusedNewer.map { Date().timeIntervalSince($0) < Self.relayOutdatedFor } ?? false
+        return Self.content(outdated ? state.withoutNewer : state)
     }
 
     private func push(update state: State, alerting: Bool, urgent: Bool, to token: String, device: MobileLink.Device,
@@ -550,7 +553,7 @@ final class MobileLiveActivity {
         let deviceID = device.id
         let deviceName = device.name
         let sandbox = device.sandbox != false
-        let offersToday = (relay["state"] as? [String: Any]).map { !$0.keys.filter(["todayDone", "todayMinutes", "lastDone"].contains).isEmpty } ?? false
+        let offersNewer = (relay["state"] as? [String: Any]).map { !State.newerKeys.isDisjoint(with: $0.keys) } ?? false
         let counts = "\(aps["content-state"].map { "\($0)" } ?? "")".replacingOccurrences(of: "\n", with: " ")
         URLSession.shared.dataTask(with: request) { data, response, error in
             let http = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -564,10 +567,10 @@ final class MobileLiveActivity {
                 \(counts, privacy: .public)
                 """)
             // The relay checks the state before it asks Apple, so this answer means nothing was sent.
-            let outdated = status == -422 && reply?["status"] as? Int == 422 && reason == "BadStateKey" && offersToday
+            let outdated = status == -422 && reply?["status"] as? Int == 422 && reason == "BadStateKey" && offersNewer
             let outcome = outdated ? .relayOutdated : Self.outcome(status, error)
             Task { @MainActor in
-                if outdated { self.relayRefusedToday = Date() }
+                if outdated { self.relayRefusedNewer = Date() }
                 then(outcome)
             }
             guard status == 400 || status == 410, let reason, Self.forgetReasons.contains(reason) else { return }

@@ -52,7 +52,7 @@ enum AgentLimits { static func reread(_ agent: MobileAgent) {} }
         }
         return MobileStatus(macName: "", sentAt: Date(),
                             sessions: (0..<asking).map { session($0, .asking) } + (0..<working).map { session($0, .working) },
-                            usage: usage, today: today)
+                            usage: usage, power: MobilePower(percent: 80, pluggedIn: true, charging: false), today: today)
     }
     let today: MobileToday? = MobileToday(sessions: 9, seconds: 15_660, finished: 32, last: Date(timeIntervalSince1970: 1_766_550_000))
     func syncWithSettings() {}
@@ -337,12 +337,13 @@ struct MobileActivityDeliveryChecks {
     static let today: Set = ["todayDone", "todayMinutes", "lastDone"]
     /// All the relay of this source allows in a state.
     static let allowed: Set = today.union(["claude", "codex", "gemini", "asking", "since", "shells", "subagents", "claudeUsage", "codexUsage",
-                                           "geminiUsage", "macBattery", "macPlugged", "done"])
+                                           "geminiUsage", "macBattery", "macPlugged", "macCharging", "done"])
     /// Whether each push had today's numbers: all three or none.
     static func full(_ pushes: [FakePushService.Push]) -> [Bool] {
         pushes.map { push in
             let numbers = today.intersection(push.state.keys)
             expect(numbers.isEmpty || numbers == today, "All or none: \(numbers)")
+            expect((push.state["macCharging"] as? Bool == false) == !numbers.isEmpty, "Whether it charges goes with them: \(push.state)")
             expect(!push.state.isEmpty && Set(push.state.keys).isSubset(of: allowed), "Only what the relay allows: \(push.state.keys.sorted())")
             expect(!"\(push.state)".contains("secret"), "No session's name in a push")
             return !numbers.isEmpty

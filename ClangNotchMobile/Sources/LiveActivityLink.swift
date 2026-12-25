@@ -170,7 +170,7 @@ final class LiveActivityLink {
                      shells: busy.reduce(0) { $0 + ($1.shells?.count ?? 0) },
                      subagents: busy.reduce(0) { $0 + ($1.subagents ?? 0) },
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
-                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn,
+                     macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn, macCharging: status.power?.charging,
                      todayDone: status.today?.finished, todayMinutes: status.today.map { Int($0.seconds / 60) },
                      lastDone: status.today?.last.map { Int($0.timeIntervalSince1970) })
     }

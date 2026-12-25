@@ -1279,7 +1279,7 @@ final class MacLink {
                 .init(minutes: 10_080, usedPercent: 12, resetsAt: now.addingTimeInterval(410_000)),
             ], limitReached: false),
         ], features: MobileFeatures(network: true, battery: true, transcripts: true, scripts: true, volume: true, longPrompts: true, photos: true,
-                                    sessionLaunch: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower == "plugged"),
+                                    sessionLaunch: true), power: MobilePower(percent: 82, pluggedIn: Self.demoPower != "battery", charging: Self.demoPower == nil),
         today: MobileToday(sessions: 9, seconds: 312 * 60, finished: 32, last: now.addingTimeInterval(-180)))
         fetchedAt = now
         func apps(_ list: [(String, Int64)]) -> [MobileNetwork.App] {
