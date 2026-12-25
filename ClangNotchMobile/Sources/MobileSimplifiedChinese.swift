@@ -246,7 +246,7 @@ enum MobileSimplifiedChinese {
         "Heat · Power": "发热 · 功耗",
         "Held Before Running": "执行前已暂停",
         "High": "高",
-        "High Power": "高电量",
+        "High Power": "高性能",
         "History": "记录",
         "History: %1$@": "记录：%1$@",
         "Home": "主目录",
