@@ -116,11 +116,11 @@ struct GeminiUsage: Equatable, Codable {
     }
 
     /// Within one window (the same reset) usage only grows, but agy's whole percent went 1, 2, 1,
-    /// 2… for hours, and 28, 29, 28 within a minute: a lower reading for the same reset keeps the
-    /// higher one.
+    /// 2… for hours, and 28, 29, 28 within a minute: a slightly lower reading for the same reset
+    /// keeps the higher one. A limit reset by hand drops far and keeps its reset time.
     func holdingHigher(than previous: GeminiUsage?) -> GeminiUsage {
         func hold(_ new: Window?, _ old: Window?) -> Window? {
-            guard let new, let old, new.usedPercent < old.usedPercent,
+            guard let new, let old, new.usedPercent < old.usedPercent, old.usedPercent - new.usedPercent <= 5,
                   let reset = new.resetsAt, let oldReset = old.resetsAt,
                   abs(reset.timeIntervalSince(oldReset)) < 60 else { return new }
             return Window(usedPercent: old.usedPercent, resetsAt: reset)

@@ -502,6 +502,9 @@ struct GeminiChecks {
         let dip = reading(0.9919788, reset: "2026-12-14T14:00:31Z").holdingHigher(than: two)
         precondition(dip.weekly?.usedPercent == 2, "A lower reading for the same reset keeps the higher one")
         precondition(reading(0.97, reset: "2026-12-14T14:00:31Z").holdingHigher(than: two).weekly?.usedPercent == 3, "Usage still grows")
+        let nearlyOut = reading(0.0642, reset: "2026-12-28T14:00:31Z")
+        precondition(reading(0.9818542, reset: "2026-12-28T14:00:31Z").holdingHigher(than: nearlyOut).weekly?.usedPercent == 2,
+                     "A limit reset by hand keeps its reset time")
         precondition(reading(0.9919788, reset: "2026-12-21T14:00:31Z").holdingHigher(than: two).weekly?.usedPercent == 1,
                      "A new window starts from its own reading")
         precondition(reading(0.9919788, reset: "2026-12-14T14:00:31Z").holdingHigher(than: nil).weekly?.usedPercent == 1)
