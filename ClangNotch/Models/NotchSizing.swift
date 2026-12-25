@@ -70,7 +70,7 @@ func springArrival(response: Double, damping: Double) -> TimeInterval {
 }
 
 /// The view reserves the physical notch height separately above this toolbar.
-let openHeaderHeight: CGFloat = 56
+let openHeaderHeight: CGFloat = 42
 
 // Its size must not determine the visible surface or the click-through region.
 // Wide enough for the largest surface, `expandedQuestionSize`, and tall enough for 통계 with the

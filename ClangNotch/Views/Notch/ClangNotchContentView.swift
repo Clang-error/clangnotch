@@ -440,6 +440,21 @@ struct ClangNotchContentView: View, DropdownStage {
         return .rows
     }
 
+    /// 에이전트 고르기 in the header, when that is a row of its own under a song: in the middle, `shift`
+    /// right of it where the left group needs the room. nil: the tab keeps it.
+    private var headerPicker: (compact: Bool, shift: CGFloat)? {
+        guard headerPlacement == .rows, activeMode == .ai, sessionDetail == nil, !sidePanelWanted, !statisticsShown,
+              showsAgentPicker else { return nil }
+        let side = (openSize.width - 2 * expandedNotchInset - AgentsPageBar.width(AgentsPage.shown(settings))) / 2 - 10
+        let tethering = tetherMonitor.activePlaceName != nil
+        func left(_ compact: Bool) -> CGFloat {
+            agentOverview(compact: compact).width + (tethering ? 10 + TetherHeaderChip.width(compact: compact) : 0)
+        }
+        if left(false) <= side { return (false, 0) }
+        let shift = max(0, left(true) - side)
+        return shift <= side - NotchControlGroup.width ? (true, shift) : nil
+    }
+
     /// Not under a press: whatever is held in the tab (a volume pill) would slide from under the pointer.
     private func placeHeader(_ placement: HeaderPlacement) {
         headerPlacementTask?.cancel()
@@ -1838,8 +1853,9 @@ struct ClangNotchContentView: View, DropdownStage {
     private var openHeader: some View {
         let band = notchVM.closedNotchSize.height
         let row = HeaderChipMetrics.height
+        let picker = headerPicker
         let compact: Bool = {
-            if case .band(let compact) = headerPlacement { return compact } else { return false }
+            if case .band(let compact) = headerPlacement { return compact } else { return picker?.compact ?? false }
         }()
         let inBand = headerPlacement != .rows
         // One row that only moves up or down: its left group hugs the left edge and its right
@@ -1869,6 +1885,13 @@ struct ClangNotchContentView: View, DropdownStage {
                                   quit: { confirmQuit() })
             }
             .frame(height: row)
+            .overlay {
+                if let picker {
+                    agentsPageBar
+                        .padding(.leading, 2 * picker.shift)
+                        .transition(.opacity)
+                }
+            }
             // Padding, not an offset: an offset leaves the row's hover and click areas behind.
             .padding(.top, top)
         }
@@ -2141,7 +2164,7 @@ struct ClangNotchContentView: View, DropdownStage {
                     if showsAgentPicker { agentsPageBar }
                 }
             } else {
-                if showsAgentPicker { agentsPageBar }
+                if showsAgentPicker, headerPicker == nil { agentsPageBar }
                 HStack(alignment: .bottom) {
                     agentsTabBar
                     Spacer(minLength: 0)

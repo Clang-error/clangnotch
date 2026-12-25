@@ -146,6 +146,11 @@ struct AgentsPageBar: View {
     let selection: AgentsPage
     let pick: (AgentsPage) -> Void
 
+    /// By hand: the header finds room for it before it is drawn.
+    static func width(_ pages: [AgentsPage]) -> CGFloat {
+        pages.reduce(2 + CGFloat(pages.count) * 2) { $0 + 9 + 12 + 5 + HeaderChipMetrics.textWidth($1.title, 11) + 9 }
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(pages) { page in
