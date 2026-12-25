@@ -99,12 +99,12 @@ struct ClaudeSessionListView: View {
                 NoSessionsTile(agent: only)
             } else {
                 if !unseen.isEmpty {
-                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done) {
+                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done, inset: 4) {
                         rowList(unseen)
                     }
                 }
                 if !others.isEmpty { NotchHeading(title: L("열림", "Open"), count: others.count) }
-                rowList(others)
+                if !others.isEmpty { rowList(others).padding(4).notchTile() }
                 if !idle.isEmpty { OpenTerminalList(sessions: idle) }
             }
         }
@@ -157,8 +157,6 @@ struct ClaudeSessionListView: View {
                     .newHighlight(active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                 }
             }
-            .padding(4)
-            .notchTile()
             .onAppear { listAppearedAt = Date() }
             // Opening a 세션 화면 removes the list without a hover-exit.
             .onDisappear {
