@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a notarized ClangNotch release at ~/Desktop/ClangNotch/ClangNotch.dmg (or $OUT).
+# Builds a notarized ClangNotch release at ~/04.SideProjects/ClangNotch-Tools/notch-desk/자료함/ClangNotch.dmg (or $OUT).
 #
 # Needs, once:
 #   - a "Developer ID Application" certificate in the keychain (Apple Developer Program;
@@ -45,7 +45,7 @@ check_terminal_helper() {
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${NOTARY_PROFILE:-clangnotch}"
-OUT="${OUT:-$HOME/Desktop/ClangNotch/ClangNotch.dmg}"
+OUT="${OUT:-$HOME/04.SideProjects/ClangNotch-Tools/notch-desk/자료함/ClangNotch.dmg}"
 
 identity_line=$(security find-identity -v -p codesigning | grep '"Developer ID Application: ' | head -1 || true)
 if [ -z "$identity_line" ]; then
