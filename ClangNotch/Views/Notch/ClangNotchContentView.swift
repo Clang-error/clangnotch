@@ -808,9 +808,9 @@ struct ClangNotchContentView: View, DropdownStage {
                             notchPresence = false
                         }
                     }
-                    // Opening goes back to the tabs' size (a 세션 화면 left it wider).
+                    // Opening goes back to the tabs' size, unless it opens on a 세션 화면.
                     if newState == .open {
-                        notchVM.resizeOpen(to: openSize)
+                        notchVM.resizeOpen(to: openTargetSize)
                     }
                     updateInteractiveRegion()
                 }
