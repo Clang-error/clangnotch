@@ -20,6 +20,7 @@ final class ClangNotchAppDelegate: NSObject, NSApplicationDelegate {
         debugLog("[WhatsNew] settings from an earlier run: \(hadSettings)")
         // An earlier version searched for iPhones from launch: it was asked about the local network then.
         if hadSettings { MainActor.assumeIsolated { BatteryManager.markIOSSearchForEarlierInstall() } }
+        else { MainActor.assumeIsolated { AppSettings.shared.notchAppearance = NotchAppearanceMode.night.rawValue } }
         NSApp.setActivationPolicy(.accessory)
 
         // ssh started this copy to ask the user something (`SSHHost`): it answers and exits.

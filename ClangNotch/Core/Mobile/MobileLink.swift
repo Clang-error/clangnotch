@@ -824,7 +824,7 @@ final class MobileLink: ObservableObject {
                            finished: finished, last: log.finishes.first?.finished)
     }
 
-    private func finishes() -> [MobileFinish] {
+    func finishes() -> [MobileFinish] {
         AgentActivityLog.shared.finishes.map { entry in
             let agent: MobileAgent = switch entry.agent {
             case .claude: .claude
@@ -926,12 +926,21 @@ final class MobileLink: ObservableObject {
         var reading = await ActivityEvents.shared.read(sessions, only: only, history: history)
         let rest = finished.filter { finish in
             (only == nil || finish.session == only) && !HiddenSessions.contains(Self.split(finish.session).session) && reading.since[finish.session].map { finish.finished < $0 } ?? true
-        }.map {
-            MobileEvent(id: $0.id, session: $0.session, agent: $0.agent, title: $0.title, kind: MobileEvent.Kind.finished.rawValue,
-                        text: $0.headline, at: $0.finished)
-        }
+        }.map(Self.event)
         reading.events = (reading.events + rest).sorted(by: ActivityEvents.newer)
         return reading
+    }
+
+    /// 기록 on the notch: what the phone's shows, 30 days of it, newest first.
+    func history() async -> (events: [MobileEvent], approvals: [MobileApprovalRecord]) {
+        // A demo has no files to read, and this Mac's own would come on camera.
+        if DemoMode.isActive { return (finishes().map(Self.event), []) }
+        return (await events(finishes(), history: true).events, MobileApprovals.shared.isOn ? MobileApprovals.shared.records : [])
+    }
+
+    static func event(_ finish: MobileFinish) -> MobileEvent {
+        MobileEvent(id: finish.id, session: finish.session, agent: finish.agent, title: finish.title,
+                    kind: MobileEvent.Kind.finished.rawValue, text: finish.headline, at: finish.finished)
     }
 
     private func battery() -> MobileBattery? {

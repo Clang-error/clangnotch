@@ -71,7 +71,7 @@ struct SettingsItem: Identifiable {
 
             // 모양
             SettingsItem("notchDisplay", .appearance, W("노치를 표시할 디스플레이", "Show the notch on"), ["모니터", "monitor", "display"]),
-            SettingsItem("notchAppearance", .appearance, W("노치 색", "Notch color"), ["라이트", "다크", "배경", "light", "dark", "wallpaper"]),
+            SettingsItem("notchAppearance", .appearance, W("노치 색", "Notch color"), ["밤바다", "night sea", "라이트", "다크", "배경", "light", "dark", "wallpaper"]),
             SettingsItem("notchSurface", .appearance, W("바탕", "Surface"), ["리퀴드 글래스", "틴트", "liquid glass", "tint"], shown: { _ in NotchGlass.available }),
             SettingsItem("glassMaterial", .appearance, W("재질", "Material"), ["유리", "glass"], shown: { glass($0) }),
             SettingsItem("glassClarity", .appearance, W("투명도", "Clarity"), ["유리", "glass"], shown: { glass($0) }),

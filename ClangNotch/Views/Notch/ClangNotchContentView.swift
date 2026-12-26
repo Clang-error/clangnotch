@@ -378,8 +378,11 @@ struct ClangNotchContentView: View, DropdownStage {
     private var hasSpeedTest: Bool { settings.enableSpeedTest }
 
     private var headerHeight: CGFloat {
-        guard notchVM.notchState == .open else { return notchVM.closedNotchSize.height }
-        return notchVM.closedNotchSize.height + (headerPlacement == .rows ? openHeaderHeight : 0)
+        notchVM.notchState == .open ? openNotchHeaderHeight : notchVM.closedNotchSize.height
+    }
+
+    private var openNotchHeaderHeight: CGFloat {
+        notchVM.closedNotchSize.height + (headerPlacement == .rows ? openHeaderHeight : 0)
     }
 
     /// 통계 is what the notch shows, or would once opened.
@@ -502,7 +505,7 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private var notchBackground: Color {
-        notchActive || notchVM.isSettlingClosed || islandStands ? theme.surface ?? .black : .clear
+        notchActive || notchVM.isSettlingClosed || islandStands ? (isExpanded ? theme.surface ?? .black : theme.closedSurface) : .clear
     }
 
     private var baseNotchActive: Bool {
@@ -705,6 +708,10 @@ struct ClangNotchContentView: View, DropdownStage {
                             .environment(\.colorScheme, readableGlass ? .dark : theme.scheme)
                             .transition(.opacity)
                     }
+                    if theme.isNight {
+                        NightWash(onGlass: surfaceIsGlass, clarity: surfaceLook.clarity, topBand: surfaceTopBand)
+                            .opacity(isExpanded && !readableGlass ? 1 : 0)
+                    }
                 }
                 .frame(width: notchSurfaceSize.width, height: notchSurfaceSize.height)
             }
@@ -721,7 +728,7 @@ struct ClangNotchContentView: View, DropdownStage {
             .overlay(alignment: .top) {
                 if settings.wingOpenHint {
                     WingOpenHint(notchHeight: notchVM.closedNotchSize.height, shown: !wingFade.isSolid,
-                                 surface: theme.surface ?? .black,
+                                 surface: theme.closedSurface,
                                  glassClarity: surfaceIsGlass ? appearance.look(settings).glassClarity : nil,
                                  surfaceScheme: theme.scheme)
                 }
@@ -1273,7 +1280,7 @@ struct ClangNotchContentView: View, DropdownStage {
                 // surface's mask shows what fits meanwhile.
                 .frame(width: max(0, openTargetSize.width - 2 * expandedNotchInset))
                 .frame(maxWidth: .infinity)
-                .frame(height: max(0, notchVM.notchSize.height - headerHeight - 12))
+                .frame(height: max(0, notchVM.notchSize.height - headerHeight - openNotchBottomMargin))
                 .transition(reduceMotion ? .opacity : .blurFade(radius: 10))
             } else if notchVM.notchState == .peeking {
                 peekContent
@@ -1871,13 +1878,18 @@ struct ClangNotchContentView: View, DropdownStage {
     /// The tab dock hangs below the notch (`dockDetached`), so the content has the notch to itself.
     private var expandedContent: some View {
         selectedModeContent
-            .environment(\.notchScrollMemory, NotchScrollMemory(key: activeMode == .ai ? "ai.\(agentsTab.rawValue).\(agentsPage.rawValue)" : activeMode.rawValue,
-                                                                 active: sidePanelShown))
-            .id(activeMode)
+            // Inside the transition, which moves and scales what it changes.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .environment(\.notchScrollMemory, NotchScrollMemory(key: tabKey, active: sidePanelShown))
+            .id(activeMode)
             .transition(modeContentTransition)
             .padding(.top, 8)
             .environment(\.notchTabCompact, sidePanelShown)
+    }
+
+    /// A tab, and each page of 에이전트, for its place in the scroll.
+    private var tabKey: String {
+        activeMode == .ai ? "ai.\(agentsTab.rawValue).\(agentsPage.rawValue)" : activeMode.rawValue
     }
 
     @ViewBuilder
@@ -1919,9 +1931,10 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private var surfaceLook: NotchSurfaceLook {
-        NotchSurfaceLook(color: readableGlass ? .black : theme.surface ?? .black,
+        NotchSurfaceLook(color: readableGlass ? .black : isExpanded ? theme.surface ?? .black : theme.closedSurface,
                          clarity: readableGlass ? NotchGlass.defaultClarity : appearance.look(settings).glassClarity,
-                         tileClarity: appearance.look(settings).tileClarity)
+                         tileClarity: appearance.look(settings).tileClarity,
+                         isNight: theme.isNight && !readableGlass)
     }
 
     private var modeSwitcher: some View {
@@ -2071,8 +2084,7 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private var agentsTabBar: some View {
-        let counts = overviewSessionCounts.filter { agentsPage.agent == nil || $0.agent == agentsPage.agent }
-        return AgentsTabBar(selection: agentsTab, count: counts.reduce(0) { $0 + $1.count }) { tab in
+        AgentsTabBar(selection: agentsTab) { tab in
             withAnimation(modeSwitchAnimation) { agentsTab = tab }
         }
         // The cards' inner margin: the names start where the text in the cards does.
@@ -2121,53 +2133,63 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private var aiExpandedContent: some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 10) {
-                if agentsTab == .statistics {
-                    ZStack {
-                        HStack {
-                            agentsTabBar
-                            Spacer(minLength: 0)
-                        }
-                        if showsAgentPicker { agentsPageBar }
-                    }
-                    NotchStatisticsView(agent: agentsPage.agent)
-                } else {
-                    if showsAgentPicker {
-                        HStack(spacing: 8) {
-                            agentsPageBar
-                            Spacer(minLength: 0)
-                            LimitsControls(agent: agentsPage.agent)
-                        }
-                    } else if !LimitsSource.lines(settings).isEmpty {
-                        NotchTileHeader(title: L("한도", "Limits")) {
-                            LimitsControls(agent: nil)
-                        }
-                    }
-                    limitsCard
-                    HStack {
-                        agentsTabBar
-                        Spacer(minLength: 0)
-                    }
-                    if agentsTab == .history {
-                        AgentHistoryView(agent: agentsPage.agent, listed: listedSessions) { openListed($0) }
-                            .id(agentsPage)
-                    } else {
-                        askingCards
-                        ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agentsPage.agent,
-                                              onSelect: { showSessionDetail($0) })
-                            .id(agentsPage)
-                        todoCards
-                    }
+        VStack(spacing: 10) {
+            if sidePanelShown {
+                HStack(alignment: .bottom) {
+                    agentsTabBar
+                    Spacer(minLength: 0)
+                    if showsAgentPicker { agentsPageBar }
+                }
+            } else {
+                if showsAgentPicker { agentsPageBar }
+                HStack(alignment: .bottom) {
+                    agentsTabBar
+                    Spacer(minLength: 0)
+                    if agentsTab == .sessions { LimitsControls(agent: agentsPage.agent) }
                 }
             }
-            .padding(.horizontal, 1)
-            .padding(.top, 1)
-            .padding(.bottom, agentsTab == .statistics ? 1 : 6)
+            Group {
+                switch agentsTab {
+                case .sessions: agentsScroll { sessionsPage }
+                case .history:
+                    AgentHistoryView(agent: agentsPage.agent, listed: listedSessions) { openListed($0) }
+                        .padding(.bottom, 1)
+                case .statistics: agentsScroll { NotchStatisticsView(agent: agentsPage.agent) }
+                }
+            }
+            .id(agentsPage)
         }
+        .padding(.horizontal, 1)
+        .padding(.top, 1)
+    }
+
+    private func agentsScroll(@ViewBuilder _ page: () -> some View) -> some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 10) { page() }
+                // The cards' edge lines, which the scroll view would cut.
+                .padding(.horizontal, 1)
+                .padding(.top, 1)
+                .padding(.bottom, agentsTab == .statistics ? 1 : 6)
+        }
+        .padding(.horizontal, -1)
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
         .notchTabScroll()
+    }
+
+    @ViewBuilder
+    private var sessionsPage: some View {
+        if sidePanelShown {
+            HStack {
+                Spacer(minLength: 0)
+                LimitsControls(agent: agentsPage.agent)
+            }
+        }
+        limitsCard
+        askingCards
+        ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agentsPage.agent,
+                              onSelect: { showSessionDetail($0) })
+        todoCards
     }
 
     private var askingCards: some View {
@@ -4375,8 +4397,8 @@ struct ClangNotchContentView: View, DropdownStage {
             presence: notchPresence && quiet, fadesOut: quiet, housing: notchOverHousing,
             glow: showStartupGlow && notchVM.notchState == .closed,
             surfaceSize: notchSurfaceSize, sideInset: topCornerRadius, bottomCornerRadius: bottomCornerRadius,
-            surface: presenceGlass.map { NSColor(theme.surface ?? .black).withAlphaComponent($0.shade) }
-                ?? NSColor(theme.surface ?? .black),
+            surface: presenceGlass.map { NSColor(theme.closedSurface).withAlphaComponent($0.shade) }
+                ?? NSColor(theme.closedSurface),
             still: reduceMotion, island: isIsland, standing: islandStands,
             glass: presenceGlass.map { $0.material.rawValue }, glassDark: theme.scheme == .dark)
     }
@@ -4385,7 +4407,7 @@ struct ClangNotchContentView: View, DropdownStage {
     private var presenceGlass: NotchDropGlass? {
         let look = appearance.look(settings)
         guard NotchGlass.wings(look) else { return nil }
-        return NotchDropGlass(color: theme.surface ?? .black, clarity: look.glassClarity, scheme: theme.scheme,
+        return NotchDropGlass(color: theme.closedSurface, clarity: look.glassClarity, scheme: theme.scheme,
                               material: NotchGlass.material(look))
     }
 

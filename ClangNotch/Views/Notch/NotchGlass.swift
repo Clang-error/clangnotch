@@ -10,9 +10,6 @@ enum NotchGlass {
         return false
     }
 
-    /// Cards and choices: a dark slab of glass the text reads on.
-    static let slabTint = NotchPalette.inkInverse.opacity(0.55)
-    static let slabShade = NotchPalette.inkInverse.opacity(0.6)
     /// 투명도 in the middle: the 2026-12-04 draft's glass.
     static let defaultClarity = 0.5
     /// How far a glass surface flush with the screen's top runs above it (`NotchGlassSurface.raisedTop`).
@@ -129,6 +126,23 @@ struct NotchSurfaceLook {
     var clarity = NotchGlass.defaultClarity
     /// 카드 투명도 of the cards on it.
     var tileClarity = NotchTile.defaultClarity
+    var isNight = false
+
+    /// What is picked: a tab's line, a day in 기록.
+    var accent: Color { isNight ? NightSea.lamp : NotchPalette.ink.opacity(0.92) }
+
+    /// A card's own colour over the glass, and in its glass.
+    var tileFill: (shade: Color, tint: Color) {
+        let shade = NotchTile.shade(clarity: tileClarity)
+        return isNight ? (NightSea.card.opacity(shade / 0.6), NightSea.card.opacity(shade / 0.85))
+            : (NotchPalette.inkInverse.opacity(shade), NotchPalette.inkInverse.opacity(shade))
+    }
+
+    /// Cards and choices: a dark slab of glass the text reads on.
+    var slabFill: (shade: Color, tint: Color) {
+        isNight ? (NightSea.card.opacity(0.6), NightSea.card.opacity(0.45))
+            : (NotchPalette.inkInverse.opacity(0.6), NotchPalette.inkInverse.opacity(0.55))
+    }
 }
 
 private struct NotchSurfaceLookKey: EnvironmentKey {
@@ -158,12 +172,13 @@ private struct NotchPieceBackground<S: Shape>: ViewModifier {
     let slab: Bool
     @Environment(\.notchGlass) private var glass
     @Environment(\.notchGlassMaterial) private var material
+    @Environment(\.notchSurfaceLook) private var look
 
     func body(content: Content) -> some View {
         if glass, slab, #available(macOS 26, *) {
             content
-                .background { shape.fill(NotchGlass.slabShade) }
-                .glassEffect(material.glass(tint: tint ?? NotchGlass.slabTint), in: shape)
+                .background { shape.fill(look.slabFill.shade) }
+                .glassEffect(material.glass(tint: tint ?? look.slabFill.tint), in: shape)
         } else {
             content.background(fill, in: shape)
         }

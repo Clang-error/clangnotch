@@ -40,6 +40,8 @@ func expandedQuestionSize(screen: NSScreen? = NotchDetector.notchScreen) -> CGSi
 }
 // The inward shoulder consumes 19pt before the 16pt content margin.
 let expandedNotchInset: CGFloat = 35
+/// Under the open notch's content.
+let openNotchBottomMargin: CGFloat = 12
 
 /// A curve that stops exactly at the target, not a spring: a spring overshoots inside the
 /// physical notch, and a critically damped one creeps the last few points.

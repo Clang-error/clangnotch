@@ -103,6 +103,7 @@ struct ClaudeSessionListView: View {
                         rowList(unseen)
                     }
                 }
+                if !others.isEmpty { NotchHeading(title: L("열림", "Open"), count: others.count) }
                 rowList(others)
                 if !idle.isEmpty { OpenTerminalList(sessions: idle) }
             }

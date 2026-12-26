@@ -5,7 +5,7 @@ enum NotchMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var expandedSize: CGSize { self == .clipboard || self == .tray ? sessionDetailNotchSize : openNotchSize }
+    var expandedSize: CGSize { [.ai, .clipboard, .tray].contains(self) ? sessionDetailNotchSize : openNotchSize }
 
     var label: String {
         switch self {

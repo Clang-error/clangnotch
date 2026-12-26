@@ -293,7 +293,7 @@ private struct MediaCloseOrb: View {
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(theme.scheme == .light ? Color.black.opacity(0.7) : Color.white.opacity(0.8))
                 .frame(width: 26, height: 26)
-                .background { if !glass { Circle().fill(theme.surface ?? .black) } }
+                .background { if !glass { Circle().fill(theme.closedSurface) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

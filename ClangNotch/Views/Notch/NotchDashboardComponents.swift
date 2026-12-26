@@ -149,10 +149,10 @@ private struct NotchTileBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         if glass, #available(macOS 26, *) {
-            let shade = NotchTile.shade(clarity: look.tileClarity)
+            let fill = look.tileFill
             content
-                .background { shape.fill(NotchPalette.inkInverse.opacity(shade)) }
-                .glassEffect(material.glass(tint: NotchPalette.inkInverse.opacity(shade)), in: shape)
+                .background { shape.fill(fill.shade) }
+                .glassEffect(material.glass(tint: fill.tint), in: shape)
         } else {
             content
                 .background(NotchPalette.ink.opacity(0.075), in: shape)

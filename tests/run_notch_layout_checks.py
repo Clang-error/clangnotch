@@ -160,6 +160,7 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-layout-checks-") as folder:
         str(root / "ClangNotch/Views/Notch/QuestionOptionsView.swift"),
         str(root / "ClangNotch/Views/Notch/NotchShape.swift"),
         str(root / "ClangNotch/Views/Notch/NotchGlass.swift"),
+        str(root / "ClangNotch/Views/Notch/NightWash.swift"),
         str(root / "ClangNotch/Views/Notch/DoneCheckmarkView.swift"),
         str(root / "ClangNotch/Core/Mobile/MobileWire.swift"),
         str(root / "ClangNotch/Views/Notch/NotchMotion.swift"),

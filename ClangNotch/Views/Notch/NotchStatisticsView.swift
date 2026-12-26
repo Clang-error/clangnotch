@@ -9,7 +9,7 @@ struct NotchStatisticsView: View {
     @ObservedObject private var ledger = TokenLedgerStore.shared
     @AppStorage("statisticsSpan") private var span = "week"
 
-    private static let gap: CGFloat = 10
+    private static let gap: CGFloat = 8
 
     var body: some View {
         let count = span == "month" ? 30 : 7
@@ -18,18 +18,18 @@ struct NotchStatisticsView: View {
                 let shares = metrics.shares(count)
                 let singleEnabled = agent == nil && shares.count == 1 ? shares.first?.agent : nil
                 SummaryBanner(metrics: metrics, agent: agent, singleEnabled: singleEnabled, unread: feed.isReading && metrics.isEmpty)
-                    .frame(height: 78)
+                    .frame(height: 70)
                 if shares.count <= 1 && agent == nil {
                     TrendCard(metrics: metrics, agent: singleEnabled, count: count, span: $span)
-                        .frame(height: 186)
+                        .frame(height: 172)
                 } else {
                     Columns(leading: 0.58, gap: Self.gap) {
                         TrendCard(metrics: metrics, agent: agent, count: count, span: $span)
                         ShareCard(metrics: metrics, agent: agent, count: count)
                     }
-                    .frame(height: 186)
+                    .frame(height: 172)
                 }
-                HeatCard(metrics: metrics, agent: agent).frame(height: 146)
+                HeatCard(metrics: metrics, agent: agent).frame(height: 140)
                 Columns(leading: 0.5, gap: Self.gap) {
                     ProjectCard(projects: metrics.projects(count), count: count)
                     HourCard(hours: metrics.hours)
@@ -261,7 +261,7 @@ private struct SummaryBanner: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(figure.title).support()
                         Text(figure.value)
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.system(size: 28, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(NotchPalette.ink)
                             .minimumScaleFactor(0.7)

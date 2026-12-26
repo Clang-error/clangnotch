@@ -80,44 +80,64 @@ enum AgentsTab: String, CaseIterable, Identifiable {
 
 struct AgentsTabBar: View {
     let selection: AgentsTab
-    /// Open sessions, on 세션.
-    let count: Int
     let pick: (AgentsTab) -> Void
     @Namespace private var line
+    @Environment(\.notchSurfaceLook) private var look
 
     var body: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 22) {
             ForEach(AgentsTab.allCases) { tab in
                 let picked = tab == selection
                 Button { pick(tab) } label: {
-                    HStack(spacing: 5) {
-                        Text(tab.title)
-                            .font(.system(size: 13, weight: picked ? .semibold : .medium))
-                            .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.5))
-                        if tab == .sessions, count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(NotchPalette.ink.opacity(picked ? 0.86 : 0.5))
-                                .padding(.horizontal, 6)
-                                .frame(height: 16)
-                                .background(NotchPalette.ink.opacity(0.1), in: Capsule())
+                    Text(tab.title)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.5))
+                        .frame(height: 36)
+                        .overlay(alignment: .bottom) {
+                            if picked {
+                                Capsule().fill(look.accent).frame(height: 3)
+                                    .matchedGeometryEffect(id: "line", in: line)
+                            }
                         }
-                    }
-                    .frame(height: 28)
-                    .overlay(alignment: .bottom) {
-                        if picked {
-                            Capsule().fill(NotchPalette.ink.opacity(0.92)).frame(height: 2)
-                                .matchedGeometryEffect(id: "line", in: line)
-                        }
-                    }
-                    .contentShape(Rectangle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
         .fixedSize()
+    }
+}
+
+/// A title over what is under it, larger than a card's own (`NotchTileHeader`).
+struct NotchHeading<Trailing: View>: View {
+    let title: String
+    var count: Int?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink)
+            if let count {
+                Text("\(count)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchPalette.ink.opacity(0.45))
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .lineLimit(1)
+        .padding(.leading, 6)
+        .frame(height: 24)
+    }
+}
+
+extension NotchHeading where Trailing == EmptyView {
+    init(title: String, count: Int? = nil) {
+        self.init(title: title, count: count) { EmptyView() }
     }
 }
 
@@ -236,13 +256,13 @@ struct OverviewLimitsCard: View {
                     if stale { LimitsStalePill() }
                 } else {
                     Text(gauges.first?.percent ?? "–")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 24, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(gauges.first?.warns == true ? NotchPalette.danger : NotchPalette.ink)
                         .opacity(stale ? LimitsStalePill.dim : 1)
                 }
             }
-            .frame(height: 18)
+            .frame(height: showsBothWindows ? 18 : 28)
             if showsBothWindows {
                 if usage.count == 1 && gauges.count > 1 {
                     HStack(alignment: .top, spacing: AgentLimitsCard.columnGap) {

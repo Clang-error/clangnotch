@@ -219,13 +219,13 @@ private struct NotchAppearancePicker: View {
     @Binding var selection: String
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             ForEach(NotchAppearanceMode.allCases, id: \.self) { mode in
                 let selected = selection == mode.rawValue
                 Button { selection = mode.rawValue } label: {
                     VStack(spacing: 6) {
                         NotchAppearanceTile(mode: mode)
-                            .frame(width: 92, height: 60)
+                            .frame(width: 84, height: 56)
                             .padding(3)
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
@@ -244,6 +244,7 @@ private struct NotchAppearancePicker: View {
 
     private func title(_ mode: NotchAppearanceMode) -> String {
         switch mode {
+        case .night:     return L("밤바다", "Night Sea")
         case .wallpaper: return L("배경 따라", "Wallpaper")
         case .auto:      return L("자동", "Auto")
         case .light:     return L("라이트", "Light")
@@ -292,7 +293,7 @@ private struct DisplayLookTile: View {
     }
 
     var body: some View {
-        let surface = appearance.theme(look, wallpaper: wallpaperColor).surface ?? .black
+        let surface = appearance.theme(look, wallpaper: wallpaperColor).closedSurface
         VStack(spacing: 6) {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
@@ -411,6 +412,8 @@ private struct NotchAppearanceTile: View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         ZStack {
             switch mode {
+            case .night:
+                scene(desktop: desktop, surface: LinearGradient(colors: [.black, NightSea.sea], startPoint: .top, endPoint: .bottom), ink: .white)
             case .wallpaper:
                 scene(desktop: [Color(red: 0.95, green: 0.55, blue: 0.35), Color(red: 0.45, green: 0.25, blue: 0.6)],
                       surface: Color(red: 0.93, green: 0.58, blue: 0.42), ink: .black)
@@ -432,7 +435,7 @@ private struct NotchAppearanceTile: View {
         [Color(red: 0.2, green: 0.45, blue: 0.85), Color(red: 0.08, green: 0.2, blue: 0.5)]
     }
 
-    private func scene(desktop: [Color], surface: Color, ink: Color) -> some View {
+    private func scene(desktop: [Color], surface: some ShapeStyle, ink: Color) -> some View {
         ZStack(alignment: .top) {
             LinearGradient(colors: desktop, startPoint: .topLeading, endPoint: .bottomTrailing)
             UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8, style: .continuous)

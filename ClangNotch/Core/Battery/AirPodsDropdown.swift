@@ -805,8 +805,7 @@ final class AirPodsDropdown: ObservableObject {
     }
 
     private var fillColor: CGColor {
-        let theme = NotchAppearance.shared.theme(AppSettings.shared)
-        return theme.surface.map { NSColor($0).cgColor } ?? NSColor.black.cgColor
+        NSColor(NotchAppearance.shared.theme(AppSettings.shared).closedSurface).cgColor
     }
 
     private func fullFrame(on screen: NSScreen) -> NSRect {

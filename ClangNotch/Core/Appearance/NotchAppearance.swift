@@ -3,14 +3,20 @@ import SwiftUI
 
 /// Stored as the raw value in `AppSettings.notchAppearance`.
 enum NotchAppearanceMode: String, CaseIterable {
-    case wallpaper, auto, light, dark
+    case night, wallpaper, auto, light, dark
 }
 
 /// `surface == nil` is the original dark look (black notch, black-to-slate open notch).
 struct NotchTheme: Equatable {
     var surface: Color?
     var scheme: ColorScheme
+    /// 밤바다: lit by `NightWash`, on cards of its own colour. The closed notch stays black.
+    var isNight = false
 
+    /// The closed notch, its wings and what is drawn as part of it.
+    var closedSurface: Color { isNight ? .black : surface ?? .black }
+
+    static let night = NotchTheme(surface: NightSea.water, scheme: .dark, isNight: true)
     static let dark = NotchTheme(surface: nil, scheme: .dark)
     static let light = NotchTheme(surface: Color(white: 0.96), scheme: .light)
 }
@@ -142,6 +148,7 @@ final class NotchAppearance: ObservableObject {
     /// `wallpaper`: the colour read from the wallpaper of the display `look` is for.
     func theme(_ look: NotchLook, wallpaper: NSColor?) -> NotchTheme {
         switch NotchAppearanceMode(rawValue: look.appearance) ?? .dark {
+        case .night: return .night
         case .dark: return .dark
         case .light: return .light
         case .auto: return systemIsDark ? .dark : .light
