@@ -20,7 +20,7 @@ struct ScriptsView: View {
                 VStack(spacing: 0) {
                     if ownSearch { SearchField(text: $query) }
                     ScrollView {
-                        list.tabPage()
+                        list.underLostCard(link).tabPage()
                     }
                 }
                 .frame(width: opened == nil ? nil : 440)

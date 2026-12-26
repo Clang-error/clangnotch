@@ -13,6 +13,7 @@ struct BatteryView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .underLostCard(link)
                 .tabPage()
             }
             .background { ScreenWash() }

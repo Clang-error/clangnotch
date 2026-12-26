@@ -36,7 +36,7 @@ struct StatusView: View {
                     let agents = Self.agents(status), agent = picked.flatMap { agents.contains($0) ? $0 : nil }
                     if wide { widePage(status, agent) } else { column(status, agents, agent) }
                 } else {
-                    ScrollView { UpdatedLine(link: link).frame(maxWidth: .infinity).tabPage() }
+                    ScrollView { UpdatedLine(link: link).frame(maxWidth: .infinity).underLostCard(link).tabPage() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,13 +101,15 @@ struct StatusView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 heading(agent: agent)
-                if agents.count > 1 { AgentPageBar(agents: agents, page: $picked) }
-                switch page {
-                case .sessions:
-                    sessions(status, agent)
-                case .history: HistoryPage(link: link, agent: agent, wide: false, order: $order, filter: $historyFilter)
-                case .stats: ActivityStatistics(link: link, agent: agent)
+                VStack(alignment: .leading, spacing: 12) {
+                    if agents.count > 1 { AgentPageBar(agents: agents, page: $picked) }
+                    switch page {
+                    case .sessions: sessions(status, agent)
+                    case .history: HistoryPage(link: link, agent: agent, wide: false, order: $order, filter: $historyFilter)
+                    case .stats: ActivityStatistics(link: link, agent: agent)
+                    }
                 }
+                .underLostCard(link)
             }
             .tabPage()
         }
@@ -116,16 +118,19 @@ struct StatusView: View {
     private func widePage(_ status: MobileStatus, _ agent: MobileAgent?) -> some View {
         VStack(spacing: 6) {
             heading(agent: agent)
-            switch page {
-            case .sessions: sessions(status, agent)
-            case .history: HistoryPage(link: link, agent: agent, wide: true, order: $order, filter: $historyFilter)
-            case .stats:
-                ScrollView {
-                    ActivityStatistics(link: link, agent: agent)
-                        .padding(.horizontal, Self.margin)
-                        .padding(.bottom, 16 + tabBarHeight)
+            Group {
+                switch page {
+                case .sessions: sessions(status, agent)
+                case .history: HistoryPage(link: link, agent: agent, wide: true, order: $order, filter: $historyFilter)
+                case .stats:
+                    ScrollView {
+                        ActivityStatistics(link: link, agent: agent)
+                            .padding(.horizontal, Self.margin)
+                            .padding(.bottom, 16 + tabBarHeight)
+                    }
                 }
             }
+            .underLostCard(link, inset: Self.margin)
         }
     }
 
@@ -156,9 +161,6 @@ struct StatusView: View {
                         }
                     }
                 }
-            }
-            if let error = link.fetchError {
-                Text(error).font(TextStep.body).foregroundStyle(StatePalette.danger)
             }
         }
         .padding(.horizontal, wide ? Self.margin : 4)
@@ -267,12 +269,13 @@ struct FetchedLine: View {
     let fetchedAt: KeyPath<MacLink, Date?>
 
     var body: some View {
-        let error = link.fetchError
+        // The card above says it then.
+        let lost = link.reach == .lost
         let fetchedAt = link[keyPath: fetchedAt]
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Group {
-                if let error {
-                    Text(error).foregroundStyle(StatePalette.danger)
+                if lost {
+                    EmptyView()
                 } else if let fetchedAt {
                     let seconds = max(0, Int(context.date.timeIntervalSince(fetchedAt)))
                     Text(L("\(seconds)초 전에 받음", "Updated \(seconds)s ago"))

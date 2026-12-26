@@ -26,6 +26,7 @@ struct VolumeView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
                 }
+                .underLostCard(link, locks: true)
                 .tabPage()
             }
             .background { ScreenWash() }

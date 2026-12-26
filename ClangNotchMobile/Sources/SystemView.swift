@@ -10,7 +10,7 @@ struct SystemView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let error = link.systemError {
+                    if link.reach != .lost, let error = link.systemError {
                         Text(error)
                             .font(TextStep.body)
                             .foregroundStyle(StateInk.danger)
@@ -54,6 +54,7 @@ struct SystemView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .underLostCard(link, locks: true)
                 .tabPage()
             }
             .onGeometryChange(for: Bool.self) { $0.size.width >= TwoColumns.width } action: { wide = $0 }

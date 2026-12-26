@@ -38,6 +38,7 @@ struct NetworkView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .underLostCard(link)
                 .tabPage()
             }
             .onGeometryChange(for: Bool.self) { $0.size.width >= TwoColumns.width } action: { wide = $0 }

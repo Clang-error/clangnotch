@@ -14,35 +14,38 @@ struct DashboardView: View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= TwoColumns.width
             ScrollView {
-                if let status = link.status {
-                    let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
-                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.gap))
-                    let below = wide ? AnyLayout(VStackLayout(spacing: Self.gap))
-                                     : AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
-                    layout {
-                        cards(status)
-                        below {
-                            VStack(spacing: Self.gap) {
-                                if !status.usage.isEmpty {
-                                    OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
-                                        if status.usage.contains(where: { $0.agent == agent && !$0.windows.isEmpty }) { limits = agent }
+                VStack(spacing: 0) {
+                    if let status = link.status {
+                        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
+                                          : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.gap))
+                        let below = wide ? AnyLayout(VStackLayout(spacing: Self.gap))
+                                         : AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
+                        layout {
+                            cards(status)
+                            below {
+                                VStack(spacing: Self.gap) {
+                                    if !status.usage.isEmpty {
+                                        OverviewLimits(usage: status.usage, window: $limitWindow) { agent in
+                                            if status.usage.contains(where: { $0.agent == agent && !$0.windows.isEmpty }) { limits = agent }
+                                        }
+                                    }
+                                    if status.features?.system == true, let system = link.system {
+                                        DashboardSystemCard(system: system)
                                     }
                                 }
-                                if status.features?.system == true, let system = link.system {
-                                    DashboardSystemCard(system: system)
-                                }
+                                let entries = HistoryEntry.all(link)
+                                if !entries.isEmpty { RecentActivity(entries: Array(entries.prefix(8))) }
                             }
-                            let entries = HistoryEntry.all(link)
-                            if !entries.isEmpty { RecentActivity(entries: Array(entries.prefix(8))) }
+                            .frame(width: wide ? Self.side : nil)
                         }
-                        .frame(width: wide ? Self.side : nil)
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
+                    FetchedLine(link: link, fetchedAt: \.fetchedAt)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 12)
                 }
-                FetchedLine(link: link, fetchedAt: \.fetchedAt)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 12)
+                .underLostCard(link, inset: 20)
             }
         }
         .background { ScreenWash() }
