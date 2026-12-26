@@ -355,6 +355,8 @@ struct OverviewLimitsCard: View {
                 .accessibilityValue(group.gauges.map { "\($0.label) \($0.accessibilitySummary)" }.joined(separator: ", "))
             }
         }
+        // As tall as the tallest: one without 사용량 추정 is shorter.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func gauges(for line: MobileUsage) -> [OverviewLimitGauge] {
@@ -479,7 +481,7 @@ private struct LimitRingTile: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .notchTile(cornerRadius: 18)
     }
 
@@ -539,7 +541,7 @@ private struct LimitRingTile: View {
 }
 
 /// Limits as rings, the first outermost: the used part solid from the top, where it lands at
-/// reset hatched after it, over a faint track in the same colour.
+/// reset after it as `LimitBar` draws it, over a faint track in the same colour.
 struct LimitRings: View {
     struct Ring {
         let fraction: Double
@@ -551,8 +553,11 @@ struct LimitRings: View {
     let size: CGFloat
     var lineWidth: CGFloat = 6
     var gap: CGFloat = 2
+    @ObservedObject private var appearance = NotchAppearance.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
+        let glass = NotchGlass.available && appearance.look(settings).liquidGlass
         ZStack {
             ForEach(Array(rings.enumerated()), id: \.offset) { index, ring in
                 let inset = lineWidth / 2 + CGFloat(index) * (lineWidth + gap)
@@ -560,13 +565,20 @@ struct LimitRings: View {
                     Circle().inset(by: inset)
                         .stroke(ring.color.opacity(0.16), lineWidth: lineWidth)
                     if let projected = ring.projected, projected > ring.fraction + 0.01 {
-                        LimitHatching(color: ring.color.opacity(0.85))
-                            .mask {
-                                Circle().inset(by: inset)
-                                    .trim(from: ring.fraction, to: projected)
-                                    .stroke(lineWidth: lineWidth)
-                                    .rotationEffect(.degrees(-90))
-                            }
+                        if glass {
+                            Circle().inset(by: inset)
+                                .trim(from: 0, to: projected)
+                                .stroke(ring.color.opacity(LimitBar.aheadOpacity), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        } else {
+                            LimitHatching(color: ring.color.opacity(0.85))
+                                .mask {
+                                    Circle().inset(by: inset)
+                                        .trim(from: ring.fraction, to: projected)
+                                        .stroke(lineWidth: lineWidth)
+                                        .rotationEffect(.degrees(-90))
+                                }
+                        }
                     }
                     if ring.fraction * 100 >= 0.5 {
                         Circle().inset(by: inset)
@@ -602,6 +614,7 @@ struct LimitsStalePill: View {
 /// part are glass, as the media bars, 3 pt thicker, and the projection a faint stretch of the
 /// colour: hatching on a glass pill looked like a toy.
 struct LimitBar: View {
+    static let aheadOpacity = 0.28
     let fraction: Double
     let color: Color
     var projected: Double? = nil
@@ -621,7 +634,7 @@ struct LimitBar: View {
                 track(look, glass: glass)
                 if ahead > used + 2 {
                     if glass {
-                        Capsule().fill(color.opacity(0.28))
+                        Capsule().fill(color.opacity(Self.aheadOpacity))
                             .frame(width: ahead)
                     } else {
                         LimitHatching(color: color.opacity(0.75))
