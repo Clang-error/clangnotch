@@ -773,6 +773,7 @@ final class MobileLink: ObservableObject {
             + (settings.experimentalWifiAppUsage ? [(.wifi, .wifi)] : [])
         let share = Self.share()
         guard !kinds.isEmpty || share != nil else { return nil }
+        NetworkInfoManager.shared.refresh()
         let records = kinds.map { kind, network in
             MobileNetwork.Record(kind: kind, periods: MobileNetwork.Period.allCases.map { period in
                 let apps = usage.apps(on: network, in: Self.period(period))
@@ -791,7 +792,7 @@ final class MobileLink: ObservableObject {
         case .wifi: .wifi
         case nil: nil
         }
-        return MobileNetwork(records: records, counting: counting, share: share)
+        return MobileNetwork(records: records, counting: counting, share: share, ssid: NetworkInfoManager.shared.ssid)
     }
 
     /// The notch's rule: SKT 공유 데이터 on and the Mac on one of its iPhone hotspots.

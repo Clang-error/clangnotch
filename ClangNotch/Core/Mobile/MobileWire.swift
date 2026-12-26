@@ -164,6 +164,8 @@ struct MobileNetwork: Codable, Equatable {
     /// While the Mac is on one of its iPhone hotspots with SKT 공유 데이터 on; nil otherwise and
     /// from an older Mac.
     var share: Share?
+    /// The Wi-Fi the Mac is on; nil without one, where macOS hides its name, and from an older Mac.
+    var ssid: String?
 }
 
 struct MobileBattery: Codable, Equatable {

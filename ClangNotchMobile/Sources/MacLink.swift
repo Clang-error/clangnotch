@@ -1318,7 +1318,7 @@ final class MacLink {
                       restCount: 0, restBytes: 0)
             }),
         ], counting: .wifi,
-        share: .init(remainingGB: 18.42, totalGB: 30, usedGB: 11.58, fetchedAt: now.addingTimeInterval(-240)))
+        share: .init(remainingGB: 18.42, totalGB: 30, usedGB: 11.58, fetchedAt: now.addingTimeInterval(-240)), ssid: "Studio Wi-Fi")
         networkFetchedAt = now
         battery = MobileBattery(devices: [
             .init(id: "mac", kind: .mac, name: "MacBook", symbol: "macbook", percent: 76, charging: Self.demoPower == nil,

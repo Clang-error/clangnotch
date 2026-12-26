@@ -71,7 +71,7 @@ struct NetworkView: View {
             HStack(spacing: 6) {
                 Text(L("실시간 속도", "Speed now")).labelText()
                 Spacer(minLength: 6)
-                if let name = link.network?.counting.map(Self.title) {
+                if let name = link.network?.ssid ?? link.network?.counting.map(Self.title) {
                     Label(name, systemImage: link.network?.counting == .tether ? "personalhotspot" : "wifi")
                         .supportText()
                         .lineLimit(1)
