@@ -415,4 +415,9 @@ with tempfile.TemporaryDirectory(prefix="clangnotch-standalone-checks-") as fold
         sys.exit(1)
     if not typecheck:
         for name, _, _ in checks:
-            subprocess.run([str(Path(folder) / name)], check=True, stdin=subprocess.DEVNULL, start_new_session=True)
+            done = subprocess.run([str(Path(folder) / name)], stdin=subprocess.DEVNULL, start_new_session=True)
+            if done.returncode != 0:
+                failed = True
+                print(f"FAIL {name}: ended with {done.returncode}", file=sys.stderr)
+        if failed:
+            sys.exit(1)

@@ -52,7 +52,12 @@ struct SessionAppChecks {
         precondition(SessionAppResolver.editor(among: [nil, nil]) == nil, "No app up the chain")
         precondition(SessionAppDestination(bundleIdentifier: "com.todesktop.230313mzl4w4u92") == .cursor)
         precondition(SessionAppDestination(bundleIdentifier: "com.googlecode.iterm2") == nil)
-        precondition(SessionAppResolver.application(containing: "/Applications/ChatGPT.app/Contents/Resources/codex") == .codex)
+        let desktop = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/ChatGPT.app")
+        defer { try? FileManager.default.removeItem(at: desktop.deletingLastPathComponent()) }
+        try! FileManager.default.createDirectory(at: desktop.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try! PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.openai.codex"], format: .xml, options: 0)
+            .write(to: desktop.appendingPathComponent("Contents/Info.plist"))
+        precondition(SessionAppResolver.application(containing: desktop.path + "/Contents/Resources/codex") == .codex)
         let orcaBin = "/Applications/Orca.app/Contents/Resources/bin"
         let orcaTerminal = SessionAppResolver.terminal(environment: [
             "TERM_PROGRAM=Orca", "ORCA_TERMINAL_HANDLE=term_54f0", "ORCA_CLI_BIN_DIR=" + orcaBin,

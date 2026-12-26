@@ -92,6 +92,7 @@ struct LayoutSnapshotChecks {
     static var name = ""
     static var isPlain = true
     static var isEmpty = false
+    static var closedHeight: CGFloat = 0
 
     /// LayoutCheck <scene> <plain|long|empty> <folder> --demo --demo-scene idle -<setting> <value>…
     static func main() async throws {
@@ -110,6 +111,7 @@ struct LayoutSnapshotChecks {
         // The startup glow and the launch announcement come first.
         fill(sample)
         try await Task.sleep(for: .seconds(4))
+        closedHeight = notchFrame(in: panel)?.height ?? 0
 
         switch scene {
         case "sessions", "history", "statistics":
@@ -117,7 +119,7 @@ struct LayoutSnapshotChecks {
             try await inspect(panel)
         case "tabs":
             NotificationCenter.default.post(name: .toggleNotchFromShortcut, object: nil)
-            try await Task.sleep(for: .seconds(1))
+            try await settle(panel)
             for (index, mode) in NotchMode.order(from: AppSettings.shared.notchModeOrder).enumerated() where mode != .ai {
                 NotificationCenter.default.post(name: .notchSelectTab, object: nil, userInfo: ["index": index])
                 try await inspect(panel, mode.rawValue)
@@ -145,16 +147,10 @@ struct LayoutSnapshotChecks {
     // MARK: - Checks
 
     private static func inspect(_ panel: NSPanel, _ part: String = "") async throws {
-        try await Task.sleep(for: .seconds(1.5))
+        try await settle(panel)
         let title = part.isEmpty ? name : "\(name)-\(part)"
-        guard let content = panel.contentView, let layer = presence(in: content) else {
-            return fail("\(title): no notch", at: nil)
-        }
-        // `notchPresenceLayer` lays it this far past the notch's sides and bottom.
-        let margin = NotchPresenceLayer.margin
-        var notch = layer.convert(layer.bounds, to: content).insetBy(dx: margin, dy: 0)
-        if !content.isFlipped { notch.origin.y = content.bounds.height - notch.maxY }
-        notch.size.height -= margin
+        guard let notch = notchFrame(in: panel) else { return fail("\(title): no notch", at: nil) }
+        if notch.height <= closedHeight { fail("\(title): the notch did not open", at: nil) }
         let isDropdown = ["question", "permission", "done"].contains { title.hasPrefix($0) }
         let tabs = Set(NotchMode.allCases.map(\.label))
         // One line of whatever the agent answered, however long.
@@ -189,6 +185,28 @@ struct LayoutSnapshotChecks {
             }
         }
         try picture(notch, shown, marked, to: folder.appendingPathComponent(title + ".png"))
+    }
+
+    /// Until the notch is open and has held still for 1.5 seconds, however slow the Mac.
+    private static func settle(_ panel: NSPanel) async throws {
+        var last: CGRect?
+        var still = 0
+        for _ in 0..<300 where still < 15 {
+            try await Task.sleep(for: .milliseconds(100))
+            let notch = notchFrame(in: panel)
+            still = notch == last && (notch?.height ?? 0) > closedHeight ? still + 1 : 0
+            last = notch
+        }
+    }
+
+    private static func notchFrame(in panel: NSPanel) -> CGRect? {
+        guard let content = panel.contentView, let layer = presence(in: content) else { return nil }
+        // `notchPresenceLayer` lays it this far past the notch's sides and bottom.
+        let margin = NotchPresenceLayer.margin
+        var notch = layer.convert(layer.bounds, to: content).insetBy(dx: margin, dy: 0)
+        if !content.isFlipped { notch.origin.y = content.bounds.height - notch.maxY }
+        notch.size.height -= margin
+        return notch
     }
 
     private static func presence(in view: NSView) -> NotchPresenceView? {
