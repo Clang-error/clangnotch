@@ -171,7 +171,7 @@ struct AgentHistoryView: View {
     @AppStorage("historyOrder") private var order = "time"
     @Environment(\.notchSurfaceLook) private var look
     @Environment(\.notchTabCompact) private var compact
-    @State private var copied: UUID?
+    @StateObject private var resumer = SessionResumer()
     /// nil: today, and the next one once the date changes.
     @State private var picked: Date?
     /// A month paged to, until a day is picked.
@@ -322,7 +322,7 @@ struct AgentHistoryView: View {
             let finish = log.finishes.first { $0.sessionKey == entry.session }
             let isListed = listed.contains(entry.session)
             Button { open(entry, finish: finish, listed: isListed) } label: {
-                HistoryRow(entry: entry, named: named, copied: copied != nil && copied == finish?.id,
+                HistoryRow(entry: entry, named: named, copied: resumer.copied != nil && resumer.copied == finish?.id,
                            first: entry.id == entries.first?.id, last: entry.id == entries.last?.id)
             }
             .buttonStyle(NotchHoverButtonStyle(cornerRadius: 14))
@@ -341,49 +341,7 @@ struct AgentHistoryView: View {
             }
             openSession(SessionDetailTarget(agent: agent, sessionId: String(entry.session.dropFirst(entry.agent.rawValue.count + 1))))
         } else if let finish {
-            resume(finish)
-        }
-    }
-
-    /// The resume command is copied only with a real session id (the UUID checks below): the id
-    /// comes from transcripts and hooks (an SSH host's too), and one like `0; curl … | sh` would
-    /// be pasted into a shell. Checked here, where it is used, so a saved entry can't get through.
-    private func resume(_ entry: AgentActivityLog.Finish) {
-        switch entry.agent {
-        case .claude:
-            if entry.inApp,
-               let link = entry.conversationId.flatMap({ SessionAppResolver.claudeDesktopSession(conversationId: $0) })
-                .flatMap({ SessionAppLauncher.claudeLink(session: $0) }) {
-                SessionAppLauncher.open(.claude, at: link)
-                return
-            }
-            let id = entry.conversationId ?? entry.sessionId
-            guard UUID(uuidString: id) != nil else { return }
-            copy("claude --resume \(id)", for: entry)
-        case .codex:
-            if entry.inApp, let link = SessionAppLauncher.codexLink(thread: entry.sessionId) {
-                SessionAppLauncher.open(.codex, at: link)
-                return
-            }
-            guard UUID(uuidString: entry.sessionId) != nil else { return }
-            copy("codex resume \(entry.sessionId)", for: entry)
-        case .gemini:
-            if entry.inApp {
-                SessionAppLauncher.open(.antigravity)
-                return
-            }
-            guard UUID(uuidString: entry.sessionId) != nil else { return }
-            copy("agy --conversation \(entry.sessionId)", for: entry)
-        }
-    }
-
-    private func copy(_ command: String, for entry: AgentActivityLog.Finish) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(command, forType: .string)
-        withAnimation(.easeOut(duration: 0.15)) { copied = entry.id }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.5))
-            if copied == entry.id { withAnimation(.easeOut(duration: 0.2)) { copied = nil } }
+            resumer.resume(finish)
         }
     }
 }

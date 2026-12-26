@@ -5,17 +5,14 @@ struct NotchSection<Content: View>: View {
     /// Its icon before the title: whose card it is.
     var agent: MobileAgent? = nil
     var rail: Color? = nil
-    /// Around the content; the title stays 12 in.
-    var inset: CGFloat = 12
     var onDismiss: (() -> Void)? = nil
     let content: Content
 
-    init(title: String? = nil, agent: MobileAgent? = nil, rail: Color? = nil, inset: CGFloat = 12,
+    init(title: String? = nil, agent: MobileAgent? = nil, rail: Color? = nil,
          onDismiss: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.agent = agent
         self.rail = rail
-        self.inset = inset
         self.onDismiss = onDismiss
         self.content = content()
     }
@@ -53,12 +50,11 @@ struct NotchSection<Content: View>: View {
                         .padding(.vertical, -4)
                     }
                 }
-                .padding([.horizontal, .top], 12 - inset)
             }
 
             content
         }
-        .padding(inset)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             // Something waits on the user: the waiting colour washing in from the corner.

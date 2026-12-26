@@ -52,8 +52,20 @@ private struct UnifiedWorkspaceGroup: Identifiable {
     }
 }
 
+/// What a session's row is listed under, in this order, as in the iPhone app.
+private enum SessionGroup: CaseIterable {
+    case needsYou, working, idle
+
+    var title: String {
+        switch self {
+        case .needsYou: L("확인 필요", "Needs You")
+        case .working: L("작업 중", "Working")
+        case .idle: L("대기 중", "Idle")
+        }
+    }
+}
+
 struct ClaudeSessionListView: View {
-    @ObservedObject private var marks = SessionMarks.shared
     @ObservedObject var manager: ClaudeCodeManager
     @ObservedObject var codexManager: CodexManager
     @ObservedObject var geminiManager = GeminiManager.shared
@@ -66,8 +78,8 @@ struct ClaudeSessionListView: View {
     /// nil while the rows aren't on show, so rows coming back with the page don't count as new
     /// sessions.
     @State private var listAppearedAt: Date?
-    /// Row order captured while the cursor is over the list, so a row never moves under it.
-    @State private var frozenOrder: [String]?
+    /// The rows' order and groups captured while the cursor is over the list, so a row never moves under it.
+    @State private var frozen: [(id: String, group: SessionGroup)]?
 
     var body: some View {
         content
@@ -96,8 +108,7 @@ struct ClaudeSessionListView: View {
     @ViewBuilder
     private var content: some View {
         let rows = sessionRows
-        let unseen = rows.filter { !isActive($0) && !needsYou($0) && $0.keys.contains { marks.unseen[$0] != nil } }
-        let others = rows.filter { row in !unseen.contains { $0.rowID == row.rowID } }
+        let placed = placed(rows)
         let idle = OpenTerminalSession.unlisted(terminals.sessions, listed: listedKeys(rows),
                                                 codexFolders: Set(rows.flatMap { $0.codex.map(\.cwd) }))
             .filter { only == nil || $0.agent == only }
@@ -105,77 +116,73 @@ struct ClaudeSessionListView: View {
             if rows.isEmpty, idle.isEmpty {
                 NoSessionsTile(agent: only)
             } else {
-                if !unseen.isEmpty {
-                    NotchSection(title: L("안 본 완료 \(unseen.count)", "Finished, not seen \(unseen.count)"), rail: NotchPalette.done, inset: SessionCorner.inset) {
-                        rowList(unseen)
+                ForEach(SessionGroup.allCases, id: \.self) { group in
+                    let rows = placed.filter { $0.group == group }.map(\.row)
+                    if !rows.isEmpty {
+                        NotchHeading(title: group.title, count: rows.count)
+                        rowList(rows).padding(SessionCorner.inset).notchTile(cornerRadius: SessionCorner.card)
                     }
                 }
-                if !others.isEmpty { NotchHeading(title: L("열림", "Open"), count: others.count) }
-                if !others.isEmpty { rowList(others).padding(SessionCorner.inset).notchTile(cornerRadius: SessionCorner.card) }
                 if !idle.isEmpty { OpenTerminalList(sessions: idle) }
+            }
+        }
+        .onAppear { listAppearedAt = Date() }
+        // Opening a 세션 화면 removes the list without a hover-exit.
+        .onDisappear {
+            frozen = nil
+            listAppearedAt = nil
+        }
+        .onHover { inside in
+            if inside {
+                frozen = placed.map { ($0.row.rowID, $0.group) }
+            } else {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { frozen = nil }
             }
         }
     }
 
-    @ViewBuilder
-    private func rowList(_ sorted: [UnifiedWorkspaceGroup]) -> some View {
-        if !sorted.isEmpty {
-            let rows = frozen(sorted)
-            VStack(spacing: 3) {
-                ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
-                    VStack(spacing: 3) {
-                        UnifiedWorkspaceSessionRow(
-                            group: row,
-                            onSelect: onSelect, manager: manager, codexManager: codexManager,
-                            geminiManager: geminiManager
-                        )
-                        if let session = row.gemini.first {
-                            SubagentRows(subagents: [],
-                                         shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
-                                         showsShells: AppSettings.shared.showGeminiBackgroundShells,
-                                         openShell: { shell in
-                                             onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
-                                         })
-                        } else if let session = row.codex.first {
-                            SubagentRows(subagents: [],
-                                         shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
-                                         showsShells: AppSettings.shared.showCodexBackgroundShells,
-                                         openShell: { shell in
-                                             onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id, step: shell.id))
-                                         })
-                        } else {
-                            SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
-                                         shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
-                                         showsShells: AppSettings.shared.showClaudeBackgroundShells,
-                                         openSubagent: { subagent in
-                                             guard let session = row.claude.first else { return }
-                                             manager.selectSession(session)
-                                             onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: subagent.awaitedToolUseId))
-                                         },
-                                         openShell: { shell in
-                                             guard let session = row.claude.first else { return }
-                                             manager.selectSession(session)
-                                             onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
-                                         })
-                        }
+    private func rowList(_ rows: [UnifiedWorkspaceGroup]) -> some View {
+        VStack(spacing: 3) {
+            ForEach(Array(rows.enumerated()), id: \.element.rowID) { index, row in
+                VStack(spacing: 3) {
+                    UnifiedWorkspaceSessionRow(
+                        group: row,
+                        onSelect: onSelect, manager: manager, codexManager: codexManager,
+                        geminiManager: geminiManager
+                    )
+                    if let session = row.gemini.first {
+                        SubagentRows(subagents: [],
+                                     shells: geminiManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                     showsShells: AppSettings.shared.showGeminiBackgroundShells,
+                                     openShell: { shell in
+                                         onSelect(SessionDetailTarget(agent: .gemini, sessionId: session.id, step: shell.id))
+                                     })
+                    } else if let session = row.codex.first {
+                        SubagentRows(subagents: [],
+                                     shells: codexManager.sessionStates[session.id]?.backgroundShells ?? [],
+                                     showsShells: AppSettings.shared.showCodexBackgroundShells,
+                                     openShell: { shell in
+                                         onSelect(SessionDetailTarget(agent: .codex, sessionId: session.id, step: shell.id))
+                                     })
+                    } else {
+                        SubagentRows(subagents: row.claude.first.flatMap { manager.sessionStates[$0.id]?.subagents } ?? [],
+                                     shells: row.claude.first.flatMap { manager.sessionStates[$0.id]?.backgroundShells } ?? [],
+                                     showsShells: AppSettings.shared.showClaudeBackgroundShells,
+                                     openSubagent: { subagent in
+                                         guard let session = row.claude.first else { return }
+                                         manager.selectSession(session)
+                                         onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: subagent.awaitedToolUseId))
+                                     },
+                                     openShell: { shell in
+                                         guard let session = row.claude.first else { return }
+                                         manager.selectSession(session)
+                                         onSelect(SessionDetailTarget(agent: .claude, sessionId: session.id, step: shell.id))
+                                     })
                     }
-                    // Only the first eight are staggered; past that the wait would be noticeable.
-                    .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
-                    .newHighlight(active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
                 }
-            }
-            .onAppear { listAppearedAt = Date() }
-            // Opening a 세션 화면 removes the list without a hover-exit.
-            .onDisappear {
-                frozenOrder = nil
-                listAppearedAt = nil
-            }
-            .onHover { inside in
-                if inside {
-                    frozenOrder = rows.map(\.rowID)
-                } else {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { frozenOrder = nil }
-                }
+                // Only the first eight are staggered; past that the wait would be noticeable.
+                .popIn(.rise, delay: Double(min(index, 8)) * 0.035)
+                .newHighlight(active: listAppearedAt.map { Date().timeIntervalSince($0) > 0.6 } ?? false)
             }
         }
     }
@@ -236,12 +243,17 @@ struct ClaudeSessionListView: View {
     }
 
     /// Rows that appeared since the order was captured go last.
-    private func frozen(_ rows: [UnifiedWorkspaceGroup]) -> [UnifiedWorkspaceGroup] {
-        guard let frozenOrder else { return rows }
-        let rank = Dictionary(frozenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+    private func placed(_ rows: [UnifiedWorkspaceGroup]) -> [(row: UnifiedWorkspaceGroup, group: SessionGroup)] {
+        guard let frozen else { return rows.map { ($0, sessionGroup($0)) } }
+        let held = Dictionary(frozen.enumerated().map { ($1.id, (rank: $0, group: $1.group)) }, uniquingKeysWith: { first, _ in first })
         return rows.enumerated()
-            .sorted { (rank[$0.element.rowID] ?? Int.max, $0.offset) < (rank[$1.element.rowID] ?? Int.max, $1.offset) }
-            .map(\.element)
+            .sorted { (held[$0.element.rowID]?.rank ?? Int.max, $0.offset) < (held[$1.element.rowID]?.rank ?? Int.max, $1.offset) }
+            .map { ($0.element, held[$0.element.rowID]?.group ?? sessionGroup($0.element)) }
+    }
+
+    private func sessionGroup(_ row: UnifiedWorkspaceGroup) -> SessionGroup {
+        if needsYou(row) { return .needsYou }
+        return isActive(row) ? .working : .idle
     }
 
     private func needsYou(_ group: UnifiedWorkspaceGroup) -> Bool {
@@ -411,7 +423,7 @@ private struct UnifiedWorkspaceSessionRow: View {
             let text = minutes < 1 ? L("방금 완료", "Finished just now")
                 : minutes < 60 ? L("\(minutes)분 전 완료", "Finished \(minutes)m ago")
                 : L("\(minutes / 60)시간 전 완료", "Finished \(minutes / 60)h ago")
-            return (nil, text, NotchPalette.ink.opacity(0.86))
+            return (nil, text, NotchPalette.done)
         }
         return nil
     }
@@ -961,8 +973,8 @@ private struct OpenTerminalList: View {
 
     var body: some View {
         let hidden = sessions.count - Self.shown
-        VStack(spacing: 4) {
-            NotchTileHeader(title: L("열림", "Open"), detail: "\(sessions.count)")
+        VStack(spacing: 8) {
+            NotchHeading(title: L("열림", "Open"), count: sessions.count)
             VStack(spacing: 0) {
                 ForEach(showsAll ? sessions : Array(sessions.prefix(Self.shown))) { session in
                     OpenTerminalRow(session: session) { OpenTerminalSessions.shared.open(session) }

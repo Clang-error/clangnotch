@@ -2213,6 +2213,9 @@ struct ClangNotchContentView: View, DropdownStage {
         ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agentsPage.agent,
                               onSelect: { showSessionDetail($0) })
         todoCards
+        RecentWork(agent: agentsPage.agent, listed: listedSessions) {
+            withAnimation(modeSwitchAnimation) { agentsTab = .history }
+        }
     }
 
     private var askingCards: some View {
