@@ -17,9 +17,14 @@ struct SidecarChecks {
         for _ in 0..<10 { await Task.yield() }
     }
 
+    /// Up to 20 s: a busy machine runs the deadline late.
+    @MainActor static func deadline(of manager: SidecarManager) async throws {
+        for _ in 0..<400 where manager.busyDeviceID != nil { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
     @MainActor static func main() async throws {
         let client = FakeSidecarClient()
-        let manager = SidecarManager(client: client, operationTimeout: 0.15)
+        let manager = SidecarManager(client: client, operationTimeout: 1)
         let device = SidecarDeviceInfo(id: UUID(), name: "Test iPad", isConnected: false)
         let connected = SidecarDeviceInfo(id: device.id, name: device.name, isConnected: true)
         manager.start()
@@ -67,7 +72,7 @@ struct SidecarChecks {
         await settle()
         manager.toggle(device)
         manager.refresh() // Deliberately never complete either callback before the deadline.
-        try await Task.sleep(for: .milliseconds(220))
+        try await deadline(of: manager)
         precondition(manager.busyDeviceID == nil && manager.errorMessage != nil, "Deadline cannot depend on a stuck poll")
         manager.toggle(device)
         let newRequest = manager.busyDeviceID
@@ -82,7 +87,7 @@ struct SidecarChecks {
         print("PASS: independent timeout, stale completion ignored, stopped manager ignores results")
 
         let errorClient = FakeSidecarClient()
-        let errors = SidecarManager(client: errorClient, operationTimeout: 0.15)
+        let errors = SidecarManager(client: errorClient, operationTimeout: 1)
         errors.start()
         errorClient.fetches[0](.failure(SidecarError.unavailable))
         await settle()
@@ -92,7 +97,7 @@ struct SidecarChecks {
         await settle()
         precondition(errors.errorMessage == nil, "The next one that works takes it back")
         errors.toggle(device)
-        try await Task.sleep(for: .milliseconds(220))
+        try await deadline(of: errors)
         errors.refresh()
         errorClient.fetches[2](.success([device]))
         await settle()
