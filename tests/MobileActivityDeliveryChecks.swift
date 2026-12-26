@@ -25,6 +25,7 @@ struct Turn {}
 }
 @MainActor final class PermissionRequestCenter: ObservableObject { static let shared = PermissionRequestCenter() }
 @MainActor final class SecurityAuditCenter: ObservableObject { static let shared = SecurityAuditCenter() }
+@MainActor final class MobileMacControl: ObservableObject { static let shared = MobileMacControl() }
 enum AgentLimits { static func reread(_ agent: MobileAgent) {} }
 
 @MainActor final class MobileLink {
@@ -44,6 +45,7 @@ enum AgentLimits { static func reread(_ agent: MobileAgent) {} }
     var working = 1
     var asking = 0
     var usage: [MobileUsage] = []
+    var keepsAwake = true
 
     func status() -> MobileStatus {
         func session(_ index: Int, _ state: MobileSession.State) -> MobileSession {
@@ -52,7 +54,7 @@ enum AgentLimits { static func reread(_ agent: MobileAgent) {} }
         }
         return MobileStatus(macName: "", sentAt: Date(),
                             sessions: (0..<asking).map { session($0, .asking) } + (0..<working).map { session($0, .working) },
-                            usage: usage, power: MobilePower(percent: 80, pluggedIn: true, charging: false), today: today)
+                            usage: usage, power: MobilePower(percent: 80, pluggedIn: true, charging: false), today: today, keepsAwake: keepsAwake)
     }
     let today: MobileToday? = MobileToday(sessions: 9, seconds: 15_660, finished: 32, last: Date(timeIntervalSince1970: 1_766_550_000))
     func syncWithSettings() {}
@@ -337,13 +339,14 @@ struct MobileActivityDeliveryChecks {
     static let today: Set = ["todayDone", "todayMinutes", "lastDone"]
     /// All the relay of this source allows in a state.
     static let allowed: Set = today.union(["claude", "codex", "gemini", "asking", "since", "shells", "subagents", "claudeUsage", "codexUsage",
-                                           "geminiUsage", "macBattery", "macPlugged", "macCharging", "done"])
+                                           "geminiUsage", "macBattery", "macPlugged", "macCharging", "done", "keepsAwake"])
     /// Whether each push had today's numbers: all three or none.
     static func full(_ pushes: [FakePushService.Push]) -> [Bool] {
         pushes.map { push in
             let numbers = today.intersection(push.state.keys)
             expect(numbers.isEmpty || numbers == today, "All or none: \(numbers)")
             expect((push.state["macCharging"] as? Bool == false) == !numbers.isEmpty, "Whether it charges goes with them: \(push.state)")
+            expect((push.state["keepsAwake"] as? Bool == true) == !numbers.isEmpty, "Whether it is kept awake too: \(push.state)")
             expect(!push.state.isEmpty && Set(push.state.keys).isSubset(of: allowed), "Only what the relay allows: \(push.state.keys.sorted())")
             expect(!"\(push.state)".contains("secret"), "No session's name in a push")
             return !numbers.isEmpty
@@ -419,6 +422,23 @@ struct MobileActivityDeliveryChecks {
         expect(!"\(state)".contains("secret"), "No session's name in a push")
         expect(pushes("direct").map(\.alerting) == [true, true], "Sent again with its alert, \(pushes("direct").map(\.alerting))")
         expect(pushes("direct limited").count == 1, "Over Apple's limit: not again within the minute")
+
+        // Turned off in the pause after the work, when little else is sent.
+        link.devices = [phone("awake")]
+        link.asking = 0
+        link.working = 1
+        activity.check()
+        link.working = 0
+        activity.check()
+        let before = pushes("awake").count
+        activity.check()
+        expect(pushes("awake").count == before, "Nothing new, nothing sent")
+        link.keepsAwake = false
+        activity.check()
+        wait(0.5)
+        expect(pushes("awake").last?.state["claude"] as? Int == 0 && pushes("awake").last?.state["keepsAwake"] == nil, "Off is sent, by leaving it out")
+        link.keepsAwake = true
+        link.working = 1
         activity.stop()
     }
 }

@@ -74,6 +74,8 @@ struct MobileStatus: Codable, Equatable {
     var today: MobileToday?
     /// Interactive terminals open on the Mac without a row in `sessions`; nil from an older Mac.
     var openTerminals: [MobileOpenTerminal]?
+    /// 잠자기 방지 is on in ClangNotch itself, not in another app; nil from an older Mac.
+    var keepsAwake: Bool?
 }
 
 struct MobilePower: Codable, Equatable {

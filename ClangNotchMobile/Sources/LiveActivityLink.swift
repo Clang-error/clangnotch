@@ -172,7 +172,8 @@ final class LiveActivityLink {
                      claudeUsage: usage(.claude), codexUsage: usage(.codex), geminiUsage: usage(.gemini),
                      macBattery: status.power?.percent, macPlugged: status.power?.pluggedIn, macCharging: status.power?.charging,
                      todayDone: status.today?.finished, todayMinutes: status.today.map { Int($0.seconds / 60) },
-                     lastDone: status.today?.last.map { Int($0.timeIntervalSince1970) })
+                     lastDone: status.today?.last.map { Int($0.timeIntervalSince1970) },
+                     keepsAwake: status.keepsAwake == true ? true : nil)
     }
 
     func redraw() {

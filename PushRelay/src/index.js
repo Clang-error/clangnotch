@@ -134,7 +134,7 @@ function activity(priority, aps) {
 
 function checkState(state, now) {
   if (typeof state !== "object" || state === null) throw new Error("BadState");
-  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "macCharging", "done", "todayDone", "todayMinutes", "lastDone"]);
+  const allowed = new Set([...COUNTS, ...USAGES, "since", "macBattery", "macPlugged", "macCharging", "done", "todayDone", "todayMinutes", "lastDone", "keepsAwake"]);
   for (const key of Object.keys(state)) if (!allowed.has(key)) throw new Error("BadStateKey");
   const out = {};
   for (const key of COUNTS) out[key] = int(state[key], 0, 10000, key);
@@ -148,7 +148,7 @@ function checkState(state, now) {
     for (const field of USAGE_FIELDS) if (usage[field] != null) out[key][field] = int(usage[field], 0, 10000, `${key}.${field}`);
   }
   if (state.macBattery != null) out.macBattery = int(state.macBattery, 0, 100, "macBattery");
-  for (const key of ["macPlugged", "macCharging"]) {
+  for (const key of ["macPlugged", "macCharging", "keepsAwake"]) {
     if (state[key] == null) continue;
     if (typeof state[key] !== "boolean") throw new Error(`Bad ${key}`);
     out[key] = state[key];

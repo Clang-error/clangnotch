@@ -27,7 +27,7 @@ struct AgentLiveActivity: Widget {
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    MacBatteryLabel(state: state)
+                    MacLabel(state: state)
                         .font(.footnote)
                         .padding(.trailing, Expanded.inset)
                         .padding(.top, 4)
@@ -68,7 +68,7 @@ struct LockScreenView: View {
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                MacBatteryLabel(state: state)
+                MacLabel(state: state)
                     .opacity(stale ? 0.56 : 1)
             }
             .font(.footnote)
@@ -408,6 +408,22 @@ private struct WaitingPill: View {
         .padding(.horizontal, 7)
         .frame(height: Compact.height)
         .background(Capsule().fill(StatePalette.waiting))
+    }
+}
+
+/// A cup while ClangNotch keeps the Mac awake, then its battery.
+private struct MacLabel: View {
+    let state: AgentActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 9) {
+            if state.keepsAwake == true {
+                Image(systemName: "cup.and.saucer.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(L("잠자기 방지", "Keep awake"))
+            }
+            MacBatteryLabel(state: state)
+        }
     }
 }
 

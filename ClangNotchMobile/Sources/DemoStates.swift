@@ -27,6 +27,21 @@ extension MacLink {
         }
     }
 
+    /// `-demoSystem`, for the 시스템 tab and the 네트워크 tab's speed; `-demoAwake` keeps the Mac awake.
+    static func demoSystem(_ now: Date) -> MobileSystem {
+        func process(_ pid: Int32, _ name: String, _ cpu: Double, _ memory: UInt64) -> MobileProcess {
+            MobileProcess(pid: pid, name: name, cpuPercent: cpu, memoryBytes: memory << 20, killable: true)
+        }
+        let processes = [process(501, "Xcode", 62, 4_300), process(502, "Safari", 18, 2_100), process(503, "node", 9, 640)]
+        return MobileSystem(cpu: .init(usedPercent: 27, userPercent: 19, systemPercent: 8, cores: 10),
+                            memory: .init(usedBytes: 19 << 30, totalBytes: 32 << 30, swapUsedBytes: 0, swapTotalBytes: 0, pressure: .nominal),
+                            disk: .init(freeBytes: 412_000_000_000, totalBytes: 994_000_000_000), thermal: .nominal,
+                            temperatureCelsius: 46, powerWatts: 12.4, batteryPercent: 82, pluggedIn: true,
+                            network: .init(downloadBytesPerSec: 3_400_000, uploadBytesPerSec: 420_000), topCPU: processes, topMemory: processes,
+                            caffeinate: MobileCaffeinate(mode: CommandLine.arguments.contains("-demoAwake") ? .always : .off, expiresAt: nil),
+                            energyMode: "automatic", canSetEnergyMode: true, brightness: 0.7, controlEnabled: true, alerts: [], sampledAt: now)
+    }
+
     /// `-demoHistory many`: 450 events today and some on each of 20 days before, in pages of 200 as the Mac gives them.
     /// `partial`: the same, with a conversation too long to read back.
     static let demoHistoryEvents: [MobileEvent] = {

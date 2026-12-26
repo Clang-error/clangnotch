@@ -60,7 +60,7 @@ struct SystemView: View {
             .background { ScreenWash() }
             .navigationTitle(L("시스템", "System"))
             .navigationBarTitleDisplayMode(.inline)
-            .settingsButton(link: link)
+            .tabToolbar(link: link)
             .refreshable { await Self.refresh(link) }
             .sheet(item: $ending) { EndProcessSheet(process: $0, control: control) }
         }

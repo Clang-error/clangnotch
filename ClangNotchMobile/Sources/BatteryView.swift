@@ -18,7 +18,7 @@ struct BatteryView: View {
             .background { ScreenWash() }
             .navigationTitle(L("배터리", "Battery"))
             .navigationBarTitleDisplayMode(.inline)
-            .settingsButton(link: link)
+            .tabToolbar(link: link)
             .refreshable { await link.refreshBattery() }
         }
     }

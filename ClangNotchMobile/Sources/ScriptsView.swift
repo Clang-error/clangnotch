@@ -38,7 +38,7 @@ struct ScriptsView: View {
             .navigationTitle(L("스크립트", "Scripts"))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(DrawerSearch(text: $query, on: !ownSearch))
-            .settingsButton(link: link)
+            .tabToolbar(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
             // Turned sideways the pushed script becomes the panel, and back.

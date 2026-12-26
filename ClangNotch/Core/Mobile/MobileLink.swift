@@ -760,7 +760,8 @@ final class MobileLink: ObservableObject {
                                 macControl: settings.mobileMacControl, agentControl: MobilePrompts.shared.isOn),
                             power: MacBattery.read().map { MobilePower(percent: $0.percent, pluggedIn: $0.onPower, charging: $0.charging) },
                             approvals: MobileApprovals.shared.list(), today: Self.today(),
-                            openTerminals: openTerminals.isEmpty ? nil : openTerminals)
+                            openTerminals: openTerminals.isEmpty ? nil : openTerminals,
+                            keepsAwake: MobileMacControl.shared.caffeinate.mode != .off)
     }
 
     /// nil with both switches off and no SKT 공유 데이터 to show.

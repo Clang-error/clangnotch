@@ -31,7 +31,7 @@ struct VolumeView: View {
             .background { ScreenWash() }
             .navigationTitle(L("볼륨", "Volume"))
             .navigationBarTitleDisplayMode(.inline)
-            .settingsButton(link: link)
+            .tabToolbar(link: link)
             .refreshable { await link.refreshVolume() }
         }
     }

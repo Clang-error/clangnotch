@@ -62,7 +62,7 @@ assert.deepEqual(await update({}), passed(base), "an older Mac's state");
 for (const kind of ["start", "update", "end"]) assert.deepEqual(await update(today, kind), passed({ ...base, ...today }));
 assert.deepEqual(await update({ todayDone: 0, lastDone: null }), passed({ ...base, todayDone: 0 }), "each by itself");
 assert.deepEqual(await update({ todayDone: 10000, todayMinutes: 100000 }), passed({ ...base, todayDone: 10000, todayMinutes: 100000 }));
-for (const key of ["macPlugged", "macCharging"]) {
+for (const key of ["macPlugged", "macCharging", "keepsAwake"]) {
   for (const good of [true, false]) assert.deepEqual(await update({ [key]: good }), passed({ ...base, [key]: good }));
   for (const bad of [1, "true", [true]]) assert.deepEqual(await update({ [key]: bad }), refused(`Bad ${key}`));
 }

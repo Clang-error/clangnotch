@@ -14,8 +14,9 @@ struct NetworkView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let speed = link.system?.network { speedTile(speed, active: link.network?.counting) }
-                    if let network = link.network {
+                    // A speed and "연결됨" from before the Mac was lost are no longer so.
+                    if link.reach != .lost, let speed = link.system?.network { speedTile(speed) }
+                    if link.reach != .lost, let network = link.network {
                         if let share = network.share { shareTile(share) }
                         let cards: [(kind: MobileNetwork.Kind, totals: MobileNetwork.Totals)] = network.records.compactMap { record in
                             record.periods.first(where: { $0.period == period }).map { (record.kind, $0) }
@@ -43,7 +44,7 @@ struct NetworkView: View {
             .background { ScreenWash() }
             .navigationTitle(L("네트워크", "Network"))
             .navigationBarTitleDisplayMode(.inline)
-            .settingsButton(link: link)
+            .tabToolbar(link: link)
             .refreshable {
                 await link.refreshNetwork()
                 if link.status?.features?.system == true { await link.refreshSystem() }
@@ -59,17 +60,21 @@ struct NetworkView: View {
                 samples.append((down: net.downloadBytesPerSec, up: net.uploadBytesPerSec))
                 if samples.count > Self.maxSamples { samples.removeFirst(samples.count - Self.maxSamples) }
             }
+            .onChange(of: link.reach) { _, reach in
+                if reach == .lost { samples = [] }
+            }
         }
     }
 
-    private func speedTile(_ speed: MobileSystem.NetworkRate, active: MobileNetwork.Kind?) -> some View {
+    private func speedTile(_ speed: MobileSystem.NetworkRate) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(L("실시간 속도", "Speed now")).labelText()
                 Spacer(minLength: 6)
-                if let active {
-                    Label(Self.title(active), systemImage: active == .wifi ? "wifi" : "personalhotspot")
+                if let name = link.network?.counting.map(Self.title) {
+                    Label(name, systemImage: link.network?.counting == .tether ? "personalhotspot" : "wifi")
                         .supportText()
+                        .lineLimit(1)
                 }
             }
             HStack(alignment: .top, spacing: 14) {

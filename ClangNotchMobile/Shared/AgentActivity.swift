@@ -32,6 +32,8 @@ struct AgentActivityAttributes: ActivityAttributes {
         var todayDone: Int?
         var todayMinutes: Int?
         var lastDone: Int?
+        /// ClangNotch keeps the Mac awake; nil while it doesn't and from an older Mac.
+        var keepsAwake: Bool?
 
         var working: Int { claude + codex + gemini }
         var sinceDate: Date? { since.map { Date(timeIntervalSince1970: TimeInterval($0)) } }

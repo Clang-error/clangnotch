@@ -42,9 +42,9 @@ struct StatusView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: Bool.self) { $0.size.width >= TwoColumns.width } action: { wide = $0 }
             .background { ScreenWash() }
-            .navigationTitle(name)
+            .navigationTitle(link.status?.macName ?? link.mac?.name ?? "Mac")
             .navigationBarTitleDisplayMode(.inline)
-            .settingsButton(link: link)
+            .tabToolbar(link: link, nameWidth: 150)
             .modifier(NewSessionButton(link: link, shown: page == .sessions, open: open))
             .toolbar { bar }
             .navigationDestination(for: AgentsRoute.self) { route in
@@ -76,19 +76,12 @@ struct StatusView: View {
         }
     }
 
-    private var name: String { link.status?.macName ?? link.mac?.name ?? "Mac" }
-
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         let agents = link.status.map(Self.agents) ?? []
         // The title stands at the left; the middle is the filter's, where there is room for it.
         ToolbarItem(placement: .principal) {
             if wide, agents.count > 1 { AgentPageBar(agents: agents, page: $picked).frame(width: 420) } else { Color.clear.frame(width: 1, height: 1) }
-        }
-        if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarLeading) { macName }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarLeading) { macName }
         }
         if sizeClass == .regular {
             ToolbarItem(placement: .topBarTrailing) {
@@ -102,16 +95,6 @@ struct StatusView: View {
                 }
             }
         }
-    }
-
-    private var macName: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(link.fetchError == nil ? StatePalette.done : StatePalette.danger)
-                .frame(width: 7, height: 7)
-            Text(name).font(.headline).lineLimit(1)
-        }
-        .fixedSize()
     }
 
     private func column(_ status: MobileStatus, _ agents: [MobileAgent], _ agent: MobileAgent?) -> some View {
@@ -303,13 +286,61 @@ struct FetchedLine: View {
 }
 
 extension View {
-    func settingsButton(link: MacLink) -> some View {
-        modifier(SettingsButton(link: link))
+    /// Every tab's: the Mac at the left, 설정 at the right. An iPhone cuts the name at `nameWidth`,
+    /// or the bar folds its buttons into a menu.
+    func tabToolbar(link: MacLink, nameWidth: CGFloat = 120) -> some View {
+        modifier(TabToolbar(link: link, nameWidth: nameWidth))
     }
 }
 
-private struct SettingsButton: ViewModifier {
+/// Whether the Mac answers, its name, and a cup while ClangNotch keeps it awake.
+struct MacMark: View {
     let link: MacLink
+    var nameWidth: CGFloat = 240
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .accessibilityLabel(word)
+            Text(link.status?.macName ?? link.mac?.name ?? "Mac")
+                .font(.headline)
+                .lineLimit(1)
+                .frame(maxWidth: nameWidth, alignment: .leading)
+            if link.status?.keepsAwake == true, link.reach != .lost {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Color.support)
+                    .accessibilityLabel(L("잠자기 방지", "Keep awake"))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var color: Color {
+        switch link.reach {
+        case .asking: Color.primary.opacity(0.35)
+        case .reached: StatePalette.done
+        case .lost: StatePalette.danger
+        }
+    }
+
+    private var word: String {
+        switch link.reach {
+        case .asking: L("연결 중", "Connecting")
+        case .reached: L("연결됨", "Connected")
+        case .lost: L("연결 끊김", "Disconnected")
+        }
+    }
+}
+
+private struct TabToolbar: ViewModifier {
+    let link: MacLink
+    let nameWidth: CGFloat
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Where the 에이전트 tab's titles begin.
+    @State private var titleEdge: CGFloat = 0
     @State private var showSettings = Self.demoSettings
 
     /// `-demoSettings` opens 설정, in a DEBUG build.
@@ -324,11 +355,29 @@ private struct SettingsButton: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .topBarLeading) { mark }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { mark }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.safeAreaInsets.leading + ($0.size.width >= TwoColumns.width ? StatusView.margin : 20)
+            } action: { titleEdge = $0 }
             .sheet(isPresented: $showSettings) { SettingsSheet(link: link) }
+    }
+
+    private var mark: some View {
+        MacMark(link: link, nameWidth: sizeClass == .regular ? 240 : nameWidth)
+            .fixedSize()
+            .padding(.trailing, 10)
+            // Moved, not padded: a width that changes sends the item into the bar's "…" menu.
+            .visualEffect { [titleEdge] content, bar in
+                content.offset(x: min(max(0, titleEdge - bar.frame(in: .global).minX), 20))
+            }
     }
 }
 

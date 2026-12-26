@@ -50,12 +50,7 @@ struct DashboardView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(link.fetchError == nil ? StatePalette.done : StatePalette.danger)
-                        .frame(width: 7, height: 7)
-                    Text(link.status?.macName ?? link.mac?.name ?? "Mac").font(TextStep.title)
-                }
+                MacMark(link: link)
             }
             let start = link.splitStart
             ToolbarItem(placement: .topBarTrailing) {

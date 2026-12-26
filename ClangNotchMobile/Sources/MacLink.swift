@@ -33,6 +33,11 @@ final class MacLink {
     private(set) var fetchError: String? {
         didSet { if oldValue != nil, fetchError == nil { reconnects += 1 } }
     }
+    enum Reach { case asking, reached, lost }
+
+    var reach: Reach { demo ? Self.demoReach : fetchError != nil ? .lost : awaiting ? .asking : .reached }
+    /// Since the launch, a while in the back or a miss, the Mac hasn't answered yet.
+    private var awaiting = true
     /// Counts the times the Mac, or the network, came back.
     private(set) var reconnects = 0
     /// How far the Mac's clock is ahead of this phone's.
@@ -168,6 +173,7 @@ final class MacLink {
 
     func becameActive() {
         guard mac != nil else { return }
+        if Date().timeIntervalSince(fetchedAt ?? .distantPast) > 15 { awaiting = true }
         liveActivity.cameToFront()
         Task {
             await ResetAlerts.register()
@@ -620,6 +626,18 @@ final class MacLink {
         status?.sessions.insert(MobileSession(id: id, agent: agent, project: project.name, title: nil, state: .working, since: Date(),
                                               model: agent == .claude ? "Opus 5.5" : nil, environment: "Terminal", terminalName: "Ghostty"), at: 0)
         demoStarted[id] = MobileTranscript(items: [.init(id: request.requestID, kind: .prompt, text: request.prompt, at: Date())])
+    }
+
+    /// `-demoReach asking` or `lost` in a DEBUG build.
+    private static var demoReach: Reach {
+        #if DEBUG
+        switch demoArgument("-demoReach") {
+        case "asking": return .asking
+        case "lost": return .lost
+        default: break
+        }
+        #endif
+        return .reached
     }
 
     private static var demoPower: String? {
@@ -1329,6 +1347,16 @@ final class MacLink {
             status?.approvals = Self.demoApprovals(now)
             if status?.approvals?.count == 1 { openApproval = status?.approvals?.first }
         }
+        if let name = Self.demoArgument("-demoMac") { status?.macName = name }
+        if CommandLine.arguments.contains("-demoAwake") { status?.keepsAwake = true }
+        if CommandLine.arguments.contains("-demoSystem") {
+            system = Self.demoSystem(now)
+            status?.features?.system = true
+        }
+        if Self.demoReach == .lost {
+            fetchError = L("맥에 닿지 않음.", "Can't reach the Mac.")
+            fetchedAt = now.addingTimeInterval(-250)
+        }
         // `-demoDraft <text>`, for the message box; `-demoWaiting <n>`, for the queue.
         if let text = Self.demoArgument("-demoDraft") {
             for session in ["2", "5"] { drafts[draftKey(session)] = PromptDraft(text: text) }
@@ -1470,7 +1498,7 @@ final class MacLink {
     }
 
     func refresh() async {
-        if demo { fetchedAt = Date(); return }
+        if demo { if reach != .lost { fetchedAt = Date() }; return }
         switch await fetch("/status", MobileStatus.self, tag: status == nil ? nil : statusTag) {
         case .changed(let new, let tag):
             if new.usage != status?.usage { Task { await ResetAlerts.schedule(new.usage) } }
@@ -1705,6 +1733,7 @@ final class MacLink {
     // MARK: - System
 
     func refreshSystem() async {
+        if demo { systemFetchedAt = Date(); return }
         let controls = systemControls
         systemLoading = true
         defer { systemLoading = false }
@@ -1800,6 +1829,7 @@ final class MacLink {
                 response = try await ask()
             } catch where fetchError == nil && status != nil {
                 // One miss is a busy Mac or its app starting again, not a lost connection.
+                if pairing == pairings { awaiting = true }
                 try? await Task.sleep(for: .seconds(2))
                 guard pairing == pairings else { return .failed }
                 asks += 1
@@ -1807,6 +1837,7 @@ final class MacLink {
                 response = try await ask()
             }
             guard pairing == pairings, number > answered[path, default: 0] else { return .failed }
+            if awaiting { awaiting = false }
             switch response.status {
             case 200:
                 let value = try Self.read(type, from: response.body)
