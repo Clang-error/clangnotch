@@ -1744,6 +1744,7 @@ final class MacLink {
             system = new
             systemTag = tag
             systemFetchedAt = Date()
+            noteKeepsAwake()
         case .same:
             systemError = nil
             systemFetchedAt = Date()
@@ -1755,6 +1756,15 @@ final class MacLink {
         case .failed:
             systemError = fetchError
         }
+    }
+
+    /// `/status` says it too, but seconds later.
+    private func noteKeepsAwake() {
+        guard let system, let shown = status?.keepsAwake else { return }
+        let keeps = system.caffeinate.mode != .off
+        guard shown != keeps else { return }
+        status?.keepsAwake = keeps
+        statusTag = nil
     }
 
     /// nil when the Mac didn't answer: it may have done it.
@@ -1771,6 +1781,7 @@ final class MacLink {
             system = new
             systemTag = nil
             systemFetchedAt = Date()
+            noteKeepsAwake()
         }
         return reply
     }
