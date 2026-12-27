@@ -61,6 +61,8 @@ struct TranscriptView: View {
     @State private var question: MobileQuestion?
     /// nil where the Mac takes no message for the session.
     @State private var prompt: MobilePromptState?
+    /// Why it takes none, where opening the conversation on the Mac changes that.
+    @State private var closed: MobileTranscript.Closed?
     /// What waits at the Mac for the running step to end.
     @State private var queue: MobileQueue?
     /// A waiting message on its way out of the queue, or being changed.
@@ -362,6 +364,9 @@ struct TranscriptView: View {
                             send($0)
                         }
                         .padding(.bottom, pane == nil ? 0 : 6)
+                    } else if let closed {
+                        ClosedBar(link: link, session: sessionID, closed: closed) { await loadNewest(showingEnd: following) }
+                            .padding(.bottom, pane == nil ? 0 : 6)
                     }
                 }
             }
@@ -599,6 +604,7 @@ struct TranscriptView: View {
             olderInView = false
         }
         question = page.question
+        closed = page.closed.flatMap(MobileTranscript.Closed.init(rawValue:))
         // An empty state: the Mac couldn't read the session in time.
         if page.prompt != MobilePromptState() || prompt == nil { prompt = page.prompt }
         if page.queue != nil || page.prompt != MobilePromptState() { queue = page.queue }
@@ -938,6 +944,60 @@ private struct PullsDown: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
                 if !full, drag.translation.height > 24, drag.translation.height > abs(drag.translation.width) { writing.wrappedValue = false }
             }, including: writing.wrappedValue ? .all : .subviews)
+    }
+}
+
+/// In the message box's place while the conversation isn't open in its app on the Mac.
+private struct ClosedBar: View {
+    let link: MacLink
+    let session: String
+    let closed: MobileTranscript.Closed
+    let opened: () async -> Void
+    @State private var opening = false
+    @State private var failed = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(line)
+                .font(TextStep.body)
+                .foregroundStyle(failed ? StatePalette.waiting : Color.primary.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                opening = true
+                Task {
+                    failed = await !link.openOnMac(session)
+                    if !failed { await opened() }
+                    opening = false
+                }
+            } label: {
+                Text(L("열기", "Open"))
+                    .font(TextStep.toggle)
+                    .fixedSize()
+                    .opacity(opening ? 0 : 1)
+                    .overlay { if opening { ProgressView().controlSize(.small) } }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 34)
+                    .background(Capsule().fill(Color.primary.opacity(0.12)))
+                    .contentShape(Capsule())
+                    .touchArea()
+            }
+            .buttonStyle(.plain)
+            .disabled(opening || link.fetchError != nil)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 5)
+        .frame(minHeight: 44)
+        .glassRounded(22)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: PageLayout.maxWidth)
+        .padding(.bottom, 6)
+    }
+
+    private var line: String {
+        if opening { return L("맥에서 여는 중", "Opening on the Mac") }
+        if failed { return L("맥에서 열지 못함", "Couldn't open it on the Mac") }
+        return closed == .app ? L("맥의 Codex 앱이 꺼져 있음", "The Codex app is closed on the Mac") : L("맥에서 열려 있지 않은 대화", "Not open on the Mac")
     }
 }
 

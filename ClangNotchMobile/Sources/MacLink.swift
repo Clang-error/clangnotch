@@ -222,7 +222,8 @@ final class MacLink {
             if before != nil { try? await Task.sleep(for: .seconds(0.6)) }
             var page = demoStarted[session] ?? Self.demoTranscript(session, before: before)
             if before == nil {
-                page.prompt = Self.demoPrompt(session)
+                page.closed = demoClosed(session)
+                page.prompt = page.closed == nil ? Self.demoPrompt(session) : nil
                 if page.prompt != nil { page.items += demoSent[session] ?? [] }
                 if page.prompt?.queue != nil { page.queue = MobileQueue(items: demoQueue[session] ?? [], together: Self.demoTogether) }
             }
@@ -435,7 +436,7 @@ final class MacLink {
     }
 
     func promptState(_ session: String) async -> PromptAnswer {
-        if demo { return Self.demoPrompt(session).map(PromptAnswer.state) ?? .none }
+        if demo { return demoClosed(session) == nil ? Self.demoPrompt(session).map(PromptAnswer.state) ?? .none : .none }
         guard let mac, let token = Keychain.token(),
               let body = try? MobileWire.encoder.encode(MobilePromptStateRequest(session: session)),
               let reply = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/prompt/state",
@@ -573,6 +574,13 @@ final class MacLink {
         return state == .taken ? .started : .unknown
     }
 
+    /// The conversation in its app on the Mac. False when it didn't come to take messages.
+    func openOnMac(_ session: String) async -> Bool {
+        let opened = await post("/session/open", MobileOpenSessionRequest(session: session)) == .taken
+        if demo, opened { demoOpened.insert(session) }
+        return opened
+    }
+
     /// Claude Code takes the request's id for the conversation's; Codex picks its own.
     private static func began(_ session: MobileSession, by request: MobileLaunchRequest, in project: MobileProject, before: Set<String>) -> Bool {
         guard session.agent.rawValue == request.agent, session.host == nil else { return false }
@@ -652,6 +660,7 @@ final class MacLink {
     private var demoQueue: [String: [MobileQueue.Item]] = [:]
     private var demoSent: [String: [MobileTranscriptItem]] = [:]
     private var demoStarted: [String: MobileTranscript] = [:]
+    private var demoOpened: Set<String> = []
 
     private func demoTake(_ text: String, id: String, in session: String, waits: Bool) {
         if waits {
@@ -706,6 +715,15 @@ final class MacLink {
         }
         #endif
         return .taken
+    }
+
+    /// `-demoClosed app` (or conversation) in a DEBUG build: codex:8 isn't open on the Mac.
+    private func demoClosed(_ session: String) -> String? {
+        #if DEBUG
+        session == "codex:8" && !demoOpened.contains(session) ? Self.demoArgument("-demoClosed") : nil
+        #else
+        nil
+        #endif
     }
 
     private static func demoPrompt(_ session: String) -> MobilePromptState? {

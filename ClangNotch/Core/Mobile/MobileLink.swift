@@ -255,6 +255,7 @@ final class MobileLink: ObservableObject {
                 page.question = pendingQuestion(asked.session)?.question
                 page.prompt = reading?.state
                 page.queue = reading?.queue
+                page.closed = reading == nil ? await MobilePrompts.shared.closed(asked.session)?.rawValue : nil
             }
             for paths in page.items.compactMap(\.images) { listedImages[asked.session, default: []].formUnion(paths) }
             for paths in page.items.compactMap(\.videos) { listedVideos[asked.session, default: []].formUnion(paths) }
@@ -350,6 +351,11 @@ final class MobileLink: ObservableObject {
             guard MobileLauncher.shared.isOn else { return .status(404) }
             guard let asked = try? JSONDecoder().decode(MobileLaunchRequest.self, from: request.body) else { return .status(400) }
             return Self.reply(await MobileLauncher.shared.launch(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("POST", "/session/open"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileOpenSessionRequest.self, from: request.body) else { return .status(400) }
+            return Self.reply(await MobilePrompts.shared.open(asked.session), ifNoneMatch: nil)
         case ("POST", "/session/stop"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)

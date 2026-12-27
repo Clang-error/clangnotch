@@ -331,6 +331,22 @@ struct MobileTranscript: Codable, Equatable {
     var prompt: MobilePromptState?
     /// On the newest page: what waits for the agent's running step to end. nil from an older Mac.
     var queue: MobileQueue?
+    /// On the newest page: a `Closed`, where only that keeps messages out and `POST /session/open`
+    /// changes it. nil from an older Mac.
+    var closed: String?
+
+    enum Closed: String {
+        /// The app the conversation belongs to doesn't run.
+        case app
+        /// It runs, with the conversation not opened in it.
+        case conversation
+    }
+}
+
+/// `POST /session/open`: the conversation in its app on the Mac. Answered with a
+/// `MobilePromptReply` once a message can go in.
+struct MobileOpenSessionRequest: Codable {
+    var session: String
 }
 
 /// The agent's own queue, whoever put the messages there.

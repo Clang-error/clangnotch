@@ -17,6 +17,9 @@ enum SessionAppResolver {
             .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
     }
 
+    /// Whether any Codex has the thread open.
+    static func isOpenInCodex(_ file: URL) -> Bool { !codexOwners(of: file).isEmpty }
+
     /// Whether the Codex app has the thread open: its server alone holds the rollout, and is the
     /// one that sends what is queued for it.
     static func codexAppHolds(_ file: URL) -> Bool {

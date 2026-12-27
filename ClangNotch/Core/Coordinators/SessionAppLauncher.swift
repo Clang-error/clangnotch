@@ -169,6 +169,18 @@ enum SessionAppLauncher {
         debugLog("[SessionApp] No application to open for \(destination.label)")
     }
 
+    static func isRunning(_ destination: SessionAppDestination) -> Bool {
+        destination.bundleIdentifiers.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
+    }
+
+    /// In that app and no other that claims the link, started when it doesn't run.
+    static func open(_ link: URL, in destination: SessionAppDestination) async -> Bool {
+        guard let app = destination.bundleIdentifiers.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first else { return false }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        return (try? await NSWorkspace.shared.open([link], withApplicationAt: app, configuration: configuration)) != nil
+    }
+
     private static func activate(_ identifier: String, launching: Bool = true) -> Bool {
         let workspace = NSWorkspace.shared
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {

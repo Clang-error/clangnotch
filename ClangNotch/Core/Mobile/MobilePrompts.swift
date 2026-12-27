@@ -154,6 +154,36 @@ final class MobilePrompts: ObservableObject {
         return reading
     }
 
+    // MARK: - Closed conversations
+
+    /// Why the Codex app takes no message for one of its own; nil for one it has open, and for
+    /// every other session.
+    func closed(_ id: String) async -> MobileTranscript.Closed? { await closedInCodexApp(id)?.why }
+
+    private func closedInCodexApp(_ id: String) async -> (thread: String, transcript: URL, why: MobileTranscript.Closed)? {
+        guard case .codexApp(let thread, let transcript) = await route(id) else { return nil }
+        let isClosed = await Task.detached(priority: .userInitiated) {
+            CodexSession.fromRollout(transcript).map { SessionAppDestination.codex(originator: $0.originator, source: $0.source) } == .codex
+                && !SessionAppResolver.isOpenInCodex(transcript)
+        }.value
+        guard isClosed else { return nil }
+        return (thread, transcript, SessionAppLauncher.isRunning(.codex) ? .conversation : .app)
+    }
+
+    /// The app comes to the front by itself, asked not to or not.
+    func open(_ id: String) async -> MobilePromptReply {
+        guard let (thread, transcript, _) = await closedInCodexApp(id), let link = SessionAppLauncher.codexLink(thread: thread) else {
+            return .init(.refused, .unavailable)
+        }
+        guard await SessionAppLauncher.open(link, in: .codex) else { return .init(.refused, .unavailable) }
+        // An app that has to start first takes its time.
+        for _ in 0..<50 {
+            if await Task.detached(priority: .userInitiated, operation: { SessionAppResolver.codexAppHolds(transcript) }).value { return .init(.sent) }
+            try? await Task.sleep(for: .seconds(0.5))
+        }
+        return .init(.unknown)
+    }
+
     func submit(_ request: MobilePromptRequest, from device: UUID) async -> MobilePromptReply {
         guard isOn else { return .init(.refused, .unavailable) }
         return await ledger.submit(request, from: device) {
