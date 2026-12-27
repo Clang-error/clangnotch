@@ -228,23 +228,32 @@ private struct EntrySymbol: View {
     }
 }
 
-private struct SessionEntries: Identifiable {
-    /// `HistoryEntry.session`
+/// 세션별 in one flat list: a lazy stack guesses its length from the lines it has drawn, and far
+/// off where they come in groups.
+private struct SessionLine: Identifiable {
     let id: String
-    var entries: [HistoryEntry]
+    let entry: HistoryEntry
+    /// How many entries the session has, on its heading alone.
+    var heads: Int?
+    var first = false
+    var last = false
 
     /// The session something happened in last first.
-    static func of(_ entries: [HistoryEntry]) -> [SessionEntries] {
-        var groups: [SessionEntries] = [], places: [String: Int] = [:]
+    static func of(_ entries: [HistoryEntry]) -> [SessionLine] {
+        var groups: [[HistoryEntry]] = [], places: [String: Int] = [:]
         for entry in entries {
             if let index = places[entry.session] {
-                groups[index].entries.append(entry)
+                groups[index].append(entry)
             } else {
                 places[entry.session] = groups.count
-                groups.append(SessionEntries(id: entry.session, entries: [entry]))
+                groups.append([entry])
             }
         }
-        return groups
+        return groups.flatMap { group in
+            [SessionLine(id: "heading " + group[0].session, entry: group[0], heads: group.count)] + group.enumerated().map { index, entry in
+                SessionLine(id: entry.id, entry: entry, first: index == 0, last: index == group.count - 1)
+            }
+        }
     }
 }
 
@@ -477,27 +486,26 @@ struct HistoryPage: View {
                 .padding(40)
                 .tile(cornerRadius: Self.radius)
         } else if order == .time {
-            LazyVStack(spacing: 0) { rows(entries, named: true) }
-                .padding(.horizontal, wide ? 19 : 14)
-                .tile(cornerRadius: Self.radius)
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    HistoryRow(link: link, entry: entry, place: place(entry), wide: wide,
+                               first: entry.id == entries.first?.id, last: entry.id == entries.last?.id)
+                }
+            }
+            .padding(.horizontal, wide ? 19 : 14)
+            .tile(cornerRadius: Self.radius)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(SessionEntries.of(entries)) { session in
-                    VStack(alignment: .leading, spacing: 0) {
-                        HistoryHeading(title: place(session.entries[0]), count: session.entries.count).padding(.top, 8)
-                        VStack(spacing: 0) { rows(session.entries, named: false) }
+                ForEach(SessionLine.of(entries)) { line in
+                    if let count = line.heads {
+                        HistoryHeading(title: place(line.entry), count: count).padding(.top, 8)
+                    } else {
+                        HistoryRow(link: link, entry: line.entry, place: nil, wide: wide, first: line.first, last: line.last)
                             .padding(.horizontal, wide ? 19 : 14)
-                            .tile(cornerRadius: Self.radius)
+                            .tileRow(cornerRadius: Self.radius, first: line.first, last: line.last)
                     }
                 }
             }
-        }
-    }
-
-    private func rows(_ entries: [HistoryEntry], named: Bool) -> some View {
-        ForEach(entries) { entry in
-            HistoryRow(link: link, entry: entry, place: named ? place(entry) : nil, wide: wide,
-                       first: entry.id == entries.first?.id, last: entry.id == entries.last?.id)
         }
     }
 

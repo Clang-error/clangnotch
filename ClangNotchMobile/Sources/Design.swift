@@ -36,6 +36,12 @@ extension View {
         modifier(Tile(cornerRadius: cornerRadius))
     }
 
+    /// One row's part of a tile, for a lazy stack: it guesses the height of what is off screen from
+    /// the rest, so a whole tile in one piece, much taller than another, throws the scrolling off.
+    func tileRow(cornerRadius: CGFloat = 20, first: Bool, last: Bool) -> some View {
+        modifier(Tile(cornerRadius: cornerRadius, first: first, last: last))
+    }
+
     /// The tab's scroll page: the wash behind it, capped generously for iPad landscape while
     /// keeping comfortable reading margins on large screens.
     func tabPage() -> some View {
@@ -61,14 +67,25 @@ private struct TabPage: ViewModifier {
 
 private struct Tile: ViewModifier {
     let cornerRadius: CGFloat
+    var first = true
+    var last = true
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dark = scheme == .dark
         content
-            .background(shape.fill(dark ? Color(red: 0.06, green: 0.09, blue: 0.25).opacity(0.62) : Color.white.opacity(0.66)))
-            .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.09) : Color.white.opacity(0.85), lineWidth: 1))
+            .background { cut(shape.fill(dark ? Color(red: 0.06, green: 0.09, blue: 0.25).opacity(0.62) : Color.white.opacity(0.66))) }
+            .overlay { cut(shape.strokeBorder(dark ? Color.white.opacity(0.09) : Color.white.opacity(0.85), lineWidth: 1)) }
+    }
+
+    /// Where the tile goes on, its corners and edge lie past the row.
+    private func cut(_ shape: some View) -> some View {
+        shape
+            .padding(.top, first ? 0 : -cornerRadius)
+            .padding(.bottom, last ? 0 : -cornerRadius)
+            .clipShape(Rectangle())
+            .allowsHitTesting(false)
     }
 }
 
