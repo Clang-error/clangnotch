@@ -281,7 +281,8 @@ final class MobilePrompts: ObservableObject {
         guard let finish = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id }),
               let path = finish.transcript else {
             // Claude's file is named after its conversation; the others are asked for by their id.
-            return MobileAgentControl.shared.transcript(ofOpen: id).map { ($0.deletingPathExtension().lastPathComponent, $0) }
+            let file = MobileAgentControl.shared.transcript(ofOpen: id) ?? MobileLink.shared.archivedTranscript(id)
+            return file.map { ($0.deletingPathExtension().lastPathComponent, $0) }
         }
         return (finish.conversationId, URL(fileURLWithPath: path))
     }

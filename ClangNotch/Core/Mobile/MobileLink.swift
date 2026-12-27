@@ -594,7 +594,7 @@ final class MobileLink: ObservableObject {
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }
         guard let file = AgentActivityLog.shared.finishes.first(where: { $0.sessionKey == id })?.transcript.map({ URL(fileURLWithPath: $0) })
-                ?? MobileAgentControl.shared.transcript(ofOpen: id) ?? MobilePrompts.shared.waitingTranscript(id) ?? archived[id]?.file else { return nil }
+                ?? MobileAgentControl.shared.transcript(ofOpen: id) ?? MobilePrompts.shared.waitingTranscript(id) ?? archivedTranscript(id) else { return nil }
         switch agent {
         case "claude" where settings.showSourceClaudeCode: return .claude(file)
         case "codex" where settings.showSourceCodex: return .codex(file)
@@ -894,6 +894,8 @@ final class MobileLink: ObservableObject {
 
     /// By `MobileSession.id`.
     private var archived: [String: SessionArchive.Entry] = [:]
+
+    func archivedTranscript(_ id: String) -> URL? { archived[id]?.file }
 
     private func loadArchive() async {
         let settings = AppSettings.shared
