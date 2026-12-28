@@ -24,9 +24,23 @@ struct CodexActivityScanChecks {
 
     static func scan(_ name: String, _ lines: [String], recentAfter threshold: Date) -> (Date?, TimeInterval) {
         let file = folder.appendingPathComponent(name + ".jsonl")
-        FileManager.default.createFile(atPath: file.path, contents: Data((lines.joined(separator: "\n") + "\n").utf8))
-        let handle = try! FileHandle(forReadingFrom: file)
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        let handle = try! FileHandle(forUpdating: file)
         defer { try? handle.close(); try? FileManager.default.removeItem(at: file) }
+        for line in lines {
+            let bytes = line.utf8
+            if bytes.count > CodexActivityScan.fullLineLimit {
+                // 긴 줄은 앞부분과 줄 경계만 읽으므로 반복 문자는 희소 파일의 빈 구간으로 대신한다.
+                let tail = bytes.suffix(3) // "}}
+                let end = try! handle.offset() + UInt64(bytes.count)
+                try! handle.write(contentsOf: Data(bytes.prefix(CodexActivityScan.headSize)))
+                try! handle.seek(toOffset: end - UInt64(tail.count))
+                try! handle.write(contentsOf: Data(tail))
+            } else {
+                try! handle.write(contentsOf: Data(bytes))
+            }
+            try! handle.write(contentsOf: Data([0x0A]))
+        }
         let size = handle.seekToEndOfFile()
         let began = Date()
         let result = CodexActivityScan.latestActivity(in: handle, fileSize: size, recentAfter: threshold)
@@ -66,7 +80,7 @@ struct CodexActivityScanChecks {
         check(same(date, old), "with nothing recent, the latest older activity is the answer")
 
         // Work only at the very start, then 100 MB of lines that don't count: past the budget.
-        let filler = (0..<100).map { _ in settings(old, padding: 1024 * 1024) }
+        let filler = Array(repeating: settings(old, padding: 1024 * 1024), count: 100)
         (date, seconds) = scan("long-quiet", [meta, work(recent)] + filler, recentAfter: threshold)
         check(date == nil, "work further back than the budget isn't searched for")
         check(seconds < 1, "a 100 MB quiet tail stops at the budget in under a second (took \(seconds) s)")
