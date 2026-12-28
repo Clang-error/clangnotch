@@ -466,8 +466,9 @@ final class MobilePrompts: ObservableObject {
             }
             return reading
         case .codexApp(let thread, let transcript):
-            guard SessionAppResolver.codexAppHolds(transcript), let state = CodexDaemonIPC.threadState(thread, rollout: transcript),
-                  let waiting = CodexDaemonIPC.waiting(thread) else { return nil }
+            guard SessionAppResolver.codexAppHolds(transcript), let server = CodexAppServer.shared.socket(),
+                  let state = CodexDaemonIPC.threadState(thread, rollout: transcript, socketPath: server),
+                  let waiting = CodexDaemonIPC.waiting(thread, socketPath: server) else { return nil }
             var reading = Reading(state: .init(target: target("codex", thread, state.lastTurn ?? "", secret: secret)), queue: queue(waiting))
             if state.activity == .stopped {
                 reading.state = blocked(.stopped)
@@ -592,14 +593,14 @@ final class MobilePrompts: ObservableObject {
                 return reply(CodexDaemonIPC.change(item, of: thread, to: text))
             }
         case .codexApp(let thread, let transcript):
-            guard request.items.count == 1, SessionAppResolver.codexAppHolds(transcript) else { return .init(.refused, .unavailable) }
+            guard request.items.count == 1, SessionAppResolver.codexAppHolds(transcript), let server = CodexAppServer.shared.socket() else { return .init(.refused, .unavailable) }
             switch action {
             case .now, .dismiss: return .init(.refused, .unavailable)
-            case .cancel: return reply(CodexDaemonIPC.cancel(item, of: thread, inApp: true))
+            case .cancel: return reply(CodexDaemonIPC.cancel(item, of: thread, inApp: true, socketPath: server))
             case .edit:
                 let text = PromptText.prepared(request.text ?? "")
                 if let refusal = PromptText.refusal(text) { return .init(.refused, refusal) }
-                return reply(CodexDaemonIPC.change(item, of: thread, to: text, inApp: true))
+                return reply(CodexDaemonIPC.change(item, of: thread, to: text, inApp: true, socketPath: server))
             }
         case .geminiCLI, .geminiApp, .geminiClosed:
             return .init(.refused, .unavailable)
@@ -678,8 +679,8 @@ final class MobilePrompts: ObservableObject {
                              : now?.activity == .working ? .working : .changed)
             }
         case .codexApp(let thread, let transcript):
-            guard delivery != .now, SessionAppResolver.codexAppHolds(transcript) else { return .init(.refused, .unavailable) }
-            guard let state = CodexDaemonIPC.threadState(thread, rollout: transcript) else { return .init(.refused, .unavailable) }
+            guard delivery != .now, SessionAppResolver.codexAppHolds(transcript), let server = CodexAppServer.shared.socket(),
+                  let state = CodexDaemonIPC.threadState(thread, rollout: transcript, socketPath: server) else { return .init(.refused, .unavailable) }
             guard state.activity != .stopped else { return .init(.refused, .stopped) }
             if delivery == nil {
                 guard target("codex", thread, state.lastTurn ?? "", secret: secret) == request.target else { return .init(.refused, .changed) }
@@ -687,7 +688,8 @@ final class MobilePrompts: ObservableObject {
             } else {
                 guard target("codex queue", thread, secret: secret) == session(of: request.target) else { return .init(.refused, .changed) }
             }
-            return reply(CodexDaemonIPC.enqueueInApp(thread, rollout: transcript, text: text, photos: photos, messageId: request.requestID))
+            return reply(CodexDaemonIPC.enqueueInApp(thread, rollout: transcript, text: text, photos: photos, messageId: request.requestID,
+                                                       socketPath: server))
         case .geminiCLI(let conversation, let transcript, let terminal, _):
             return type(text, photos: photos, into: terminal, of: conversation, transcript: transcript, delivery: delivery,
                         target: delivery == nil ? request.target : session(of: request.target), secret: secret)

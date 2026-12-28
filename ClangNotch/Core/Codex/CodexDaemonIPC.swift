@@ -3,8 +3,8 @@ import Foundation
 /// The shared `codex app-server` daemon's control socket: a second client that joins a thread
 /// gets its pending requests again and may answer them (tried live, CLI 0.167 on daemon 0.163).
 /// JSON-RPC in WebSocket text frames over the Unix socket, no auth; experimental API. The Codex
-/// app's server holds the app's own threads (`inApp`); from here those can be read, and queued for:
-/// both servers share one queue, and the app's sends from it.
+/// app's server holds the app's own threads (`inApp`); another server (`CodexAppServer`) can read those
+/// and queue for them: all servers share one queue, and the app's sends from it.
 enum CodexDaemonIPC {
     /// `labels` are the picked option labels in question order. Blocks; call off the main thread.
     static func answerQuestion(threadId: String, callId: String, labels: [String],

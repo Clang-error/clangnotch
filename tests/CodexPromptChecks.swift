@@ -96,6 +96,7 @@ final class FakeDaemon: @unchecked Sendable {
 @main
 struct CodexPromptChecks {
     static func main() {
+        DisclaimedLaunch.execIfRequested()
         let daemon = FakeDaemon()
         func turn(_ id: String, _ message: String) -> [String: Any] { ["id": id, "items": [["type": "userMessage", "clientId": message]]] }
         func reset(_ change: ([String: Any]) -> [String: Any] = { $0 }) {
@@ -219,6 +220,34 @@ struct CodexPromptChecks {
         expect(CodexDaemonIPC.threadState("t", rollout: rollout, socketPath: path) == nil && add() == .refused && daemon.queue.count == 2, "The server's own: not the app's")
         unlink(daemon.path)
         try? FileManager.default.removeItem(at: rollout)
+        ownServer()
         print("CodexPromptChecks: all passed")
+    }
+
+    /// `nc` stands in for the Codex that is told where to listen.
+    static func ownServer() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cn own \(getpid())")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let codex = folder.appendingPathComponent("codex"), path = folder.appendingPathComponent("s").path
+        let starts = folder.appendingPathComponent("starts").path
+        func isServing(_ wanted: Bool) -> Bool {
+            for _ in 0..<50 where CodexAppIPC.isServing(socketPath: path) != wanted { usleep(100_000) }
+            return CodexAppIPC.isServing(socketPath: path) == wanted
+        }
+        func count() -> Int { ((try? String(contentsOfFile: starts, encoding: .utf8)) ?? "").count }
+
+        precondition(CodexAppServer(codex: codex, path: path).socket() == nil, "No Codex to start")
+        try! "#!/bin/sh\nprintf x >> '\(starts)'\nrm -f '\(path)'\n[ \"$1 $2 $3\" = 'app-server --listen unix://\(path)' ] && exec /usr/bin/nc -lkU '\(path)'\n"
+            .write(to: codex, atomically: true, encoding: .utf8)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
+        let server = CodexAppServer(codex: codex, path: path)
+        precondition(server.socket() == path && server.socket() == path && count() == 1, "Started once")
+        server.stop()
+        precondition(isServing(false), "Ends with its lifeline")
+        precondition(server.socket() == path && count() == 2, "Started again")
+        server.stop()
+        let brief = CodexAppServer(codex: codex, path: path, idleLimit: 1)
+        precondition(isServing(false) && brief.socket() == path && isServing(false), "Ends unused")
     }
 }
