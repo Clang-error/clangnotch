@@ -37,7 +37,30 @@
 - Claude Code(CLI, 데스크톱 앱, VS Code), Codex(CLI, 데스크톱 앱), Gemini(Antigravity CLI, 앱) 지원. 에이전트가 원래 남기는 세션 파일을 그대로 읽어 따로 설정할 필요 없음
 - 닫힌 노치에 실행 중인 도구가 보이고, 답변이 끝나거나 사용자 응답을 기다리면 드롭다운이 내려옴
 - 5시간, 주간 한도와 날짜별 토큰, SSH 호스트 세션까지 지원
-- ClangNotch Mobile(베타)로 아이폰, 아이패드에서도 메시지 보내기, 질문 답하기, 명령 승인
+
+## 아이폰과 아이패드
+
+맥 앞에 없어도 아이폰이나 아이패드에서 에이전트에게 답하고 일을 맡길 수 있습니다.
+
+<p align="center">
+  <img src="assets/mobile/ko-8-answer-1224.webp" width="30%" alt="대화에서 에이전트의 질문에 선택지를 골라 답하기">
+  <img src="assets/mobile/ko-9-approval-1224.webp" width="30%" alt="실행 전에 막은 명령: 전체 명령 확인과 차단, 허용 버튼">
+  <img src="assets/mobile/ko-7-conversation-1224.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 도구 호출, 메시지 입력">
+</p>
+
+- **질문과 승인:** 에이전트 질문에 선택지를 골라 답하고, 승인이 필요한 명령을 허용하거나 거부합니다. 위험한 명령은 내용을 끝까지 확인한 뒤 Face ID로 승인합니다.
+- **메시지와 새 세션:** Claude Code, Codex, Gemini 대화를 읽고 메시지를 보내고 사진도 첨부할 수 있습니다. 새 세션도 시작할 수 있으며, Gemini 새 세션은 아이폰 앱 1.0.2부터 지원합니다.
+- **한도와 진행 상황:** 다이내믹 아일랜드와 잠금 화면에 에이전트별 한도, 작업 시간, 답을 기다리는 질문 수를 보여 줍니다.
+- **맥 상태:** CPU, 메모리, 배터리, 앱별 데이터 사용량을 확인할 수 있습니다. CPU와 메모리는 아이폰 앱 1.0.2부터 표시됩니다.
+
+<p align="center">
+  <img src="assets/mobile/ko-6-island-1224.webp" width="44%" alt="다이내믹 아일랜드와 잠금 화면: 한도, 작업 시간, 답 대기">
+  <img src="assets/mobile/ko-ipad-split-1224.webp" width="44%" alt="아이패드 미니 가로 화면: 대화 3개 분할 화면">
+</p>
+
+맥과는 Tailscale로 연결하며, QR 코드만 스캔하면 됩니다. 메시지, 승인, 새 세션 기능은 맥 앱 설정 → 모바일에서 켜야 합니다. 맥에 ClangNotch 2.3.0 이상이 필요합니다.
+
+[App Store에서 받기](https://apps.apple.com/app/id6842360554) · [아이폰 앱 자세히](MOBILE.ko.md) · [개인정보 처리방침](PRIVACY.ko.md)
 
 ## 노치의 다른 기능
 
@@ -145,23 +168,6 @@
 - 개발자 환경에서 에이전트가 실제로 실행한 명령과 파일 작업 297,145건 중 경고가 뜬 건 0.4%. 대부분 `sudo`나 설정 파일 수정처럼 실제로 주의할 만한 작업이었고, 절반은 이 앱을 개발하며 생긴 것으로 일반적인 사용에서는 경고가 드묾.
 
 </details>
-
-## ClangNotch Mobile (베타)
-
-맥의 세션, 한도, 토큰을 아이폰과 아이패드에서 확인합니다. Tailscale을 통해 QR 코드로 연결하면 세션을 열어 대화를 읽고, 질문에 답하거나 사진과 함께 메시지를 보낼 수 있습니다. 맥으로 돌아가지 않아도 새 세션을 시작하고 명령을 승인하거나 거부할 수 있으며, 프로세서와 메모리 상태도 확인할 수 있습니다. 맥에 ClangNotch 2.0.2 이상(대화 보기는 2.1.0 이상, 메시지, 승인, 새 세션, 맥 상태는 2.3.0 이상)이 필요합니다.
-
-<p align="center">
-  <img src="assets/mobile/ko-1-overview-1224.webp" width="30%" alt="세션 탭: 에이전트 한도, 확인 필요, 작업 중인 세션">
-  <img src="assets/mobile/ko-3-stats-1224.webp" width="30%" alt="통계 탭: 오늘 요약, 토큰 사용 추이, 에이전트별 비중">
-  <img src="assets/mobile/ko-7-conversation-1224.webp" width="30%" alt="세션 대화: 프롬프트, 답변, 도구 호출, 메시지 입력">
-</p>
-
-<p align="center">
-  <img src="assets/mobile/ko-ipad-sessions-1224.webp" width="47%" alt="아이패드 미니 가로 화면: 세션, 한도, 작업 중인 에이전트">
-  <img src="assets/mobile/ko-ipad-stats-1224.webp" width="47%" alt="아이패드 미니 가로 화면: 오늘 요약, 토큰 추이, 에이전트별 비중, 활동 히트맵">
-</p>
-
-[TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z) · [아이폰 앱 자세히](MOBILE.ko.md) · [개인정보 처리방침](PRIVACY.ko.md)
 
 ## 설치
 

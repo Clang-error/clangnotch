@@ -41,7 +41,30 @@
 - 支持 Claude Code（CLI、桌面客户端、VS Code）、Codex（CLI、桌面客户端）和 Gemini（Antigravity CLI 及应用）。直接读取它们本地已生成的会话文件，开箱即用，无需配置
 - 刘海收起时显示当前运行的工具，回复完成或 Agent 等待你回应时会滑出下拉卡片
 - 查看 5 小时和每周额度、每日 Token 用量以及 SSH 远程主机上的会话
-- 搭配 ClangNotch Mobile（测试版），在 iPhone 和 iPad 上也能使用：发送消息、回答问题、审批命令
+
+## iPhone 与 iPad
+
+即使不在 Mac 旁，也能在 iPhone 或 iPad 上回复 Agent 并安排任务。
+
+<p align="center">
+  <img src="assets/mobile/en-8-answer-1224.webp" width="30%" alt="在对话中选择选项回答 Agent 的提问">
+  <img src="assets/mobile/en-9-approval-1224.webp" width="30%" alt="执行前被拦截的命令：显示完整命令以及拦截和允许按钮">
+  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="会话对话界面：提示词、回复、工具调用与消息输入框">
+</p>
+
+- **问题与审批：** 选择选项回答 Agent 的问题，允许或拒绝需要审批的命令。危险命令需要先阅读至末尾，再通过 Face ID 批准。
+- **消息与新会话：** 查看 Claude Code、Codex 和 Gemini 的对话，发送消息并附上照片。也可以发起新会话；新建 Gemini 会话需要 iPhone 应用 1.0.2 或更高版本。
+- **额度与进度：** 灵动岛和锁屏界面会显示各 Agent 的额度、已运行时间，以及等待回复的问题数量。
+- **Mac 状态：** 查看 CPU、内存、电量和分应用流量统计。查看 CPU 和内存需要 iPhone 应用 1.0.2 或更高版本。
+
+<p align="center">
+  <img src="assets/mobile/en-6-island-1224.webp" width="44%" alt="灵动岛与锁屏界面：额度、运行时间与待回复问题">
+  <img src="assets/mobile/en-ipad-split-1224.webp" width="44%" alt="iPad mini 横屏：分屏同时显示三个对话">
+</p>
+
+通过 Tailscale 连接 Mac，只需扫描二维码即可。消息、审批和新会话功能需在 Mac 应用的 Settings → Mobile 中开启。Mac 端需要 ClangNotch 2.3.0 或更高版本。
+
+[在 App Store 下载](https://apps.apple.com/app/id6842360554) · [了解 iPhone 应用详情](MOBILE.md) · [隐私政策](PRIVACY.md)
 
 ## 刘海里的更多功能
 
@@ -151,23 +174,6 @@ Mac 电量分别降至 20% 和 10% 时，也会以同样方式弹出低电量下
 - 日常开发场景：在开发者本人环境的 297,145 次真实工具调用中，仅 0.4% 触发了告警。其中大多数都值得留意（如 `sudo` 或修改配置文件），其中一半是在开发 ClangNotch 的过程中触发的。日常使用时很少触发告警。
 
 </details>
-
-## ClangNotch Mobile（测试版）
-
-通过 Tailscale 扫码配对，在 iPhone 和 iPad 上随时查看 Mac 上的会话、额度和 Token 用量。点开会话即可查看对话内容、回答问题，或发送带照片的消息。无需回到 Mac 前即可新建会话、批准或拒绝命令，以及查看 Mac 的处理器和内存状态。Mac 端需安装 ClangNotch 2.0.2 及以上版本（查看对话记录需 2.1.0 及以上，发送消息、命令审批、新建会话和查看 Mac 状态需 2.3.0 及以上）。
-
-<p align="center">
-  <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="会话页：三个 Agent 的额度、待确认与进行中的会话">
-  <img src="assets/mobile/en-3-stats-1224.webp" width="30%" alt="统计页：今日概览、Token 趋势与 Agent 占比">
-  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="会话详情页：提示词、回复、折叠的工具调用与消息输入框">
-</p>
-
-<p align="center">
-  <img src="assets/mobile/en-ipad-sessions-1224.webp" width="47%" alt="iPad mini 横屏：会话、额度与进行中的 Agent">
-  <img src="assets/mobile/en-ipad-stats-1224.webp" width="47%" alt="iPad mini 横屏：今日概览、Token 趋势、Agent 占比与活跃热力图">
-</p>
-
-[加入 TestFlight 测试](https://testflight.apple.com/join/sAyxH86z) · [了解 iPhone 端详情](MOBILE.md) · [隐私政策](PRIVACY.md)
 
 ## 安装
 

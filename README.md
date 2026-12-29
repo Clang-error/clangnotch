@@ -37,7 +37,30 @@
 - Works with Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app). It reads the session files they already write, so there's nothing to set up
 - The closed notch shows the running tool, and a dropdown comes down when a reply finishes or an agent is waiting on you
 - 5-hour and weekly limits, daily token usage, and sessions on SSH hosts
-- On your iPhone and iPad too, with ClangNotch Mobile (beta): send messages, answer questions, approve commands
+
+## iPhone and iPad
+
+Answer your agents and give them work from your iPhone or iPad, even when you're away from the Mac.
+
+<p align="center">
+  <img src="assets/mobile/en-8-answer-1224.webp" width="30%" alt="Answering an agent's question by picking an option in the conversation">
+  <img src="assets/mobile/en-9-approval-1224.webp" width="30%" alt="A command stopped before it ran: the full command with Block and Allow">
+  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="A session's conversation: prompts, answers, tool calls and the message box">
+</p>
+
+- **Questions and approvals:** Pick an answer to an agent's question, and allow or deny commands that need approval. To approve a risky command, read it to the end and confirm with Face ID.
+- **Messages and new sessions:** Read Claude Code, Codex and Gemini conversations, send messages and attach photos. You can also start new sessions; new Gemini sessions need version 1.0.2 of the iPhone app.
+- **Limits and progress:** The Dynamic Island and Lock Screen show each agent's limits, how long it has been working, and how many questions are waiting.
+- **Mac status:** Check CPU, memory, battery and per-app data usage. CPU and memory need version 1.0.2 of the iPhone app.
+
+<p align="center">
+  <img src="assets/mobile/en-6-island-1224.webp" width="44%" alt="Dynamic Island and Lock Screen: limits, working time, waiting questions">
+  <img src="assets/mobile/en-ipad-split-1224.webp" width="44%" alt="iPad mini in landscape: three conversations in split view">
+</p>
+
+It connects to the Mac over Tailscale; just scan a QR code. Turn on messages, approvals and new sessions in the Mac app under Settings → Mobile. Requires ClangNotch 2.3.0 or later on the Mac.
+
+[Download on the App Store](https://apps.apple.com/app/id6842360554) · [More about the iPhone app](MOBILE.md) · [Privacy policy](PRIVACY.md)
 
 ## More in the notch
 
@@ -147,23 +170,6 @@ This is not a sandbox. ClangNotch runs with the same user permissions as the age
 - Everyday work: 0.4% of 297,145 real tool calls in the developer's environment raised an alert. Most were things worth a look, such as `sudo` or an edit to a settings file, and half came from developing this app. In ordinary use alerts are rare.
 
 </details>
-
-## ClangNotch Mobile (beta)
-
-Your Mac's sessions, limits, and token usage on your iPhone and iPad, paired via QR code over Tailscale. Open a session to read its conversation, answer its questions, or send it a message with photos. Start a new session, approve or deny commands, and check your Mac's processor and memory without going back to it. Requires ClangNotch 2.0.2 or later on your Mac (2.1.0 for conversations, 2.3.0 for messages, approvals, new sessions and the Mac's status).
-
-<p align="center">
-  <img src="assets/mobile/en-1-overview-1224.webp" width="30%" alt="Sessions tab: limits, needs-you card, and active sessions">
-  <img src="assets/mobile/en-3-stats-1224.webp" width="30%" alt="Stats tab: daily summary, token trend, and agent share">
-  <img src="assets/mobile/en-7-conversation-1224.webp" width="30%" alt="A session's conversation: prompts, replies, folded tools, and message box">
-</p>
-
-<p align="center">
-  <img src="assets/mobile/en-ipad-sessions-1224.webp" width="47%" alt="iPad mini: sessions, limits, and active agents in landscape">
-  <img src="assets/mobile/en-ipad-stats-1224.webp" width="47%" alt="iPad mini: daily summary, token trend, agent share, and activity heatmap">
-</p>
-
-[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z) · [More about the iPhone app](MOBILE.md) · [Privacy Policy](PRIVACY.md)
 
 ## Install
 
