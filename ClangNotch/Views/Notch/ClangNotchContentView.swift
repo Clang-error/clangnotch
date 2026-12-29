@@ -3998,7 +3998,13 @@ struct ClangNotchContentView: View, DropdownStage {
         case .gemini:
             geminiStates[turn.sessionId]?.pendingInputRequest != nil
         }
-        if let chatItem = chatQuestionCenter.evaluate(turn: turn, agent: source.agent, hasExistingHookQuestion: hasHook) {
+        let isWorkingAgain: Bool = switch source {
+        case .claude: claudeStates[turn.sessionId]?.isActive == true
+        case .codex: codexStates[turn.sessionId]?.isActive == true
+        case .gemini: geminiStates[turn.sessionId]?.isActive == true
+        }
+        if let chatItem = chatQuestionCenter.evaluate(turn: turn, agent: source.agent, hasExistingHookQuestion: hasHook,
+                                                      isWorkingAgain: isWorkingAgain) {
             if !HiddenSessions.contains(turn.sessionId) {
                 NotchSounds.playAttention(for: turn.sessionId)
                 if settings.doneHapticsEnabled, !NotchSounds.isMuted(turn.sessionId) {

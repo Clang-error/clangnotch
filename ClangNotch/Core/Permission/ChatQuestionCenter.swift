@@ -22,11 +22,14 @@ final class ChatQuestionCenter: ObservableObject {
     var notLookedAt: [Item] { items.filter { !lookedAt.contains($0.id) } }
     private var dismissedIDs: Set<String> = []
 
+    /// `isWorkingAgain`: a message queued while the turn ran has already answered it. The session
+    /// never looked idle in between, so `sync` would not be called to drop the question.
     @discardableResult
-    func evaluate(turn: CompletedTurn, agent: PermissionRequestItem.Agent, hasExistingHookQuestion: Bool) -> Item? {
+    func evaluate(turn: CompletedTurn, agent: PermissionRequestItem.Agent, hasExistingHookQuestion: Bool,
+                  isWorkingAgain: Bool) -> Item? {
         items.removeAll { $0.agent == agent && $0.sessionId == turn.sessionId }
         guard AppSettings.shared.detectChatQuestions,
-              !hasExistingHookQuestion,
+              !hasExistingHookQuestion, !isWorkingAgain,
               let detected = ChatQuestionDetector.detect(in: turn.answer, sessionId: turn.sessionId),
               !dismissedIDs.contains(detected.id) else {
             return nil
