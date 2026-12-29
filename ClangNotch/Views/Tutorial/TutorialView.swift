@@ -195,7 +195,7 @@ struct TutorialView: View {
     static var agentsTitle: String { L("새로 바뀐 Agents 탭", "The new Agents tab") }
     static var agentsCaption: String {
         L("확인이 필요한 세션, 작업 중인 세션, 대기 중인 세션을 나눠서 표시. 기록은 달력에서 날짜별로, 사용량은 통계에서 확인.",
-          "Sessions are grouped by what needs you, what's working and what's idle. Look back day by day in History, and see your usage in Statistics.")
+          "Sessions are grouped by what needs you, what's working and what's idle. Look back day by day in History, and see your usage in Stats.")
     }
 
     /// Only in 2.3.0's 새로운 점: a reply from the 완료 드롭다운, and the conversation in the 세션 화면.

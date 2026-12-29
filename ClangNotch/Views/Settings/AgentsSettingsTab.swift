@@ -670,7 +670,7 @@ private struct SessionCardHistoryReset: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L("세션 기록", "Session history"))
-                Text(L("통계의 세션 수와 작업 시간, 기록 탭의 목록.", "Session counts and time at work in Statistics, and the History list."))
+                Text(L("통계의 세션 수와 작업 시간, 기록 탭의 목록.", "Session counts and time at work in Stats, and the History list."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

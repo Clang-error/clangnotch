@@ -73,7 +73,7 @@ enum AgentsTab: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: L("세션", "Sessions")
         case .history: L("기록", "History")
-        case .statistics: L("통계", "Statistics")
+        case .statistics: L("통계", "Stats")
         }
     }
 }
@@ -83,14 +83,16 @@ struct AgentsTabBar: View {
     let pick: (AgentsTab) -> Void
     @Namespace private var line
     @Environment(\.notchSurfaceLook) private var look
+    /// English words run twice as wide as the Korean and Chinese ones.
+    private let isWide = appLanguage == "en"
 
     var body: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: isWide ? 20 : 22) {
             ForEach(AgentsTab.allCases) { tab in
                 let picked = tab == selection
                 Button { pick(tab) } label: {
                     Text(tab.title)
-                        .font(.system(size: 21, weight: .bold))
+                        .font(.system(size: isWide ? 18 : 21, weight: .bold))
                         .foregroundStyle(NotchPalette.ink.opacity(picked ? 1 : 0.5))
                         .frame(height: 36)
                         .overlay(alignment: .bottom) {
