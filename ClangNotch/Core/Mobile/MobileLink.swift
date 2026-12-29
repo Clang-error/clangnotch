@@ -596,6 +596,7 @@ final class MobileLink: ObservableObject {
     /// The file of a session `status()` lists (its open terminals too) or 기록 holds, by its `MobileSession.id`: a path never
     /// comes from the phone. nil for one with no conversation on this Mac (a Claude session over SSH).
     func transcriptSource(_ id: String) -> MobileTranscriptReader.Source? {
+        if DemoMode.isActive { return DemoDriver.shared.transcript(of: id).map { .claude($0) } }
         let settings = AppSettings.shared
         let (agent, rest) = Self.split(id)
         if let listed = listedTranscript(agent, rest, settings) { return listed }
@@ -921,6 +922,7 @@ final class MobileLink: ObservableObject {
     /// Of the sessions `status()` lists and those that finished before. One with no file here
     /// (over SSH) has only its finishes.
     private func events(_ finished: [MobileFinish], only: String? = nil, history: Bool = false) async -> ActivityEvents.Reading {
+        if DemoMode.isActive { return .init(events: DemoRecords.events, since: [:]) }
         var sessions: [ActivityEvents.Session] = [], seen: Set<String> = []
         let listed = status().sessions.map { (id: $0.id, agent: $0.agent, title: $0.title ?? $0.project) }
         for (id, agent, title) in listed + finished.map({ ($0.session, $0.agent, $0.title) }) where seen.insert(id).inserted {
@@ -945,7 +947,7 @@ final class MobileLink: ObservableObject {
     /// 기록 on the notch: what the phone's shows, 30 days of it, newest first.
     func history() async -> (events: [MobileEvent], approvals: [MobileApprovalRecord]) {
         // A demo has no files to read, and this Mac's own would come on camera.
-        if DemoMode.isActive { return (finishes().map(Self.event), []) }
+        if DemoMode.isActive { return (DemoRecords.events, []) }
         return (await events(finishes(), history: true).events, MobileApprovals.shared.isOn ? MobileApprovals.shared.records : [])
     }
 

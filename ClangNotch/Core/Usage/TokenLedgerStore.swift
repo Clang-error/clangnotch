@@ -31,6 +31,7 @@ final class TokenLedgerStore: ObservableObject {
         guard !isReading, Date().timeIntervalSince(lastRead) > Self.refreshGap else { return }
         if DemoMode.isActive {
             days = Self.demoDays()
+            projectTokens = days.mapValues { $0.mapValues { DemoRecords.projects(of: $0) } }
             lastRead = Date()
             return
         }

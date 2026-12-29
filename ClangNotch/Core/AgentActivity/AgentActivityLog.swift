@@ -301,10 +301,10 @@ final class AgentActivityLog: ObservableObject {
                              usage: Usage(tokens: 70_000_000, added: 25_000, removed: 8_000,
                                           models: ["Opus 5.5": 49_000_000, "GPT-6 Luna": 21_000_000]))
         let finished: [(Agent, String, String, String, Double)] = [
-            (.claude, "lumen-web", "Fix flaky checkout test", "The checkout test no longer races the cart fetch.", 4),
-            (.codex, "atlas-cli", "Add --json output", "Every command now takes --json.", 18),
-            (.claude, "orbit-api", "Speed up invoice export", "Export runs in 1.2 s, down from 9 s.", 47),
-            (.codex, "prism-app", "Dark mode for settings", "Settings follow the system appearance.", 95),
+            (.claude, "lumen-web", L("가끔 실패하는 결제 테스트 고치기", "Fix flaky checkout test"), L("결제 테스트가 장바구니 응답을 기다립니다.", "The checkout test no longer races the cart fetch."), 4),
+            (.codex, "atlas-cli", L("--json 출력 추가", "Add --json output"), L("모든 명령에서 --json을 쓸 수 있습니다.", "Every command now takes --json."), 18),
+            (.claude, "orbit-api", L("청구서 내보내기 속도 개선", "Speed up invoice export"), L("내보내기가 9초에서 1.2초로 줄었습니다.", "Export runs in 1.2 s, down from 9 s."), 47),
+            (.codex, "prism-app", L("설정 화면 다크 모드", "Dark mode for settings"), L("설정 화면이 시스템 모양을 따릅니다.", "Settings follow the system appearance."), 95),
         ]
         let finishes = finished.map { agent, folder, title, headline, minutes in
             Finish(agent: agent, sessionId: "demo-finished-\(folder)", title: title, folder: folder, model: nil,

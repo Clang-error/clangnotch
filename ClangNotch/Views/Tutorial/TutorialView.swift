@@ -191,6 +191,27 @@ struct TutorialView: View {
         }
     }
 
+    /// Only in 2.3.0's 새로운 점: the Agents tab in its new look, with 기록 and 통계.
+    static var agentsTitle: String { L("새로 바뀐 Agents 탭", "The new Agents tab") }
+    static var agentsCaption: String {
+        L("확인이 필요한 세션, 작업 중인 세션, 대기 중인 세션을 나눠서 표시. 기록은 달력에서 날짜별로, 사용량은 통계에서 확인.",
+          "Sessions are grouped by what needs you, what's working and what's idle. Look back day by day in History, and see your usage in Statistics.")
+    }
+
+    /// Only in 2.3.0's 새로운 점: a reply from the 완료 드롭다운, and the conversation in the 세션 화면.
+    static var replyTitle: String { L("노치에서 답장", "Reply from the notch") }
+    static var replyCaption: String {
+        L("작업이 끝나면 노치에서 바로 다음 메시지 전송. 세션을 열면 대화와 바뀐 코드도 볼 수 있음.",
+          "When a session is done, send the next message right there. Open the session to see its conversation and the code it changed.")
+    }
+
+    /// Only in 2.3.0's 새로운 점: the 오류로 멈춤 and 같은 파일 드롭다운.
+    static var noticesTitle: String { L("오류와 파일 충돌 알림", "Error and file conflict alerts") }
+    static var noticesCaption: String {
+        L("서버 오류로 멈춘 세션은 노치에서 다시 시도. 두 세션이 같은 파일을 수정해도 알림 표시.",
+          "Try again from the notch when a server error stops a session. You're also told when two sessions edit the same file.")
+    }
+
     /// Only in 2.1.0's 새로운 점: a risky command an agent ran, and whether its reply said so.
     static var securityTitle: String { L("보안 경고", "Security alerts") }
     static var securityCaption: String {

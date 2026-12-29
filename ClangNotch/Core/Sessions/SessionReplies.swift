@@ -24,6 +24,10 @@ final class SessionReplies: ObservableObject {
     private init() {}
 
     func check(_ key: String) async {
+        if DemoMode.isActive {
+            if [.reply, .notices].contains(DemoMode.scene) { ready.insert(key) }
+            return
+        }
         let state = await MobilePrompts.shared.state(key, look: .bridge)?.state
         if state?.target != nil || state?.queue != nil { ready.insert(key) } else { ready.remove(key) }
     }
@@ -40,7 +44,7 @@ final class SessionReplies: ObservableObject {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, phases[key] != .sending else { return false }
         phases[key] = .sending
-        let reply = await MobilePrompts.shared.reply(text, to: key)
+        let reply = DemoMode.isActive ? await demoReply(to: key) : await MobilePrompts.shared.reply(text, to: key)
         guard ["sent", "queued", "merged"].contains(reply.outcome) else {
             phases[key] = .failed(Self.why(reply))
             return false
@@ -52,6 +56,12 @@ final class SessionReplies: ObservableObject {
         phases[key] = nil
         if open == key { open = nil }
         return true
+    }
+
+    private func demoReply(to key: String) async -> MobilePromptReply {
+        try? await Task.sleep(for: .milliseconds(400))
+        DemoDriver.shared.reply(to: key)
+        return MobilePromptReply(.sent)
     }
 
     private static func why(_ reply: MobilePromptReply) -> String {

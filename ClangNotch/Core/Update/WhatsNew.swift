@@ -111,6 +111,9 @@ final class WhatsNew {
 
     static func features(for version: String, after last: String? = nil) -> [Feature] {
         let all: [Feature] = switch version.split(separator: "-").first {
+        case "2.3.0": [Feature(since: "2.3.0", clip: "tutorial-agents", title: TutorialView.agentsTitle, caption: TutorialView.agentsCaption),
+                       Feature(since: "2.3.0", clip: "tutorial-reply", title: TutorialView.replyTitle, caption: TutorialView.replyCaption),
+                       Feature(since: "2.3.0", clip: "tutorial-notices", title: TutorialView.noticesTitle, caption: TutorialView.noticesCaption)]
         case "2.1.0": [Feature(since: "2.1.0-beta.5", clip: "tutorial-security", title: TutorialView.securityTitle, caption: TutorialView.securityCaption),
                        Feature(since: "2.1.0-beta.5", clip: "tutorial-chatq", title: TutorialView.chatQuestionTitle, caption: TutorialView.chatQuestionCaption),
                        Feature(since: "2.1.0-beta.4", clip: "tutorial-redesign", title: TutorialView.redesignTitle, caption: TutorialView.redesignCaption),
