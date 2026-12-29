@@ -2,11 +2,11 @@
   <a href="MOBILE.md">English</a> · 한국어
 </p>
 
-# ClangNotch Mobile (베타)
+# ClangNotch Mobile
 
 ClangNotch의 아이폰, 아이패드 앱입니다. 맥의 Claude Code, Codex, Gemini 세션이 무엇을 하는지, 한도와 토큰을 보여 주고, 자리를 비워도 일을 이어 가게 합니다.
 
-[TestFlight 베타 참여](https://testflight.apple.com/join/sAyxH86z)
+[App Store에서 받기](https://apps.apple.com/app/id6842360554)
 
 맥에 ClangNotch 2.0.2 이상이 필요하고, 맥과 아이폰 모두 [Tailscale](https://tailscale.com)에 연결되어 있어야 합니다. 계정이나 서버 없이 아이폰이 내 Tailscale 네트워크를 통해 맥과 통신합니다.
 

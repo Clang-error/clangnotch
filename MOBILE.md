@@ -2,11 +2,11 @@
   English · <a href="MOBILE.ko.md">한국어</a>
 </p>
 
-# ClangNotch Mobile (beta)
+# ClangNotch Mobile
 
 The iPhone and iPad app for ClangNotch: what your Mac's Claude Code, Codex and Gemini sessions are doing, their limits and your tokens, and a way to keep them moving while you're away.
 
-[Join the TestFlight beta](https://testflight.apple.com/join/sAyxH86z)
+[Download on the App Store](https://apps.apple.com/app/id6842360554)
 
 Needs ClangNotch 2.0.2 or later on the Mac, and [Tailscale](https://tailscale.com) on both the Mac and the iPhone. There is no account and no server: the iPhone talks to your Mac over your own Tailscale network.
 
