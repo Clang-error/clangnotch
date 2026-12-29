@@ -2399,7 +2399,7 @@ struct ClangNotchContentView: View, DropdownStage {
                 DonePeekHeader(agent: done.source.agent,
                                elapsed: done.turn.elapsed,
                                accent: done.failure == nil && done.stop == nil ? NotchPalette.done : Self.shellFailureRed, side: wingSide,
-                               label: done.stop != nil ? L("오류로 멈춤", "Stopped by an error")
+                               label: done.stop != nil ? L("오류로 멈춤", "Error")
                                    : done.failure == nil ? L("완료", "Done") : L("셸 실패", "Shell failed")) {
                     sawSession(done.source, done.turn.sessionId)
                     dismissDoneNotice()
