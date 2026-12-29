@@ -190,7 +190,7 @@ Requires macOS 14.2 or later. On a Mac without a notch, it appears in the same s
 
 Measured on an M5 Pro on battery (release build, one-minute `top` average). Animations use more CPU while the notch is open; closing it brings usage back down.
 
-Animations run on Core Animation layers, session files are read only when they change, and the app uses only system frameworks (14.7 MB download).
+Animations run on Core Animation layers, session files are read only when they change, and the app uses only system frameworks (21.1 MB download).
 
 <details>
 <summary><strong>Permissions and hooks</strong></summary>

@@ -194,7 +194,7 @@ brew install --cask clang-error/tap/clangnotch
 
 在搭载 M5 Pro 的 Mac 上使用电池供电时测得（Release 构建，`top` 一分钟均值）。刘海展开播放动画时 CPU 占用会有所上升，收起后即回落。
 
-动画基于 Core Animation 图层渲染，会话文件仅在发生变更时读取，且应用仅依赖系统框架（下载大小为 14.7 MB）。
+动画基于 Core Animation 图层渲染，会话文件仅在发生变更时读取，且应用仅依赖系统框架（下载大小为 21.1 MB）。
 
 <details>
 <summary><strong>权限与钩子</strong></summary>
