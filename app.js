@@ -83,7 +83,7 @@
     "mob.p2.d": "Read any session's conversation, answer its questions, and send it a message with photos.",
     "mob.p3.t": "Approve from anywhere",
     "mob.p3.d": "Allow or deny commands and held security alerts, with Face ID for risky ones.",
-    "mob.tf": "Join TestFlight beta",
+    "mob.tf": "Download on the App Store",
     "mob.privacy": "Privacy Policy",
     "perf.h": "Light on your Mac",
     "perf.sub": "Built with SwiftUI and Core Animation layers using only macOS system frameworks.",
@@ -116,7 +116,7 @@
     "faq.q4": "Is it free, and how do updates work?",
     "faq.a4": "ClangNotch is free and MIT-licensed. The DMG checks GitHub Releases in the background and installs updates when you click <strong>Restart to Update</strong> (Settings → About). With Homebrew, run <code>brew upgrade --cask clangnotch</code>.",
     "faq.q5": "What data leaves the Mac when using the iPhone app?",
-    "faq.a5": "Sessions, tokens, conversations, and the messages and approvals you send travel directly between your Mac and iPhone over Tailscale with no server in between. The push relay only forwards notification counts and limits to Apple APNs and clears them from memory right away. See the full <a class=\"text-link\" href=\"privacy.html\">Privacy Policy</a>.",
+    "faq.a5": "Sessions, tokens, conversations, and the messages and approvals you send travel directly between your Mac and iPhone over Tailscale with no server in between. The push relay receives only what alerts need, such as the push token, your Mac's name, session counts, and limits. It forwards this data to Apple Push Notification service (APNs) and immediately clears it from memory. See the full <a class=\"text-link\" href=\"privacy.html\">Privacy Policy</a>.",
     "outro.h": "Put your agents in the notch",
     "outro.sub": "Free, open source (MIT), and notarized by Apple. Install with Homebrew or download the DMG.",
     "foot.get": "Install",
@@ -206,7 +206,7 @@
     "mob.p2.d": "세션의 대화를 읽고, 질문에 답하고, 사진과 함께 메시지를 보낼 수 있습니다.",
     "mob.p3.t": "어디서나 승인",
     "mob.p3.d": "승인을 기다리는 명령과 보류된 보안 경고를 허용하거나 거부합니다. 위험한 명령은 Face ID로 확인합니다.",
-    "mob.tf": "TestFlight 베타 참여",
+    "mob.tf": "App Store에서 받기",
     "mob.privacy": "개인정보처리방침",
     "perf.h": "맥에 부담을 주지 않습니다",
     "perf.sub": "macOS 기본 시스템 프레임워크와 Core Animation 레이어만 씁니다.",
@@ -239,7 +239,7 @@
     "faq.q4": "무료인가요? 업데이트는 어떻게 하나요?",
     "faq.a4": "무료 오픈소스(MIT 라이선스)입니다. DMG 버전은 백그라운드에서 새 버전을 받아 두었다가 <strong>재시작해서 업데이트</strong>(설정 → 정보)를 누르면 설치합니다. Homebrew로 설치했다면 <code>brew upgrade --cask clangnotch</code>로 업데이트할 수 있습니다.",
     "faq.q5": "아이폰 앱을 쓰면 맥 밖으로 어떤 데이터가 나가나요?",
-    "faq.a5": "세션, 토큰, 대화 내용, 내가 보낸 메시지와 승인은 서버를 거치지 않고 Tailscale을 통해 맥과 아이폰 사이에서만 직접 오갑니다. 푸시 중계 서버에는 알림 수와 한도 비율만 전달되고, Apple APNs로 넘기는 즉시 메모리에서 지워집니다. 자세한 내용은 <a class=\"text-link\" href=\"privacy.html\">개인정보처리방침</a>에서 확인할 수 있습니다.",
+    "faq.a5": "세션, 토큰, 대화 내용, 내가 보낸 메시지와 승인은 서버를 거치지 않고 Tailscale을 통해 맥과 아이폰 사이에서만 직접 오갑니다. 푸시 중계 서버는 푸시 토큰, 맥 이름, 세션 수, 한도 등 알림에 필요한 정보만 받아 Apple 푸시 알림 서비스(APNs)로 전달한 뒤 메모리에서 즉시 삭제합니다. 자세한 내용은 <a class=\"text-link\" href=\"privacy.html\">개인정보처리방침</a>에서 확인할 수 있습니다.",
     "outro.h": "노치에서 에이전트를 지켜보세요",
     "outro.sub": "Apple 공증을 받은 무료 오픈소스(MIT)입니다. Homebrew나 DMG로 설치할 수 있습니다.",
     "foot.get": "설치",
@@ -397,7 +397,7 @@
     if (toggle) toggle.setAttribute("aria-pressed", String(currentLang === "ko"));
 
     const overview = document.getElementById("phone-overview");
-    if (overview) overview.src = currentLang === "ko" ? "assets/mobile/ko-1-overview-1218.webp" : "assets/mobile/en-1-overview-1218.webp";
+    if (overview) overview.src = currentLang === "ko" ? "assets/mobile/ko-1-overview-1224.webp" : "assets/mobile/en-1-overview-1224.webp";
     // The scene videos: English sources in the page, the Korean ones in data-ko. The page holds them
     // at preload="none" so nothing loads before the language is known.
     document.querySelectorAll("video:has(source[data-ko])").forEach((video) => {

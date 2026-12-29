@@ -44,14 +44,14 @@
     <div class="container">
       <article class="doc-card" data-lang-block="en">
         <h1>ClangNotch Privacy Policy</h1>
-        <p class="doc-meta">Effective: December 24, 2026</p>
+        <p class="doc-meta">Effective: December 29, 2026</p>
         <p>This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account <a class="text-link" href="https://github.com/Clang-error" rel="noopener">Clang-error</a> ("the developer"). It follows Korea's Personal Information Protection Act.</p>
 
         <h2>1. In short</h2>
         <ul>
           <li>The developer receives no account, name, email, location or usage history.</li>
           <li>The only thing that passes through the developer's server is the <strong>push relay</strong>, and what it gets is deleted as soon as it goes to Apple.</li>
-          <li>In the app, sessions, limits, tokens and the conversations you open go straight between your Mac and your iPhone over Tailscale, through no server.</li>
+          <li>Everything else the app shows and sends, such as sessions, conversations, documents and the Mac's status, goes straight between your Mac and your iPhone over Tailscale, through no server.</li>
         </ul>
 
         <h2>2. What is processed, and why</h2>
@@ -67,7 +67,7 @@
             <tbody>
               <tr>
                 <th scope="row">Push relay</th>
-                <td>The iPhone's push token, the Mac's name, counts of sessions at work and waiting, counts of shells and subagents, each agent's limit usage (%), the Mac's battery level and whether it is charging, which agent just finished, how many tasks finished today, today's total working time, when the last task finished</td>
+                <td>The iPhone's push token, the Mac's name, counts of sessions at work and waiting, when the work began, counts of shells and subagents, each agent's limit usage (%) and usage forecast, which agent's limit reset and which limit it was (with limit reset alerts on), the Mac's battery level and whether it is charging, whether it is being kept awake, which agent just finished, how many tasks finished today, today's total working time, when the last task finished, the language of the alerts</td>
                 <td>Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed</td>
               </tr>
             </tbody>
@@ -76,10 +76,15 @@
         <p>No folder or session names, questions or answers, code or file contents pass through the relay.</p>
         <p>Between your Mac and your iPhone, with no server in between:</p>
         <ul>
-          <li>When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone. Tool output and full commands are not sent. There is no setting to turn this off; no conversation is sent for a session you don't open. Pictures and videos in the conversation go to the iPhone only when they show on its screen, and a video only when you tap it.</li>
+          <li>While the app is in use, the Mac sends the session list and history: folder and session names, state, model, the app, terminal or SSH host a session runs in, titles of background shells and subagents, open terminals, limits, and tokens by day and project. Each entry in the history can hold one line of a prompt, a question or a result (up to 120 characters).</li>
+          <li>When you open a session in the app, the Mac sends that conversation's prompts and replies to the iPhone, with the tools used, the start of each command (up to 300 characters) and the start of what an edit changed in each file (up to 60 lines). Tool output is not part of it. There is no setting to turn this off; the conversation itself is not sent for a session you don't open. Pictures and videos in the conversation go to the iPhone only when they show on its screen, and a video only when you tap it.</li>
+          <li>When you open a background shell, the Mac sends its command (up to 4,000 characters) and the end of its output (up to 120 lines). When you open a Markdown or HTML document that a conversation names, the Mac sends that file (up to 2 MB). There is no setting to turn these off; neither is sent unless you open it.</li>
           <li>When a question waits, the Mac sends its text and options with the session list, and the iPhone can send back one of them. With command approval on, the Mac also sends commands waiting for approval and held security alerts (the command, its folder and the reasons), and the iPhone sends back allow or deny.</li>
-          <li>With messages on, what you type in a session's message box and the photos you attach go to the Mac, which types the message into that session. Photos are kept on the Mac for a day so the agent can read them, then deleted.</li>
-          <li>In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, and a volume to set. The Mac sends back its Tray scripts with their text and output, its volume levels, and, in the Network and Battery tabs, its data usage (with the SKT data left, when that is on) and battery levels.</li>
+          <li>With messages on, what you type in a session's message box and the photos you attach go to the Mac, which passes the message to that session. The iPhone can also ask the Mac to stop a session's work or a background shell. Photos are kept on the Mac for a day so the agent can read them, and are deleted after that when another photo arrives, ClangNotch starts, or the mobile app is turned off. When the last device is unpaired, they are deleted about a day later. Messages waiting on the Mac for Gemini are deleted when the device that sent them is unpaired. Messages sent to Claude Code and Codex wait in the agent's own queue and are not deleted. If you installed ClangNotch Bridge, a message to a resting Antigravity app conversation goes through it, and Antigravity may keep that message in its own logs on the Mac.</li>
+          <li>With new sessions on, the Mac sends the names and paths of your recent projects, the models it can start and the terminal apps installed, and the iPhone sends back the project, the terminal, the options and the first message.</li>
+          <li>In the System tab, the Mac sends its processor, memory, disk, heat, power and network readings, the names of the processes using the most processor time and memory, and the names of the apps keeping it awake. There is no setting to turn this off. With Mac controls on, the iPhone sends what to change: keeping the Mac awake, its energy mode, its display brightness, a process to end, or a background shell to stop.</li>
+          <li>In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, a volume to set, and playback commands. The Mac sends back its Tray scripts with their text and output, its volume levels and the track that is playing, and, for the network and battery screens, its data usage (with the SKT data left, when that is on) and battery levels. While connected, it also sends whether it is being kept awake, regardless of which tab is open.</li>
+          <li>The Mac keeps the history lines above, for up to the last 30 days, in a file only your account can read, and deletes it when the mobile app is turned off or the last device is unpaired. The iPhone keeps the last session list and history it read, and deletes them when you unpair.</li>
           <li>This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.</li>
         </ul>
         <p>The push token and the Mac's name (for example "Jane's MacBook Pro") can identify a person when combined with other information, so they are treated as personal information. The other items are numbers that identify no one.</p>
@@ -138,10 +143,12 @@
         <ul>
           <li>GitHub: checking for and downloading new versions</li>
           <li>Anthropic: with Claude usage turned on, reading your usage with your Claude sign-in</li>
+          <li>OpenAI and Google: with Codex or Gemini usage turned on, reading your usage through the <code>codex</code> or <code>agy</code> program on your Mac, with its own sign-in</li>
           <li>Cloudflare: when you open the Network tab or the network changes while it is open (one empty request, to show the test server), and when you run a speed test</li>
           <li>Apple (Shazam): when you use the song finder, an audio signature made from the sound is sent to identify the song, and its cover image is downloaded</li>
           <li>SK Telecom T world: with SKT data turned on, reading your data balance with your T world sign-in</li>
           <li>Tailscale: the connection between your Mac and iPhone (under Tailscale's privacy policy)</li>
+          <li>Sites an HTML document loads from: only after you allow the network for that document in the iPhone app</li>
         </ul>
         <p>In the TestFlight beta, Apple may collect crash reports and usage information under its own policy.</p>
 
@@ -173,14 +180,14 @@
 
       <article class="doc-card" data-lang-block="ko" hidden>
         <h1>ClangNotch 개인정보처리방침</h1>
-        <p class="doc-meta">시행일: 2026년 12월 24일</p>
+        <p class="doc-meta">시행일: 2026년 12월 29일</p>
         <p>ClangNotch(맥 앱)와 ClangNotch Mobile(아이폰 앱)의 개발자(GitHub 계정 <a class="text-link" href="https://github.com/Clang-error" rel="noopener">Clang-error</a>, 이하 "개발자")는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고, 관련 고충을 원활하게 처리하기 위해 이 방침을 둡니다.</p>
 
         <h2>1. 요약</h2>
         <ul>
           <li>개발자는 계정, 이름, 이메일, 위치, 사용 기록을 받지 않습니다.</li>
           <li>개발자의 서버를 거치는 정보는 <strong>푸시 알림 중계</strong>뿐이고, 받은 내용은 Apple로 넘기는 즉시 지웁니다.</li>
-          <li>앱 안의 세션, 한도, 토큰 정보와 이용자가 연 세션의 대화는 이용자의 Mac과 아이폰 사이에서 Tailscale로 바로 오가며, 어떤 서버도 거치지 않습니다.</li>
+          <li>세션, 대화, 문서, Mac 상태 등 그 밖에 앱에서 표시하거나 주고받는 정보는 이용자의 Mac과 아이폰 사이에서 Tailscale을 통해 바로 오가며, 어떤 서버도 거치지 않습니다.</li>
         </ul>
 
         <h2>2. 처리하는 개인정보와 목적</h2>
@@ -196,7 +203,7 @@
             <tbody>
               <tr>
                 <th scope="row">푸시 알림 중계</th>
-                <td>아이폰의 푸시 토큰, Mac 이름, 작업 중·답 대기 세션 수, 셸·서브에이전트 수, 에이전트별 한도 사용률(%), Mac 배터리 잔량과 충전 여부, 작업을 끝낸 에이전트의 종류, 오늘 완료 건수, 오늘 총 작업 시간, 마지막 완료 시각</td>
+                <td>아이폰의 푸시 토큰, Mac 이름, 작업 중·답 대기 세션 수, 작업 시작 시각, 셸·서브에이전트 수, 에이전트별 한도 사용률(%)과 사용량 추정, 초기화된 한도의 에이전트와 종류(한도 초기화 알림을 켠 경우), Mac 배터리 잔량과 충전 여부, 잠자기 방지 여부, 작업을 끝낸 에이전트의 종류, 오늘 완료 건수, 오늘 총 작업 시간, 마지막 완료 시각, 알림 언어</td>
                 <td>앱이 꺼져 있는 아이폰의 잠금화면, 다이내믹 아일랜드, 알림을 갱신</td>
               </tr>
             </tbody>
@@ -205,10 +212,15 @@
         <p>폴더와 세션 이름, 질문과 답, 코드, 파일 내용은 중계 서버를 거치지 않습니다.</p>
         <p>Mac과 아이폰 사이에서는 서버 없이 다음이 오갑니다.</p>
         <ul>
-          <li>앱에서 세션을 열면 Mac이 그 세션 대화의 프롬프트와 답을 아이폰에 보냅니다. 도구 출력과 명령 전체는 보내지 않습니다. 이 전송을 끄는 설정은 없으며, 열지 않은 세션의 대화는 보내지 않습니다. 대화 속 사진과 영상은 아이폰 화면에 표시될 때만, 그중 영상은 클릭했을 때만 맥에서 데이터를 전송합니다.</li>
+          <li>앱을 사용하는 동안 Mac은 세션 목록과 기록을 보냅니다. 보내는 항목은 폴더와 세션 이름, 상태, 모델, 세션이 실행 중인 앱, 터미널 또는 SSH 호스트, 백그라운드 셸과 서브에이전트 제목, 열린 터미널, 한도, 날짜별 및 프로젝트별 토큰입니다. 기록 항목에는 프롬프트, 질문 또는 결과의 한 줄(최대 120자)이 포함될 수 있습니다.</li>
+          <li>앱에서 세션을 열면 Mac이 해당 세션의 프롬프트와 답변을 아이폰으로 보냅니다. 사용한 도구, 각 명령의 앞부분(최대 300자), 파일별 수정 내용의 앞부분(최대 60줄)도 함께 보냅니다. 도구 출력은 대화에 포함되지 않습니다. 이 전송을 끄는 설정은 없으며, 열지 않은 세션의 대화 자체는 보내지 않습니다. 대화 속 사진과 영상은 아이폰 화면에 표시될 때만, 그중 영상은 클릭했을 때만 맥에서 데이터를 전송합니다.</li>
+          <li>백그라운드 셸을 열면 Mac이 해당 명령(최대 4,000자)과 출력의 끝부분(최대 120줄)을 보냅니다. 대화에 나온 마크다운이나 HTML 문서를 열면 해당 파일(최대 2MB)을 보냅니다. 이 전송을 끄는 설정은 없으며, 열지 않은 셸과 문서의 내용은 보내지 않습니다.</li>
           <li>답을 기다리는 질문이 있으면 Mac은 세션 목록과 함께 그 질문의 글과 선택지를 보내고, 아이폰은 그중 하나를 보낼 수 있습니다. 명령 승인을 켜면 Mac은 승인을 기다리는 명령과 보류된 보안 경고(명령, 폴더, 이유)도 보내고, 아이폰은 허용 또는 거부를 보냅니다.</li>
-          <li>메시지 보내기를 켜면 세션 입력칸에 쓴 글과 첨부한 사진이 Mac으로 가고, Mac은 그 글을 해당 세션에 입력합니다. 사진은 에이전트가 읽을 수 있도록 Mac에 하루 동안 보관한 뒤 삭제합니다.</li>
-          <li>스크립트와 볼륨 탭에서 이용자가 조작한 내용은 아이폰이 Mac으로 전송합니다. 실행할 스크립트와 입력한 인자, 중지할 스크립트, 설정할 음량이 이에 해당합니다. Mac은 트레이 스크립트(내용과 출력 포함)와 음량 정보를 아이폰으로 전송합니다. 네트워크와 배터리 탭에서는 Mac의 데이터 사용량 정보(SKT 공유 데이터 기능을 켜 둔 경우 잔여량 포함)와 배터리 잔량 정보를 전송합니다.</li>
+          <li>메시지 보내기를 켜면 세션 입력칸에 쓴 글과 첨부한 사진이 Mac으로 전송되며, Mac은 그 글을 해당 세션에 전달합니다. 아이폰에서 세션 작업이나 백그라운드 셸의 중지를 요청할 수도 있습니다. 사진은 에이전트가 읽을 수 있도록 Mac에 하루 동안 보관하며, 이후 다른 사진을 받거나 ClangNotch를 시작하거나 모바일 앱 연결을 끌 때 삭제합니다. 마지막 기기의 연결을 끊으면 약 하루 뒤에 삭제합니다. Gemini에 전달하려고 Mac에서 대기 중인 메시지는 보낸 기기의 연결을 끊으면 삭제합니다. Claude Code와 Codex에 보낸 메시지는 각 에이전트의 대기열에서 대기하므로 삭제하지 않습니다. ClangNotch Bridge를 설치한 경우 대기 중인 Antigravity 앱 대화로 보내는 메시지는 Bridge를 거치며, Antigravity가 해당 메시지를 Mac의 자체 기록에 남길 수 있습니다.</li>
+          <li>새 세션 시작을 켜면 Mac은 최근 프로젝트의 이름과 경로, 사용할 수 있는 모델, 설치된 터미널 앱 목록을 보내고, 아이폰은 선택한 프로젝트와 터미널, 옵션, 첫 메시지를 보냅니다.</li>
+          <li>시스템 탭에서는 Mac이 프로세서, 메모리, 디스크, 열, 전력, 네트워크 상태와 프로세서나 메모리를 많이 쓰는 프로세스 이름, 잠자기를 막고 있는 앱 이름을 보냅니다. 이 전송을 끄는 설정은 없습니다. 맥 제어를 켜면 아이폰은 제어 요청(잠자기 방지, 에너지 모드, 디스플레이 밝기, 종료할 프로세스, 중지할 백그라운드 셸)을 보냅니다.</li>
+          <li>스크립트와 볼륨 탭에서 조작한 내용(실행할 스크립트와 입력한 인자, 중지할 스크립트, 설정할 음량, 재생 조작)은 아이폰이 Mac으로 보냅니다. Mac은 트레이 스크립트(내용과 출력 포함), 음량, 재생 중인 곡 정보를 아이폰으로 보냅니다. 네트워크와 배터리 화면에서는 Mac이 데이터 사용량(SKT 공유 데이터 기능을 켜 둔 경우 잔여량 포함)과 배터리 잔량을 보냅니다. 연결된 동안에는 열려 있는 탭과 관계없이 잠자기 방지 여부도 보냅니다.</li>
+          <li>Mac은 위 기록의 한 줄 내용을 최근 30일 분량까지 이용자 계정만 읽을 수 있는 파일에 보관하며, 모바일 앱 연결을 끄거나 마지막 기기의 연결을 끊으면 삭제합니다. 아이폰은 마지막으로 받은 세션 목록과 기록을 보관하며, 연결을 끊으면 삭제합니다.</li>
           <li>이 내용은 짝지은 Mac에만, 이용자의 Tailscale 네트워크로, 짝지을 때 만든 토큰과 함께 갑니다. 개발자는 이 중 아무것도 받지 않습니다.</li>
         </ul>
         <p>푸시 토큰과 Mac 이름(예: "홍길동의 MacBook Pro")은 다른 정보와 합치면 개인을 알아볼 수 있어 개인정보로 봅니다. 나머지 항목은 그 자체로 개인을 알아볼 수 없는 숫자입니다.</p>
@@ -267,10 +279,12 @@
         <ul>
           <li>GitHub: 새 버전 확인과 내려받기</li>
           <li>Anthropic: Claude 사용량 표시를 켠 경우, 이용자의 Claude 로그인 정보로 사용량 조회</li>
+          <li>OpenAI, Google: Codex나 Gemini 사용량 표시를 켠 경우, 이용자의 Mac에 설치된 <code>codex</code>나 <code>agy</code>를 통해 각 프로그램의 로그인 정보로 사용량 조회</li>
           <li>Cloudflare: Network 탭을 열거나 탭을 연 채 네트워크가 바뀐 경우(측정 서버를 표시하기 위한 빈 요청 하나), 속도 측정을 누른 경우</li>
           <li>Apple(Shazam): 노래 찾기를 쓴 경우, 소리에서 뽑은 음향 지문을 보내 곡을 찾고 앨범 그림을 내려받음</li>
           <li>SK텔레콤 T world: SKT 데이터 표시를 켠 경우, 이용자의 T world 로그인으로 데이터 잔량 조회</li>
           <li>Tailscale: Mac과 아이폰의 연결 (Tailscale의 개인정보처리방침에 따름)</li>
+          <li>HTML 문서가 외부 내용을 불러오는 사이트: 아이폰 앱에서 해당 문서의 네트워크 사용을 허용한 경우에만 연결</li>
         </ul>
         <p>TestFlight 베타에서는 Apple이 충돌 보고와 사용 정보를 수집할 수 있으며, 이는 Apple의 정책에 따릅니다.</p>
 
@@ -321,7 +335,7 @@
             <li><a href="https://github.com/Clang-error/clangnotch/releases/latest" rel="noopener" data-i18n="hero.dmg">Download DMG</a></li>
             <li><a href="https://github.com/Clang-error/homebrew-tap" rel="noopener">Homebrew Tap</a></li>
             <li><a href="https://github.com/Clang-error/clangnotch-windows/releases/latest" rel="noopener" data-i18n="foot.win">Windows Build</a></li>
-            <li><a href="https://testflight.apple.com/join/sAyxH86z" rel="noopener">TestFlight (iPhone)</a></li>
+            <li><a href="https://apps.apple.com/app/id6842360554" rel="noopener">App Store (iPhone)</a></li>
           </ul>
         </div>
         <div class="footer-col">
