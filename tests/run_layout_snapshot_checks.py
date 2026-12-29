@@ -21,7 +21,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 # The hint under a wing is always laid out and only its opacity hides it.
-SETTINGS = {"enableAudioMixer": "YES", "enableKeyboardLock": "YES", "enableClaudeUsage": "YES", "wingOpenHint": "NO"}
+# A full-screen app on this Mac would otherwise hide the notch and nothing opens.
+SETTINGS = {"enableAudioMixer": "YES", "enableKeyboardLock": "YES", "enableClaudeUsage": "YES", "wingOpenHint": "NO",
+            "keepNotchInFullScreen": "YES"}
 AGENT_PAGES = ("sessions", "history", "statistics")
 SCENES = (*AGENT_PAGES, "tabs", "question", "permission", "done")
 BUNDLE = "com.clangerror.ClangNotch.layout-check"
