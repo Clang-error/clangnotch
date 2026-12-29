@@ -4,7 +4,7 @@
 
 # ClangNotch Privacy Policy
 
-Effective: December 25, 2026
+Effective: December 29, 2026
 
 This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone app), made by the developer behind the GitHub account [Clang-error](https://github.com/Clang-error) ("the developer"). It follows Korea's Personal Information Protection Act.
 
@@ -18,7 +18,7 @@ This policy covers ClangNotch (the Mac app) and ClangNotch Mobile (the iPhone ap
 
 | | Items | Purpose |
 |---|---|---|
-| Push relay | The iPhone's push token, the Mac's name, counts of sessions at work and waiting, when the work began, counts of shells and subagents, each agent's limit usage (%) and usage forecast, which agent's limit reset and which limit it was (with limit reset alerts on), the Mac's battery level and whether it is charging, which agent just finished, how many tasks finished today, today's total working time, when the last task finished, the language of the alerts | Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed |
+| Push relay | The iPhone's push token, the Mac's name, counts of sessions at work and waiting, when the work began, counts of shells and subagents, each agent's limit usage (%) and usage forecast, which agent's limit reset and which limit it was (with limit reset alerts on), the Mac's battery level and whether it is charging, whether it is being kept awake, which agent just finished, how many tasks finished today, today's total working time, when the last task finished, the language of the alerts | Updating the iPhone's Lock Screen, Dynamic Island and alerts while the app is closed |
 
 No folder or session names, questions or answers, code or file contents pass through the relay.
 
@@ -31,7 +31,7 @@ Between your Mac and your iPhone, with no server in between:
 - With messages on, what you type in a session's message box and the photos you attach go to the Mac, which passes the message to that session. The iPhone can also ask the Mac to stop a session's work or a background shell. Photos are kept on the Mac for a day so the agent can read them, and are deleted after that when another photo arrives, ClangNotch starts, or the mobile app is turned off. When the last device is unpaired, they are deleted about a day later. Messages waiting on the Mac for Gemini are deleted when the device that sent them is unpaired. Messages sent to Claude Code and Codex wait in the agent's own queue and are not deleted. If you installed ClangNotch Bridge, a message to a resting Antigravity app conversation goes through it, and Antigravity may keep that message in its own logs on the Mac.
 - With new sessions on, the Mac sends the names and paths of your recent projects, the models it can start and the terminal apps installed, and the iPhone sends back the project, the terminal, the options and the first message.
 - In the System tab, the Mac sends its processor, memory, disk, heat, power and network readings, the names of the processes using the most processor time and memory, and the names of the apps keeping it awake. There is no setting to turn this off. With Mac controls on, the iPhone sends what to change: keeping the Mac awake, its energy mode, its display brightness, a process to end, or a background shell to stop.
-- In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, a volume to set, and playback commands. The Mac sends back its Tray scripts with their text and output, its volume levels and the track that is playing, and, for the network and battery screens, its data usage (with the SKT data left, when that is on) and battery levels.
+- In the Scripts and Volume tabs, the iPhone sends the Mac what you do there: a script to run, with the arguments you type, or to stop, a volume to set, and playback commands. The Mac sends back its Tray scripts with their text and output, its volume levels and the track that is playing, and, for the network and battery screens, its data usage (with the SKT data left, when that is on) and battery levels. While connected, it also sends whether it is being kept awake, regardless of which tab is open.
 - The Mac keeps the history lines above, for up to the last 30 days, in a file only your account can read, and deletes it when the mobile app is turned off or the last device is unpaired. The iPhone keeps the last session list and history it read, and deletes them when you unpair.
 - This goes only to the paired Mac, over your Tailscale network, with the token made at pairing. The developer receives none of it.
 
