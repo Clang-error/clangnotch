@@ -2,14 +2,15 @@ import Foundation
 
 // MARK: - Refresh pace
 
-/// Smart refresh: every 5 minutes (the endpoint rate-limits anything faster), every 10 once the
-/// 5-hour reading has stood still for 20 asks in a row, back to 5 as soon as it moves.
+/// Smart refresh: every 10 minutes (asked every 5, the endpoint answers 429 for an hour), every 15
+/// once the 5-hour reading has stood still for 20 asks in a row, back to 10 as soon as it moves.
+/// Both divide `longestPause`, so a poll lands on it.
 struct ClaudeUsageCadence: Equatable {
     private(set) var stillAsks = 0
     private var lastReading = 0.0
 
     var resting: Bool { stillAsks >= 20 }
-    var interval: TimeInterval { resting ? 600 : 300 }
+    var interval: TimeInterval { resting ? 900 : 600 }
 
     mutating func note(_ reading: Double) {
         stillAsks = abs(reading - lastReading) > 0.01 ? 0 : stillAsks + 1

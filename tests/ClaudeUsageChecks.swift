@@ -28,11 +28,11 @@ struct ClaudeUsageChecks {
                      && ClaudeUsageData.LimitData(percentage: 42.5, resetsAt: nil).formattedPercentage == "43%", "a whole percent, a half up")
 
         var pace = ClaudeUsageCadence()
-        precondition(pace.interval == 300, "starts at 5 minutes")
+        precondition(pace.interval == 600, "starts at 10 minutes")
         for _ in 0..<19 { pace.note(0) }
         precondition(!pace.resting, "19 still readings are not enough")
         pace.note(0)
-        precondition(pace.resting && pace.interval == 600, "20 still readings slow it to 10 minutes")
+        precondition(pace.resting && pace.interval == 900, "20 still readings slow it to 15 minutes")
         pace.note(3)
         precondition(!pace.resting, "a reading that moves speeds it up again")
         for _ in 0..<25 { pace.note(3) }

@@ -236,7 +236,7 @@ public final class AppSettings: ObservableObject {
 
     @AppStorage("enableClaudeUsage") public var enableClaudeUsage: Bool = false
     @AppStorage("claudeUsageRefreshMode") public var claudeUsageRefreshMode: String = "smart"  // "smart" or "fixed"
-    @AppStorage("claudeUsageRefreshInterval") public var claudeUsageRefreshInterval: Int = 300  // seconds
+    @AppStorage("claudeUsageRefreshInterval") public var claudeUsageRefreshInterval: Int = 600  // seconds
 
     @AppStorage("checkForUpdates") public var checkForUpdates: Bool = true
     @AppStorage("autoInstallUpdates") public var autoInstallUpdates: Bool = true

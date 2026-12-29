@@ -122,9 +122,9 @@ struct UsageEdgeChecks {
         // The refresh rests only when the reading stands still; jitter of a hundredth counts as still.
         var cadence = ClaudeUsageCadence()
         for index in 0..<20 { cadence.note(index.isMultiple(of: 2) ? 0.005 : 0) }
-        precondition(cadence.resting && cadence.interval == 600, "jitter rests")
+        precondition(cadence.resting && cadence.interval == 900, "jitter rests")
         cadence.note(0.02)
-        precondition(!cadence.resting && cadence.interval == 300, "a real move wakes it")
+        precondition(!cadence.resting && cadence.interval == 600, "a real move wakes it")
 
         print("UsageEdgeChecks: all passed")
     }
