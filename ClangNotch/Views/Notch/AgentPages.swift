@@ -207,7 +207,7 @@ struct NotchChoice: View {
 
 // MARK: - 전체's 한도
 
-/// A column an agent, side by side: its 5-hour or weekly limit, or both, as bars or as gauges.
+/// A row an agent, or a tile with gauges on: its 5-hour or weekly limit, or both.
 /// 한도 도달 goes to a window at 100%, and to an agent that says it is blocked with none full.
 struct OverviewLimitsCard: View {
     let usage: [MobileUsage]
@@ -217,128 +217,134 @@ struct OverviewLimitsCard: View {
     let open: (MobileAgent) -> Void
     /// Its last read failed: the figures are dimmed under 갱신 실패.
     let failed: (MobileAgent) -> Bool
+    @Environment(\.notchTabCompact) private var compact
 
     var body: some View {
         if usesGauges {
             gaugeRows
         } else {
-            barColumns.notchTile(cornerRadius: 18)
+            barRows.notchTile(cornerRadius: 18)
         }
     }
 
-    private var barColumns: some View {
-        HStack(alignment: .top, spacing: 0) {
+    /// One window: the agent's name, the reset and the percent on a line, the bar and 사용량 추정
+    /// under it. Both: a cell a window under the name.
+    private var barRows: some View {
+        VStack(spacing: 0) {
             ForEach(Array(usage.enumerated()), id: \.element.agent) { index, line in
                 if index > 0 {
-                    Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(width: 0.5).padding(.vertical, 12)
+                    Rectangle().fill(NotchPalette.ink.opacity(0.1)).frame(height: 0.5).padding(.leading, 12)
                 }
                 let gauges = gauges(for: line)
                 Button { open(line.agent) } label: {
-                    column(line.agent, gauges)
-                        .padding(12)
+                    row(line, gauges)
+                        .padding(.horizontal, 12)
+                        .padding(.top, compact ? 10 : 13)
+                        .padding(.bottom, compact ? 10 : 12)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(NotchHoverButtonStyle(cornerRadius: 18))
-                .help(gauges.compactMap { gauge in gauge.pace.map { "\(gauge.label): " + [$0.text, gauge.forecast?.text].compactMap { $0 }.joined(separator: ", ") } }
-                    .joined(separator: "\n"))
                 .accessibilityLabel(line.agent.notchName)
                 .accessibilityValue(gauges.map { "\($0.label) \($0.accessibilitySummary)" }.joined(separator: ", "))
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func column(_ agent: MobileAgent, _ gauges: [OverviewLimitGauge]) -> some View {
-        let stale = failed(agent)
+    @ViewBuilder
+    private func row(_ line: MobileUsage, _ gauges: [OverviewLimitGauge]) -> some View {
+        let stale = failed(line.agent)
+        if showsBothWindows {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    agentName(line.agent)
+                    if stale { LimitsStalePill() }
+                }
+                HStack(alignment: .top, spacing: 18) {
+                    // 주간 stays in its column without a 5시간 beside it.
+                    if picked(line, week: false) == nil {
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                    }
+                    ForEach(gauges, id: \.label) { cell($0) }
+                }
+                .opacity(stale ? LimitsStalePill.dim : 1)
+            }
+        } else {
+            cell(gauges.first, agent: line.agent, stale: stale)
+        }
+    }
+
+    private func agentName(_ agent: MobileAgent) -> some View {
+        HStack(spacing: 6) {
+            AgentMark(agent: agent, size: 15)
+            Text(agent.notchName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink)
+        }
+        .fixedSize()
+    }
+
+    /// With `agent`, its name leads the line and the figures are larger: the row's only cell.
+    private func cell(_ gauge: OverviewLimitGauge?, agent: MobileAgent? = nil, stale: Bool = false) -> some View {
+        let large = agent != nil
+        let dim = stale ? LimitsStalePill.dim : 1
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                AgentMark(agent: agent, size: 13)
-                Text(agent.notchName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NotchPalette.ink)
-                Spacer(minLength: 4)
-                if showsBothWindows {
-                    if stale { LimitsStalePill() }
-                } else {
-                    Text(gauges.first?.percent ?? "–")
-                        .font(.system(size: 24, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(gauges.first?.warns == true ? NotchPalette.danger : NotchPalette.ink)
-                        .opacity(stale ? LimitsStalePill.dim : 1)
+                if let agent {
+                    agentName(agent).padding(.trailing, 4)
                 }
+                if let gauge {
+                    Text(gauge.label)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchPalette.ink.opacity(0.5))
+                }
+                if stale {
+                    LimitsStalePill()
+                } else if let reset = gauge?.reset {
+                    HStack(spacing: 2) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9))
+                            .foregroundStyle(NotchPalette.ink.opacity(0.46))
+                            .accessibilityHidden(true)
+                        ResetTime(date: reset, worded: false)
+                    }
+                    .font(.system(size: 10.5))
+                }
+                Spacer(minLength: 0)
+                percent(gauge, large: large).opacity(dim)
             }
-            .frame(height: showsBothWindows ? 18 : 28)
-            if showsBothWindows {
-                if usage.count == 1 && gauges.count > 1 {
-                    HStack(alignment: .top, spacing: AgentLimitsCard.columnGap) {
-                        ForEach(gauges, id: \.label) { gauge in
-                            windowRow(gauge)
-                        }
-                    }
-                    .padding(.top, 8)
-                    .opacity(stale ? LimitsStalePill.dim : 1)
-                } else {
-                    ForEach(gauges, id: \.label) { gauge in
-                        windowRow(gauge).padding(.top, 8)
-                    }
-                    .opacity(stale ? LimitsStalePill.dim : 1)
-                }
-            } else {
-                LimitBar(fraction: gauges.first?.fraction ?? 0, color: gauges.first?.color ?? NotchPalette.ink,
-                         projected: gauges.first?.projected, height: 4)
-                    .padding(.top, 6)
-                    .padding(.bottom, 6)
-                    .opacity(stale ? LimitsStalePill.dim : 1)
-                Group {
-                    if stale {
-                        LimitsStalePill()
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            caption(gauges.first, worded: true, detailed: true)
-                            caption(gauges.first, worded: true, detailed: false)
-                            caption(gauges.first, worded: false, detailed: false)
-                        }
-                    }
-                }
-                .frame(height: 15)
-            }
+            LimitBar(fraction: gauge?.fraction ?? 0, color: gauge?.color ?? NotchPalette.ink, projected: gauge?.projected,
+                     height: large ? 6 : 5)
+                .padding(.top, large ? 8 : 6)
+                .padding(.bottom, large ? 6 : 5)
+                .opacity(dim)
+            paceText(gauge)
+                .font(.system(size: 11))
+                .minimumScaleFactor(0.85)
+                .opacity(dim)
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func caption(_ gauge: OverviewLimitGauge?, worded: Bool, detailed: Bool) -> some View {
-        HStack(spacing: 4) {
-            if let reset = gauge?.reset { ResetTime(date: reset, worded: worded) }
-            Spacer(minLength: 4)
-            if let pace = gauge?.pace {
-                if detailed, let forecast = gauge?.forecast {
-                    Text(pace.text).fontWeight(.semibold).foregroundStyle(pace.color)
-                        + Text(", \(forecast.text)")
-                            .foregroundStyle(forecast.warns ? NotchPalette.danger.opacity(0.85) : NotchPalette.ink.opacity(0.62))
-                } else {
-                    Text(pace.text).fontWeight(.semibold).foregroundStyle(pace.color)
-                }
-            }
+    private func percent(_ gauge: OverviewLimitGauge?, large: Bool) -> some View {
+        let color = gauge?.warns == true ? NotchPalette.danger : NotchPalette.ink
+        let figure = gauge.map { gauge in
+            Text("\(Int(gauge.limit.usedPercent.rounded()))")
+                + Text("%").font(.system(size: large ? 13 : 11, weight: .semibold)).foregroundStyle(color.opacity(large ? 0.5 : 0.7))
         }
-        .font(.system(size: 10.5))
+        return (figure ?? Text("–"))
+            .font(.system(size: large ? 24 : 14, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(color)
     }
 
-    private func windowRow(_ gauge: OverviewLimitGauge) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text(gauge.label).fontWeight(.medium).foregroundStyle(NotchPalette.ink.opacity(0.7))
-                if let reset = gauge.reset { ResetTime(date: reset, worded: false) }
-                Spacer(minLength: 4)
-                Text(gauge.percent)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(gauge.warns ? NotchPalette.danger : NotchPalette.ink)
-            }
-            .font(.system(size: 10.5))
-            .minimumScaleFactor(0.85)
-            LimitBar(fraction: gauge.fraction, color: gauge.color, projected: gauge.projected, height: 3)
-        }
+    /// Holds its line when there is no forecast, so the rows stay one height.
+    private func paceText(_ gauge: OverviewLimitGauge?) -> Text {
+        guard let gauge, let pace = gauge.pace else { return Text(verbatim: " ") }
+        let word = Text(pace.text).fontWeight(.semibold).foregroundStyle(pace.color)
+        guard let forecast = gauge.forecast else { return word }
+        return word + Text(", \(forecast.text)")
+            .foregroundStyle(forecast.warns ? NotchPalette.danger.opacity(0.8) : NotchPalette.ink.opacity(0.7))
     }
 
     /// A tile an agent: its windows as rings one inside the other (5시간 outside), the percents
@@ -830,7 +836,6 @@ struct AgentLimitsCard: View {
     /// Each side of the hairline between two columns.
     private static let gutter: CGFloat = 12
     private static let hairline: CGFloat = 0.5
-    static let columnGap = 2 * gutter + hairline
 
     var body: some View {
         Group {
