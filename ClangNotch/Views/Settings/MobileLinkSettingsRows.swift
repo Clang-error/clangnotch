@@ -159,7 +159,7 @@ struct MobileLinkSettingsRows: View {
 
     var body: some View {
         LabeledContent(L("모바일 앱 받기", "Get the mobile app")) {
-            Link("TestFlight", destination: URL(string: "https://testflight.apple.com/join/sAyxH86z")!)
+            Link("App Store", destination: URL(string: "https://apps.apple.com/app/id6842360554")!)
         }
         .settingsRow("mobileApp")
         Group {
