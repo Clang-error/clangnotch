@@ -3,8 +3,9 @@ import Foundation
 /// A transfer the server refused is no measurement. The server is one of this check's own, on 127.0.0.1.
 @main
 struct SpeedTestChecks {
-    /// Answers one request with `status`: at once for an upload, a slow body for a download.
-    static func serve(status: Int, chunks: Int = 0) -> URL {
+    /// Answers one request with `status`: at once for an upload, a slow body for a download, which
+    /// stops after `sent` chunks and stays open until the client hangs up.
+    static func serve(status: Int, chunks: Int = 0, sent: Int? = nil) -> URL {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
@@ -37,10 +38,11 @@ struct SpeedTestChecks {
             let chunk = [UInt8](repeating: 0, count: 20_000)
             let head = "HTTP/1.1 \(status) Status\r\nContent-Length: \(chunks * chunk.count)\r\nConnection: close\r\n\r\n"
             _ = Array(head.utf8).withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
-            for _ in 0..<chunks {
+            for _ in 0..<(sent ?? chunks) {
                 guard write(connection, chunk, chunk.count) > 0 else { break }
                 usleep(100_000)
             }
+            if sent != nil { _ = read(connection, &buffer, buffer.count) }
             close(connection)
         }
         return URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/")!
@@ -52,8 +54,8 @@ struct SpeedTestChecks {
         return await SpeedProbe { _ in }.run(request: request, body: Data(count: 200_000), cap: 30, endsAtCompletion: true)
     }
 
-    static func download(status: Int, chunks: Int = 12, cap: TimeInterval = 30) async -> Double? {
-        await SpeedProbe { _ in }.run(request: URLRequest(url: serve(status: status, chunks: chunks)), body: nil, cap: cap)
+    static func download(status: Int, chunks: Int = 12, sent: Int? = nil, cap: TimeInterval = 30) async -> Double? {
+        await SpeedProbe { _ in }.run(request: URLRequest(url: serve(status: status, chunks: chunks, sent: sent)), body: nil, cap: cap)
     }
 
     static func budgets() {
@@ -81,7 +83,7 @@ struct SpeedTestChecks {
         precondition(cut ?? 0 > 0, "The time cap is a download's normal end")
         let short = await download(status: 200, chunks: 2)
         precondition(short ?? 0 > 0, "A whole body counts however fast it came")
-        let cutShort = await download(status: 200, chunks: 100, cap: 0.25)
+        let cutShort = await download(status: 200, chunks: 100, sent: 2, cap: 1)
         precondition(cutShort == nil, "A moment of a longer one is no measurement")
         let refused = await download(status: 403)
         precondition(refused == nil)
