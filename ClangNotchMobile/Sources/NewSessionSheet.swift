@@ -24,13 +24,14 @@ struct NewSessionSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private enum PermissionMode: String, CaseIterable {
-        case auto, acceptEdits, plan
+        case auto, acceptEdits, plan, turbo
 
         var title: String {
             switch self {
             case .auto: L("자동", "Auto")
             case .acceptEdits: L("편집 자동 허용", "Accept Edits")
             case .plan: L("계획", "Plan")
+            case .turbo: L("터보", "Turbo")
             }
         }
     }
@@ -87,6 +88,7 @@ struct NewSessionSheet: View {
             isCustomModel = false
             customModel = ""
             effort = nil
+            mode = nil
         }
         .onDisappear { closed = true }
     }
@@ -215,15 +217,17 @@ struct NewSessionSheet: View {
                 }
             }
             if agent == .claude || agent == .gemini {
+                let turbo = agent == .gemini ? link.projects?.geminiDefaultsToTurbo : nil
+                let defaultMode = turbo == true ? L("맥 기본값 (터보)", "Mac Default (Turbo)") : L("맥 기본값", "Mac Default")
                 Hairline().padding(.leading, 14)
                 Menu {
                     Picker(L("권한 모드", "Permission Mode"), selection: $mode) {
-                        Text(L("맥 기본값", "Mac Default")).tag(PermissionMode?.none)
-                        ForEach(PermissionMode.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                        Text(defaultMode).tag(PermissionMode?.none)
+                        ForEach(PermissionMode.allCases.filter { $0 != .turbo || turbo != nil }, id: \.self) { Text($0.title).tag(Optional($0)) }
                     }
                 } label: {
                     row(L("권한 모드", "Permission Mode"), symbol: "chevron.up.chevron.down") {
-                        Text(mode?.title ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
+                        Text(mode?.title ?? defaultMode).font(TextStep.title)
                     }
                 }
             }

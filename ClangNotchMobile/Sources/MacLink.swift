@@ -626,7 +626,7 @@ final class MacLink {
         MobileTerminalChoice(id: "com.apple.Terminal", name: L("터미널", "Terminal")),
         MobileTerminalChoice(id: "com.superlogical.rex", name: "Rex"),
         MobileTerminalChoice(id: "com.mitchellh.ghostty", name: "Ghostty"),
-    ], defaultTerminal: "com.superlogical.rex")
+    ], defaultTerminal: "com.superlogical.rex", geminiDefaultsToTurbo: true)
 
     private func demoStart(_ request: MobileLaunchRequest, in project: MobileProject) {
         guard let agent = MobileAgent(rawValue: request.agent) else { return }

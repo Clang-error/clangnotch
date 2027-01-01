@@ -46,7 +46,8 @@ final class MobileLauncher {
         }.value
         let terminals = KnownTerminals.installed.map { MobileTerminalChoice(id: $0.bundleID, name: $0.name) }
         return MobileProjects(recentProjects: projects, agents: offeredAgents, models: models,
-                              terminals: terminals, defaultTerminal: KnownTerminals.preferred)
+                              terminals: terminals, defaultTerminal: KnownTerminals.preferred,
+                              geminiDefaultsToTurbo: SessionLaunch.geminiDefaultsToTurbo(home: home))
     }
 
     func launch(_ request: MobileLaunchRequest, from device: UUID) async -> MobilePromptReply {

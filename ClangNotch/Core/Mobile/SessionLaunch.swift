@@ -9,9 +9,12 @@ enum SessionLaunch {
         let arguments: [String]
     }
 
-    /// Those that ask before what they would change, or judge it. The two that never ask can't be
-    /// picked from a phone.
+    /// Those that ask before what they would change, or judge it. Claude Code's two that never
+    /// ask can't be picked from a phone.
     static let permissionModes = ["acceptEdits", "auto", "plan"]
+    /// Gemini's own that never asks: a tool permission beside its modes, set for the one session.
+    static let geminiTurbo = "turbo"
+    private static let agyTurboPermission = "always-proceed"
     static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
     static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     static let geminiEfforts = ["low", "medium", "high", "xhigh", "max"]
@@ -70,7 +73,9 @@ enum SessionLaunch {
                 guard geminiEfforts.contains(effort) else { return .failure(.init(.unavailable)) }
                 arguments += ["--effort", effort]
             }
-            if let mode = request.permissionMode {
+            if request.permissionMode == geminiTurbo {
+                arguments += ["--settings", #"{"toolPermission":"\#(agyTurboPermission)"}"#]
+            } else if let mode = request.permissionMode {
                 guard permissionModes.contains(mode) else { return .failure(.init(.unavailable)) }
                 let agyMode = mode == "acceptEdits" ? "accept-edits" : mode
                 arguments += ["--mode", agyMode]
@@ -80,6 +85,13 @@ enum SessionLaunch {
         default:
             return .failure(.init(.unavailable))
         }
+    }
+
+    /// Whether this Mac's Gemini sessions are turbo unless told otherwise.
+    static func geminiDefaultsToTurbo(home: String) -> Bool {
+        guard let data = FileManager.default.contents(atPath: home + "/.gemini/antigravity-cli/settings.json"),
+              let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return settings["toolPermission"] as? String == agyTurboPermission
     }
 
     // MARK: - Models

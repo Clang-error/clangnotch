@@ -466,6 +466,8 @@ struct MobileProjects: Codable, Equatable {
     var terminals: [MobileTerminalChoice]? = nil
     /// Bundle identifier of the Mac's default terminal (`KnownTerminals.preferred`). nil from an older Mac.
     var defaultTerminal: String? = nil
+    /// Whether this Mac's Gemini sessions are turbo by default. nil from an older Mac, which can't start one as "turbo".
+    var geminiDefaultsToTurbo: Bool? = nil
 }
 
 struct MobileTerminalChoice: Codable, Equatable, Hashable, Identifiable {
@@ -496,7 +498,7 @@ struct MobileLaunchRequest: Codable, Equatable {
     /// `MobileProject.path`, one the Mac listed.
     var projectPath: String
     var prompt: String
-    /// "acceptEdits", "auto" or "plan" (Claude Code and Gemini); nil for the Mac's own default.
+    /// "acceptEdits", "auto" or "plan" (Claude Code and Gemini), or "turbo" (Gemini); nil for the Mac's own default.
     var permissionMode: String?
     /// One of the `MobileModelChoice.id` values or a safe model ID; nil for the Mac's own default.
     var model: String?

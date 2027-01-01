@@ -106,6 +106,16 @@ enum SessionLaunchChecks {
         expect(arguments(make("gemini")) == ["agy", "--prompt-interactive=고쳐 줘"], "Gemini CLI")
         expect(arguments(make("gemini", mode: "acceptEdits", model: "gemini-4-neon", effort: "xhigh")) == ["agy", "--model", "gemini-4-neon", "--effort", "xhigh", "--mode", "accept-edits", "--prompt-interactive=고쳐 줘"],
                "Gemini CLI with model, effort and permission mode")
+        expect(arguments(make("gemini", mode: "turbo")) == ["agy", "--settings", #"{"toolPermission":"always-proceed"}"#, "--prompt-interactive=고쳐 줘"],
+               "Gemini CLI's turbo, for the session only")
+        expect(reason(make("claude", mode: "turbo")) == .unavailable && reason(make("codex", mode: "turbo")) == .unavailable, "turbo is Gemini's alone")
+        expect(!SessionLaunch.geminiDefaultsToTurbo(home: home), "no settings, no turbo")
+        let settings = home + "/.gemini/antigravity-cli/settings.json"
+        try! folder((settings as NSString).deletingLastPathComponent)
+        for (permission, turbo) in [("always-proceed", true), ("request-review", false)] {
+            try! Data(#"{"toolPermission":"\#(permission)"}"#.utf8).write(to: URL(fileURLWithPath: settings))
+            expect(SessionLaunch.geminiDefaultsToTurbo(home: home) == turbo, "the Mac's own Gemini permission: \(permission)")
+        }
         expect(arguments(make("gemini", say: "--dangerously-skip-permissions x")) == ["agy", "--prompt-interactive=--dangerously-skip-permissions x"],
                "Gemini prompt beginning with dashes stays inline")
         expect(reason(make("gemini", effort: "ultra")) == .unavailable && reason(make("gemini", mode: "bypassPermissions")) == .unavailable,
@@ -172,7 +182,8 @@ enum SessionLaunchChecks {
         let asked = try MobileWire.decoder.decode(MobileLaunchRequest.self, from: Data(#"{"agent":"claude","projectPath":"~","prompt":"p","requestID":"r"}"#.utf8))
         expect(asked.permissionMode == nil && asked.model == nil && asked.effort == nil && asked.terminal == nil, "a request without permission mode, model, effort or terminal")
         let oldProjects = try MobileWire.decoder.decode(MobileProjects.self, from: Data(#"{"recentProjects":[],"agents":["claude"]}"#.utf8))
-        expect(oldProjects.models == nil && oldProjects.terminals == nil && oldProjects.defaultTerminal == nil, "an older Mac sends no model or terminal list")
+        expect(oldProjects.models == nil && oldProjects.terminals == nil && oldProjects.defaultTerminal == nil && oldProjects.geminiDefaultsToTurbo == nil,
+               "an older Mac sends no model or terminal list, nor Gemini's permission")
         expect(MobilePromptReply(.refused, .folder).reason == "folder" && MobilePromptReply(.refused, .terminal).reason == "terminal", "the new reasons")
     }
 }
