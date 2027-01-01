@@ -311,6 +311,12 @@ enum SessionAppResolver {
         return TerminalLocation(bundleIdentifier: apps.count == 1 ? apps.first ?? nil : nil)
     }
 
+    /// Where a running `codex exec` was started from. Often without a tty, unlike a TUI.
+    static func codexLauncher(of file: URL) -> TerminalLocation? {
+        codexOwners(of: file).first { processArguments(pid: $0)?.arguments.contains { ["exec", "e"].contains($0) } == true }
+            .flatMap(terminal(pid:))
+    }
+
     struct CodexThread: Equatable, Sendable {
         let id: String
         let title: String?

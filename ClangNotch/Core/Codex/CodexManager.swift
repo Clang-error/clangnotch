@@ -530,7 +530,8 @@ final class CodexManager: ObservableObject {
         }
         Task {
             let (destination, terminal) = await Task.detached(priority: .userInitiated) { () -> (SessionAppDestination, TerminalLocation?) in
-                if let terminal = SessionAppResolver.codexTerminal(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd) {
+                if let terminal = session.isExec ? SessionAppResolver.codexLauncher(of: session.jsonlFile)
+                    : SessionAppResolver.codexTerminal(file: session.jsonlFile, sessionId: session.id, cwd: session.cwd) {
                     // An editor's own terminal: the editor, which a terminal tab can't be found in.
                     if let editor = terminal.bundleIdentifier.flatMap(SessionAppDestination.init(bundleIdentifier:)), editor.isEditor {
                         return (editor, nil)

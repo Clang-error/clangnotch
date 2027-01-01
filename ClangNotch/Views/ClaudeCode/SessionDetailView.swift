@@ -27,7 +27,8 @@ struct SessionDetailView: View {
     @ObservedObject private var settings = AppSettings.shared
     let label: SessionLabel
     let onBack: () -> Void
-    var openTitle = L("터미널 열기", "Open terminal")
+    /// nil hides the button.
+    var openTitle: String? = L("터미널 열기", "Open terminal")
     let onOpenTerminal: () -> Void
     @State private var pickedStepID: String?
 
@@ -200,14 +201,16 @@ struct SessionDetailView: View {
                     .foregroundColor(NotchPalette.ink.opacity(0.5))
             }
             Spacer(minLength: 0)
-            Button(action: onOpenTerminal) {
-                Label(openTitle, systemImage: "arrow.up.forward.app")
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .notchActionPill(prominent: false)
+            if let openTitle {
+                Button(action: onOpenTerminal) {
+                    Label(openTitle, systemImage: "arrow.up.forward.app")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .notchActionPill(prominent: false)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .popIn()
     }

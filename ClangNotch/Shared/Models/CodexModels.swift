@@ -11,6 +11,9 @@ struct CodexSession: Identifiable, Equatable {
     var originator: String = ""
     var source: String = ""
 
+    /// `codex exec`: no screen of its own.
+    var isExec: Bool { source == "exec" }
+
     var displayName: String {
         URL(fileURLWithPath: cwd).lastPathComponent
     }

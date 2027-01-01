@@ -1936,7 +1936,8 @@ struct ClangNotchContentView: View, DropdownStage {
                 target: sessionDetail, manager: claudeCodeManager, codexManager: codexManager,
                 label: sessionLabel(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
                 onBack: { showSessionDetail(nil) },
-                openTitle: openTitle(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
+                openTitle: leadsNowhere(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId) ? nil
+                    : openTitle(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId),
                 onOpenTerminal: {
                     // 확인 on an SSH host's session: back to the list.
                     if acknowledgesOnly(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId) {
@@ -3808,13 +3809,14 @@ struct ClangNotchContentView: View, DropdownStage {
             let name = label.title ?? label.folder
             let opened = sameAgent ? name : mobileAgent(for: session.source.agent).notchName
             return .init(agent: mobileAgent(for: session.source.agent), name: name, at: session.at,
-                         openTitle: L("\(opened) 열기", "Open \(opened)"), openIcon: openIcon(session.source, session.id)) {
+                         openTitle: L("\(opened) 열기", "Open \(opened)"), openIcon: openIcon(session.source, session.id),
+                         onOpen: leadsNowhere(session.source, session.id) ? nil : {
                 dismissDoneNotice()
                 Task {
                     try? await Task.sleep(for: .seconds(dropdownFoldDuration))
                     await MainActor.run { focusSession(session.source, session.id) }
                 }
-            }
+            })
         }
     }
 
@@ -4217,11 +4219,28 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private func openTitle(_ source: DoneFlash.Source, _ sessionId: String) -> String {
-        (sessionDestination(source, sessionId) ?? .terminal).openTitle
+        if leadsNowhere(source, sessionId) { return L("확인", "OK") }
+        if isHeadless(source, sessionId) { return L("실행한 세션 열기", "Open parent session") }
+        return (sessionDestination(source, sessionId) ?? .terminal).openTitle
     }
 
     private func openIcon(_ source: DoneFlash.Source, _ sessionId: String) -> String {
-        (sessionDestination(source, sessionId) ?? .terminal).openIcon
+        leadsNowhere(source, sessionId) ? "checkmark" : (sessionDestination(source, sessionId) ?? .terminal).openIcon
+    }
+
+    /// Started without a screen of its own (`claude -p`, `codex exec`), mostly by another agent.
+    private func isHeadless(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
+        guard sessionDestination(source, sessionId) == .terminal else { return false }
+        return switch source {
+        case .claude: claudeStates[sessionId]?.entrypoint == .sdk
+        case .codex: codexSessions.first { $0.id == sessionId }?.isExec == true
+        case .gemini: false
+        }
+    }
+
+    /// Headless, and what started it isn't known: any terminal brought forward would be a wrong one.
+    private func leadsNowhere(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
+        isHeadless(source, sessionId) && (sessionTerminal(source, sessionId) ?? TerminalLocation()) == TerminalLocation()
     }
 
     /// Also clears the approval mark Claude Code raises alongside the question (a
@@ -4231,9 +4250,10 @@ struct ClangNotchContentView: View, DropdownStage {
         claudeCodeManager.dismissPermission(sessionId: sessionId)
     }
 
-    /// The session runs on an SSH host: its button has nowhere to go and only clears the notice.
+    /// The session runs on an SSH host, or headless from an unknown place: its button has nowhere
+    /// to go and only clears the notice.
     private func acknowledgesOnly(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
-        sessionDestination(source, sessionId)?.acknowledgesOnly == true
+        sessionDestination(source, sessionId)?.acknowledgesOnly == true || leadsNowhere(source, sessionId)
     }
 
     private func isSessionAppFrontmost(_ source: DoneFlash.Source, _ sessionId: String) -> Bool {
@@ -4288,6 +4308,7 @@ struct ClangNotchContentView: View, DropdownStage {
         sawSession(source, sessionId)
         dropFinishes(source, sessionId)
         chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: sessionId)
+        guard !leadsNowhere(source, sessionId) else { return }
         switch source {
         case .claude:
             if let session = claudeSessions.first(where: { $0.id == sessionId }) {
@@ -4324,7 +4345,7 @@ struct ClangNotchContentView: View, DropdownStage {
         // beside it): a click just under 터미널 열기 would open the whole notch.
         let onNotchRow = location.y <= notchVM.closedNotchSize.height
         if notchVM.notchState == .closed {
-            if let doneFlash, let turn = doneFlash.turn {
+            if let doneFlash, let turn = doneFlash.turn, !leadsNowhere(doneFlash.source, turn.sessionId) {
                 focusSession(doneFlash.source, turn.sessionId)
                 return
             }

@@ -20,6 +20,10 @@ final class ClaudeCodeManager: ObservableObject {
     @Published private(set) var availableSessions: [ClaudeSession] = []
     @Published private(set) var sessionEditors: [String: SessionAppDestination] = [:]
     private var editorOfProcess: [Int: SessionAppDestination?] = [:]
+    /// The terminal a headless session (`claude -p`) was started from. Kept after its process
+    /// ends, which is when its 완료 드롭다운 comes.
+    @Published private var launchers: [String: TerminalLocation] = [:]
+    private var launcherLookups: Set<String> = []
     @Published var selectedSession: ClaudeSession?
     @Published private(set) var state: ClaudeCodeState = ClaudeCodeState()
 
@@ -559,7 +563,8 @@ final class ClaudeCodeManager: ObservableObject {
         let editor = live.flatMap { SessionAppResolver.editor(hosting: pid_t($0.terminalPid)) }
         if var destination = entrypoint == .desktop ? .claude : editor
             ?? SessionAppDestination.claude(entrypoint: entrypoint, ideName: targetSession.ideName) {
-            let terminal = destination == .terminal ? live.flatMap { SessionAppResolver.terminal(pid: pid_t($0.terminalPid)) } : nil
+            let terminal = destination == .terminal
+                ? live.flatMap { SessionAppResolver.terminal(pid: pid_t($0.terminalPid)) } ?? launchers[targetSession.id] : nil
             var link: URL?
             // The store also claims a "terminal" session that no process holds any more.
             if destination == .claude || (destination == .terminal && live == nil) {
@@ -572,6 +577,7 @@ final class ClaudeCodeManager: ObservableObject {
     }
 
     func terminalLocation(for session: ClaudeSession) -> TerminalLocation? {
+        if sessionStates[session.id]?.entrypoint == .sdk { return launchers[session.id] }
         guard let conversationId = conversationId(for: session),
               let pid = liveSessionRecords()?[conversationId]?.terminalPid else { return nil }
         return SessionAppResolver.terminal(pid: pid_t(pid))
@@ -801,6 +807,23 @@ final class ClaudeCodeManager: ObservableObject {
         }
         editorOfProcess = seen
         if sessionEditors != editors { sessionEditors = editors }
+        noteLaunchers(of: sessions, records: records)
+    }
+
+    private func noteLaunchers(of sessions: [ClaudeSession], records: [String: LiveSessionRecord]) {
+        let listed = Set(sessions.map(\.id))
+        launcherLookups.formIntersection(listed)
+        if launchers.contains(where: { !listed.contains($0.key) }) { launchers = launchers.filter { listed.contains($0.key) } }
+        for session in sessions where session.remoteHost == nil && !launcherLookups.contains(session.id) {
+            guard let record = conversationId(for: session).flatMap({ records[$0] }), record.entrypoint == .sdk else { continue }
+            launcherLookups.insert(session.id)
+            let (id, pid) = (session.id, pid_t(record.terminalPid))
+            Task {
+                guard let found = await Task.detached(priority: .utility, operation: { SessionAppResolver.terminal(pid: pid) }).value,
+                      launcherLookups.contains(id) else { return }
+                launchers[id] = found
+            }
+        }
     }
 
     func conversationId(for session: ClaudeSession) -> String? {

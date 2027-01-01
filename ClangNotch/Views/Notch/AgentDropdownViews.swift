@@ -1237,7 +1237,8 @@ struct FileOverlapDropdownView: View {
         let at: Date
         let openTitle: String
         let openIcon: String
-        let onOpen: () -> Void
+        /// nil where the session leads nowhere.
+        let onOpen: (() -> Void)?
     }
 
     let overlap: FileOverlap
@@ -1275,8 +1276,9 @@ struct FileOverlapDropdownView: View {
             .popIn()
             HStack(spacing: 8) {
                 ForEach(sides.indices, id: \.self) { index in
-                    PeekBarButton(title: sides[index].openTitle, icon: sides[index].openIcon, height: 34, glass: true,
-                                  action: sides[index].onOpen)
+                    if let onOpen = sides[index].onOpen {
+                        PeekBarButton(title: sides[index].openTitle, icon: sides[index].openIcon, height: 34, glass: true, action: onOpen)
+                    }
                 }
                 PeekBarButton(title: L("닫기", "Close"), style: .ghost, height: 34, action: onDismiss)
                     .frame(minWidth: 96)
