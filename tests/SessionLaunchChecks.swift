@@ -104,14 +104,18 @@ enum SessionLaunchChecks {
         }
         expect(reason(make("codex", mode: "auto")) == .unavailable, "Codex has no such modes")
         expect(arguments(make("gemini")) == ["agy", "--prompt-interactive=고쳐 줘"], "Gemini CLI")
-        expect(arguments(make("gemini", mode: "acceptEdits", model: "gemini-4-neon-high", effort: "xhigh")) == ["agy", "--model", "gemini-4-neon-high", "--effort", "xhigh", "--mode", "accept-edits", "--prompt-interactive=고쳐 줘"],
+        expect(arguments(make("gemini", mode: "acceptEdits", model: "gemini-4-neon", effort: "xhigh")) == ["agy", "--model", "gemini-4-neon", "--effort", "xhigh", "--mode", "accept-edits", "--prompt-interactive=고쳐 줘"],
                "Gemini CLI with model, effort and permission mode")
         expect(arguments(make("gemini", say: "--dangerously-skip-permissions x")) == ["agy", "--prompt-interactive=--dangerously-skip-permissions x"],
                "Gemini prompt beginning with dashes stays inline")
         expect(reason(make("gemini", effort: "ultra")) == .unavailable && reason(make("gemini", mode: "bypassPermissions")) == .unavailable,
                "Gemini rejects unsupported effort and mode")
-        expect(SessionLaunch.parseAgyModels("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\nbad id\tIgnored\n--bad\tNope\ngemini-4-carbon-low\tGemini Carbon (Low)\n").map(\.id) == ["gemini-4-neon-high", "gemini-4-carbon-low"],
-               "parses tab-separated agy models output and drops unsafe IDs")
+        let agy = "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-xhigh\tGemini Neon (XHigh)\nbad id\tIgnored\n--bad\tNope\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-4-carbon-low\tGemini Carbon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n"
+        expect(SessionLaunch.parseAgyModels(agy) == [
+            MobileModelChoice(id: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "high", "xhigh"]),
+            MobileModelChoice(id: "gemini-4-carbon", name: "Gemini Carbon", efforts: ["low"]),
+            MobileModelChoice(id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", efforts: []),
+        ], "agy's models once each, with the efforts they have, without unsafe IDs")
         expect(reason(make("/bin/sh")) == .unavailable, "only Claude Code, Codex and Gemini")
         expect(reason(make(id: "x")) == .unavailable, "the id is a UUID")
         for path in ["~/code/two", home + "/code/one", "~/code/one/..", "/", "", "~/code/gone", "~/code/file"] {

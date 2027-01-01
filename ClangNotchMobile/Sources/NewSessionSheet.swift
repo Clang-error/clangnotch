@@ -192,7 +192,7 @@ struct NewSessionSheet: View {
                 Hairline().padding(.leading, 14)
                 HStack(spacing: 8) {
                     Text(L("모델 ID", "Model ID")).font(.subheadline).foregroundStyle(Color.primary.opacity(0.8)).fixedSize()
-                    TextField(agent == .claude ? "claude-opus-5-6" : agent == .codex ? "gpt-6.3-astra" : "gemini-4-neon-high", text: $customModel)
+                    TextField(agent == .claude ? "claude-opus-5-6" : agent == .codex ? "gpt-6.3-astra" : "gemini-4-neon", text: $customModel)
                         .font(.system(.subheadline, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -201,15 +201,17 @@ struct NewSessionSheet: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 46)
             }
-            Hairline().padding(.leading, 14)
-            Menu {
-                Picker(L("추론 강도", "Effort"), selection: $effort) {
-                    Text(L("맥 기본값", "Mac Default")).tag(String?.none)
-                    ForEach(efforts, id: \.self) { level in Text(Self.effortTitle(level)).tag(Optional(level)) }
-                }
-            } label: {
-                row(L("추론 강도", "Effort"), symbol: "chevron.up.chevron.down") {
-                    Text(effort.map(Self.effortTitle) ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
+            if !efforts.isEmpty {
+                Hairline().padding(.leading, 14)
+                Menu {
+                    Picker(L("추론 강도", "Effort"), selection: $effort) {
+                        Text(L("맥 기본값", "Mac Default")).tag(String?.none)
+                        ForEach(efforts, id: \.self) { level in Text(Self.effortTitle(level)).tag(Optional(level)) }
+                    }
+                } label: {
+                    row(L("추론 강도", "Effort"), symbol: "chevron.up.chevron.down") {
+                        Text(effort.map(Self.effortTitle) ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
+                    }
                 }
             }
             if agent == .claude || agent == .gemini {

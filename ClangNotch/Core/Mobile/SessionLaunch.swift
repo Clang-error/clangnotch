@@ -100,17 +100,26 @@ enum SessionLaunch {
         return result
     }
 
-    /// Parses tab-separated `<id>\t<display name>` lines from `agy models`.
+    /// Parses tab-separated `<id>\t<display name>` lines from `agy models`. It lists a model once per
+    /// effort ("gemini-4-neon-high", "Gemini Neon (High)") and refuses such an id with another
+    /// `--effort`, so they become one model with its efforts.
     static func parseAgyModels(_ output: String) -> [MobileModelChoice] {
-        var seen = Set<String>()
         var list: [MobileModelChoice] = []
         for raw in output.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let tab = line.firstIndex(of: "\t") else { continue }
             let id = String(line[..<tab]).trimmingCharacters(in: .whitespaces)
             let name = String(line[line.index(after: tab)...]).trimmingCharacters(in: .whitespaces)
-            guard isSafeModelID(id), !name.isEmpty, seen.insert(id.lowercased()).inserted else { continue }
-            list.append(MobileModelChoice(id: id, name: name, efforts: geminiEfforts))
+            guard isSafeModelID(id), !name.isEmpty else { continue }
+            let effort = geminiEfforts.first { id.hasSuffix("-\($0)") && name.lowercased().hasSuffix(" (\($0))") }
+            let model = effort.map { String(id.dropLast($0.count + 1)) } ?? id
+            if let known = list.firstIndex(where: { $0.id == model }) {
+                let efforts = (list[known].efforts ?? []) + (effort.map { [$0] } ?? [])
+                list[known].efforts = geminiEfforts.filter(efforts.contains)
+            } else {
+                list.append(MobileModelChoice(id: model, name: effort.map { String(name.dropLast($0.count + 3)) } ?? name,
+                                              efforts: effort.map { [$0] } ?? []))
+            }
         }
         return list
     }

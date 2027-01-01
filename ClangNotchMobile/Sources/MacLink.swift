@@ -619,8 +619,8 @@ final class MacLink {
             MobileModelChoice(id: "gpt-6.2-sol", name: "GPT-6.2-Sol", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"]),
         ],
         "gemini": [
-            MobileModelChoice(id: "gemini-4-neon-high", name: "Gemini Neon (High)", efforts: ["low", "medium", "high", "xhigh", "max"]),
-            MobileModelChoice(id: "gemini-4-carbon-medium", name: "Gemini Carbon (Medium)", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            MobileModelChoice(id: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"]),
+            MobileModelChoice(id: "gemini-4-carbon", name: "Gemini Carbon", efforts: ["low", "medium", "high"]),
         ],
     ], terminals: [
         MobileTerminalChoice(id: "com.apple.Terminal", name: L("터미널", "Terminal")),

@@ -477,6 +477,7 @@ struct MobileModelChoice: Codable, Equatable, Hashable, Identifiable {
     var id: String
     var name: String
     /// Reasoning effort levels supported by this model (e.g. low, medium, high, xhigh, max).
+    /// Empty when it has none to choose, nil when unknown.
     var efforts: [String]? = nil
 }
 
