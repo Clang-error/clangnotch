@@ -55,6 +55,8 @@ final class FakeAgy {
     var text = ""
     var media = 0
     var isWorking = false
+    /// During work too.
+    var showsMode = false
     var dialog = Dialog.none
     var standing: ClaudePromptTyper.Standing = .ready("t")
     /// The command in the dialog was let run.
@@ -68,7 +70,7 @@ final class FakeAgy {
     var vt: String {
         if dialog == .permission { return AgyScreen.permission }
         let over = media == 0 ? [] : ["  ▸ 📎 \(media) media attached  (ctrl+o to expand)"]
-        if text.isEmpty { return AgyScreen.box([isWorking ? "" : AgyScreen.hint], footer: isWorking ? "esc to cancel" : "? for shortcuts", over: over, column: 3) }
+        if text.isEmpty { return AgyScreen.box([isWorking && !showsMode ? "" : AgyScreen.hint], footer: isWorking ? "esc to cancel" : "? for shortcuts", over: over, column: 3) }
         return AgyScreen.box(text.components(separatedBy: "\n"), footer: isWorking ? "esc to cancel" : "", over: over)
     }
 
@@ -181,6 +183,16 @@ struct AgyPromptChecks {
         expect(composer(AgyScreen.box(["half a thought"], footer: "? for shortcuts"))?.isEmpty == false, "text with the cursor at its end is no suggestion")
         let working = composer(AgyScreen.box([""], footer: "esc to cancel", over: ["⣯ Generating..."]))
         expect(working?.isEmpty == true && working?.isWorking == true, "at work with an empty box")
+        for hint in [AgyScreen.hint, "Accept-edits mode: file edits auto-approved (shift+tab to cycle)", "Plan mode: research & plan only (shift+tab to cycle)"] {
+            let first = composer(AgyScreen.box([hint], footer: "esc to cancel", column: 3))
+            expect(first?.isEmpty == true && first?.isWorking == true, "the first turn: \(hint.prefix(12)) is no draft")
+            expect(composer(AgyScreen.box([hint], footer: "esc to cancel"))?.isEmpty == false, "the same typed is one")
+        }
+        expect(composer(AgyScreen.box(["wait"], footer: "esc to cancel", column: 3))?.isEmpty == false, "a draft during work, the cursor at its start")
+        let firstTurn = FakeAgy()
+        firstTurn.isWorking = true
+        firstTurn.showsMode = true
+        expect(firstTurn.send("next") == .init(.sent) && firstTurn.sent == ["next"], "a message goes into a session's first turn")
         expect(composer(AgyScreen.box(["wait"], footer: "esc to cancel"))?.isEmpty == false, "a draft during work")
         let media = composer(AgyScreen.box([AgyScreen.hint], footer: "? for shortcuts", over: ["  ▸ 📎 2 media attached  (ctrl+o to expand)"], column: 3))
         expect(media?.media == 2 && media?.isEmpty == false && media?.holdsNoText == true, "files attached over a box that says it is empty")

@@ -16,9 +16,14 @@ struct AgyComposer: Equatable {
     private var cursor: Int
 
     /// agy draws its suggestion in a colour the helper doesn't keep, so its own hint tells whether
-    /// what stands there is one. During work there is neither.
+    /// what stands there is one. During work the box is blank, or in a session's first turn still
+    /// describes the mode.
     var isEmpty: Bool { media == 0 && holdsNoText }
-    var holdsNoText: Bool { !cut && !hasQueue && cursor <= 3 && (showsHint || isWorking && rows == [""]) }
+    var holdsNoText: Bool { !cut && !hasQueue && cursor <= 3 && (showsHint || isWorking && (rows == [""] || describesMode)) }
+
+    private var describesMode: Bool {
+        Self.solid(rows.joined()).range(of: #"^[A-Z][A-Za-z-]*mode:.+\(shift\+tabtocycle\)$"#, options: .regularExpression) != nil
+    }
 
     /// nil unless full-width rules enclose the cursor with the prompt's footer under them: the
     /// list a `/` or `@` opens stands between.
