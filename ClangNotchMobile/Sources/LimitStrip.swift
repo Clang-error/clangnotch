@@ -24,6 +24,7 @@ struct LimitStrip: View {
                 }
                 Button { opened = line.agent } label: {
                     LimitCell(usage: line, week: window == "week", roomy: roomy, stacked: stacked,
+                              resetOnTop: wide || stacked || usage.count == 1,
                               compactNamed: !roomy && usage.count <= 2)
                         .contentShape(Rectangle())
                 }
@@ -45,6 +46,8 @@ private struct LimitCell: View {
     let roomy: Bool
     /// Stacked vertically in one panel (iPhone / accessibility sizes): tighter row padding so 3 rows stay compact.
     let stacked: Bool
+    /// The time to the reset stands beside the name; where a roomy cell is too narrow for it, under the forecast.
+    let resetOnTop: Bool
     /// On iPhone with 2 agents there is room for the agent name beside its mark.
     let compactNamed: Bool
 
@@ -54,6 +57,7 @@ private struct LimitCell: View {
         let reached = usage.limitReached || (shown?.usedPercent ?? 0) >= 100
         let percent = shown?.usedPercent ?? 0
         let tier = shown?.pace?.tier
+        let forecast = reached ? nil : shown?.pace.flatMap(Pace.forecast)
         let alarm = !stale && (reached || tier == .fast)
         let color = reached ? StatePalette.danger : Pace.color(tier)
         // Reached: when the window that blocks lifts.
@@ -69,6 +73,13 @@ private struct LimitCell: View {
                 }
                 if stale, roomy {
                     StaleUsagePill()
+                } else if roomy, resetOnTop, let reset {
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock").foregroundStyle(Color.support)
+                        ResetTime(date: reset, strong: reached)
+                    }
+                    .font(TextStep.support)
+                    .lineLimit(1)
                 }
                 Spacer(minLength: 2)
                 if stale, !roomy {
@@ -86,7 +97,9 @@ private struct LimitCell: View {
             }
             LimitBar(fraction: percent / 100, color: color, projected: reached || stale ? nil : shown?.pace?.projected, height: stacked ? 4 : roomy ? 5 : 4)
                 .opacity(stale ? 0.45 : 1)
-            HStack(spacing: 4) {
+            let under = roomy && !resetOnTop && !stale ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                      : AnyLayout(HStackLayout(spacing: 4))
+            under {
                 if stale {
                     if let updatedAt = usage.updatedAt {
                         (Text(updatedAt, format: .relative(presentation: .numeric)) + Text(L(" 값", " cached")))
@@ -103,15 +116,16 @@ private struct LimitCell: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(StateInk.danger)
                         } else if let tier {
-                            Text(Pace.label(tier))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(Pace.ink(tier))
+                            Text(Pace.label(tier)).fontWeight(.semibold).foregroundStyle(Pace.ink(tier))
+                                + Text(forecast.map { ", \($0.text)" } ?? "")
+                                    .foregroundStyle(forecast?.warns == true ? StateInk.danger : Color.primary.opacity(0.8))
                         } else {
                             Text(week ? L("주간 한도", "Weekly limit") : L("5시간 한도", "5-hour limit"))
                         }
-                        Spacer(minLength: 4)
                     }
-                    if let reset { left(reset) } else { Text(" ") }
+                    if !roomy || !resetOnTop {
+                        if let reset { left(reset) } else { Text(" ") }
+                    }
                 }
             }
             .font(stacked ? TextStep.support : roomy ? TextStep.body : TextStep.support)
@@ -125,7 +139,7 @@ private struct LimitCell: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(usage.agent.name)
-        .accessibilityValue([shown.map { _ in "\(Int(percent.rounded()))%" }, reset.map { Self.text($0, now: Date(), roomy: true) }]
+        .accessibilityValue([shown.map { _ in "\(Int(percent.rounded()))%" }, forecast?.text, reset.map { Self.text($0, now: Date(), roomy: true) }]
             .compactMap { $0 }.joined(separator: ", "))
     }
 
