@@ -39,12 +39,15 @@ struct AgyComposer: Equatable {
         let box = screen[(top + 1)..<bottom]
         cut = !box[top + 1].hasPrefix("> ")
         guard box.dropFirst(cut ? 0 : 1).allSatisfy({ $0.hasPrefix("  ") }) else { return nil }
+        // The cursor is in the list under the box instead.
+        guard !box.contains(where: { Self.isRunning("  " + $0.dropFirst(2)) }) else { return nil }
         rows = box.map { row in String(String(row.dropFirst(2)).reversed().drop { $0 == " " }.reversed()) }
         cursor = line == top + 1 ? place.column : .max
 
-        // Commands left in the background stand between the box and the footer, under a rule of their own.
+        // What runs in the background (commands, subagents, a swarm) stands between the box and the
+        // footer, over a rule of its own: two rows and how many more there are.
         let under = screen[(bottom + 1)...]
-        let tasks = under.prefix { $0.range(of: #"^  ● \[[0-9:]+\] "#, options: .regularExpression) != nil }
+        let tasks = under.prefix(while: Self.isRunning)
         let last = tasks.isEmpty ? under : under.dropFirst(tasks.count + 1)
         guard tasks.isEmpty || under.dropFirst(tasks.count).first == rule,
               let footer = last.first, !footer.contains("⚑"), footer.contains(where: { $0 != " " }) else { return nil }
@@ -57,6 +60,10 @@ struct AgyComposer: Equatable {
         let over = screen[..<top].reversed().prefix { $0.contains { $0 != " " } }.map { $0.trimmingCharacters(in: .whitespaces) }
         media = over.lazy.compactMap(Self.media).first ?? 0
         hasQueue = left.hasPrefix("Press up") || over.contains { $0.hasPrefix("▸") && $0.contains("(alt+m to send immediately)") }
+    }
+
+    private static func isRunning(_ row: String) -> Bool {
+        row.range(of: #"^  (● (\[[0-9:]+\] |Agent\(|Swarm\()|[↑↓] [0-9]+ more *$)"#, options: .regularExpression) != nil
     }
 
     /// The box holds all of `text` and nothing else. It went in as one paste with no key since, so

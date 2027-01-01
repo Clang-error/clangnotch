@@ -213,6 +213,16 @@ struct AgyPromptChecks {
         expect(composer(AgyScreen.box([""], footer: "esc to cancel", below: [task, task, AgyScreen.rule]))?.isWorking == true, "two of them, during work")
         expect(composer(AgyScreen.box(["hi"], footer: "", below: [task, AgyScreen.rule]))?.holds("hi") == true, "a message over them")
         expect(composer(AgyScreen.box([""], footer: "? for shortcuts", below: [task])) == nil, "no rule under them")
+        let agent = "  ● Agent(self: Sleep Runner) · Gemini Neon  Waiting for 1 background... · 19s"
+        for tray in [[task, task, "  ↓ 4 more"], [agent, task, "  ↓ 5 more"], [agent], ["  ↑ 1 more", task, agent]] {
+            let resting = composer(AgyScreen.box([AgyScreen.hint], footer: "? for shortcuts", below: tray + [AgyScreen.rule], column: 3))
+            let working = composer(AgyScreen.box([""], footer: "esc to cancel", below: tray + [AgyScreen.rule]))
+            expect(resting?.isEmpty == true && working?.isEmpty == true && working?.isWorking == true, "a box over \(tray.map { $0.prefix(9) })")
+            expect(composer(AgyScreen.box(["half"], footer: "", below: tray + [AgyScreen.rule]))?.isEmpty == false, "a draft over them")
+        }
+        expect(composer(AgyScreen.box([""], footer: "? for shortcuts", below: [task, "> ● Agent(x)", AgyScreen.rule])) == nil, "the keys are in the list")
+        expect(composer(AgyScreen.box([String(task.dropFirst(2)), String(task.dropFirst(2))], footer: "? for shortcuts", column: 3)) == nil, "the cursor is in the list")
+        expect(composer(AgyScreen.box([""], footer: "esc to cancel", below: [task, "  ↓ 4 more"])) == nil, "no rule under the list")
         expect(composer(AgyScreen.box([""], footer: "? for shortcuts · ⚑ 1 needs you", below: [task, AgyScreen.rule])) == nil, "something waits under them")
 
         expect(composer(AgyScreen.permission) == nil, "a permission dialog")
