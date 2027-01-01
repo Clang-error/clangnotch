@@ -195,6 +195,14 @@ struct AgyPromptChecks {
         expect(composer(AgyScreen.box(["one two", "three"], footer: ""))?.holds("one two three") == true, "broken over two rows")
         expect(composer(AgyScreen.box(["one two", "three!"], footer: ""))?.holds("one two three") == false, "with a letter more")
 
+        let task = "  ● [00:01:26] cd /tmp/project && swift build... running"
+        let tasks = composer(AgyScreen.box([AgyScreen.hint], footer: "? for shortcuts", below: [task, AgyScreen.rule], column: 3))
+        expect(tasks?.isEmpty == true && tasks?.isWorking == false, "a command left in the background")
+        expect(composer(AgyScreen.box([""], footer: "esc to cancel", below: [task, task, AgyScreen.rule]))?.isWorking == true, "two of them, during work")
+        expect(composer(AgyScreen.box(["hi"], footer: "", below: [task, AgyScreen.rule]))?.holds("hi") == true, "a message over them")
+        expect(composer(AgyScreen.box([""], footer: "? for shortcuts", below: [task])) == nil, "no rule under them")
+        expect(composer(AgyScreen.box([""], footer: "? for shortcuts · ⚑ 1 needs you", below: [task, AgyScreen.rule])) == nil, "something waits under them")
+
         expect(composer(AgyScreen.permission) == nil, "a permission dialog")
         expect(composer(AgyScreen.trust) == nil, "the trust dialog")
         expect(composer(AgyScreen.question("Question 1/1: Tea?", ["yes", "no"])) == nil, "a question")

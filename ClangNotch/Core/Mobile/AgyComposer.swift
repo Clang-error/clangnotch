@@ -37,7 +37,12 @@ struct AgyComposer: Equatable {
         rows = box.map { row in String(String(row.dropFirst(2)).reversed().drop { $0 == " " }.reversed()) }
         cursor = line == top + 1 ? place.column : .max
 
-        guard let footer = screen[(bottom + 1)...].first, !footer.contains("⚑"), footer.contains(where: { $0 != " " }) else { return nil }
+        // Commands left in the background stand between the box and the footer, under a rule of their own.
+        let under = screen[(bottom + 1)...]
+        let tasks = under.prefix { $0.range(of: #"^  ● \[[0-9:]+\] "#, options: .regularExpression) != nil }
+        let last = tasks.isEmpty ? under : under.dropFirst(tasks.count + 1)
+        guard tasks.isEmpty || under.dropFirst(tasks.count).first == rule,
+              let footer = last.first, !footer.contains("⚑"), footer.contains(where: { $0 != " " }) else { return nil }
         let left = Self.left(footer[...])
         showsHint = left == "? for shortcuts"
         isWorking = left == "esc to cancel" || left == "Press up to edit queued messages"
