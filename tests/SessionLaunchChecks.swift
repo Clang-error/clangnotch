@@ -115,6 +115,10 @@ enum SessionLaunchChecks {
         for (permission, turbo) in [("always-proceed", true), ("request-review", false)] {
             try! Data(#"{"toolPermission":"\#(permission)"}"#.utf8).write(to: URL(fileURLWithPath: settings))
             expect(SessionLaunch.geminiDefaultsToTurbo(home: home) == turbo, "the Mac's own Gemini permission: \(permission)")
+            let asking = turbo ? ["--settings", #"{"toolPermission":"request-review"}"#] : []
+            expect(arguments(make("gemini", mode: "auto")) == ["agy", "--mode", "auto"] + asking + ["--prompt-interactive=고쳐 줘"],
+                   "a picked mode asks, over \(permission)")
+            expect(arguments(make("gemini")) == ["agy", "--prompt-interactive=고쳐 줘"], "no mode keeps \(permission)")
         }
         expect(arguments(make("gemini", say: "--dangerously-skip-permissions x")) == ["agy", "--prompt-interactive=--dangerously-skip-permissions x"],
                "Gemini prompt beginning with dashes stays inline")

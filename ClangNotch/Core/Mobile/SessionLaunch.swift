@@ -79,6 +79,8 @@ enum SessionLaunch {
                 guard permissionModes.contains(mode) else { return .failure(.init(.unavailable)) }
                 let agyMode = mode == "acceptEdits" ? "accept-edits" : mode
                 arguments += ["--mode", agyMode]
+                // The Mac's turbo would stay on beside the mode, which then never asks.
+                if geminiDefaultsToTurbo(home: home) { arguments += ["--settings", #"{"toolPermission":"request-review"}"#] }
             }
             // Inline `=` keeps a prompt beginning with `-` from being parsed as another flag.
             return .success(Command(folder: folder, arguments: arguments + ["--prompt-interactive=\(prompt)"]))
