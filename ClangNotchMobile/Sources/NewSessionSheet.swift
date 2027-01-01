@@ -5,9 +5,9 @@ import SwiftUI
 struct NewSessionSheet: View {
     let link: MacLink
     let open: (String) -> Void
-    @State private var agent: MobileAgent = .claude
+    @State private var agent = Self.firstAgent
     @State private var project: MobileProject?
-    @State private var model: String?
+    @State private var model = Self.firstModel
     @State private var isCustomModel = false
     @State private var customModel = ""
     @State private var effort: String?
@@ -364,6 +364,23 @@ struct NewSessionSheet: View {
             case .failed(let why): outcome = .failed(why)
             }
         }
+    }
+
+    /// `-demoNewSessionAgent <agent>` and `-demoNewSessionModel <id>` pick them, in a DEBUG build.
+    private static var firstAgent: MobileAgent {
+        #if DEBUG
+        MacLink.demoArgument("-demoNewSessionAgent").flatMap(MobileAgent.init) ?? .claude
+        #else
+        .claude
+        #endif
+    }
+
+    private static var firstModel: String? {
+        #if DEBUG
+        MacLink.demoArgument("-demoNewSessionModel")
+        #else
+        nil
+        #endif
     }
 
     /// `-demoNewSession <text>` opens the sheet with it, in a DEBUG build.

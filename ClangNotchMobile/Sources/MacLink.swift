@@ -621,6 +621,7 @@ final class MacLink {
         "gemini": [
             MobileModelChoice(id: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"]),
             MobileModelChoice(id: "gemini-4-carbon", name: "Gemini Carbon", efforts: ["low", "medium", "high"]),
+            MobileModelChoice(id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", efforts: []),
         ],
     ], terminals: [
         MobileTerminalChoice(id: "com.apple.Terminal", name: L("터미널", "Terminal")),
