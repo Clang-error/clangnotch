@@ -53,11 +53,13 @@ struct AgyQuestionScreen: Equatable {
             return Option(label: row)
         }
         rest = rest.dropFirst()
+        // "Navigate" in agy 1.6.4, "navigate" in 1.6.7.
+        func names(_ key: String, in row: String) -> Bool { row.lowercased().hasPrefix("  " + key) }
         if rest.first == "  Your answer:" {
-            guard let end = rest.firstIndex(where: { $0.hasPrefix("  enter Submit") }) else { return nil }
+            guard let end = rest.firstIndex(where: { names("enter submit", in: $0) }) else { return nil }
             typed = rest[(rest.startIndex + 1)..<end].map { $0.drop { $0 == " " } }.joined()
         } else {
-            guard rest.contains(where: { $0.hasPrefix("  ↑/↓ Navigate") }) else { return nil }
+            guard rest.contains(where: { names("↑/↓ navigate", in: $0) }) else { return nil }
         }
     }
 

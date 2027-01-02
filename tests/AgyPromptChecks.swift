@@ -26,14 +26,14 @@ enum AgyScreen {
     static var empty: String { box([""], footer: "? for shortcuts") }
     static var suggesting: String { box([hint], footer: "? for shortcuts", column: 3) }
 
-    static func question(_ head: String, _ options: [String], hint: String = "↑/↓ Navigate · enter Select · esc Skip", answer: String? = nil) -> String {
+    static func question(_ head: String, _ options: [String], hint: String = "↑/↓ navigate · enter select · esc skip", answer: String? = nil, submit: String = "enter submit · esc back") -> String {
         var lines = ["  some work", rule, ""] + head.components(separatedBy: "\n") + [""]
         for (index, option) in (options + ["Write-in..."]).enumerated() {
             let picked = answer == nil ? index == 0 : index == options.count
             let rows = option.components(separatedBy: "\n")
             lines += [(picked ? "> " : "  ") + "\(index + 1). " + rows[0]] + rows.dropFirst()
         }
-        lines += [""] + (answer.map { ["  Your answer:", "  " + $0, "", "  enter Submit · esc Back"] } ?? ["  " + hint])
+        lines += [""] + (answer.map { ["  Your answer:", "  " + $0, "", "  " + submit] } ?? ["  " + hint])
         lines.append(footer("esc to cancel", mode + " · ⚑ 1 needs you · alt+[ agents"))
         return vt(lines, row: lines.count + 1, column: 1)
     }
@@ -124,7 +124,7 @@ final class FakeQuestions {
         let now = questions[place]
         return AgyScreen.question("Question \(place + 1)/\(questions.count): \(now.question)", now.options.enumerated().map {
             (now.multiSelect ? ticked.contains($0.offset) ? "[x] " : "[ ] " : "") + $0.element.label
-        }, hint: now.multiSelect ? "↑/↓ Navigate · space Toggle · enter Submit · esc Skip" : "↑/↓ Navigate · → Next · enter Select · esc Skip", answer: typed)
+        }, hint: now.multiSelect ? "↑/↓ navigate · ← back · space toggle · enter submit all · esc skip" : "↑/↓ navigate · → next · enter select · esc skip", answer: typed)
     }
 
     private func submit(_ picked: [String]) {
@@ -307,6 +307,8 @@ struct AgyPromptChecks {
         expect(long?.question == "아주 긴 질문이라서 다음 줄로넘어갑니다", "a question over two rows")
         expect(long?.options == [.init(label: "cat", isChecked: true), .init(label: "긴 선택지가 다음 줄로넘어갑니다", isChecked: false)], "ticks, and an option over two rows")
         expect(list(AgyScreen.question("Question 1/1: Tea?", ["yes", "no"], answer: "새 답"))?.typed == "새 답", "an answer of one's own")
+        expect(list(AgyScreen.question("Question 1/1: Tea?", ["yes", "no"], hint: "↑/↓ Navigate · enter Select · esc Skip"))?.options.count == 2, "as agy 1.6.4 names its keys")
+        expect(list(AgyScreen.question("Question 1/1: Tea?", ["yes", "no"], answer: "새 답", submit: "enter Submit · esc Back"))?.typed == "새 답", "also under a field")
         expect(list(AgyScreen.permission) == nil && list(AgyScreen.trust) == nil && list(AgyScreen.empty) == nil, "nothing else is a question")
         expect(list(AgyScreen.question("Question 1/0: Tea?", ["yes"])) == nil, "nor a place out of its count")
     }
