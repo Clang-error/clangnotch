@@ -17,12 +17,33 @@ final class MobilePrompts: ObservableObject {
 
     private let ledger = PromptLedger()
     private let secret = UUID().uuidString
-    /// By thread. The log that ties a thread to its TUI keeps little, so each is read once, early.
-    private var codexScreens: [String: SessionAppResolver.CodexScreen] = [:]
-    /// When each TUI's connection last opened a thread, kept past the log's own rows.
-    private var codexOpenings: [String: Double] = [:]
-    /// The threads whose opening is in there.
-    private var codexTied: Set<String> = []
+    /// The log that ties a thread to its TUI keeps little, so each is read once, early, and kept while the TUI runs,
+    /// past the thread's time in the list and this app's own relaunch.
+    private struct CodexTies: Codable, Equatable {
+        static let key = "codexTies"
+
+        /// By thread.
+        var screens: [String: SessionAppResolver.CodexScreen] = [:]
+        /// When each TUI's connection last opened a thread, kept past the log's own rows.
+        var openings: [String: Double] = [:]
+        /// The threads whose opening is in there.
+        var tied: Set<String> = []
+
+        static func stored() -> CodexTies {
+            var ties = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(CodexTies.self, from: $0) } ?? CodexTies()
+            ties.dropEnded()
+            return ties.screens.isEmpty ? CodexTies() : ties
+        }
+
+        mutating func dropEnded() { screens = screens.filter { $0.value.isRunning } }
+    }
+
+    private var codexTies = CodexTies.stored() {
+        didSet {
+            guard codexTies != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(codexTies), forKey: CodexTies.key)
+        }
+    }
     private var asked: Set<String> = []
     private var codexWatch: AnyCancellable?
     private var geminiWaiting = GeminiWaiting()
@@ -37,9 +58,7 @@ final class MobilePrompts: ObservableObject {
         guard isOn else {
             geminiWaiting = GeminiWaiting()
             codexWatch = nil
-            codexScreens = [:]
-            codexOpenings = [:]
-            codexTied = []
+            codexTies = CodexTies()
             asked = []
             return
         }
@@ -48,8 +67,7 @@ final class MobilePrompts: ObservableObject {
             let threads = sessions.map { (id: $0.id, cwd: $0.cwd) }
             Task { @MainActor in
                 guard let self else { return }
-                let ids = Set(threads.map(\.id))
-                self.codexScreens = self.codexScreens.filter { ids.contains($0.key) }
+                self.codexTies.dropEnded()
                 for thread in threads where !self.asked.contains(thread.id) {
                     self.asked.insert(thread.id)
                     // Codex writes its log some seconds late.
@@ -329,7 +347,7 @@ final class MobilePrompts: ObservableObject {
     private static func turn(_ state: GeminiState?) -> Date? { state?.isTurnInProgress == true ? state?.turnStartTime : nil }
 
     private func codexScreen(_ thread: String, cwd: String) async -> SessionAppResolver.CodexScreen? {
-        let known = codexScreens[thread]
+        let known = codexTies.screens[thread]
         let untied = untied(besides: thread)
         let (screen, openings) = await Task.detached(priority: .utility) { () -> (SessionAppResolver.CodexScreen?, [String: (connection: String, at: Double)]) in
             if let known, SessionAppResolver.shows(known, sessionId: thread, untied: untied) { return (known, [:]) }
@@ -339,13 +357,15 @@ final class MobilePrompts: ObservableObject {
                   SessionAppResolver.shows(found, sessionId: thread, untied: untied.filter { openings[$0] == nil }) else { return (nil, openings) }
             return (found, openings)
         }.value
+        var ties = codexTies
         for (id, opening) in openings {
-            codexTied.insert(id)
-            codexOpenings[opening.connection] = max(codexOpenings[opening.connection] ?? 0, opening.at)
+            ties.tied.insert(id)
+            ties.openings[opening.connection] = max(ties.openings[opening.connection] ?? 0, opening.at)
         }
         // A known one can come back: what blocked it may be over, and its own row gone by then.
-        codexScreens[thread] = screen ?? known
-        guard let screen, screen.opened >= codexOpenings["\(screen.server) \(screen.connection)"] ?? 0 else { return nil }
+        ties.screens[thread] = screen ?? known
+        codexTies = ties
+        guard let screen, screen.opened >= ties.openings["\(screen.server) \(screen.connection)"] ?? 0 else { return nil }
         return screen
     }
 
@@ -361,7 +381,7 @@ final class MobilePrompts: ObservableObject {
     }
 
     private func untied(besides thread: String) -> [String] {
-        CodexManager.shared.availableSessions.map(\.id).filter { $0 != thread && !codexTied.contains($0) }
+        CodexManager.shared.availableSessions.map(\.id).filter { $0 != thread && !codexTies.tied.contains($0) }
     }
 
     // MARK: - Waiting for Gemini

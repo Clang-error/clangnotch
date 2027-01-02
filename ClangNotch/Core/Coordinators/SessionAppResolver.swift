@@ -416,13 +416,15 @@ enum SessionAppResolver {
     // MARK: - Messages from the phone
 
     /// The Codex TUI that has a thread open: its process, and its connection to the server.
-    struct CodexScreen: Equatable, Sendable {
+    struct CodexScreen: Codable, Equatable, Sendable {
         let pid: pid_t
         let started: Date
         let server: String
         let connection: Int
         /// When it opened the thread.
         let opened: Double
+
+        var isRunning: Bool { startDate(pid: pid) == started }
     }
 
     /// nil unless the log still tells which TUI opened the thread.
@@ -458,7 +460,7 @@ enum SessionAppResolver {
     /// `untied`: the other sessions whose opening was never read. The log keeps so few rows of a thread
     /// that a busy one's opening is gone from it: one of those may be what the TUI shows.
     static func shows(_ screen: CodexScreen, sessionId: String, untied: [String]) -> Bool {
-        guard UUID(uuidString: sessionId) != nil, startDate(pid: screen.pid) == screen.started else { return false }
+        guard UUID(uuidString: sessionId) != nil, screen.isRunning else { return false }
         let untied = untied.filter { UUID(uuidString: $0) != nil }.map { "'\($0)'" }.joined(separator: ",")
         let after = "process_uuid = '\(screen.server)' and ts + ts_nanos / 1000000000.0 > \(screen.opened + 0.001)"
         // Anything but a count, as when the log can't be read, is no proof.
