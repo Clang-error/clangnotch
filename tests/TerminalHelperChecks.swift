@@ -18,7 +18,14 @@ func L(_ korean: String, _ english: String) -> String { korean }
             guard let link = TerminalLink.to(pid: pid_t(arguments[1])!), let screen = link.screen() else { return print("none") }
             print(link.write(arguments[2], after: screen.input, holdsKeyboard: false))
             if arguments.count > 3 { print(link.write(arguments[3], after: screen.input, holdsKeyboard: false)) }
-            print(link.screen()?.vt.contains(arguments[2]) == true ? "shown" : "not shown")
+            // The terminal's program echoes it in its own time.
+            let end = Date().addingTimeInterval(3)
+            var isShown = false
+            while !isShown, Date() < end {
+                isShown = link.screen()?.vt.contains(arguments[2]) == true
+                if !isShown { Thread.sleep(forTimeInterval: 0.03) }
+            }
+            print(isShown ? "shown" : "not shown")
         case "screen":
             print(TerminalLink.to(pid: pid_t(arguments[1])!)?.screen()?.vt ?? "none")
         case "replaced":
