@@ -182,10 +182,12 @@ private actor OpenTerminalScanner {
         guard !running.isEmpty else { return [] }
         let conversations = Dictionary(SessionAppResolver.geminiLiveConversations(host: .cli).map { ($0.value, $0.key) },
                                        uniquingKeysWith: { first, _ in first })
+        let titles = GeminiTitles.read(running.compactMap { conversations[$0.pid] }, in: GeminiHost.cli.root)
         return running.map { process in
             guard let id = conversations[process.pid] else { return process }
             var session = process
             session.conversation = id
+            session.title = titles[id]
             let transcript = GeminiHost.cli.brain.appendingPathComponent("\(id)/.system_generated/logs/transcript_full.jsonl")
             if let modified = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
                 session.lastActive = modified

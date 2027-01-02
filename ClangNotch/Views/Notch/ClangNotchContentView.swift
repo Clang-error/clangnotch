@@ -3960,7 +3960,7 @@ struct ClangNotchContentView: View, DropdownStage {
         let title: String? = switch source {
         case .claude: claudeStates[turn.sessionId]?.title
         case .codex: codexManager.threadNames[turn.sessionId]
-        case .gemini: nil
+        case .gemini: geminiManager.titles[turn.sessionId]
         }
         let folder = projectName(source, turn.sessionId)
         let destination = sessionDestination(source, turn.sessionId)
@@ -4178,7 +4178,7 @@ struct ClangNotchContentView: View, DropdownStage {
         let title: String? = switch source {
         case .claude: claudeStates[sessionId]?.title
         case .codex: codexManager.threadNames[sessionId]
-        case .gemini: nil
+        case .gemini: geminiManager.titles[sessionId]
         }
         return SessionLabel(title: title, folder: projectName(source, sessionId))
     }

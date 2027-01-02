@@ -181,7 +181,13 @@ final class MobileApprovals {
     private static func title(_ call: Call) -> String { title(call.agent, call.sessionId, call.project) }
 
     private static func title(_ agent: PermissionRequestItem.Agent, _ sessionId: String?, _ project: String) -> String {
-        let named = agent == .claude ? sessionId.flatMap { ClaudeCodeManager.shared.sessionStates[$0]?.title } : nil
+        let named = sessionId.flatMap { id -> String? in
+            switch agent {
+            case .claude: ClaudeCodeManager.shared.sessionStates[id]?.title
+            case .codex: CodexManager.shared.threadNames[id]
+            case .gemini: GeminiManager.shared.titles[id]
+            }
+        }
         return named ?? (project.isEmpty ? Self.agent(agent).rawValue.capitalized : project)
     }
 

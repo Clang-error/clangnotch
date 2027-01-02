@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 @main
 struct SessionArchiveChecks {
@@ -37,12 +38,21 @@ struct SessionArchiveChecks {
         try write(".gemini/antigravity-cli/brain/g2/.system_generated/logs/transcript_full.jsonl", daysAgo: 5,
                   [["step_index": 0, "type": "SYSTEM_MESSAGE", "content": "sender=abc"]])
 
+        var database: OpaquePointer?
+        precondition(sqlite3_open(GeminiTitles.database(in: home.appendingPathComponent(".gemini/antigravity")).path, &database) == SQLITE_OK)
+        precondition(sqlite3_exec(database, """
+            CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT);
+            INSERT INTO conversation_summaries VALUES ('g1', '제목 하나\n둘째 줄'), ('g3', '');
+            """, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(database)
+        precondition(GeminiTitles.read(["g1", "g3", "g4"], in: home.appendingPathComponent(".gemini/antigravity")) == ["g1": "제목 하나"])
+
         let archive = SessionArchive(), monthAgo = now.addingTimeInterval(-ActivityEvents.historyKept)
         let found = await archive.entries([.claude, .codex, .gemini], since: monthAgo, home: home)
         precondition(found.count == 103, "every session of the month, no subagent and nothing older: \(found.count)")
         let long = found.first { $0.id == "claude:Terminal:/w/my/app#long" }
         precondition(long?.title == "긴 대화" && long?.folder == "/w/my_app", "the id its row had")
-        precondition(found.contains { $0.id == "codex:thread" && $0.folder == "/w/tool" } && found.contains { $0.id == "gemini:g1" })
+        precondition(found.contains { $0.id == "codex:thread" && $0.folder == "/w/tool" } && found.contains { $0.id == "gemini:g1" && $0.title == "제목 하나" })
         let claudeOnly = await archive.entries([.claude], since: monthAgo, home: home)
         precondition(claudeOnly.count == 101)
         let cleared = await archive.entries([.claude], since: now.addingTimeInterval(-6 * 86_400), home: home)

@@ -57,6 +57,7 @@ enum SessionAppResolver { static func airOwnsCodexTranscript(_ file: URL) -> Boo
     static let shared = CodexManager()
     struct Session { let id: String; let jsonlFile: URL }
     let availableSessions: [Session] = []
+    let threadNames: [String: String] = [:]
     func syncSecurityGuardHook(place: Int) {}
 }
 

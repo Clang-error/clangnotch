@@ -126,7 +126,7 @@ checks = [
                           "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                           "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
                           "ClangNotch/Core/Helpers/DisclaimedLaunch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift"], L),
-    ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift",
+    ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift",
                                    "ClangNotch/Core/Coordinators/KnownTerminals.swift",
                                    "ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
                                    "ClangNotch/Core/Coordinators/SessionAppResolver.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Gemini/AgyProgram.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
@@ -244,7 +244,7 @@ checks = [
                                        "PermissionText", "ProcessAudit", "SecurityGuardHooks", "SensitiveFiles", "SessionOffer",
                                        "ShellSyntax", "TranscriptAudit", "AskedSecrets")]],
      L + LOG + "enum DemoMode { static let isActive = true }\n"
-     + "@MainActor final class GeminiManager { static let shared = GeminiManager(); func releaseQuestion(_ sessionId: String) {} }\n"),
+     + "@MainActor final class GeminiManager { static let shared = GeminiManager(); let titles: [String: String] = [:]; func releaseQuestion(_ sessionId: String) {} }\n"),
     ("AskedSecretsChecks", ["ClangNotch/Shared/Hooks/AskedSecrets.swift"], ""),
     ("SSHAskpassChecks", ["ClangNotch/Core/Helpers/SSHHost.swift", "ClangNotch/Core/Helpers/KeychainHelper.swift"], L),
     ("RemoteFollowerChecks", ["ClangNotch/Core/Helpers/RemoteSessionFollower.swift", "ClangNotch/Core/Helpers/SSHHost.swift",
@@ -337,7 +337,7 @@ checks = [
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
-    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + SESSION_FILES),
@@ -365,7 +365,7 @@ checks = [
                                    "ClangNotch/Core/Battery/EnergyHelper.swift"], L + LOG),
     # Stands in for the app's managers itself.
     ("MobileAgentControlChecks", ["ClangNotch/Core/Mobile/MobileAgentControl.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
-                                  "ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Coordinators/KnownTerminals.swift",
+                                  "ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Coordinators/KnownTerminals.swift",
                                   "ClangNotch/Core/Coordinators/SessionAppLauncher.swift", "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
                                   "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Gemini/AgyProgram.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
                                   "ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Codex/CodexApprovalReview.swift",

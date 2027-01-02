@@ -712,7 +712,7 @@ final class MobileLink: ObservableObject {
                 let (id, now) = Self.codexState(session.id, waiting)
                 sessions.append(MobileSession(
                     id: id, agent: .codex,
-                    project: Self.folderName(session.cwd), title: nil,
+                    project: Self.folderName(session.cwd), title: codex.threadNames[session.id],
                     state: now,
                     since: state?.turnStartTime,
                     lastActivity: now == .idle ? state?.lastUpdateTime ?? session.timestamp : nil,
@@ -731,7 +731,7 @@ final class MobileLink: ObservableObject {
                 let (id, now) = Self.geminiState(session.id, waiting)
                 sessions.append(MobileSession(
                     id: id, agent: .gemini,
-                    project: Self.folderName(session.cwd), title: nil,
+                    project: Self.folderName(session.cwd), title: gemini.titles[session.id],
                     state: now,
                     since: state?.turnStartTime,
                     lastActivity: now == .idle ? state?.lastUpdateTime ?? session.timestamp : nil,

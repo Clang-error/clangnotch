@@ -750,6 +750,7 @@ private struct UnifiedWorkspaceSessionRow: View {
     private var sessionTitle: String? {
         if let session = group.claude.first { return manager.sessionStates[session.id]?.title }
         if let session = group.codex.first { return codexManager.threadNames[session.id] }
+        if let session = group.gemini.first { return geminiManager.titles[session.id] }
         return nil
     }
 

@@ -9,6 +9,9 @@ final class GeminiManager: ObservableObject {
 
     @Published private(set) var availableSessions: [GeminiSession] = []
     @Published private(set) var sessionStates: [String: GeminiState] = [:]
+    /// By conversation; one without a name is missing.
+    @Published private(set) var titles: [String: String] = [:]
+    private var titlesKey = ""
     @Published private(set) var lastCompletedTurn: CompletedTurn?
     @Published private(set) var workingSubagents: Set<String> = []
     @Published private(set) var usage: GeminiUsage? = GeminiManager.savedUsage()
@@ -892,6 +895,7 @@ final class GeminiManager: ObservableObject {
         sessions += availableSessions.filter { !found.contains($0.id) && turns.states[$0.id]?.isActive == true }
         sessions.sort { $0.timestamp > $1.timestamp }
         if sessions != availableSessions { availableSessions = sessions }
+        loadTitles()
         let ids = Set(sessions.map(\.id))
         turns.keep(ids)
         summaries = summaries.filter { ids.contains($0.key) }
@@ -899,6 +903,20 @@ final class GeminiManager: ObservableObject {
         // Tasks left running from before a relaunch, under a process still there.
         for id in added { updateTasks(id) }
         if !added.isEmpty { updatePolling() }
+    }
+
+    /// Again only once a database changed.
+    private func loadTitles() {
+        let hosts = Dictionary(grouping: availableSessions, by: \.host).mapValues { $0.map(\.id).sorted() }
+        let key = GeminiHost.allCases.map { host in
+            let file = GeminiTitles.database(in: host.root)
+            let dates = [file.path, file.path + "-wal"].map { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
+            return "\(dates) \(hosts[host] ?? [])"
+        }.joined(separator: "\n")
+        guard key != titlesKey else { return }
+        titlesKey = key
+        let found = hosts.reduce(into: [String: String]()) { $0.merge(GeminiTitles.read($1.value, in: $1.key.root)) { first, _ in first } }
+        if found != titles { titles = found }
     }
 
     /// `agy`'s prompt history names the folder of interactive conversations (not `-p` ones). The

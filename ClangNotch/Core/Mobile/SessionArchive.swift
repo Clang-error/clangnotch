@@ -66,15 +66,19 @@ actor SessionArchive {
             found += threads.map { Entry(id: "codex:\($0.id)", agent: .codex, title: titles[$0.id], folder: $0.folder, file: $0.file) }
         }
         if agents.contains(.gemini) {
-            for brain in [".gemini/antigravity-cli/brain", ".gemini/antigravity/brain"].map(home.appendingPathComponent) {
+            for root in [".gemini/antigravity-cli", ".gemini/antigravity"].map(home.appendingPathComponent) {
+                let brain = root.appendingPathComponent("brain")
+                var conversations: [(id: String, file: URL)] = []
                 for id in (try? FileManager.default.contentsOfDirectory(atPath: brain.path)) ?? [] {
                     let file = brain.appendingPathComponent("\(id)/.system_generated/logs/transcript_full.jsonl")
                     guard let modified = Self.modified(file), modified > since else { continue }
                     let name = name(file, modified) {
                         Name(modified: modified, title: nil, folder: nil, isSubagent: GeminiTranscript.isSubagent(file))
                     }
-                    if !name.isSubagent { found.append(Entry(id: "gemini:\(id)", agent: .gemini, title: nil, folder: nil, file: file)) }
+                    if !name.isSubagent { conversations.append((id, file)) }
                 }
+                let titles = GeminiTitles.read(conversations.map(\.id), in: root)
+                found += conversations.map { Entry(id: "gemini:\($0.id)", agent: .gemini, title: titles[$0.id], folder: nil, file: $0.file) }
             }
         }
         names = kept
