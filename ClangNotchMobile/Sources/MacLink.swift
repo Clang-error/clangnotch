@@ -371,10 +371,19 @@ final class MacLink {
     func answer(_ session: String, question: String, picks: [[String]]) async -> Bool {
         if demo { return true }
         guard let mac, let token = Keychain.token(),
-              let body = try? MobileWire.encoder.encode(MobileAnswerRequest(session: session, question: question, picks: picks)),
-              let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
-                                                     token: token, body: body) else { return false }
-        return response.status == 200
+              let body = try? MobileWire.encoder.encode(MobileAnswerRequest(session: session, question: question, picks: picks)) else { return false }
+        var mayBeIn = false
+        for attempt in 0..<4 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+            do {
+                let reply = try await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer", token: token, body: body)
+                // The Mac takes one answer to a question: refused now, the try before went in.
+                return reply.status == 200 || mayBeIn && reply.status == 409
+            } catch {
+                if (error as? MacHTTP.Failure)?.sent == true { mayBeIn = true }
+            }
+        }
+        return false
     }
 
     // MARK: - Messages
