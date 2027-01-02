@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A waiting question's parts and options, answered by a pick: a part that takes one sends on its
-/// tap once every part has one, a part that takes several waits for 보내기. With `readOnly` (the
+/// A waiting question's parts and options, answered by a pick: a lone part that takes one sends on its
+/// tap, several parts or one that takes several wait for 보내기. With `readOnly` (the
 /// Mac can't take a pick now) the options only show.
 struct QuestionPicker: View {
     let question: MobileQuestion
@@ -13,7 +13,9 @@ struct QuestionPicker: View {
     @State private var refused = false
 
     private var readOnly: Bool { question.readOnly == true }
-    private var complete: Bool { question.parts.indices.allSatisfy { !(picks[$0] ?? []).isEmpty } }
+    private var answered: Int { question.parts.indices.count { !(picks[$0] ?? []).isEmpty } }
+    private var complete: Bool { answered == question.parts.count }
+    private var hasSend: Bool { question.parts.count > 1 || question.parts.contains(where: \.multiSelect) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,9 +33,9 @@ struct QuestionPicker: View {
                     }
                 }
             }
-            if question.parts.contains(where: \.multiSelect), !sent, !readOnly {
+            if hasSend, !sent, !readOnly {
                 Button { Task { await submit() } } label: {
-                    Text(L("보내기", "Send"))
+                    Text(L("보내기", "Send") + (question.parts.count > 1 ? " \(answered)/\(question.parts.count)" : ""))
                         .font(TextStep.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
@@ -88,7 +90,7 @@ struct QuestionPicker: View {
             return
         }
         picks[part] = [label]
-        guard complete, !question.parts.contains(where: \.multiSelect) else { return }
+        guard !hasSend else { return }
         Task {
             // The pick shows before it goes, as on the notch.
             try? await Task.sleep(for: .milliseconds(350))
