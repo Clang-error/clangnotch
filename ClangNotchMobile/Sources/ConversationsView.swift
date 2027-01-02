@@ -52,7 +52,7 @@ struct ConversationsView: View {
         PaneGrid(alone: shown.firstIndex { $0 == alone }, covered: split ? covered : 0) {
             ForEach(shown, id: \.self) { session in
                 let hidden = alone != nil && alone != session
-                TranscriptView(link: link, sessionID: session, pane: split ? pane(session) : nil, onPass: go) { isWriting in
+                TranscriptView(link: link, sessionID: session, pane: split ? pane(session) : nil, again: refreshes, onPass: go) { isWriting in
                     if isWriting { writing = session } else if writing == session { writing = nil }
                 }
                 .scaleEffect(moving?.session == session ? 0.97 : 1)
@@ -94,7 +94,7 @@ struct ConversationsView: View {
                     RefreshButton(title: L("모두 새로고침", "Refresh All"), running: !refreshing.isEmpty) { refreshes += 1 }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { adder }
+            ToolbarItem(placement: .topBarTrailing) { trailing }
         }
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $picking) {
@@ -141,6 +141,26 @@ struct ConversationsView: View {
         }
     }
 
+    @ViewBuilder
+    private var trailing: some View {
+        if shown.count == 1 { more(shown[0]) } else { adder }
+    }
+
+    private func more(_ id: String) -> some View {
+        Menu {
+            Button(L("새로고침", "Refresh"), systemImage: "arrow.clockwise") { refreshes += 1 }
+            adder
+            NavigationLink(value: AgentsRoute.history(id)) { Label(L("세션 기록 보기", "Session History"), systemImage: "clock.arrow.circlepath") }
+            if let session = link.status?.sessions.first(where: { $0.id == id }) {
+                SessionActionButtons(link: link, session: session)
+            } else if let terminal = link.status?.openTerminals?.first(where: { $0.sessionID == id }) {
+                CloseTerminalButton(link: link, terminal: terminal)
+            }
+        } label: { Image(systemName: "ellipsis") }
+            .menuOrder(.fixed)
+            .accessibilityLabel(L("더 보기", "More"))
+    }
+
     private var adder: some View {
         let full = shown.count >= Self.most
         let now = (link.status?.sessions ?? []).filter { !shown.contains($0.id) }
@@ -171,7 +191,7 @@ struct ConversationsView: View {
             }
             Button(L("워크스페이스", "Workspaces"), systemImage: "square.stack") { picking = true }
         } label: {
-            Image(systemName: Self.most == 2 ? "rectangle.split.1x2" : "rectangle.split.2x2")
+            Label(L("분할 화면", "Split View"), systemImage: Self.most == 2 ? "rectangle.split.1x2" : "rectangle.split.2x2")
         }
         // In the order written: from the bottom of the screen iOS would turn it over.
         .menuOrder(.fixed)

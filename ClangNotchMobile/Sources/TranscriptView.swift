@@ -19,6 +19,8 @@ struct TranscriptView: View {
     let sessionID: String
     /// Set beside other conversations: it carries its own header then.
     var pane: Pane?
+    /// Grows when its one page is asked for again from the menu.
+    var again = 0
     /// An answer was passed to that session.
     let onPass: (String) -> Void
     let onWriting: (Bool) -> Void
@@ -153,9 +155,6 @@ struct TranscriptView: View {
         .toolbar {
             if pane == nil {
                 ToolbarItem(placement: .principal) { title.frame(maxWidth: titleWidth) }
-                ToolbarItem(placement: .topBarTrailing) {
-                    RefreshButton(title: L("새로고침", "Refresh"), running: refreshing) { refresh() }
-                }
             }
         }
         .modifier(TakesAnswers(on: pane != nil && takesAnswer, session: sessionID, link: link, targeted: $targeted) { answer in
@@ -204,6 +203,7 @@ struct TranscriptView: View {
             }
         }
         .onChange(of: pane?.refreshes) { refresh() }
+        .onChange(of: again) { if pane == nil { refresh() } }
         .onChange(of: listedName, initial: true) { lastName = listedName ?? lastName }
         .onChange(of: refreshing) { pane?.onRefreshing(refreshing) }
         #if DEBUG
@@ -356,7 +356,15 @@ struct TranscriptView: View {
                             .padding(.horizontal, 16)
                             .transition(.opacity)
                     }
-                    if pane == nil { stateCapsule }
+                    if pane == nil, session != nil {
+                        HStack(spacing: 8) {
+                            modelChip
+                            Spacer(minLength: 0)
+                            stateCapsule
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: PageLayout.maxWidth)
+                    }
                     if let prompt, session?.state != .asking {
                         MessageBox(link: link, session: sessionID, prompt: prompt, targeted: targeted, writing: $writing) {
                             passing = Passing(answer: $0, inBox: true)
@@ -804,10 +812,10 @@ struct TranscriptView: View {
             .onEnded { _ in pane.drop() })
     }
 
-    /// Leading back circle (~68pt) + trailing split/refresh pill (~128pt) on iPhone.
-    private static let barEdges: CGFloat = 196
+    /// The back circle and the menu's, on iPhone.
+    private static let barEdges: CGFloat = 140
 
-    /// Full room between leading and trailing buttons on iPhone so model · app doesn't truncate
+    /// Full room between leading and trailing buttons on iPhone so the title doesn't truncate
     /// prematurely; short titles still sit centered. nil on iPad (uses its own width).
     private var titleWidth: CGFloat? {
         guard UIDevice.current.userInterfaceIdiom == .phone, width > 0 else { return nil }
@@ -823,12 +831,33 @@ struct TranscriptView: View {
                     .lineLimit(1)
             }
             if let session {
-                let facts = [session.title != nil ? session.project : nil, session.modelLine, session.app, session.host]
+                let facts = [session.title != nil ? session.project : nil, session.app, session.host]
                 Text(facts.compactMap { $0 }.joined(separator: " · "))
                     .supportText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
             }
+        }
+    }
+
+    /// 모델 칩: what it thinks with; a tap changes it where the Mac can.
+    @ViewBuilder
+    private var modelChip: some View {
+        if let session, let model = session.model {
+            Button { link.asking = .model(session.id) } label: {
+                HStack(spacing: 5) {
+                    Text(model).fontWeight(.semibold)
+                    if let effort = session.effort { Text(effort).foregroundStyle(.secondary) }
+                    if session.takesModel(link) { Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.tertiary) }
+                }
+                .font(TextStep.body)
+                .padding(.horizontal, 13)
+                .frame(height: 34)
+                .glassCapsule()
+                .touchArea()
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(session.takesModel(link))
         }
     }
 
@@ -855,7 +884,6 @@ struct TranscriptView: View {
             .padding(.trailing, canStop ? 6 : 16)
             .frame(height: 42)
             .glassCapsule()
-            .padding(.bottom, 6)
         }
     }
 

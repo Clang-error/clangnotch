@@ -57,6 +57,20 @@ struct SessionActionButtons: View {
     }
 }
 
+/// 세션 닫기 for an agent without a session row.
+struct CloseTerminalButton: View {
+    let link: MacLink
+    let terminal: MobileOpenTerminal
+
+    var body: some View {
+        if terminal.closes == true {
+            Button(L("세션 닫기", "Close Session"), systemImage: "xmark.circle", role: .destructive) {
+                link.asking = .close(terminal.id, title: terminal.title ?? terminal.folder)
+            }
+        }
+    }
+}
+
 extension MobileSession {
     @MainActor func takesModel(_ link: MacLink) -> Bool { closes == true && link.status?.features?.agentControl == true }
 }

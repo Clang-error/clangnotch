@@ -33,11 +33,7 @@ struct OpenTerminalsSection: View {
     @ViewBuilder
     private func row(_ terminal: MobileOpenTerminal) -> some View {
         if terminal.closes == true {
-            content(terminal).contextMenu {
-                Button(L("세션 닫기", "Close Session"), systemImage: "xmark.circle", role: .destructive) {
-                    link.asking = .close(terminal.id, title: terminal.title ?? terminal.folder)
-                }
-            }
+            content(terminal).contextMenu { CloseTerminalButton(link: link, terminal: terminal) }
         } else {
             content(terminal)
         }
