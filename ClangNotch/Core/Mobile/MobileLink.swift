@@ -300,8 +300,15 @@ final class MobileLink: ObservableObject {
             seen(index)
             guard let asked = try? JSONDecoder().decode(MobileAnswerRequest.self, from: request.body) else { return .status(400) }
             // Answered or gone since the phone read it.
-            guard let pending = pendingQuestion(asked.session), pending.question.id == asked.question else { return .status(409) }
-            guard let answers = pending.question.answers(asked.picks) else { return .status(400) }
+            guard let pending = pendingQuestion(asked.session), pending.question.id == asked.question else {
+                TerminalDiagnostics.note("phone answer", ["status": 409])
+                return .status(409)
+            }
+            guard let answers = pending.question.answers(asked.picks) else {
+                TerminalDiagnostics.note("phone answer", ["status": 400])
+                return .status(400)
+            }
+            TerminalDiagnostics.note("phone answer", ["status": 200])
             pending.send(answers)
             return .status(200)
         case ("POST", "/approval"):
