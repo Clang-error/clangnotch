@@ -1514,7 +1514,7 @@ private struct QuestionTile: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "questionmark.circle")
-                    Text(item.text)
+                    Text(item.text).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(TextStep.title)
                 .foregroundStyle(waiting ? StatePalette.waiting : Color.primary)
@@ -1530,6 +1530,7 @@ private struct QuestionTile: View {
                                 Text(detail).supportText()
                             }
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10)

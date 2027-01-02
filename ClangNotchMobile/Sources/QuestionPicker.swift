@@ -21,7 +21,8 @@ struct QuestionPicker: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "questionmark.circle")
-                        Text(part.text)
+                        // Pressed for room, a stack cuts a text short instead of wrapping it.
+                        Text(part.text).fixedSize(horizontal: false, vertical: true)
                     }
                     .font(TextStep.title)
                     .foregroundStyle(accent)
@@ -63,6 +64,7 @@ struct QuestionPicker: View {
                         Text(detail).supportText()
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
