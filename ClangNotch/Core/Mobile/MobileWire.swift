@@ -226,6 +226,10 @@ struct MobileSession: Codable, Equatable, Identifiable {
     var subagentList: [MobileSubagent]?
     /// Named short ("Opus 5.5").
     var model: String?
+    /// Its reasoning effort ("high"); nil where that isn't known, or from an older Mac.
+    var effort: String?
+    /// The Mac ends it on `POST /session/close`.
+    var closes: Bool?
     /// "Terminal", "Claude app", "Codex app", "VS Code", "Antigravity", "SSH".
     var environment: String?
     /// The terminal or editor itself ("Rex", "Ghostty", "VS Code"), as the notch names it; nil for
@@ -392,6 +396,8 @@ struct MobilePromptState: Codable, Equatable {
     var queue: String?
     /// Nothing can go into the running work here (the Codex app's own conversations).
     var waitsOnly: Bool?
+    /// The Mac takes `POST /session/model` for it while it rests.
+    var takesModel: Bool?
 }
 
 struct MobilePromptStateRequest: Codable {
@@ -549,6 +555,8 @@ struct MobilePromptReply: Codable, Equatable {
         case folder
         /// The Mac's terminal didn't open.
         case terminal
+        /// The agent's own list doesn't have the model, or the model not the effort.
+        case model
     }
 
     var outcome: String
@@ -1184,6 +1192,8 @@ struct MobileOpenTerminal: Codable, Equatable, Identifiable {
     var folder: String
     var terminal: String
     var lastActive: Date
+    /// The Mac ends it on `POST /session/close`.
+    var closes: Bool?
 }
 
 /// `POST /session/stop`
@@ -1194,6 +1204,30 @@ struct MobileStopSessionRequest: Codable, Equatable {
 struct MobileStopSessionReply: Codable, Equatable {
     var ok: Bool
     var reason: String?
+}
+
+/// `POST /session/close`: ends the agent in its terminal. Answered with a `MobileStopSessionReply`.
+struct MobileCloseSessionRequest: Codable, Equatable {
+    /// `MobileSession.id` or `MobileOpenTerminal.id`.
+    var session: String
+}
+
+/// `POST /session/model`: a resting session's model or effort, or both. Answered with a `MobilePromptReply`.
+struct MobileModelRequest: Codable, Equatable {
+    var session: String
+    /// The same id again gets the first one's reply.
+    var requestID: String
+    /// `MobilePromptState.target`.
+    var target: String
+    /// A `MobileModelChoice.id`; nil keeps the model.
+    var model: String?
+    /// nil keeps the effort.
+    var effort: String?
+}
+
+/// `GET /models`: by `MobileAgent` raw value.
+struct MobileModels: Codable, Equatable {
+    var models: [String: [MobileModelChoice]]
 }
 
 /// `POST /shell/output` and `POST /shell/stop`

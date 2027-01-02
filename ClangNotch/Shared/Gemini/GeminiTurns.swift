@@ -131,6 +131,8 @@ struct GeminiTurns {
         if !states.values.contains(where: \.isTurnInProgress) { workingSubagents = [] }
     }
 
+    mutating func noteModel(_ model: String, of id: String) { states[id]?.model = model }
+
     mutating func add(_ id: String, _ state: GeminiState) {
         guard states[id] == nil, !subagents.contains(id) else { return }
         states[id] = state

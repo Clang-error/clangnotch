@@ -43,7 +43,7 @@ struct CodexRecord: Sendable {
     }
 
     enum Kind: Sendable {
-        case model(String?)
+        case model(String?, effort: String?)
         case event(Event, turn: String?)
         case item(Item)
         /// Commands still running after their call returned, by id: whether each runs now.
@@ -65,7 +65,7 @@ struct CodexRecord: Sendable {
         let payload = json["payload"] as? [String: Any]
         switch json["type"] as? String {
         case "turn_context":
-            kind = .model(payload?["model"] as? String)
+            kind = .model(payload?["model"] as? String, effort: payload?["effort"] as? String)
         case "world_state":
             kind = payload.flatMap(Self.shells) ?? .other
         case "event_msg" where payload?["type"] as? String == "item_completed":
@@ -257,8 +257,11 @@ struct CodexTurnReader {
         var effects: [Effect] = []
 
         switch record.kind {
-        case .model(let model):
-            if let model { state.model = model }
+        case .model(let model, let effort):
+            if let model {
+                state.model = model
+                state.effort = effort
+            }
         case .event(let event, let turn):
             let imported = turn?.hasPrefix(Self.importedTurn) == true
             if !imported { mark(event, turn: turn, at: at) }

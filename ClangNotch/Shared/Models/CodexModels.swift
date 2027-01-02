@@ -135,6 +135,7 @@ struct CodexRateLimits: Equatable {
 
 struct CodexState: Equatable {
     var model: String = ""
+    var effort: String?
 
     var tokenUsage: CodexTokenUsage = CodexTokenUsage()
 

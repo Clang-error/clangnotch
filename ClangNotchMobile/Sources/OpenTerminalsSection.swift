@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 열림: the agents open in the Mac's terminals without a session row. One with a conversation opens it.
 struct OpenTerminalsSection: View {
+    let link: MacLink
     let terminals: [MobileOpenTerminal]
     /// The Mac gives conversations.
     let opens: Bool
@@ -31,6 +32,19 @@ struct OpenTerminalsSection: View {
 
     @ViewBuilder
     private func row(_ terminal: MobileOpenTerminal) -> some View {
+        if terminal.closes == true {
+            content(terminal).contextMenu {
+                Button(L("세션 닫기", "Close Session"), systemImage: "xmark.circle", role: .destructive) {
+                    link.asking = .close(terminal.id, title: terminal.title ?? terminal.folder)
+                }
+            }
+        } else {
+            content(terminal)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ terminal: MobileOpenTerminal) -> some View {
         if opens, let session = terminal.sessionID {
             NavigationLink(value: AgentsRoute.conversation(session)) { OpenTerminalRow(terminal: terminal, chevron: true) }
                 .buttonStyle(.plain)

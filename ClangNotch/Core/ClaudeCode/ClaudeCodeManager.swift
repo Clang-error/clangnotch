@@ -987,6 +987,13 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// `state` mirrors `sessionStates[id]` for the selected session — always a full
     /// struct copy, never a field-by-field sync, so the two can't drift apart.
+    /// Picked from the phone; the next answer's own line says it again.
+    func noteModel(_ model: String?, effort: String?, of sessionId: String) {
+        if let model { sessionStates[sessionId]?.model = model }
+        if let effort { sessionStates[sessionId]?.effort = effort }
+        syncStateIfSelected(sessionId)
+    }
+
     private func syncStateIfSelected(_ sessionId: String) {
         guard selectedSession?.id == sessionId, let sessionState = sessionStates[sessionId] else { return }
         state = sessionState
@@ -1221,7 +1228,7 @@ final class ClaudeCodeManager: ObservableObject {
             claude: json?["error"] as? String, status: status) : nil
         let effects = reader.read(message: message, into: &sessionState, ClaudeTurnReader.Context(
             session: sessionId, now: now, at: lineDate, replaying: isLoadingHistoryBySession[sessionId] == true,
-            source: source, toolResult: toolResult, answeredByHook: completedQuestionHookIDs[sessionId] ?? [],
+            source: source, toolResult: toolResult, effort: json?["effort"] as? String, answeredByHook: completedQuestionHookIDs[sessionId] ?? [],
             dismissed: dismissedInputRequestIDs,
             nextStepWaitsForHook: AppSettings.shared.experimentalClaudeNextStepAnswers,
             promptOpen: sessionState.needsPermission && registryRecord(of: sessionId)?.isWaiting == true,

@@ -208,11 +208,11 @@ struct NewSessionSheet: View {
                 Menu {
                     Picker(L("추론 강도", "Effort"), selection: $effort) {
                         Text(L("맥 기본값", "Mac Default")).tag(String?.none)
-                        ForEach(efforts, id: \.self) { level in Text(Self.effortTitle(level)).tag(Optional(level)) }
+                        ForEach(efforts, id: \.self) { level in Text(EffortName.title(level)).tag(Optional(level)) }
                     }
                 } label: {
                     row(L("추론 강도", "Effort"), symbol: "chevron.up.chevron.down") {
-                        Text(effort.map(Self.effortTitle) ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
+                        Text(effort.map(EffortName.title) ?? L("맥 기본값", "Mac Default")).font(TextStep.title)
                     }
                 }
             }
@@ -307,19 +307,6 @@ struct NewSessionSheet: View {
     private var blank: Bool { words.isEmpty }
     private var fits: Bool { words.count <= MobilePromptRequest.maxCharacters }
     private var ready: Bool { outcome == .started || !starting && !blank && fits && project != nil }
-
-    private static func effortTitle(_ level: String) -> String {
-        switch level {
-        case "low": L("낮음 (low)", "Low")
-        case "medium": L("보통 (medium)", "Medium")
-        case "high": L("높음 (high)", "High")
-        case "xhigh": L("매우 높음 (xhigh)", "Extra High")
-        case "max": L("최대 (max)", "Max")
-        case "ultra": L("울트라 (ultra)", "Ultra")
-        case "persistent": L("지속 (persistent)", "Persistent")
-        default: level
-        }
-    }
 
     private var effectiveModel: String? {
         if isCustomModel {

@@ -11,7 +11,8 @@ import Network
 /// the Mac's load (`/system`): no account, no other tool output. What comes in is pairing, push
 /// tokens, a pick among a waiting question's own options (`/answer`), a Tray script to run, volume
 /// levels and player keys (`/volume`), and with its own switch on a message for a session or a stop
-/// of its turn (`/prompt`, `/session/stop`), a new session in a project the Mac lists
+/// of its turn (`/prompt`, `/session/stop`), its model (`/session/model`) or its end
+/// (`/session/close`), a new session in a project the Mac lists
 /// (`/session/launch`, `MobileLauncher`), or a change to the Mac itself (`/system/control`,
 /// `MobileMacControl`).
 @MainActor
@@ -362,6 +363,24 @@ final class MobileLink: ObservableObject {
             guard MobilePrompts.shared.isOn else { return .status(404) }
             guard let asked = try? JSONDecoder().decode(MobileStopSessionRequest.self, from: request.body) else { return .status(400) }
             return Self.reply(await MobileAgentControl.shared.stopTurn(sessionID: asked.session), ifNoneMatch: nil)
+        case ("POST", "/session/close"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileCloseSessionRequest.self, from: request.body) else { return .status(400) }
+            await readTerminals()
+            let closed = await MobileAgentControl.shared.close(sessionID: asked.session)
+            await readTerminals()
+            return Self.reply(closed, ifNoneMatch: nil)
+        case ("POST", "/session/model"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard let asked = try? JSONDecoder().decode(MobileModelRequest.self, from: request.body), !asked.requestID.isEmpty else { return .status(400) }
+            return Self.reply(await MobilePrompts.shared.setModel(asked, from: devices[index].id), ifNoneMatch: nil)
+        case ("GET", "/models"):
+            guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
+            seen(index)
+            guard MobilePrompts.shared.isOn else { return .status(404) }
+            return Self.reply(MobileModels(models: await MobileLauncher.shared.models()), ifNoneMatch: request.ifNoneMatch)
         case ("POST", "/shell/output"):
             guard let token = request.bearer, let index = deviceIndex(token) else { return .status(401) }
             seen(index)
@@ -630,12 +649,17 @@ final class MobileLink: ObservableObject {
 
     /// The reply doesn't wait for it: the phone's next one has the names.
     private func refreshTerminals() {
-        let now = Date(), settings = AppSettings.shared
+        let now = Date()
         guard now.timeIntervalSince(terminalsAskedAt) >= Self.terminalsGap else { return }
         terminalsAskedAt = now
+        Task { await readTerminals() }
+    }
+
+    private func readTerminals() async {
+        let settings = AppSettings.shared
         let agents = Set([settings.showSourceClaudeCode ? MobileAgent.claude : nil, settings.showSourceCodex ? .codex : nil,
                           settings.showSourceGemini ? .gemini : nil].compactMap { $0 })
-        Task { await OpenTerminalSessions.shared.refresh(agents) }
+        await OpenTerminalSessions.shared.refresh(agents)
     }
 
     private typealias Listed = (id: String, state: MobileSession.State)
@@ -675,6 +699,7 @@ final class MobileLink: ObservableObject {
         let settings = AppSettings.shared
         let terminals = OpenTerminalSessions.shared
         let waiting = MobileApprovals.shared.waiting
+        let control = MobileAgentControl.shared
         var sessions: [MobileSession] = []
 
         if settings.showSourceClaudeCode {
@@ -698,6 +723,8 @@ final class MobileLink: ObservableObject {
                         }
                     },
                     model: state.flatMap { ModelName.short($0.model) },
+                    effort: state?.effort,
+                    closes: control.closes(id) ? true : nil,
                     environment: session.remoteHost != nil ? SessionAppDestination.ssh.label
                         : claude.appDestination(for: session)?.label,
                     terminalName: session.remoteHost != nil ? nil
@@ -719,6 +746,8 @@ final class MobileLink: ObservableObject {
                     host: nil,
                     shells: settings.showCodexBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
+                    effort: state?.effort,
+                    closes: control.closes(id) ? true : nil,
                     environment: SessionAppDestination.codex(originator: session.originator, source: session.source).label,
                     terminalName: terminals.appName(ofRow: id, in: codex.appDestination(for: session)),
                     question: Self.codexQuestion(session.id)))
@@ -737,11 +766,15 @@ final class MobileLink: ObservableObject {
                     lastActivity: now == .idle ? state?.lastUpdateTime ?? session.timestamp : nil,
                     host: nil, shells: settings.showGeminiBackgroundShells ? Self.shells(state?.backgroundShells ?? []) : nil,
                     model: state.flatMap { ModelName.short($0.model) },
+                    effort: state.flatMap { ModelName.geminiEffort($0.model) },
+                    closes: control.closes(id) ? true : nil,
                     environment: session.host == .app ? SessionAppDestination.antigravity.label : SessionAppDestination.terminal.label,
                     terminalName: terminals.appName(ofRow: id, in: gemini.destination(for: session.id)),
                     question: Self.geminiQuestion(session.id)))
             }
         }
+
+        sessions.removeAll { control.isClosed($0) }
 
         // A fixed order, so the same sessions read the same (304).
         func rank(_ state: MobileSession.State) -> Int {
@@ -754,7 +787,7 @@ final class MobileLink: ObservableObject {
             return $0.id < $1.id
         }
 
-        let openTerminals = MobileAgentControl.shared.openTerminals(listed: sessions)
+        let openTerminals = control.openTerminals(listed: sessions)
         return MobileStatus(macName: Self.macName, sentAt: Date(), sessions: sessions, usage: AgentLimits.current(),
                             features: MobileFeatures(
                                 network: settings.experimentalTetherAppUsage || settings.experimentalWifiAppUsage

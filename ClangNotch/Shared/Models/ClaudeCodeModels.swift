@@ -279,6 +279,8 @@ struct ClaudeInputRequest: Identifiable, Equatable {
 
 struct ClaudeCodeState: Equatable {
     var model: String = ""
+    /// "low" … "max"; nil for a model without one.
+    var effort: String?
     var cwd: String = ""
     var entrypoint: ClaudeEntrypoint = .unknown
     var title: String?

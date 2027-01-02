@@ -18,13 +18,20 @@ enum ModelName {
         }
         if parts.first == "gemini", parts.count >= 2 {
             // "gemini-4-neon-high" → "Gemini 4 Neon": the reasoning effort that ends the id goes.
-            let efforts: Set<String> = ["minimal", "low", "medium", "high", "xhigh", "max"]
-            let words = parts.count > 2 && efforts.contains(parts.last!) ? parts.dropLast() : parts[...]
+            let words = geminiEffort(id) == nil ? parts[...] : parts.dropLast()
             return words.map { $0.first?.isLetter == true ? $0.capitalized : $0 }.joined(separator: " ")
         }
         if parts.first == "gpt", parts.count >= 2 {
             return (["GPT-" + parts[1]] + parts.dropFirst(2).map(\.capitalized)).joined(separator: " ")
         }
         return id
+    }
+
+    /// The effort that ends a Gemini id ("gemini-4-neon-high").
+    static func geminiEffort(_ id: String) -> String? {
+        let parts = id.lowercased().split(separator: "-").map(String.init)
+        guard parts.first == "gemini", parts.count > 2, let last = parts.last,
+              ["minimal", "low", "medium", "high", "xhigh", "max"].contains(last) else { return nil }
+        return last
     }
 }

@@ -221,7 +221,7 @@ private struct DashboardCard: View {
         } else if !asking, let headline = finish?.headline {
             return headline
         }
-        return [session.title == nil ? nil : session.project, session.model, session.app, session.host]
+        return [session.title == nil ? nil : session.project, session.modelLine, session.app, session.host]
             .compactMap { $0 }.joined(separator: " · ")
     }
 

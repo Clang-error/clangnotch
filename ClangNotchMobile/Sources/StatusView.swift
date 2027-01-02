@@ -67,7 +67,7 @@ struct StatusView: View {
                 }
             }
         }
-        .modifier(CopiedToast(count: link.copiedID))
+        .modifier(SessionActions(link: link))
         .onChange(of: path.isEmpty, initial: true) { hidesTabBar.wrappedValue = !path.isEmpty }
         .onChange(of: link.openHistory, initial: true) {
             guard let session = link.openHistory else { return }

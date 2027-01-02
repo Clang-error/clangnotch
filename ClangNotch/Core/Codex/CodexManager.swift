@@ -361,6 +361,15 @@ final class CodexManager: ObservableObject {
 
     // MARK: - Public Methods
 
+    /// Picked from the phone; the next turn's own line says it again.
+    func noteModel(_ model: String?, effort: String?, of session: String) {
+        guard var state = sessionStates[session] else { return }
+        if let model { state.model = model }
+        if let effort { state.effort = effort }
+        sessionStates[session] = state
+        if selectedSession?.id == session { self.state = state }
+    }
+
     /// The rollouts are read off the main thread (`CodexScan`); what they hold is applied here.
     func scanForSessions() {
         guard !scanning else { scanAgain = true; return }

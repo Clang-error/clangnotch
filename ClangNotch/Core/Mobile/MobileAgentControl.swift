@@ -31,7 +31,7 @@ final class MobileAgentControl {
             let title = session.title?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(200)) }
             return MobileOpenTerminal(id: session.id, agent: session.agent, sessionID: conversation(of: session)?.id, title: title,
                                       folder: Self.folderName(session), terminal: OpenTerminalSessions.terminalName(session.terminal),
-                                      lastActive: session.lastActive)
+                                      lastActive: session.lastActive, closes: mayClose ? true : nil)
         }
     }
 
@@ -208,6 +208,81 @@ final class MobileAgentControl {
             }
             return found.count == 1 ? found[0] : nil
         }
+    }
+
+    // MARK: - Closing a session
+
+    /// With either switch that lets a phone act on the agents here.
+    private var mayClose: Bool { MobilePrompts.shared.isOn || MobileLauncher.shared.isOn }
+
+    /// Sessions ended from a phone: their rows would stay for 세션 유지 시간.
+    private var closed: [String: Date] = [:]
+
+    /// The one agent in a terminal here that has this conversation, or this id. nil for two.
+    private static func running(_ id: String, among sessions: [OpenTerminalSession]) -> OpenTerminalSession? {
+        if let session = sessions.first(where: { $0.id == id }) { return session }
+        let found = sessions.filter { $0.matches(id) }
+        return found.count == 1 ? found[0] : nil
+    }
+
+    func closes(_ sessionID: String, of open: [OpenTerminalSession]? = nil) -> Bool {
+        mayClose && Self.running(sessionID, among: open ?? OpenTerminalSessions.shared.sessions) != nil
+    }
+
+    /// Ended from a phone, and neither opened nor at work again since.
+    func isClosed(_ session: MobileSession, of open: [OpenTerminalSession]? = nil) -> Bool {
+        guard let at = closed[session.id] else { return false }
+        if Self.running(session.id, among: open ?? OpenTerminalSessions.shared.sessions) == nil, session.since.map({ $0 < at }) ?? true { return true }
+        closed[session.id] = nil
+        return false
+    }
+
+    /// Ends the agent as closing its terminal would, and `ok` only once its process is gone. Never a
+    /// SIGKILL: an agent saves its conversation as it ends.
+    func close(sessionID: String, of open: [OpenTerminalSession]? = nil) async -> MobileStopSessionReply {
+        guard mayClose,
+              let session = Self.running(sessionID, among: open ?? OpenTerminalSessions.shared.sessions),
+              let born = Self.process(session.pid), Self.isStoppable(session.pid, born) else {
+            return .init(ok: false, reason: Refusal.unavailable.rawValue)
+        }
+        let pid = session.pid, restores = session.agent == .codex
+        let ended = await Task.detached(priority: .userInitiated) { () -> Bool in
+            let terminal = restores ? Self.terminal(of: born) : nil
+            // agy was seen to pass over the first.
+            for signal in [SIGTERM, SIGHUP] {
+                guard Self.isSame(pid, born) else { break }
+                kill(pid, signal)
+                for _ in 0..<50 where Self.isSame(pid, born) { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            guard !Self.isSame(pid, born) else { return false }
+            if let terminal { Self.restore(terminal) }
+            return true
+        }.value
+        guard ended else { return .init(ok: false, reason: Refusal.unconfirmed.rawValue) }
+        let now = Date()
+        closed[sessionID] = now
+        if let conversation = conversation(of: session) { closed[conversation.id] = now }
+        return .init(ok: true)
+    }
+
+    private nonisolated static func isSame(_ pid: pid_t, _ born: proc_bsdinfo) -> Bool {
+        guard let now = process(pid), now.pbi_status != UInt32(SZOMB) else { return false }
+        return now.pbi_start_tvsec == born.pbi_start_tvsec && now.pbi_start_tvusec == born.pbi_start_tvusec
+    }
+
+    private nonisolated static func terminal(of process: proc_bsdinfo) -> String? {
+        guard process.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: process.e_tdev), S_IFCHR) else { return nil }
+        return "/dev/" + String(cString: name)
+    }
+
+    /// Codex ends at once, its keyboard mode, paste marks and hidden cursor left to the shell.
+    private nonisolated static func restore(_ terminal: String) {
+        let descriptor = Darwin.open(terminal, O_WRONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return }
+        defer { Darwin.close(descriptor) }
+        guard isatty(descriptor) == 1 else { return }
+        let text = "\u{1B}[?1049l\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l\u{1B}[?1006l\u{1B}[?1004l\u{1B}[?2004l\u{1B}[?2026l\u{1B}[<9u\u{1B}[?25h\u{1B}[0m\r\n"
+        _ = text.withCString { Darwin.write(descriptor, $0, strlen($0)) }
     }
 
     // MARK: - Background shells

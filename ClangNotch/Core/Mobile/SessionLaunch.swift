@@ -19,6 +19,15 @@ enum SessionLaunch {
     static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     static let geminiEfforts = ["low", "medium", "high", "xhigh", "max"]
 
+    static func efforts(of agent: MobileAgent) -> [String] {
+        switch agent {
+        case .claude: claudeEfforts
+        case .codex: codexEfforts
+        case .gemini: geminiEfforts
+        }
+    }
+
+
     /// Model IDs must start with an ASCII letter/digit and contain only safe identifier characters.
     static func isSafeModelID(_ raw: String) -> Bool {
         guard !raw.isEmpty, raw.count <= 80, let first = raw.unicodeScalars.first else { return false }

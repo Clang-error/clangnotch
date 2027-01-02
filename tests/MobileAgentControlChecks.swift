@@ -18,6 +18,7 @@ struct MobileAgentControlChecks {
         try output(home)
         try stoppingShells(home)
         try await stoppingTurns(home)
+        await closingSessions(home)
         print("MobileAgentControlChecks passed")
     }
 
@@ -217,6 +218,55 @@ struct MobileAgentControlChecks {
         precondition(signal(ending: codex) == SIGTERM)
     }
 
+    @MainActor static func closingSessions(_ home: URL) async {
+        let control = MobileAgentControl.shared, file = home.appendingPathComponent("close.output")
+        func open(_ pid: pid_t, _ conversation: String) -> OpenTerminalSession {
+            var session = OpenTerminalSession(agent: .gemini, pid: pid, folder: "/w", lastActive: Date())
+            session.conversation = conversation
+            return session
+        }
+        func row(since: Date? = nil) -> MobileSession {
+            MobileSession(id: "gemini:g", agent: .gemini, project: "w", title: nil, state: .idle, since: since, lastActivity: nil, host: nil)
+        }
+        /// Reaps it as its shell would.
+        func close(_ id: String, _ pid: pid_t, among sessions: [OpenTerminalSession]) async -> (MobileStopSessionReply, Int32?) {
+            let ending = Task.detached { () -> Int32? in
+                for _ in 0..<700 {
+                    var status: Int32 = 0
+                    if waitpid(pid, &status, WNOHANG) == pid { return status & 0x7F }
+                    usleep(20_000)
+                }
+                return nil
+            }
+            let reply = await control.close(sessionID: id, of: sessions)
+            return (reply, await ending.value)
+        }
+
+        let pid = spawn("sleep 60", output: file), other = spawn("sleep 60", output: file), deaf = spawn("trap '' TERM; exec sleep 60", output: file)
+        defer { for pid in [pid, other, deaf] { kill(-pid, SIGKILL) } }
+        try? await Task.sleep(for: .milliseconds(300))
+        let sessions = [open(pid, "g"), open(other, "h")]
+        precondition(control.closes("gemini:g", of: sessions) && !control.closes("gemini:none", of: sessions) && !control.closes("gemini:g", of: []))
+        // Two hold it: which one is meant isn't known, but each by its own id.
+        let twice = [open(pid, "g"), open(other, "g")]
+        precondition(!control.closes("gemini:g", of: twice) && control.closes("gemini:\(other)", of: twice))
+        MobilePrompts.shared.isOn = false
+        precondition(!control.closes("gemini:g", of: sessions))
+        let refused = await control.close(sessionID: "gemini:g", of: sessions)
+        precondition(!refused.ok && kill(pid, 0) == 0)
+        MobilePrompts.shared.isOn = true
+
+        precondition(!control.isClosed(row(), of: []))
+        let (reply, ended) = await close("gemini:g", pid, among: sessions)
+        precondition(reply.ok && ended == SIGTERM && kill(other, 0) == 0)
+        // Its row is left out until it is open again or works.
+        precondition(control.isClosed(row(), of: []) && control.isClosed(row(since: .distantPast), of: []))
+        precondition(!control.isClosed(row(), of: [open(other, "g")]) && !control.isClosed(row(), of: []))
+
+        let (hungUp, by) = await close("gemini:\(deaf)", deaf, among: [open(deaf, "d")])
+        precondition(hungUp.ok && by == SIGHUP)
+    }
+
     static func record(_ conversation: String, pid: pid_t, status: String, entrypoint: String = "cli", _ home: URL) throws {
         let record: [String: Any] = ["pid": Int(pid), "sessionId": conversation, "kind": "interactive", "entrypoint": entrypoint, "status": status,
                                      "startedAt": SessionAppResolver.startDate(pid: pid)!.timeIntervalSince1970 * 1000]
@@ -335,6 +385,7 @@ struct StandInState {
 }
 
 @MainActor final class AppSettings { static let shared = AppSettings(); let preferredTerminal = "" }
+@MainActor final class MobileLauncher { static let shared = MobileLauncher(); let isOn = false }
 @MainActor final class MobilePrompts { static let shared = MobilePrompts(); var isOn = true }
 
 @MainActor final class AgentActivityLog {

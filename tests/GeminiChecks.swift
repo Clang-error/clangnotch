@@ -17,6 +17,7 @@ struct GeminiChecks {
         precondition(ModelName.short("gemini-4-neon-high") == "Gemini 4 Neon")
         precondition(ModelName.short("gemini-4-argon-medium") == "Gemini 4 Argon")
         precondition(ModelName.short("gemini-3.5-flash") == "Gemini 3.5 Flash")
+        precondition(ModelName.geminiEffort("gemini-4-neon-high") == "high" && ModelName.geminiEffort("gemini-3.5-flash") == nil && ModelName.geminiEffort("claude-x-high") == nil)
         print("PASS: Gemini hooks entry beside others, removal, ask_question's hook only for versions that take it, allow or {} with the app gone; transcript tool, answer, subagent, cancel log (CLI and app), a turn given up on an error; background tasks start (not timers), end in transcript or messages, plan steps, wait; CLI, app, not the IDE; replayed turns: tools, subagent, Esc, killed parent, two parents; tone key times; status line in and out, beside a user's, the limits' own launch; usage from its JSON")
     }
 

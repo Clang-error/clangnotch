@@ -89,6 +89,19 @@ enum CodexDaemonIPC {
         return .sent
     }
 
+    /// For a resting thread's next turns; a TUI that shows it follows. Blocks; call off the main thread.
+    static func setModel(_ model: String?, effort: String?, of threadId: String, after lastTurn: String?, socketPath: String = controlSocket) -> TurnOutcome {
+        guard var socket = open(socketPath) else { return .refused(nil) }
+        defer { close(socket.fd) }
+        guard let now = state(of: threadId, on: &socket) else { return .refused(nil) }
+        guard now.activity == .idle, now.lastTurn == lastTurn else { return .refused(now) }
+        var params = ["threadId": threadId]
+        params["model"] = model
+        params["effort"] = effort
+        guard let reply = socket.reply("thread/settings/update", params) else { return .unknown }
+        return reply["error"] == nil ? .sent : .refused(nil)
+    }
+
     /// A message Codex keeps until the thread's turn is over.
     struct Waiting: Equatable {
         var id: String

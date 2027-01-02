@@ -16,6 +16,8 @@ struct ClaudeTurnReader {
         var source: ClaudeUserLineSource = .person
         /// The line's `toolUseResult`: an Edit's or Write's real diff.
         var toolResult: Any? = nil
+        /// The line's `effort`, beside the message.
+        var effort: String? = nil
         /// Questions the hook already saw answered: a late transcript line mustn't bring one back.
         var answeredByHook: Set<String> = []
         var dismissed: Set<String> = []
@@ -52,7 +54,10 @@ struct ClaudeTurnReader {
         let role = message["role"] as? String
         let blocks = (message["content"] as? [[String: Any]]) ?? []
 
-        if let model = message["model"] as? String, !model.hasPrefix("<") { state.model = model }
+        if let model = message["model"] as? String, !model.hasPrefix("<") {
+            state.model = model
+            state.effort = context.effort
+        }
         if role == "user" || role == "assistant", !ClaudeTranscriptLine.isLocalCommand(message) {
             state.pendingInputRequests.removeAll(where: \.isNotification)
             // Dated by the line, so an old line read again neither stretches the idle time nor

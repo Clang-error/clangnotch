@@ -11,6 +11,7 @@ final class FakeDaemon: @unchecked Sendable {
     var queue: [(id: String, message: String, text: String)] = []
     var steers: [[String: Any]] = []
     var steerable = true
+    var settings: [[String: Any]] = []
     /// Another server sends what is queued.
     var takes = false
     /// Methods it hangs up on.
@@ -87,6 +88,9 @@ final class FakeDaemon: @unchecked Sendable {
         case "thread/loaded/list": return ["result": ["data": loaded ? ["t"] : []]]
         case "thread/read": return ["result": ["thread": thread]]
         case "thread/turns/list": return turns.isEmpty ? ["error": ["code": -32600]] : ["result": ["data": [turns[0]]]]
+        case "thread/settings/update":
+            settings.append(params)
+            return params["model"] as? String == "none" ? ["error": ["code": -1]] : ["result": [String: Any]()]
         case "turn/start": starts += 1; return onStart(self, params)
         default: return ["error": ["code": -1]]
         }
@@ -123,6 +127,16 @@ struct CodexPromptChecks {
             guard case .refused = send() else { fatalError(what) }
             expect(daemon.starts == 0, what)
         }
+        func pick(_ model: String?, _ effort: String?, after last: String = "1") -> CodexDaemonIPC.TurnOutcome {
+            CodexDaemonIPC.setModel(model, effort: effort, of: "t", after: last, socketPath: daemon.path)
+        }
+        reset { var thread = $0; thread["status"] = ["type": "active"]; return thread }
+        expect(pick("m", "high") != .sent && daemon.settings.isEmpty, "No other model in the middle of a turn")
+        reset()
+        expect(pick("m", "high", after: "0") != .sent && daemon.settings.isEmpty, "Another turn since the phone looked")
+        expect(pick("m", "high") == .sent && daemon.settings[0] as? [String: String] == ["threadId": "t", "model": "m", "effort": "high"], "Both")
+        expect(pick(nil, "low") == .sent && daemon.settings[1] as? [String: String] == ["threadId": "t", "effort": "low"], "The model stays")
+        expect(pick("none", nil) == .refused(nil), "Refused by the server")
         reset { var thread = $0; thread["status"] = ["type": "systemError"]; return thread }
         expect(CodexDaemonIPC.threadState("t", socketPath: daemon.path) == .init(activity: .idle, lastTurn: "1"), "After a failed turn")
         for (key, value) in [("ephemeral", true), ("canAcceptDirectInput", false), ("threadSource", "thread_title")] as [(String, Any)] {

@@ -42,7 +42,10 @@ final class MacLink {
     private(set) var reconnects = 0
     /// How far the Mac's clock is ahead of this phone's.
     /// Counts the session ids copied.
-    var copiedID = 0
+    var toast: SessionToast?
+    var asking: SessionAsk?
+    /// By `MobileAgent` raw value.
+    private(set) var models: [String: [MobileModelChoice]]?
     @ObservationIgnored private var clockAhead: TimeInterval = 0
     /// The approval whose sheet shows.
     var openApproval: MobileApproval?
@@ -733,7 +736,7 @@ final class MacLink {
         if session == "5", let blocked = demoArgument("-demoPrompt") { return MobilePromptState(blocked: blocked == "none" ? nil : blocked) }
         #endif
         return switch session {
-        case "5", "codex:8": MobilePromptState(target: "demo")
+        case "5", "codex:8": MobilePromptState(target: "demo", takesModel: true)
         case "2", "codex:3": MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, queue: "demo", waitsOnly: demoInApp ? true : nil)
         default: nil
         }
@@ -1278,7 +1281,7 @@ final class MacLink {
             // The Mac demo's made-up projects (DemoDriver), so no real project or host is in a screenshot.
             MobileSession(id: "1", agent: .claude, project: "lumen-web", title: L("다크 모드 토글", "Dark mode toggle"), state: .asking,
                           since: now.addingTimeInterval(-420), lastActivity: now, host: nil,
-                          model: "Opus 5.5", environment: "Terminal", terminalName: "Ghostty", question: Self.demoQuestion),
+                          model: "Opus 5.5", effort: "high", closes: true, environment: "Terminal", terminalName: "Ghostty", question: Self.demoQuestion),
             MobileSession(id: "2", agent: .claude, project: "orbit-api", title: L("인보이스에 지역 세금", "Regional tax on invoices"),
                           state: .working, since: now.addingTimeInterval(-192), lastActivity: nil, host: nil, shells: [
                             MobileShell(id: "b1", title: "pnpm test billing", isMonitor: false, since: now.addingTimeInterval(-95)),
@@ -1289,15 +1292,16 @@ final class MacLink {
                                            since: now.addingTimeInterval(-64)),
                             MobileSubagent(id: "a2", title: L("반올림 검토", "Check the rounding"), type: "general-purpose", tool: nil,
                                            since: now.addingTimeInterval(-23)),
-                          ], model: "Opus 5.5", environment: "Claude app"),
+                          ], model: "Opus 5.5", effort: "xhigh", environment: "Claude app"),
             MobileSession(id: "codex:3", agent: .codex, project: "atlas-cli", title: nil, state: .working,
                           since: now.addingTimeInterval(-41), lastActivity: now, host: "build-box",
-                          model: "GPT-5.5", environment: "SSH"),
+                          model: "GPT-5.5", effort: "medium", environment: "SSH"),
             MobileSession(id: "gemini:4", agent: .gemini, project: "nova-docs", title: nil, state: .working,
                           since: now.addingTimeInterval(-75), lastActivity: nil, host: nil,
-                          model: "Gemini 4 Neon", environment: "Antigravity"),
+                          model: "Gemini 4 Neon", effort: "high", environment: "Antigravity"),
             MobileSession(id: "5", agent: .claude, project: "pulse-ios", title: L("온보딩 화면", "Onboarding screens"), state: .idle,
-                          since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil),
+                          since: nil, lastActivity: now.addingTimeInterval(-3_000), host: nil,
+                          model: "Opus 5.6", effort: "high", closes: true, environment: "Terminal", terminalName: "Ghostty"),
         ], usage: [
             MobileUsage(agent: .claude, plan: "Max 20x", windows: [
                 .init(minutes: 300, usedPercent: 42, resetsAt: now.addingTimeInterval(7_400),
@@ -1816,6 +1820,39 @@ final class MacLink {
         }
         if reply?.ok == true { await refresh() }
         return reply
+    }
+
+    /// Ends the agent in the Mac's terminal; nil when the Mac didn't answer.
+    func closeSession(_ id: String) async -> MobileStopSessionReply? {
+        if demo {
+            status?.sessions.removeAll { $0.id == id }
+            status?.openTerminals?.removeAll { $0.id == id }
+            return MobileStopSessionReply(ok: true)
+        }
+        // Two signals, five seconds each.
+        let reply = await send("/session/close", MobileCloseSessionRequest(session: id), timeout: 20).map {
+            (try? MobileWire.decoder.decode(MobileStopSessionReply.self, from: $0.body)) ?? MobileStopSessionReply(ok: false)
+        }
+        if reply?.ok == true { await refresh() }
+        return reply
+    }
+
+    func refreshModels() async {
+        if demo {
+            models = Self.demoProjects.models
+            return
+        }
+        if case .changed(let new, _) = await fetch("/models", MobileModels.self, tag: nil) { models = new.models }
+    }
+
+    func setModel(_ model: String?, effort: String?, of session: String, target: String) async -> PromptDraft.Outgoing.State {
+        let state = await post("/session/model", MobileModelRequest(session: session, requestID: UUID().uuidString, target: target, model: model, effort: effort))
+        if demo, state == .taken, let index = status?.sessions.firstIndex(where: { $0.id == session }) {
+            if let model { status?.sessions[index].model = models?.values.joined().first { $0.id == model }?.name }
+            if let effort { status?.sessions[index].effort = effort }
+        }
+        if state == .taken { await refresh() }
+        return state
     }
 
     func shellOutput(session: String, shellID: String) async -> MobileShellOutput? {

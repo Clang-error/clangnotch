@@ -823,7 +823,7 @@ struct TranscriptView: View {
                     .lineLimit(1)
             }
             if let session {
-                let facts = [session.title != nil ? session.project : nil, session.model, session.app, session.host]
+                let facts = [session.title != nil ? session.project : nil, session.modelLine, session.app, session.host]
                 Text(facts.compactMap { $0 }.joined(separator: " · "))
                     .supportText()
                     .lineLimit(1)

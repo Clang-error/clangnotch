@@ -51,7 +51,7 @@ struct SessionsView: View {
             // Before the filter: a session only the filter hides is still open.
             if status.sessions.isEmpty, link.approvals.isEmpty {
                 NoSessions(link: link, status: status, wide: wide).padding(.top, 6)
-                OpenTerminalsSection(terminals: status.openTerminals(of: agent), opens: status.features?.transcripts == true)
+                OpenTerminalsSection(link: link, terminals: status.openTerminals(of: agent), opens: status.features?.transcripts == true)
                 RecentWork(link: link, agent: agent, wide: wide, showHistory: showHistory)
             } else {
                 SessionGroups(link: link, status: status, agent: agent, room: room, showHistory: showHistory) { shell = $0 }
@@ -236,7 +236,7 @@ struct SessionGroups: View {
                     workingGroup(working)
                     VStack(alignment: .leading, spacing: 12) {
                         if !resting.isEmpty { restingGroup(resting) }
-                        OpenTerminalsSection(terminals: terminals, opens: opens)
+                        OpenTerminalsSection(link: link, terminals: terminals, opens: opens)
                     }
                     .frame(width: max(0, room - 22) * 0.34)
                 }
@@ -247,7 +247,7 @@ struct SessionGroups: View {
                 } else if !resting.isEmpty {
                     restingGroup(resting)
                 }
-                OpenTerminalsSection(terminals: terminals, opens: opens)
+                OpenTerminalsSection(link: link, terminals: terminals, opens: opens)
             }
             if sessions.isEmpty, approvals.isEmpty, terminals.isEmpty, let agent {
                 Text(L("열려 있는 \(agent.name) 세션이 없어요", "No open \(agent.name) sessions"))
@@ -388,7 +388,7 @@ struct SessionGroups: View {
     /// Its title, or what the person last asked of it; then the model and where it runs.
     private func line(_ session: MobileSession) -> String {
         let asked = link.activity?.events?.first { $0.session == session.id && $0.kind == MobileEvent.Kind.started.rawValue }?.text
-        return [session.title ?? asked, session.model, session.app, session.host].compactMap { $0 }.joined(separator: " · ")
+        return [session.title ?? asked, session.modelLine, session.app, session.host].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The only session open: what it did last, and a way on into it where the Mac has its conversation.
@@ -656,7 +656,7 @@ private struct SessionMenu: ViewModifier {
             if let conversation = session.conversation {
                 Button {
                     UIPasteboard.general.string = conversation
-                    link.copiedID += 1
+                    link.toast = SessionToast(text: L("세션 ID를 복사함.", "Session ID copied."))
                 } label: {
                     Text(L("세션 ID 복사", "Copy Session ID"))
                     Text(conversation.count > 8 ? conversation.prefix(8) + "…" : conversation)
@@ -666,46 +666,15 @@ private struct SessionMenu: ViewModifier {
             NavigationLink(value: AgentsRoute.history(session.id)) {
                 Label(L("세션 기록 보기", "Session History"), systemImage: "clock.arrow.circlepath")
             }
+            SessionActionButtons(link: link, session: session)
         }
-    }
-}
-
-/// Says for a moment that a session's id was copied.
-struct CopiedToast: ViewModifier {
-    let count: Int
-    @State private var shows = false
-    @Environment(\.tabBarHeight) private var tabBarHeight
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                if shows {
-                    Label { Text(L("세션 ID를 복사함.", "Session ID copied.")) } icon: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(StatePalette.done)
-                    }
-                    .font(TextStep.title)
-                    .padding(.horizontal, 16)
-                    .frame(height: 42)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, tabBarHeight + 14)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .allowsHitTesting(false)
-                }
-            }
-            .task(id: count) {
-                guard count > 0 else { return }
-                withAnimation(.smooth(duration: 0.3)) { shows = true }
-                try? await Task.sleep(for: .seconds(1.8))
-                guard !Task.isCancelled else { return }
-                withAnimation(.smooth(duration: 0.3)) { shows = false }
-            }
     }
 }
 
 extension MobileSession {
     /// Under its title: the project, the model and where it runs.
     var place: String {
-        [title == nil ? nil : project, model, app, host].compactMap { $0 }.joined(separator: " · ")
+        [title == nil ? nil : project, modelLine, app, host].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// A Claude session over SSH has none on the Mac.

@@ -56,6 +56,43 @@ final class HelperPrompt: @unchecked Sendable {
         }, key: { self.write($0, holdsKeyboard: true) }, paste: paste).answer(questions, answers)
     }
 
+    private static func lines(_ screen: TerminalLink.Screen) -> [String] { TerminalRows(vt: screen.vt).rows.suffix(screen.rows).map(\.text) }
+
+    /// Opens the list `/model` shows, over a box just seen empty, and picks in it.
+    func pickModel(_ wanted: ModelPicker.Wanted?, effort: String?, inAgy: Bool) -> MobilePromptReply {
+        func eventually(_ met: () -> Bool) -> Bool {
+            for _ in 0..<60 {
+                if met() { return true }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            return false
+        }
+        // agy's box is hidden by the list a `/` opens under it.
+        func stands() -> Bool {
+            guard inAgy else { return box(listing: true)?.holds("/model") == true }
+            if case .box = look({ screen -> Bool? in
+                guard let row = TerminalRows(vt: screen.vt).cursor?.row, case let lines = Self.lines(screen), lines.indices.contains(row - 1),
+                      lines[row - 1].trimmingCharacters(in: .whitespaces) == "> /model" else { return nil }
+                return true
+            }) { return true }
+            return false
+        }
+        guard inAgy ? paste("/model") : type("/model"), eventually(stands) else { return finish(.init(.typed)) }
+        guard inAgy ? submitToAgy() : submit() else { return finish(.init(.typed)) }
+        let outcome = ModelPicker(look: {
+            if case .box(let list) = self.look({ inAgy ? ModelScreen.agy(Self.lines($0)) : ModelScreen.claude(Self.lines($0)) }) { list } else { nil }
+        }, text: {
+            if case .box(let text) = self.look({ Self.lines($0).joined(separator: "\n") }) { text } else { nil }
+        }, key: { self.write($0, holdsKeyboard: true) }, take: inAgy ? "\r" : "s").pick(wanted, effort: effort)
+        let reply: MobilePromptReply = switch outcome {
+        case .done: .init(.done)
+        case .missing: .init(.refused, .model)
+        case .lost: .init(.refused, .covered)
+        case .unknown: .init(.unknown)
+        }
+        return finish(reply)
+    }
+
     func type(_ text: String) -> Bool { write(text, holdsKeyboard: true) }
 
     /// Nothing in `text` can end it: `PromptText` lets no escape through.

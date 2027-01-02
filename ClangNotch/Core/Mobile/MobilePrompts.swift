@@ -147,9 +147,13 @@ final class MobilePrompts: ObservableObject {
         guard let route = await route(id) else { return nil }
         let secret = secret
         guard var reading = await Task.detached(priority: .userInitiated, operation: { Self.read(route, look: look, secret: secret) }).value else { return nil }
+        switch route {
+        case .claude, .codex, .geminiCLI: reading.state.takesModel = true
+        default: break
+        }
         // Until the session shows the message it took, or may have taken.
         if let target = reading.state.target ?? reading.state.queue, ledger.isSpent(target) {
-            reading.state = MobilePromptState(blocked: MobilePromptState.Block.working.rawValue)
+            reading.state = MobilePromptState(blocked: MobilePromptState.Block.working.rawValue, takesModel: reading.state.takesModel)
         }
         return reading
     }
@@ -204,6 +208,45 @@ final class MobilePrompts: ObservableObject {
             }
             return await Task.detached(priority: .userInitiated) { Self.send(request, photos: photos, to: route, secret: secret) }.value
         }
+    }
+
+    /// What a resting session thinks with from its next turn on.
+    func setModel(_ request: MobileModelRequest, from device: UUID) async -> MobilePromptReply {
+        guard isOn else { return .init(.refused, .unavailable) }
+        guard request.model != nil || request.effort != nil else { return .init(.refused, .empty) }
+        let entry = MobilePromptRequest(session: request.session, text: "\(request.model ?? "") \(request.effort ?? "")", requestID: request.requestID,
+                                        target: request.target, delivery: "model")
+        return await ledger.submit(entry, from: device) {
+            guard let agent = request.session.split(separator: ":").first.flatMap({ MobileAgent(rawValue: String($0)) }) else { return .init(.refused, .unavailable) }
+            let choice = request.model == nil ? nil : await MobileLauncher.shared.models()[agent.rawValue]?.first { $0.id == request.model }
+            guard request.model == nil || choice != nil,
+                  request.effort.map((choice?.efforts ?? SessionLaunch.efforts(of: agent)).contains) ?? true else {
+                return .init(.refused, .model)
+            }
+            guard let route = await self.route(request.session), self.isOn, self.isPaired(device) else { return .init(.refused, .unavailable) }
+            let secret = self.secret
+            let reply = await Task.detached(priority: .userInitiated) { Self.setModel(choice, effort: request.effort, target: request.target, on: route, secret: secret) }.value
+            guard reply.outcome == MobilePromptReply.Outcome.done.rawValue else { return reply }
+            switch route {
+            case .claude:
+                // "opus": its number is told by the next answer.
+                let model = choice.flatMap { $0.id.hasPrefix("claude-") ? $0.id : nil }
+                ClaudeCodeManager.shared.noteModel(model, effort: request.effort, of: String(request.session.dropFirst("claude:".count)))
+            case .codex(let thread, _, _): CodexManager.shared.noteModel(choice?.id, effort: request.effort, of: thread)
+            case .geminiCLI(let conversation, _, _, _):
+                let known = GeminiManager.shared.sessionStates[conversation]?.model ?? ""
+                let base = choice?.id ?? ModelName.geminiEffort(known).map { String(known.dropLast($0.count + 1)) } ?? known
+                if !base.isEmpty { GeminiManager.shared.noteModel(request.effort.map { base + "-" + $0 } ?? base, of: conversation) }
+            default: break
+            }
+            return reply
+        }
+    }
+
+    /// As the list in Claude Code names it.
+    private nonisolated static func claudeModel(_ id: String) -> ModelPicker.Wanted? {
+        guard !id.contains("[") else { return nil }
+        return id.hasPrefix("claude-") ? ModelName.short(id).map { .name($0) } : .family(id)
     }
 
     func act(_ request: MobileQueueRequest, from device: UUID) async -> MobilePromptReply {
@@ -700,6 +743,45 @@ final class MobilePrompts: ObservableObject {
             guard target("gemini app", conversation, String(last), secret: secret) == request.target else { return .init(.refused, .changed) }
             return AntigravityBridge.deliver(Self.withPhotos(text, photos: photos), to: conversation, transcript: transcript, after: last)
         case .geminiClosed:
+            return .init(.refused, .unavailable)
+        }
+    }
+
+    private nonisolated static func setModel(_ choice: MobileModelChoice?, effort: String?, target asked: String, on route: Route, secret: String) -> MobilePromptReply {
+        switch route {
+        case .claude(let conversation, _):
+            let wanted = choice.flatMap { claudeModel($0.id) }
+            guard choice == nil || wanted != nil else { return .init(.refused, .model) }
+            guard let claude = ClaudeProcess.running(conversation), let link = claude.link else { return .init(.refused, .unavailable) }
+            let screen = HelperPrompt(link)
+            guard let box = screen.box() else { return .init(.refused, .covered) }
+            guard box.isEmpty else { return .init(.refused, .draft) }
+            switch ClaudeProcess.running(conversation)?.standing(secret: secret) {
+            case .ready(asked): break
+            case .blocked(let reason): return .init(.refused, reason)
+            default: return .init(.refused, .changed)
+            }
+            return screen.pickModel(wanted, effort: effort, inAgy: false)
+        case .geminiCLI(let conversation, let transcript, let terminal, _):
+            guard terminal.takesMessages, let link = TerminalLink.to(pid: terminal.pid) else { return .init(.refused, .unavailable) }
+            let screen = HelperPrompt(link)
+            guard let box = screen.agyBox() else { return .init(.refused, .covered) }
+            guard !box.isWorking else { return .init(.refused, .working) }
+            guard box.isEmpty else { return .init(.refused, .draft) }
+            guard let now = GeminiTerminals.of(conversation), now.opening == terminal.opening,
+                  place(conversation, now, after: lastStep(transcript), secret: secret) == asked else { return .init(.refused, .changed) }
+            guard !now.toolConfirmationPending else { return .init(.refused, .asking) }
+            return screen.pickModel(choice.map { .name($0.name) }, effort: effort, inAgy: true)
+        case .codex(let thread, let screen, let untied):
+            guard let state = CodexDaemonIPC.threadState(thread) else { return .init(.refused, .unavailable) }
+            guard target("codex", thread, state.lastTurn ?? "", secret: secret) == asked else { return .init(.refused, .changed) }
+            guard SessionAppResolver.shows(screen, sessionId: thread, untied: untied) else { return .init(.refused, .unavailable) }
+            switch CodexDaemonIPC.setModel(choice?.id, effort: effort, of: thread, after: state.lastTurn) {
+            case .sent, .merged: return .init(.done)
+            case .unknown: return .init(.unknown)
+            case .refused(let now): return .init(.refused, now == nil ? .unavailable : now?.activity == .working ? .working : .changed)
+            }
+        case .codexApp, .geminiClosed, .geminiApp:
             return .init(.refused, .unavailable)
         }
     }

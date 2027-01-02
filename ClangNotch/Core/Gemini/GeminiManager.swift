@@ -919,6 +919,9 @@ final class GeminiManager: ObservableObject {
         if found != titles { titles = found }
     }
 
+    /// Picked from the phone; the next turn's own steps say it again.
+    func noteModel(_ model: String, of conversation: String) { turns.noteModel(model, of: conversation) }
+
     /// `agy`'s prompt history names the folder of interactive conversations (not `-p` ones). The
     /// app keeps none.
     func workspace(for id: String, host: GeminiHost) -> String {

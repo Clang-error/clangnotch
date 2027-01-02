@@ -67,6 +67,14 @@ final class MobileLauncher {
 
     // MARK: - Gemini models cache
 
+    /// Whatever the setting is: a model can also be picked in an open session.
+    func models() async -> [String: [MobileModelChoice]] {
+        let home = Self.home
+        // Without an effort of its own it is Orchestrator, one row in agy's list for several ids.
+        let gemini = agents.contains(.gemini) ? await geminiModelChoices().filter { $0.efforts?.isEmpty == false } : []
+        return await Task.detached(priority: .userInitiated) { SessionLaunch.models(home: home, gemini: gemini) }.value
+    }
+
     private func geminiModelChoices() async -> [MobileModelChoice] {
         if cachedAgyModels == nil, let disk = Self.loadAgyModelsCache() {
             cachedAgyModels = disk
