@@ -334,10 +334,8 @@ final class CodexManager: ObservableObject {
 
     nonisolated static func stateNames(of ids: [String], in db: URL) -> [String: String] {
         guard !ids.isEmpty else { return [:] }
-        var handle: OpaquePointer?
+        guard let handle = ReadOnlyDatabase.open(db) else { return [:] }
         defer { sqlite3_close(handle) }
-        guard sqlite3_open_v2(db.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
-        sqlite3_busy_timeout(handle, 100)
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
         let sql = "SELECT id, coalesce(nullif(name, ''), title) FROM threads WHERE id IN (\(placeholders))"
         var statement: OpaquePointer?

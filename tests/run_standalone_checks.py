@@ -126,7 +126,7 @@ checks = [
                           "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                           "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/GeminiModels.swift",
                           "ClangNotch/Core/Helpers/DisclaimedLaunch.swift", "ClangNotch/Core/Helpers/ProcessArguments.swift"], L),
-    ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift",
+    ("OpenTerminalSessionChecks", ["ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Helpers/ReadOnlyDatabase.swift",
                                    "ClangNotch/Core/Coordinators/KnownTerminals.swift",
                                    "ClangNotch/Core/Coordinators/SessionAppLauncher.swift",
                                    "ClangNotch/Core/Coordinators/SessionAppResolver.swift", "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Gemini/AgyProgram.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
@@ -339,7 +339,7 @@ checks = [
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
-    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Helpers/ReadOnlyDatabase.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + SESSION_FILES),
@@ -367,7 +367,7 @@ checks = [
                                    "ClangNotch/Core/Battery/EnergyHelper.swift"], L + LOG),
     # Stands in for the app's managers itself.
     ("MobileAgentControlChecks", ["ClangNotch/Core/Mobile/MobileAgentControl.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
-                                  "ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Coordinators/KnownTerminals.swift",
+                                  "ClangNotch/Core/Coordinators/OpenTerminalSessions.swift", "ClangNotch/Core/Gemini/GeminiTitles.swift", "ClangNotch/Core/Helpers/ReadOnlyDatabase.swift", "ClangNotch/Core/Coordinators/KnownTerminals.swift",
                                   "ClangNotch/Core/Coordinators/SessionAppLauncher.swift", "ClangNotch/Core/Coordinators/SessionAppResolver.swift",
                                   "ClangNotch/Core/Terminal/TerminalHelper.swift", "ClangNotch/Shared/Gemini/AgyProgram.swift", "ClangNotch/Shared/Hooks/HookSocket.swift",
                                   "ClangNotch/Shared/Claude/ClaudeBackgroundShells.swift", "ClangNotch/Shared/Codex/CodexApprovalReview.swift",

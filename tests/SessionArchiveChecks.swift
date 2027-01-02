@@ -41,10 +41,15 @@ struct SessionArchiveChecks {
         var database: OpaquePointer?
         precondition(sqlite3_open(GeminiTitles.database(in: home.appendingPathComponent(".gemini/antigravity")).path, &database) == SQLITE_OK)
         precondition(sqlite3_exec(database, """
+            PRAGMA journal_mode = WAL;
             CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT);
             INSERT INTO conversation_summaries VALUES ('g1', '제목 하나\n둘째 줄'), ('g3', '');
             """, nil, nil, nil) == SQLITE_OK)
         sqlite3_close(database)
+        // agy's own SQLite takes these away as it closes; the system's may keep them.
+        for end in ["-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: GeminiTitles.database(in: home.appendingPathComponent(".gemini/antigravity")).path + end)
+        }
         precondition(GeminiTitles.read(["g1", "g3", "g4"], in: home.appendingPathComponent(".gemini/antigravity")) == ["g1": "제목 하나"])
 
         let archive = SessionArchive(), monthAgo = now.addingTimeInterval(-ActivityEvents.historyKept)

@@ -8,10 +8,8 @@ enum GeminiTitles {
 
     static func read(_ ids: [String], in root: URL) -> [String: String] {
         guard !ids.isEmpty else { return [:] }
-        var handle: OpaquePointer?
+        guard let handle = ReadOnlyDatabase.open(database(in: root)) else { return [:] }
         defer { sqlite3_close(handle) }
-        guard sqlite3_open_v2(database(in: root).path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
-        sqlite3_busy_timeout(handle, 100)
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         guard sqlite3_prepare_v2(handle, "SELECT title FROM conversation_summaries WHERE conversation_id = ?", -1, &statement, nil) == SQLITE_OK else { return [:] }
